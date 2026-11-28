@@ -25,18 +25,18 @@
 set -euo pipefail
 
 # info
-perf system info
+perf system info | tee "${PERF_SYSTEM_INFO_LOG:-/dev/null}"
 perf system info -e cpu,core,L1d
 
-perf system tune --status
-perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=max --dry-run
-perf system tune --profile=throughput --dry-run
-perf system tune
-perf system test
+perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=max --dry-run | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
+perf system tune --profile=throughput --dry-run | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
+perf system tune | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
+perf system tune --status | tee "${PERF_SYSTEM_STATUS_LOG:-/dev/null}"
+perf system test | tee "${PERF_SYSTEM_TEST_LOG:-/dev/null}"
 
 # benchmark
 perf benchmark 'imul eax, 42' -m latency -e duration_time
-perf benchmark 'mov eax, 42' -m throughput -e duration_time -o snippet.json
+perf benchmark 'mov eax, 42' -m throughput -e duration_time --json snippet.json
 perf benchmark 'mov eax, 42' -m latency,throughput -e duration_time
 perf benchmark 'mov eax, 42' -e cycles,instructions
 perf benchmark 'mov eax, 42' -e cycles --event instructions
@@ -83,7 +83,7 @@ g++ -O3 -I lib -include perf/perf.h -c -o fizz.o fizz.cpp
 g++ -o fizz fizz.o
 
 perf benchmark fizz.o --list
-perf benchmark fizz.o:hot -m latency -e duration_time --data.arg0=100 -o hot.json
+perf benchmark fizz.o:hot -m latency -e duration_time --data.arg0=100 --json hot.json
 perf benchmark fizz.o:hot_begin..hot_end -m latency -e cycles --data.arg0=100
 perf benchmark fizz.o:func -m latency -e cycles --data.arg0=15
 perf benchmark fizz.o:func -e cycles --data.arg0='[1,3,5]'
@@ -104,7 +104,7 @@ EOF
 
 g++ -O3 -c -o work.o work.cpp
 g++ -o work work.o
-perf benchmark work.o:work -m latency -e duration_time --data.rdi=100 -o work.json
+perf benchmark work.o:work -m latency -e duration_time --data.rdi=100 --json work.json
 perf benchmark work.o:work -m throughput -e cycles --data.rdi=100
 perf benchmark work.o:work -e cycles --data.rdi=100
 
@@ -151,12 +151,12 @@ perf benchmark "member.o:counter::member(long)" -m latency -e cycles --setup mem
 perf benchmark libwork.so:work -e cycles --data.rdi=100
 
 # profile
-perf profile -f hot -e cycles -o profile.json -- ./fizz
-perf profile -f func -f hot -e cycles -o profile-multi.json -- ./fizz
-perf profile -f hot_begin..hot_end -e cycles -o profile-region.json -- ./fizz
-perf profile -f hot -e cycles --buffer-size 1024 -o profile-buf.json -- ./fizz
-perf profile -f hot -e cycles --output -- ./fizz
-perf profile -f work -e cycles -o profile-work.json -- ./work
+perf profile -f hot -e cycles --json profile.json -- ./fizz
+perf profile -f func -f hot -e cycles --json profile-multi.json -- ./fizz
+perf profile -f hot_begin..hot_end -e cycles --json profile-region.json -- ./fizz
+perf profile -f hot -e cycles --buffer-size 1024 --json profile-buf.json -- ./fizz
+perf profile -f hot -e cycles --json /dev/null -- ./fizz
+perf profile -f work -e cycles --json profile-work.json -- ./work
 
 # view
 perf view -e 'duration_time/operations' -s min,median,max -- hot.json
@@ -164,7 +164,7 @@ perf view -e 'duration_time/operations' -s min,median,p99 -- snippet.json
 perf view -f 'mode == "latency"' -- hot.json
 perf view -e 'data*' -s '' -- hot.json
 perf view -g '' -s '' -- work.json
-perf view --output view.json -- work.json
+perf view --json view.json -- work.json
 perf view -- view.json
 perf view -- profile.json
 perf view -- profile-multi.json
@@ -182,14 +182,14 @@ perf plot --config.backend=ascii -t ecdf,bar -- hot.json
 perf plot --config.backend=ascii -t line -t scatter -t point -- hot.json
 perf plot --config.backend=ascii -e 'duration_time/operations' -x time -y 'duration_time/operations' --config.logx=true --config.logy=true -- hot.json
 perf plot --config.backend=ascii -g file,mode -f 'mode == "latency"' -- hot.json
-perf plot -o plot.png --config.backend=agg -e 'duration_time/operations' -- hot.json
-perf plot -t boxen -o boxen.png --config.backend=agg -- hot.json
-perf plot --output plot.json -- hot.json
+perf plot --config.backend=ascii -e 'duration_time/operations' -- hot.json > /dev/null
+perf plot -t boxen --config.backend=ascii -- hot.json > /dev/null
+perf plot --json plot.json -- hot.json
 perf plot --config.backend=ascii -- profile.json
 
 # compare
-perf benchmark 'mov eax, 42' -m latency -e duration_time -n base -o base.json
-perf benchmark 'mov eax, 42' -m latency -e duration_time -n cand -o cand.json
+perf benchmark 'mov eax, 42' -m latency -e duration_time -n base --json base.json
+perf benchmark 'mov eax, 42' -m latency -e duration_time -n cand --json cand.json
 perf compare --baseline base -- base.json cand.json
 perf compare -e 'duration_time/operations' -f 'mode == "latency"' --alpha 0.01 -- base.json cand.json
 
@@ -205,7 +205,7 @@ perf analyze "member.o:counter::member(long)" --data.rdi=0x42000000000 --data.rs
 perf analyze asm.s:asm_bench
 perf analyze fizz.o:hot -- profile.json
 perf analyze fizz.o:hot -- hot.json
-perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput --output analyze.json
+perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput --json analyze.json
 perf view -- analyze.json
 
 cat > debug.cpp <<'EOF'

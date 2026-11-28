@@ -24,23 +24,287 @@
 
 set -euo pipefail
 
-[ $# -eq 1 ] || { echo "usage: $0 X.Y.Z" >&2; exit 1; }
+dry_run=0
+args=()
 
-output=$(
-    python -m ruff check src tests bin
-    python -m ruff format --check src tests bin
-    python -m pytest --cov -q
-    python -m coverage report
-    python -m coverage json --fail-under=90
-    lit -v -j2 --timeout 600 tests/x86_64
-    find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | xargs -0 -I{} papermill {} /dev/null
-    "$(dirname "${BASH_SOURCE[0]}")/perf.sh"
-)
-prev_tag=$(git describe --tags --abbrev=0)
-changelog=$(git log "$prev_tag"..HEAD --pretty=format:'- %s (%h)')
+for arg in "$@"; do
+    case $arg in
+        --dry-run) dry_run=1 ;;
+        -*) echo "unknown option '$arg'" >&2; exit 1 ;;
+        *) args+=("$arg") ;;
+    esac
+done
 
-sed -i -E "s/^version = \"[^\"]*\"/version = \"$1\"/" pyproject.toml
-git commit -m ":arrow_up: v$1" -m "$output" pyproject.toml
-git tag -a "v$1"
-git push origin HEAD:main "v$1"
-printf '%s\n\n%s\n' "$changelog" "$output" | gh release create "v$1" --title "v$1" --notes-file -
+[ ${#args[@]} -eq 1 ] || {
+    echo "usage: $0 [--dry-run] [v]X.Y.Z" >&2
+    exit 1
+}
+
+version=${args[0]#v}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "invalid version '${args[0]}' (expected X.Y.Z)" >&2
+    exit 1
+}
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$script_dir/../.."
+
+work=$(mktemp -d)
+readonly version script_dir work dry_run
+released=0
+sudo_keepalive=
+trap 'rm -rf "$work"' EXIT
+
+say() {
+    printf '==> %s\n' "$*"
+}
+
+die() {
+    printf '\nFAIL: %s\n\n' "$1" >&2
+    if [ -n "${2:-}" ]; then
+        tail -n 200 "$2" >&2
+    fi
+    exit 1
+}
+
+run() {
+    local name=$1 log=$2
+    shift 2
+    say "$name"
+    "$@" >"$work/$log" 2>&1 || die "$name" "$work/$log"
+}
+
+authenticate_sudo() {
+    [ "$(id -u)" -eq 0 ] && return 0
+    command -v sudo >/dev/null 2>&1 || return 0
+
+    say "sudo"
+    sudo -v || die "sudo authentication"
+
+    (
+        while sleep 60; do
+            sudo -n true 2>/dev/null || exit 0
+        done
+    ) &
+    sudo_keepalive=$!
+}
+
+stop_sudo() {
+    if [ -n "${sudo_keepalive:-}" ]; then
+        kill "$sudo_keepalive" 2>/dev/null || true
+        wait "$sudo_keepalive" 2>/dev/null || true
+        sudo_keepalive=
+    fi
+}
+
+snapshot_tree() {
+    find . -mindepth 1 -path ./.git -prune -o -print0 | sort -z >"$work/tree.before"
+}
+
+cleanup_tree() {
+    local path
+    [ -f "$work/tree.before" ] || return 0
+
+    say "cleanup"
+    find . -mindepth 1 -path ./.git -prune -o -print0 | sort -z >"$work/tree.after"
+    while IFS= read -r -d '' path; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        if [ -d "$path" ]; then
+            if [ -z "$(git ls-files -- "$path" 2>/dev/null)" ]; then
+                rm -rf -- "$path" || say "warning: cannot remove $path"
+            fi
+            continue
+        fi
+        if [ -z "$(git ls-files -- "$path" 2>/dev/null)" ]; then
+            rm -f -- "$path" || say "warning: cannot remove $path"
+        fi
+    done < <(comm -z -13 "$work/tree.before" "$work/tree.after")
+}
+
+preflight() {
+    local branch prev_tag remote_tag
+
+    say "preflight"
+    branch=$(git symbolic-ref --short -q HEAD || echo "detached HEAD")
+    say "releasing v$version from $branch @ $(git rev-parse --short HEAD)"
+    if [ "$dry_run" -eq 1 ]; then
+        say "dry-run: keeping the commit and tag local (no push or GitHub release)"
+    fi
+
+    if [ -n "$(git status --porcelain -- pyproject.toml studies)" ]; then
+        die "pyproject.toml or studies has uncommitted changes; commit or stash them first"
+    fi
+
+    if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+        die "tag v$version already exists; pick a new version or delete the tag"
+    fi
+
+    if [ "$dry_run" -eq 0 ]; then
+        git fetch --quiet origin main || die "git fetch origin main"
+
+        remote_tag=$(git ls-remote origin "refs/tags/v$version") || die "git ls-remote origin"
+        if [ -n "$remote_tag" ]; then
+            die "tag v$version already exists on origin"
+        fi
+
+        if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            die "HEAD does not contain origin/main; rebase onto origin/main before releasing"
+        fi
+
+        if ! gh auth status >"$work/gh-auth" 2>&1; then
+            die "gh is not authenticated; run 'gh auth login'" "$work/gh-auth"
+        fi
+    fi
+
+    prev_tag=$(git describe --tags --abbrev=0) || die "git describe --tags --abbrev=0"
+    git log "$prev_tag"..HEAD --pretty=format:'- %s (%h)' >"$work/changelog"
+}
+
+execute_notebooks() {
+    local notebook
+    : >"$work/notebooks"
+    while IFS= read -r -d '' notebook; do
+        say "notebook $notebook"
+        if ! papermill "$notebook" "$notebook" >"$work/notebook" 2>&1; then
+            die "notebook $notebook" "$work/notebook"
+        fi
+        printf -- '- %s: pass\n' "$notebook" >>"$work/notebooks"
+    done < <(find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | sort -z)
+}
+
+write_report() {
+    local pytest_summary coverage_summary
+
+    pytest_summary=$(tail -n 1 "$work/pytest" 2>/dev/null || true)
+    coverage_summary=$(awk '/^TOTAL/ { print $NF; exit }' "$work/coverage" 2>/dev/null || true)
+
+    {
+        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n\n'
+        printf '### tests\n\n- pytest: %s\n- coverage: %s\n- lit: pass\n\n' \
+            "${pytest_summary:-n/a}" "${coverage_summary:-n/a}"
+        printf '### examples\n\n- perf.sh: pass\n\n'
+        printf '### notebooks\n\n'
+        if [ -s "$work/notebooks" ]; then
+            cat "$work/notebooks"
+        else
+            echo "n/a"
+        fi
+        printf '\n---\n'
+        printf '\n### info\n\n```\n'
+        cat "$work/info" 2>/dev/null || true
+        printf '```\n\n### status\n\n```\n'
+        cat "$work/status" 2>/dev/null || true
+        printf '```\n\n### verification\n\n```\n'
+        cat "$work/verification" 2>/dev/null || true
+        printf '```\n'
+    } >"$work/report"
+}
+
+commit_release() {
+    say "commit v$version"
+    sed -i -E "s/^version = \"[^\"]*\"/version = \"$version\"/" pyproject.toml
+    if ! grep -qx "version = \"$version\"" pyproject.toml; then
+        die "could not set version = \"$version\" in pyproject.toml"
+    fi
+
+    git add -A -- studies
+    if git diff --quiet HEAD -- pyproject.toml studies; then
+        die "nothing to release; pyproject.toml and studies are unchanged"
+    fi
+
+    { printf ':arrow_up: v%s\n\n' "$version"; cat "$work/report"; } >"$work/message"
+    git commit -F "$work/message" pyproject.toml studies || die "git commit"
+    git tag -a "v$version" -m ":arrow_up: v$version" || die "git tag v$version"
+}
+
+push_release() {
+    local remote_main remote_tag
+
+    say "push v$version"
+    if ! git push --atomic origin HEAD:main "v$version"; then
+        printf 'release commit %s and tag v%s are only local; retry with:\n  git push --atomic origin HEAD:main v%s\n' \
+            "$(git rev-parse --short HEAD)" "$version" "$version" >&2
+        die "git push --atomic origin HEAD:main v$version"
+    fi
+
+    remote_main=$(git ls-remote origin refs/heads/main | awk '{ print $1 }') ||
+        die "git ls-remote origin refs/heads/main"
+    if [ "$remote_main" != "$(git rev-parse HEAD)" ]; then
+        die "origin/main was not updated to $(git rev-parse --short HEAD)"
+    fi
+
+    remote_tag=$(git ls-remote origin "refs/tags/v$version" | awk '{ print $1 }') ||
+        die "git ls-remote origin refs/tags/v$version"
+    if [ -z "$remote_tag" ]; then
+        die "tag v$version was not pushed to origin"
+    fi
+
+    say "pushed $(git rev-parse --short HEAD) to origin/main"
+}
+
+github_release() {
+    say "github release v$version"
+    {
+        printf '### changes\n\n'
+        if [ -s "$work/changelog" ]; then
+            cat "$work/changelog"
+        else
+            echo "n/a"
+        fi
+        printf '\n\n'
+        cat "$work/report"
+    } >"$work/notes"
+    if ! gh release create "v$version" --title "v$version" --verify-tag --notes-file "$work/notes"; then
+        printf 'commit and tag are pushed; create the release with:\n  gh release create v%s --title v%s --notes-file <notes>\n' \
+            "$version" "$version" >&2
+        die "gh release create v$version"
+    fi
+}
+
+rollback() {
+    local status=$?
+    stop_sudo
+    if [ "$status" -ne 0 ] && [ "${released:-0}" -eq 0 ]; then
+        git checkout -- pyproject.toml studies 2>/dev/null || true
+    fi
+    rm -rf "$work"
+}
+
+preflight
+trap rollback EXIT
+
+authenticate_sudo
+snapshot_tree
+
+run "ruff check" ruff-check python -m ruff check src tests bin
+run "ruff format" ruff-format python -m ruff format --check src tests bin
+run "pytest" pytest python -m pytest --cov -q
+run "coverage" coverage python -m coverage report
+run "coverage json" coverage-json python -m coverage json --fail-under=90
+run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
+
+run "perf.sh" smoke env \
+    PERF_SYSTEM_INFO_LOG="$work/info" \
+    PERF_SYSTEM_STATUS_LOG="$work/status" \
+    PERF_SYSTEM_TUNE_LOG="$work/tune" \
+    PERF_SYSTEM_TEST_LOG="$work/verification" \
+    "$script_dir/perf.sh"
+
+say "notebooks"
+execute_notebooks
+write_report
+commit_release
+
+if [ "$dry_run" -eq 1 ]; then
+    released=1
+    cleanup_tree
+    say "dry-run complete: commit $(git rev-parse --short HEAD) and tag v$version are local"
+    printf 'push with:\n  git push --atomic origin HEAD:main v%s\n' "$version"
+    exit 0
+fi
+
+push_release
+released=1
+github_release
+cleanup_tree
+say "released v$version"

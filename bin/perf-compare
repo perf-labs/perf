@@ -34,17 +34,14 @@ from perf.data import (
     _SOURCE_COL,
     apply_filter,
     derived_metrics,
-    emit_output,
+    emit_json,
     eval_events,
     format_duration,
     format_number,
-    has_output,
     is_duration_col,
-    metadata_from_frame,
     metric_columns,
     parse,
     perfconfig_entries,
-    show_table,
     split_after_dashes,
     split_spec,
     stdin_is_pipe,
@@ -157,17 +154,9 @@ def main(args):
         )
     except ValueError as ex:
         raise SystemExit(str(ex))
-    if has_output(getattr(args, "output", None)):
-        emit_output(
-            args.output,
-            out.to_dict(orient="records"),
-            values=metadata_from_frame(out, command="compare"),
-            template=getattr(args, "_output_template", None),
-        )
-    if show_table(
-        getattr(args, "output", None),
-        bool(getattr(args, "_output_from_config", False)),
-    ):
+    if getattr(args, "json", False):
+        emit_json(out.to_dict(orient="records"), args.json)
+    else:
         print(_format_cmp_table(out).to_string(index=False))
     if args.interactive:
         embed({"perf": perf, "df": out})
@@ -346,18 +335,14 @@ def _build_parser():
         help=f"significance level for H0 rejection (default: {_DEFAULT_ALPHA})",
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
         metavar="FILE",
-        help="write JSON verdict records to FILE, or to stdout when no FILE is "
-        "given; repeat --output to write several destinations; a directory (or a "
-        "path ending in /) uses the output template (default "
-        "{time}-{command}-{target}-{id}.json, override in .perfconfig)",
+        help="write JSON verdict records to FILE, or to stdout without FILE, "
+        "instead of the table",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser

@@ -2,22 +2,18 @@
 
 [profile]
 buffer-size = 65536
-; output = {time}-{command}-{target}-{id}.json
 
 [system]
 test = {arch}/perf-system-test
-; output = {time}-{command}-{target}-{id}.json
 
 [benchmark]
 event = duration_time
 mode = latency,throughput
-; output = {time}-{command}-{target}-{id}.json
 
 [analyze]
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source
 config.source.backend = auto ; auto|debug|decompile
-; output = {time}-{command}-{target}-{id}.json
 
 [compare]
 alpha = 0.05

@@ -7,6 +7,11 @@
 // RUN: perf optimize %t --list -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=LIST
 // RUN: perf optimize %t --output %t.opt --opt peephole -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=TABLE
 // RUN: %t.opt
+// RUN: perf optimize %t --output %t.binary.json --opt peephole -- %t.data.json > %t.binary.log 2>&1
+// RUN: test -x %t.binary.json
+// RUN: python3 -c "import pathlib; data = pathlib.Path('%t.binary.json').read_bytes(); assert data[:1] != b'{'; print('BINARY-JSON-NAME')" | %FileCheck %s --check-prefix=BINARY
+// RUN: perf optimize %t --list --json %t.list.json -- %t.data.json 2>&1
+// RUN: python3 -c "import json; rows = json.load(open('%t.list.json')); assert rows and {'name', 'address', 'size', 'hotness'} <= set(rows[0]); print('LIST-JSON')" | %FileCheck %s --check-prefix=LISTJSON
 // RUN: mkdir -p %t.dir
 // RUN: cp %t %t.dir/tool
 // RUN: cd %t.dir && perf optimize tool --opt peephole -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=DEFAULT1
@@ -34,3 +39,5 @@
 // DEFAULT1-NOT: Traceback
 // DEFAULT2: wrote a.opt.out
 // DEFAULT2-NOT: Traceback
+// BINARY: BINARY-JSON-NAME
+// LISTJSON: LIST-JSON

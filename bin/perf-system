@@ -40,15 +40,13 @@ import perf
 from perf.data import (
     _aliases as _data_aliases,
 )
-from perf.data import _flag_only as _flag_only
 from perf.data import (
     _json_records,
-    emit_output,
+    _truthy as _truthy,
+    emit_json,
     expand_names,
     format_trace_table,
-    has_output,
-    metadata,
-    show_table,
+    perfconfig_entries,
     split_after_dashes,
     split_spec,
 )
@@ -278,20 +276,9 @@ def _info(args):
     except Exception as ex:
         raise SystemExit(str(ex).splitlines()[0] or "cannot inspect cpu")
     df = _resolve_columns(df, getattr(args, "event", None))
-    if has_output(getattr(args, "output", None)):
-        payload = _json_records(df)
-        emit_output(
-            args.output,
-            payload,
-            values=metadata(
-                {"file": "", "name": "info", "command": "system info"},
-            ),
-            template=getattr(args, "_output_template", None),
-        )
-    if show_table(
-        getattr(args, "output", None),
-        bool(getattr(args, "_output_from_config", False)),
-    ):
+    if getattr(args, "json", False):
+        emit_json(_json_records(df), args.json)
+    else:
         table = df
         if "freq" in table.columns:
             table = table.assign(freq=[perf.info.format_hz(v) for v in table["freq"]])
@@ -363,6 +350,18 @@ def _run_test(argv):
         path = _system_test_script(values, base=Path(__file__).resolve().parent)
     except ValueError as ex:
         raise SystemExit(str(ex))
+    configured = perfconfig_entries("system").get("json")
+    if isinstance(configured, list):
+        configured = configured[-1] if configured else None
+    json_given = any(
+        arg == "--json" or arg.startswith("--json=") for arg in forwarded
+    )
+    if not json_given and configured is not None:
+        enabled = _truthy(configured)
+        if enabled is True:
+            forwarded.append("--json")
+        elif enabled is None and str(configured).strip():
+            forwarded.append(f"--json={configured}")
     try:
         completed = subprocess.run([str(path), *forwarded], check=False)
     except OSError as ex:
@@ -375,24 +374,9 @@ def _test(args):
 
 
 def _emit_tune_frame(args, df):
-    if has_output(getattr(args, "output", None)):
-        payload = _json_records(df)
-        emit_output(
-            args.output,
-            payload,
-            values=metadata(
-                {
-                    "file": "",
-                    "name": (getattr(args, "command", None) or "tune"),
-                    "command": "system tune",
-                },
-            ),
-            template=getattr(args, "_output_template", None),
-        )
-    if show_table(
-        getattr(args, "output", None),
-        bool(getattr(args, "_output_from_config", False)),
-    ):
+    if getattr(args, "json", False):
+        emit_json(_json_records(df), args.json)
+    else:
         print(format_trace_table(df))
     try:
         warnings = list(getattr(df, "attrs", {}).get("warnings", []) or [])
@@ -447,18 +431,14 @@ def _build_parser():
         "pattern, e.g. -e cpu,core,L1d (default: all)",
     )
     info.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
         metavar="FILE",
-        help="write JSON records to FILE, or to stdout when no FILE is given; "
-        "repeat --output to write several destinations; a directory (or a path "
-        "ending in /) uses the output template (default "
-        "{time}-{command}-{target}-{id}.json, override in .perfconfig)",
+        help="write JSON records to FILE, or to stdout without FILE, instead of "
+        "the table",
     )
     info.add_argument("-i", "--interactive", action="store_true")
     tune = sub.add_parser(
@@ -497,18 +477,14 @@ def _build_parser():
         "writing anything",
     )
     tune.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
         metavar="FILE",
-        help="write JSON records to FILE, or to stdout when no FILE is given; "
-        "repeat --output to write several destinations; a directory (or a path "
-        "ending in /) uses the output template (default "
-        "{time}-{command}-{target}-{id}.json, override in .perfconfig)",
+        help="write JSON records to FILE, or to stdout without FILE, instead of "
+        "the table",
     )
     tune.add_argument("-i", "--interactive", action="store_true")
     test = sub.add_parser(

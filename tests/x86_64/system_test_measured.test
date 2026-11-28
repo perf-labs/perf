@@ -1,5 +1,5 @@
 # REQUIRES: x86_64, pmu
-# RUN: perf system test --config.iterations=1 --config.samples=1 --output > %t.json 2> %t.err || true
+# RUN: perf system test --config.iterations=1 --config.samples=1 --json %t.json 2> %t.err || true
 # RUN: sed -n -e 's/^#@ //p' -e 's/^#@$//p' %s > %t.check.py
 # RUN: python3 %t.check.py %t.json
 # RUN: %FileCheck %s --check-prefix=JSON < %t.json

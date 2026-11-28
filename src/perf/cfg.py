@@ -22,62 +22,10 @@
 
 import argparse
 import configparser
-import os
 from pathlib import Path
 
 _PERFCONFIG = ".perfconfig"
 _PERFCONFIG_COMMENTS = ("#", ";")
-_OUTPUT_STDOUT = frozenset({"-", "true", "1", "yes", "on", "stdout"})
-_OUTPUT_DISABLED = frozenset({"false", "0", "no", "off", "none"})
-_DEFAULT_OUTPUT_TEMPLATE = "{time}-{command}-{target}-{id}.json"
-
-
-def output_targets(value):
-    if value is None or value is False:
-        return []
-    if value is True:
-        return [True]
-    if isinstance(value, (list, tuple)):
-        out = []
-        for item in value:
-            out.extend(output_targets(item))
-        return out
-    text = str(value).strip()
-    low = text.casefold()
-    if not text or low in _OUTPUT_STDOUT:
-        return [True]
-    if low in _OUTPUT_DISABLED:
-        return []
-    return [text]
-
-
-def has_output(value):
-    return bool(output_targets(value))
-
-
-def show_table(value, from_config=False):
-    targets = output_targets(value)
-    if not targets:
-        return True
-    return bool(from_config) and not any(target is True for target in targets)
-
-
-def output_template(value):
-    targets = output_targets(value)
-    if len(targets) != 1 or targets[0] is True:
-        return None
-    text = str(targets[0]).strip()
-    if not text or text.endswith(("/", os.sep)) or text in (".", ".."):
-        return None
-    path = Path(text)
-    try:
-        if path.is_dir():
-            return None
-    except OSError:
-        pass
-    if path.is_absolute() or path.parent != Path("."):
-        return None
-    return text
 
 
 class _PerfconfigDict(dict):
@@ -196,6 +144,19 @@ def _flag_only(parser, key):
     )
 
 
+def _optional_value(parser, key):
+    return any(
+        (
+            action.dest == key
+            or _option_name(parser, key)
+            in {o.lstrip("-") for o in action.option_strings}
+        )
+        and action.nargs == "?"
+        and action.const is not None
+        for action in parser._actions
+    )
+
+
 def _given(argv):
     given = set()
     for arg in argv:
@@ -230,13 +191,13 @@ def apply_perfconfig(
     dotted_keys=(),
 ):
     options = options or parser
-    options.set_defaults(_output_from_config=False)
     entries = perfconfig_entries(section or command, config_path)
     if not entries:
         return list(argv)
     argv = list(argv)
     given = _given(argv)
     pending = []
+    tail = []
     for key, values in entries.items():
         if not isinstance(values, list):
             values = [values]
@@ -245,20 +206,19 @@ def apply_perfconfig(
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
                 continue
-            if key == "output":
-                template = output_template(value)
-                if template is not None:
-                    options.set_defaults(_output_template=template)
-                if not _known(options, key, dotted_keys) or (
-                    _aliases(options, key, dotted_keys) & given
-                ):
-                    continue
-                options.set_defaults(_output_from_config=True)
-                pending.append(f"--output={value}")
-                continue
             if not _known(options, key, dotted_keys) or (
                 _aliases(options, key, dotted_keys) & given
             ):
+                continue
+            name = _option_name(options, key)
+            if _optional_value(options, key):
+                on = _truthy(value)
+                if on is False:
+                    continue
+                if on is True:
+                    tail.append(f"--{name}")
+                else:
+                    tail.append(f"--{name}={value}")
                 continue
             if _flag_only(options, key):
                 on = _truthy(value)
@@ -268,14 +228,22 @@ def apply_perfconfig(
                         "(true/false)"
                     )
                 if on:
-                    pending.append(f"--{_option_name(options, key)}")
+                    pending.append(f"--{name}")
                 continue
-            pending.append(f"--{_option_name(options, key)}={value}")
-    if not pending:
+            pending.append(f"--{name}={value}")
+    if not pending and not tail:
         return list(argv)
     if prepend:
-        return [argv[0], *pending, *argv[1:]] if argv else pending
-    return [*pending, *argv]
+        result = [argv[0], *pending, *argv[1:]] if argv else list(pending)
+    else:
+        result = [*pending, *argv]
+    if tail:
+        if "--" in result:
+            at = result.index("--")
+            result[at:at] = tail
+        else:
+            result.extend(tail)
+    return result
 
 
 def _has_dict(value):
@@ -362,6 +330,7 @@ given_options = _given
 has_dict = _has_dict
 is_flag_only = _flag_only
 is_known = _known
+is_optional_value = _optional_value
 option_name = _option_name
 truthy = _truthy
 
@@ -376,14 +345,11 @@ __all__ = [
     "flatten_config",
     "given_options",
     "has_dict",
-    "has_output",
     "is_flag_only",
     "is_known",
+    "is_optional_value",
     "normalize_config",
     "option_name",
-    "output_targets",
-    "output_template",
     "perfconfig_entries",
-    "show_table",
     "truthy",
 ]

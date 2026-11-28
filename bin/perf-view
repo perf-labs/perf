@@ -35,17 +35,14 @@ from perf.data import (
     _DEFAULT_GROUPBY,
     apply_filter,
     derived_metrics,
-    emit_output,
+    emit_json,
     eval_events,
     expand_names,
     format_table,
-    has_output,
     load,
-    metadata_from_frame,
     metric_columns,
     perfconfig_entries,
     resolve_groupby,
-    show_table,
     split_after_dashes,
     split_spec,
     stdin_is_pipe,
@@ -158,17 +155,9 @@ def main(args):
     )
     if given and not events:
         frame = df[[c for c in spec if c in df.columns]]
-        if has_output(getattr(args, "output", None)):
-            emit_output(
-                args.output,
-                frame.to_dict(orient="records"),
-                values=metadata_from_frame(frame, command="view"),
-                template=getattr(args, "_output_template", None),
-            )
-        if show_table(
-            getattr(args, "output", None),
-            bool(getattr(args, "_output_from_config", False)),
-        ):
+        if getattr(args, "json", False):
+            emit_json(frame.to_dict(orient="records"), args.json)
+        else:
             print_table(frame)
         if args.interactive:
             embed({"perf": perf, "df": df})
@@ -184,34 +173,17 @@ def main(args):
     events = evaluated
     stats = split_list(args.stat) if args.stat is not None else list(_DEFAULT_STATS)
     raw = [c for c in spec if c in df.columns]
-    if has_output(getattr(args, "output", None)):
-        if args.groupby is not None and not split_list(args.groupby):
-            _frame = df[raw]
-        elif not stats:
-            _frame = df[raw]
-        else:
-            out = _aggregate(df, groupby, events, stats, auto_mode=False)
-            _frame = out[_show_columns(columns, shown_groupby, out, events)]
-        emit_output(
-            args.output,
-            _frame.to_dict(orient="records"),
-            values=metadata_from_frame(_frame, command="view"),
-            template=getattr(args, "_output_template", None),
-        )
-        if not show_table(
-            getattr(args, "output", None),
-            bool(getattr(args, "_output_from_config", False)),
-        ):
-            if args.interactive:
-                embed({"perf": perf, "df": df})
-            return
     if args.groupby is not None and not split_list(args.groupby):
-        print_table(df[raw])
+        frame = df[raw]
     elif not stats:
-        print_table(df[raw])
+        frame = df[raw]
     else:
         out = _aggregate(df, groupby, events, stats, auto_mode=False)
-        print_table(out[_show_columns(columns, shown_groupby, out, events)])
+        frame = out[_show_columns(columns, shown_groupby, out, events)]
+    if getattr(args, "json", False):
+        emit_json(frame.to_dict(orient="records"), args.json)
+    else:
+        print_table(frame)
     if args.interactive:
         embed({"perf": perf, "df": df})
 
@@ -557,18 +529,14 @@ def _build_parser():
         "raw rows)",
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
         metavar="FILE",
-        help="write JSON records to FILE, or to stdout when no FILE is given; "
-        "repeat --output to write several destinations; a directory (or a path "
-        "ending in /) uses the output template (default "
-        "{time}-{command}-{target}-{id}.json, override in .perfconfig)",
+        help="write JSON records to FILE, or to stdout without FILE, instead of "
+        "the table",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser

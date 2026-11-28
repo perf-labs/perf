@@ -1,39 +1,35 @@
 name: Performance question
-description: Is this faster, and which bound is it?
+description: Performance is Not a Number!
 labels: [performance]
 body:
   - type: textarea
-    id: question
+    id: env
     attributes:
-      label: Question as a number
-      placeholder: How many cycles does fizz_buzz(n) take per call at n=1000?
+      label: Machine
+      placeholder: |
+        perf system info
+        perf system tune
     validations:
       required: true
   - type: textarea
     id: baseline
     attributes:
       label: Baseline and candidate
-      description: Exact commands, both measured in the same session.
+      description: Hypothesis
       placeholder: |
-        perf benchmark a.old:func -m latency -e cycles -o data/
-        perf benchmark a.new:func -m latency -e cycles -o data/
-        perf compare -- data/
+        perf benchmark a.old:func -m latency -e cycles --json old.json
+        perf benchmark a.new:func -m latency -e cycles --json new.json
+        perf compare -- old.json new.json
     validations:
       required: true
   - type: textarea
     id: attribution
     attributes:
       label: Attribution
-      description: Top-down slots, IPC, and spread.
+      description: Top-down, IPC, MCA
       placeholder: |
-        perf benchmark a.out:func -m latency -e 'topdown-*'
-        perf view --stat min,median,p10,p90,p99 -- data/
-    validations:
-      required: false
-  - type: textarea
-    id: machine
-    attributes:
-      label: Machine
-      placeholder: perf system info output and scaling_governor setting.
+        perf benchmark a.out:func -e 'topdown-*' -e cycles,instructions
+        perf view --stat min,median,p10,p90,p99,max -- data/
+        perf analyze a.out:func
     validations:
       required: true

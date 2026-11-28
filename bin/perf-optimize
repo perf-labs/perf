@@ -24,8 +24,6 @@
 
 import argparse
 import math
-import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -40,11 +38,8 @@ from perf.data import (
     apply_perfconfig as _data_apply,
 )
 from perf.data import (
-    emit_output,
-    has_output,
+    emit_json,
     loads_json,
-    metadata,
-    output_targets,
     perfconfig_entries,
     split_after_dashes,
 )
@@ -74,31 +69,6 @@ def _known(parser, key):
 
 def _aliases(parser, key):
     return _data_aliases(parser, key, _DOTTED_KEYS)
-
-
-def _is_json_target(target):
-    if target is True:
-        return True
-    text = str(target)
-    if text.lower().endswith(".json"):
-        return True
-    if text.endswith(("/", os.sep)) or text in (".", ".."):
-        return True
-    try:
-        return Path(text).is_dir()
-    except OSError:
-        return False
-
-
-def _split_outputs(values):
-    json_targets = []
-    binary_targets = []
-    for target in output_targets(values):
-        if _is_json_target(target):
-            json_targets.append(target)
-        else:
-            binary_targets.append(target)
-    return json_targets, binary_targets
 
 
 def _profiling_data(paths):
@@ -242,15 +212,8 @@ def main(args, data_paths):
                     "hotness": hot,
                 }
             )
-        if has_output(getattr(args, "output", None)):
-            emit_output(
-                args.output,
-                rows,
-                values=metadata(
-                    {"file": file, "name": "list", "command": "optimize"},
-                ),
-                template=getattr(args, "_output_template", None),
-            )
+        if getattr(args, "json", False):
+            emit_json(rows, args.json)
         else:
             print(f"{'name':40} {'address':12} {'size':6} hotness")
             for row in rows:
@@ -265,12 +228,11 @@ def main(args, data_paths):
             "an input binary is required, e.g. `perf optimize a.out -- data/`"
         )
     data_paths = _profiling_data(data_paths)
-    json_targets, binary_targets = _split_outputs(getattr(args, "output", None))
-    output = binary_targets[0] if binary_targets else None
-    if output is None:
+    requested = getattr(args, "output", None)
+    if requested is None or requested is True:
         output = default_output(str(target))
     else:
-        output = str(output).strip()
+        output = str(requested).strip()
         if not output:
             raise SystemExit("output path must not be empty")
     opts = _parse_opts(getattr(args, "opt", None))
@@ -285,26 +247,8 @@ def main(args, data_paths):
         )
     except (ValueError, OSError) as ex:
         raise SystemExit(str(ex))
-    if binary_targets and not getattr(args, "dry_run", False):
-        for extra in binary_targets[1:]:
-            path = Path(str(extra))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                shutil.copy2(str(output), str(path))
-            except OSError as ex:
-                raise SystemExit(f"cannot write --output {str(path)!r}: {ex}") from ex
-    if json_targets:
-        payload = report_json(df)
-        emit_output(
-            json_targets,
-            payload,
-            values=metadata(
-                payload,
-                name="optimize",
-                command="optimize",
-            ),
-            template=getattr(args, "_output_template", None),
-        )
+    if getattr(args, "json", False):
+        emit_json(report_json(df), args.json)
     elif bool(getattr(args, "dry_run", False)):
         print(describe(df))
     else:
@@ -389,14 +333,21 @@ def _build_parser():
         "-o",
         "--output",
         dest="output",
-        action="append",
         nargs="?",
         const=True,
         default=None,
         metavar="PATH",
-        help="output binary path (default: EXEC.opt<EXT>, e.g. a.opt.out); a .json "
-        "path writes the optimization report (and stdout when no path is given); "
-        "repeat --output to write several binaries or reports",
+        help="output binary path (default: EXEC.opt<EXT>, e.g. a.opt.out)",
+    )
+    parser.add_argument(
+        "--json",
+        dest="json",
+        nargs="?",
+        const=True,
+        default=None,
+        metavar="FILE",
+        help="write the optimization report as JSON to FILE, or to stdout without "
+        "FILE",
     )
     parser.add_argument(
         "--opt",

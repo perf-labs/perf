@@ -135,6 +135,8 @@ class TestChartRegistry(unittest.TestCase):
         for name in pl._CHART:
             self.assertIn(name, msg)
         self.assertIn("auto", msg)
+        self.assertIn("requires address, size, and assembly", msg)
+        self.assertIn("requires a metric column", msg)
 
     def test_auto_type_uses_ecdf_for_samples(self):
         self.assertEqual(pl._auto_types(self._df()), ["ecdf"])
@@ -766,6 +768,20 @@ class TestFlowGraph(unittest.TestCase):
         source = pl._flow_dot_source(pl._empty_flow())
         self.assertIn("no control flow data", source)
 
+    def test_dot_uses_compact_font_and_no_none_labels(self):
+        source = pl._flow_dot_source(pl._flow_from_frame(self._df()))
+        self.assertIn("fontsize=8", source)
+        self.assertNotIn("label=None", source)
+        self.assertNotIn('label="None"', source)
+
+    def test_ascii_flow_is_compact(self):
+        text = pl._flow_ascii_text(pl._flow_from_frame(self._df()))
+        self.assertIn("0x1000", text)
+        self.assertIn("cmp eax, 1", text)
+        self.assertIn("→", text)
+        self.assertNotIn("&&&", text)
+        self.assertLess(len(text.splitlines()), 20)
+
     def test_flow_render_dot_accepts_text_from_graphviz(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cfg.png"
@@ -955,6 +971,46 @@ class TestFlowGraph(unittest.TestCase):
             arrows,
         )
 
+    def test_draw_flow_dark_theme_uses_black_boxes_and_white_text(self):
+        from matplotlib.patches import Rectangle
+
+        fig, ax = plt.subplots()
+        fig.set_facecolor("black")
+        pl._draw_flow(ax, pl._flow_from_frame(self._df()))
+        boxes = [patch for patch in ax.patches if isinstance(patch, Rectangle)]
+        self.assertTrue(boxes)
+        for box in boxes:
+            self.assertEqual(
+                tuple(box.get_facecolor()),
+                tuple(pl.plt.matplotlib.colors.to_rgba("#000000")),
+            )
+        self.assertTrue(ax.texts)
+        self.assertTrue(all(text.get_color() == "#ffffff" for text in ax.texts))
+
+    def test_draw_flow_sixel_fits_the_terminal(self):
+        fig, ax = plt.subplots()
+        with (
+            patch.object(
+                pl.plt, "get_backend", return_value="module://matplotlib_backend_sixel"
+            ),
+            patch.object(pl, "_available_inches", return_value=(4.0, 3.0)),
+        ):
+            pl._draw_flow(ax, pl._flow_from_frame(self._df()))
+        width, height = fig.get_size_inches()
+        self.assertLessEqual(width, 4.0)
+        self.assertLessEqual(height, 3.0)
+
+    def test_flow_layout_uses_straight_routed_segments(self):
+        _boxes, _positions, routes = pl._flow_display_layout(
+            pl._flow_from_frame(self._df())
+        )
+        self.assertTrue(routes)
+        for route, _kind, _source, _target in routes:
+            for first, second in zip(route, route[1:]):
+                self.assertTrue(
+                    first[0] == second[0] or first[1] == second[1] or len(route) == 2
+                )
+
     def test_plot_flow_does_not_need_an_event(self):
         with patch("perf.plot.plt.show") as show:
             pl.plot(self._df(), ["cfg"])
@@ -991,12 +1047,7 @@ class TestFlowGraph(unittest.TestCase):
             self.assertTrue(path.is_file())
 
     def test_flow_ascii_backend_lists_blocks_and_edges(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "cfg.txt"
-            fig, ax = plt.subplots()
-            pl._draw_flow(ax, pl._flow_from_frame(self._df()))
-            pl._save_ascii_fig(fig, path)
-            text = path.read_text()
+        text = pl._flow_ascii_text(pl._flow_from_frame(self._df()))
         self.assertIn("0x1000", text)
         self.assertIn("cmp eax, 1", text)
         self.assertIn("jne .L1000", text)
@@ -1420,6 +1471,34 @@ class TestPlotCliConfig(unittest.TestCase):
             fh.flush()
             self.assertEqual(cli._flow_binary_path(fh.name), fh.name)
 
+    def test_unknown_type_reports_plot_requirements(self):
+        cli = self._cli()
+        args = cli._build_parser().parse_args(["-t", "c"])
+        args.paths = []
+        args.data = None
+        args.unknown = []
+        with patch.object(cli, "load", return_value=pd.DataFrame({"index": [0]})):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(args)
+        message = str(ctx.exception)
+        self.assertIn("unknown chart 'c'", message)
+        self.assertIn("available plot types", message)
+        self.assertIn("cfg: requires", message)
+
+    def test_missing_metrics_reports_plot_requirements(self):
+        cli = self._cli()
+        args = cli._build_parser().parse_args(["-t", "ecdf"])
+        args.paths = []
+        args.data = None
+        args.unknown = []
+        with patch.object(cli, "load", return_value=pd.DataFrame({"index": [0]})):
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(args)
+        message = str(ctx.exception)
+        self.assertIn("no metric columns found in data", message)
+        self.assertIn("available plot types", message)
+        self.assertIn("requires a metric column", message)
+
     def test_flow_records_include_edge_labels(self):
         cli = self._cli()
         df = pd.DataFrame({"address": [0x1000, 0x1002], "assembly": ["nop", "ret"]})
@@ -1435,8 +1514,58 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertEqual(records[0]["source_label"], "start")
         self.assertEqual(records[0]["target_label"], "end")
 
+    def test_main_plots_each_file_with_auto_type(self):
+        import json
+        import tempfile
+
+        cli = self._cli()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bench.json").write_text(
+                json.dumps(
+                    {
+                        "file": {"0": "a.out"},
+                        "name": {"0": "func"},
+                        "mode": {"0": "latency"},
+                        "operations": {"0": 1},
+                        "duration_time": {"0": 10.0},
+                    }
+                )
+            )
+            (root / "cfg.json").write_text(
+                json.dumps(
+                    {
+                        "index": {"0": 0},
+                        "address": {"0": 0x401000},
+                        "size": {"0": 1},
+                        "assembly": {"0": "ret"},
+                    }
+                )
+            )
+            args = cli._build_parser().parse_args([])
+            args.paths = [tmp]
+            args.data = None
+            args.unknown = []
+            with (
+                patch.object(cli, "_stdin_has_data", return_value=False),
+                patch.object(cli.perf, "plot") as plot,
+            ):
+                cli.main(args)
+        types = {tuple(call.args[1][0]) for call in plot.call_args_list}
+        self.assertEqual(plot.call_count, 2)
+        self.assertEqual(types, {("ecdf",), ("cfg",)})
+
 
 class TestBackendSelection(unittest.TestCase):
+    def test_window_backend_checks_adapter_modules(self):
+        def spec(name):
+            return object() if name == "PyQt6" else None
+
+        with patch.object(pl, "find_spec", side_effect=spec):
+            self.assertTrue(pl._window_backend_available("qtagg"))
+            self.assertFalse(pl._window_backend_available("wxagg"))
+        self.assertTrue(pl._window_backend_available("macosx"))
+
     def test_inline_backend_is_left_alone(self):
         import matplotlib
 

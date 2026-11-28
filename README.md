@@ -51,7 +51,7 @@ perf system tune  # --status --reset
 perf system test  # measured vs documented
 
 # profile
-perf profile -f hot_begin..hot_end -e cycles -o profile.json -- ./a.out
+perf profile -f hot_begin..hot_end -e cycles -- ./a.out
 
 # benchmark
 perf benchmark 'imul eax, 0' -m latency -e cycles
@@ -67,9 +67,9 @@ perf benchmark /usr/lib/llvm-20/lib/libc++.so:"std::__1::to_string(int)"
 perf benchmark $(echo 'int fn(int n){ return n; }' | g++ -xc++ -c -o cc.o - && echo cc.o):fn
 
 # compare
-perf benchmark clang.out:func_v1 --output data/
-perf benchmark gcc.out:func_v2 --output data/
-perf compare --baseline func_v1 -- data/
+perf benchmark clang.out:func_v1 --json func_v1.json
+perf benchmark gcc.out:func_v2 --json func_v2.json
+perf compare --baseline func_v1 -- func_v1.json func_v2.json
 
 # analyze
 perf analyze a.out:func --filter 'latency > 4'
@@ -85,9 +85,9 @@ perf analyze a.out:func -- perf.data profile.json
 
 # optimize
 perf optimize a.out -- data/
-perf optimize a.out --output b.out -- data/
-perf optimize a.out --output b.out --opt peephole,branch -- data/
-perf optimize a.out --output b.out --opt layout --config.layout.align=64 -- data/
+perf optimize a.out -o b.out -- data/
+perf optimize a.out -o b.out --opt peephole,branch -- data/
+perf optimize a.out -o b.out --opt layout --config.layout.align=64 -- data/
 
 # view/plot
 perf benchmark a.out:func | perf view
@@ -148,7 +148,7 @@ df = perf.optimize("a.out", data=["data/"], opt=["peephole", "branch"])
 
 # view/plot
 df = perf.benchmark("a.out:func", event=["cycles", "instructions"])
-print((df["instructions"] / df["cycles"]).describe())
+print((df["instructions"] / df["cycles"])
 perf.plot(perf.benchmark("a.out:func"))
 perf.plot(perf.analyze("a.out:func"))
 ```

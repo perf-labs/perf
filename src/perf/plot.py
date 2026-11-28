@@ -20,6 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import contextlib
 import functools
 import math
 import os
@@ -32,6 +33,7 @@ import threading
 import time
 from fnmatch import fnmatchcase
 from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 
 import angr
@@ -78,6 +80,22 @@ _CHART = {
     "swarm": lambda df, e, **k: _cat(df, e, sns.swarmplot, **k),
     "cfg": lambda df, e, **k: _draw_flow(plt.gca(), _flow_for(df)),
 }
+
+
+def _chart_help():
+    metric = ", ".join(sorted(name for name in _CHART if name != "cfg"))
+    return "\n".join(
+        (
+            "available plot types:",
+            "  auto: picks cfg for analyze/disassembly data, line with -x, "
+            "ecdf otherwise",
+            "  cfg: requires address, size, and assembly columns, or an ELF binary",
+            f"  {metric}:",
+            "    requires a metric column (e.g. cycles, duration_time) or -e EXPR",
+        )
+    )
+
+
 _PLOT = {
     "figure.figsize": (10, 5),
     "axes.spines.top": False,
@@ -97,6 +115,12 @@ _TERMINAL_CELL_H = 14.0
 _SCREEN_MARGIN = 0.92
 _CHART_CELL_IN = (5.0, 4.0)
 _MAX_FIGURE_IN = (16.0, 12.0)
+_FLOW_FONT_SIZE = 9.0
+_FLOW_EDGE_FONT_SIZE = 7.5
+_FLOW_CHAR_WIDTH = 5.5
+_FLOW_LINE_HEIGHT = 11.0
+_FLOW_PAD_X = 14.0
+_FLOW_PAD_Y = 8.0
 _IMAGE_EXTS = {".png", ".pdf", ".svg", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
 _BEHAVIOR = ("logx", "logy")
 _FLOW_NODE_STYLES = {
@@ -138,6 +162,13 @@ _FLOW_MODES = frozenset(
 _BACKEND_ALIASES = {
     "ascii": "module://mpl_ascii",
     "sixel": "module://matplotlib_backend_sixel",
+}
+_WINDOW_BACKEND_MODULES = {
+    "qtagg": ("PyQt6", "PySide6", "PyQt5", "PySide2"),
+    "tkagg": ("tkinter",),
+    "gtk4agg": ("gi",),
+    "gtk3agg": ("gi",),
+    "wxagg": ("wx",),
 }
 _BACKEND_AUTO = ("", "auto", "default")
 _DA1_RE = re.compile(rb"\x1b\[\?([0-9;]*)c")
@@ -337,10 +368,7 @@ def plot(
     for group in type_groups:
         for name in group:
             if name not in _CHART:
-                raise KeyError(
-                    f"unknown chart {name!r}; available: "
-                    f"{', '.join(sorted(_CHART))}, auto"
-                )
+                raise KeyError(f"unknown chart {name!r}\n{_chart_help()}")
     saved = []
     cfg_groups = [group for group in type_groups if "cfg" in group]
     if cfg_groups:
@@ -846,11 +874,65 @@ def _flow_node_text(node):
     return header, body
 
 
+def _flow_ascii_text(graph):
+    nodes = list((graph or {}).get("nodes") or ())
+    if not nodes:
+        return "no control flow data\n"
+    headers = {}
+    for node in nodes:
+        header, _body = _flow_node_text(node)
+        headers[str(node.get("id"))] = header
+    outgoing = {}
+    for edge in (graph or {}).get("edges") or ():
+        outgoing.setdefault(str(edge.get("source")), []).append(edge)
+    blocks = []
+    for node in nodes:
+        header, body = _flow_node_text(node)
+        lines = [header]
+        lines.extend(f"  {line}" for line in body)
+        edges = outgoing.get(str(node.get("id")), [])
+        has_conditional = any(str(edge.get("kind")) == "conditional" for edge in edges)
+        for index, edge in enumerate(edges):
+            branch = "└─" if index == len(edges) - 1 else "├─"
+            kind = str(edge.get("kind") or "")
+            label = ""
+            if kind == "conditional":
+                label = "T "
+            elif kind == "fallthrough" and has_conditional:
+                label = "F "
+            elif kind not in ("", "jump", "fallthrough"):
+                label = f"{kind} "
+            target = headers.get(str(edge.get("target")), str(edge.get("target")))
+            lines.append(f"  {branch}{label}→ {target}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+@contextlib.contextmanager
+def _quiet_stderr():
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        saved = os.dup(2)
+        os.dup2(null, 2)
+    except OSError:
+        yield
+        return
+    try:
+        yield
+    finally:
+        try:
+            os.dup2(saved, 2)
+        finally:
+            os.close(saved)
+            os.close(null)
+
+
 def _flow_agraph(graph):
     from pygraphviz import AGraph
 
-    ag = AGraph(string=_flow_dot_source(graph))
-    ag.layout(prog="dot")
+    with _quiet_stderr():
+        ag = AGraph(string=_flow_dot_source(graph))
+        ag.layout(prog="dot")
     return ag
 
 
@@ -934,8 +1016,8 @@ def _flow_arrow(ax, start, end, color, scale):
     if length <= 1e-9:
         return
     ux, uy = dx / length, dy / length
-    size = 7.0 * scale
-    half = 3.5 * scale
+    size = 5.0 * scale
+    half = 2.5 * scale
     base = (end[0] - ux * size, end[1] - uy * size)
     px, py = -uy, ux
     ax.add_patch(
@@ -954,6 +1036,190 @@ def _flow_arrow(ax, start, end, color, scale):
     )
 
 
+def _is_dark_figure(fig):
+    try:
+        red, green, blue, _alpha = mpl.colors.to_rgba(fig.get_facecolor())
+    except Exception:
+        return False
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
+
+
+def _is_sixel_backend(backend):
+    return "sixel" in str(backend or "").lower()
+
+
+def _flow_box(node):
+    header, body = _flow_node_text(node)
+    lines = [header, *body] or [""]
+    width = max(
+        48.0,
+        max(len(str(line)) for line in lines) * _FLOW_CHAR_WIDTH + _FLOW_PAD_X,
+    )
+    height = max(
+        20.0,
+        len(lines) * _FLOW_LINE_HEIGHT + _FLOW_PAD_Y,
+    )
+    return lines, width, height
+
+
+def _flow_box_point(box, toward):
+    x, y, width, height = box
+    dx = toward[0] - x
+    dy = toward[1] - y
+    if not dx and not dy:
+        return x, y
+    scale = min(
+        (width / 2.0) / abs(dx) if dx else math.inf,
+        (height / 2.0) / abs(dy) if dy else math.inf,
+    )
+    return x + dx * scale, y + dy * scale
+
+
+def _flow_back_edges(order, adjacency):
+    color = {}
+    back = set()
+    for start in order:
+        if color.get(start):
+            continue
+        color[start] = 1
+        stack = [(start, 0)]
+        while stack:
+            node, index = stack[-1]
+            targets = adjacency.get(node, ())
+            if index < len(targets):
+                stack[-1] = (node, index + 1)
+                target = targets[index]
+                state = color.get(target, 0)
+                if state == 1:
+                    back.add((node, target))
+                elif state == 0:
+                    color[target] = 1
+                    stack.append((target, 0))
+            else:
+                color[node] = 2
+                stack.pop()
+    return back
+
+
+def _flow_display_layout(graph):
+    nodes = list((graph or {}).get("nodes") or ())
+    order = [str(node.get("id")) for node in nodes]
+    by_id = {str(node.get("id")): node for node in nodes}
+    boxes = {}
+    for node_id in order:
+        lines, width, height = _flow_box(by_id[node_id])
+        boxes[node_id] = {"lines": lines, "width": width, "height": height}
+    edges = []
+    adjacency = {}
+    for edge in (graph or {}).get("edges") or ():
+        source = str(edge.get("source"))
+        target = str(edge.get("target"))
+        if source not in by_id or target not in by_id:
+            continue
+        edges.append((source, target, str(edge.get("kind") or "jump")))
+        adjacency.setdefault(source, []).append(target)
+    back = _flow_back_edges(order, adjacency)
+    outgoing = {}
+    indegree = {node_id: 0 for node_id in order}
+    for source, target, _kind in edges:
+        if (source, target) in back:
+            continue
+        outgoing.setdefault(source, []).append(target)
+        indegree[target] += 1
+    queue = [node_id for node_id in order if indegree[node_id] == 0]
+    ranks = {node_id: 0 for node_id in order}
+    while queue:
+        source = queue.pop(0)
+        for target in outgoing.get(source, ()):
+            ranks[target] = max(ranks[target], ranks[source] + 1)
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                queue.append(target)
+    rows = {}
+    for node_id in order:
+        rows.setdefault(ranks[node_id], []).append(node_id)
+    gap_x = 14.0
+    gap_y = 18.0
+    positions = {}
+    previous_center = 0.0
+    previous_height = 0.0
+    for index, rank in enumerate(sorted(rows)):
+        row = rows[rank]
+        row_width = sum(boxes[node_id]["width"] for node_id in row)
+        row_width += gap_x * max(0, len(row) - 1)
+        height = max(boxes[node_id]["height"] for node_id in row)
+        if index == 0:
+            center = 0.0
+        else:
+            center = previous_center - previous_height / 2.0 - gap_y - height / 2.0
+        x = -row_width / 2.0
+        for node_id in row:
+            width = boxes[node_id]["width"]
+            positions[node_id] = (
+                x + width / 2.0,
+                center,
+                width,
+                boxes[node_id]["height"],
+            )
+            x += width + gap_x
+        previous_center = center
+        previous_height = height
+    left_base = (
+        min(x - width / 2.0 for x, _y, width, _h in positions.values()) - 12.0
+        if positions
+        else -12.0
+    )
+    right_base = (
+        max(x + width / 2.0 for x, _y, width, _h in positions.values()) + 12.0
+        if positions
+        else 12.0
+    )
+    lane = {"left": 0, "right": 0}
+    routed = []
+    for source, target, kind in edges:
+        source_box = positions[source]
+        target_box = positions[target]
+        source_rank = ranks[source]
+        target_rank = ranks[target]
+        if source == target:
+            lane["right"] += 1
+            lane_x = right_base + lane["right"] * 6.0
+            start = (source_box[0] + source_box[2] / 2.0, source_box[1] + 3.0)
+            end = (source_box[0] + source_box[2] / 2.0, source_box[1] - 3.0)
+            route = [start, (lane_x, start[1]), (lane_x, end[1]), end]
+        elif target_rank <= source_rank:
+            lane["left"] += 1
+            lane_x = left_base - lane["left"] * 6.0
+            start = (source_box[0] - source_box[2] / 2.0, source_box[1])
+            end = (target_box[0] - target_box[2] / 2.0, target_box[1])
+            route = [start, (lane_x, start[1]), (lane_x, end[1]), end]
+        elif target_rank > source_rank + 1:
+            lane["right"] += 1
+            lane_x = right_base + lane["right"] * 6.0
+            start = (source_box[0] + source_box[2] / 2.0, source_box[1])
+            end = (target_box[0] + target_box[2] / 2.0, target_box[1])
+            route = [start, (lane_x, start[1]), (lane_x, end[1]), end]
+        else:
+            start = _flow_box_point(source_box, target_box[:2])
+            end = _flow_box_point(target_box, source_box[:2])
+            route = [start, end]
+        routed.append((route, kind, source, target))
+    return boxes, positions, routed
+
+
+def _flow_route_midpoint(route):
+    if not route:
+        return 0.0, 0.0
+    if len(route) == 2:
+        return (
+            (route[0][0] + route[1][0]) / 2.0,
+            (route[0][1] + route[1][1]) / 2.0,
+        )
+    index = len(route) // 2
+    first, second = route[index - 1], route[index]
+    return (first[0] + second[0]) / 2.0, (first[1] + second[1]) / 2.0
+
+
 def _draw_flow(ax, graph):
     graph = graph or _empty_flow()
     nodes = list(graph.get("nodes") or [])
@@ -970,8 +1236,10 @@ def _draw_flow(ax, graph):
         return graph
 
     try:
-        ag = _flow_agraph(graph)
+        boxes, positions, routed = _flow_display_layout(graph)
     except Exception:
+        boxes, positions, routed = {}, {}, []
+    if not positions:
         ax.text(
             0.5,
             0.5,
@@ -982,144 +1250,135 @@ def _draw_flow(ax, graph):
         )
         ax.set_axis_off()
         return graph
-    min_x, min_y, max_x, max_y = _flow_bounds(ag)
-    scale = _flow_scale(ag)
-
-    def xy(value):
-        x, y = _flow_point(value)
-        return (x - min_x) * scale, (y - min_y) * scale
-
-    def points_(value):
-        return max(0.0, _flow_number(value, 0.0) * 72.0 * scale)
-
-    for edge in ag.edges():
-        color = _flow_attr(edge.attr, "color", _FLOW_EDGE_STYLES["jump"]["color"])
-        style_name = _flow_attr(edge.attr, "style", "solid")
-        style = {"solid": "-", "dashed": "--", "dotted": ":"}.get(
-            style_name, style_name or "-"
-        )
-        width = _flow_number(_flow_attr(edge.attr, "penwidth", "1.0"), 1.0)
-        endpoint = None
-        points = []
-        for token in _flow_attr(edge.attr, "pos", "").split():
-            if token.startswith(("e,", "s,")):
-                point = xy(token[2:])
-                if token.startswith("e,"):
-                    endpoint = point
-                else:
-                    points.insert(0, point)
-                continue
-            points.append(xy(token))
-        if endpoint is not None and (not points or points[-1] != endpoint):
-            points.append(endpoint)
-        if len(points) >= 2:
-            ax.plot(
-                [point[0] for point in points],
-                [point[1] for point in points],
-                color=color,
-                linestyle=style,
-                linewidth=width,
-                solid_capstyle="round",
-                zorder=1,
+    dark = _is_dark_figure(ax.figure)
+    sixel = _is_sixel_backend(plt.get_backend())
+    xs = []
+    ys = []
+    for x, y, width, height in positions.values():
+        xs.extend((x - width / 2.0, x + width / 2.0))
+        ys.extend((y - height / 2.0, y + height / 2.0))
+    for route, _kind, _source, _target in routed:
+        xs.extend(point[0] for point in route)
+        ys.extend(point[1] for point in route)
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    width_pt = max(1.0, max_x - min_x)
+    height_pt = max(1.0, max_y - min_y)
+    scale = 1.0
+    if sixel:
+        available = _available_inches(None)
+        if available is not None:
+            scale = min(
+                scale,
+                available[0] * 72.0 / width_pt,
+                available[1] * 72.0 / height_pt,
             )
-            _flow_arrow(ax, points[-2], points[-1], color, scale)
-        label = _flow_attr(edge.attr, "label", "")
+        scale = max(0.05, scale)
+
+    def point(value):
+        return value[0] * scale, value[1] * scale
+
+    outgoing = {}
+    for edge in graph.get("edges") or ():
+        outgoing.setdefault(str(edge.get("source")), []).append(
+            str(edge.get("kind") or "jump")
+        )
+    for route, kind, source, _target in routed:
+        style = _FLOW_EDGE_STYLES.get(kind, _FLOW_EDGE_STYLES["jump"])
+        color = style["color"]
+        points = [point(value) for value in route]
+        ax.plot(
+            [value[0] for value in points],
+            [value[1] for value in points],
+            color=color,
+            linestyle=style["style"],
+            linewidth=style["width"],
+            solid_capstyle="round",
+            zorder=1,
+        )
+        if len(points) >= 2:
+            _flow_arrow(ax, points[-2], points[-1], color, max(0.5, scale))
+        label = ""
+        if kind == "conditional":
+            label = "T"
+        elif kind == "fallthrough" and "conditional" in outgoing.get(source, ()):
+            label = "F"
         if label:
-            position = _flow_attr(edge.attr, "lp", "")
-            if position:
-                lx, ly = xy(position)
-            else:
-                lx, ly = points[len(points) // 2] if points else (0.0, 0.0)
+            lx, ly = point(_flow_route_midpoint(route))
             ax.text(
                 lx,
                 ly,
                 label,
                 ha="center",
                 va="center",
-                fontsize=8,
+                fontsize=max(4.0, _FLOW_EDGE_FONT_SIZE * scale),
                 family="monospace",
-                color=color,
+                color="#ffffff" if dark else color,
                 zorder=3,
             )
-    for node in ag.nodes():
-        x, y = xy(_flow_attr(node.attr, "pos", "0,0"))
-        width = points_(_flow_attr(node.attr, "width", "0.75"))
-        height = points_(_flow_attr(node.attr, "height", "0.5"))
-        lines = _flow_label_lines(_flow_attr(node.attr, "label", ""))
-        header = lines[0] if lines else ""
-        body = lines[1:]
-        style = _FLOW_NODE_STYLES["block"]
-        for candidate in graph.get("nodes") or ():
-            if str(candidate.get("id")) == str(node):
-                style = _FLOW_NODE_STYLES.get(
-                    str(candidate.get("kind") or "block"), style
-                )
-                break
-        face = _flow_attr(node.attr, "fillcolor", style["face"])
-        edge_color = _flow_attr(node.attr, "color", style["edge"])
-        font = max(1.0, _flow_number(_flow_attr(node.attr, "fontsize", "10"), 10.0))
-        header_height = (
-            height if not body else min(13.0 * scale, max(6.0 * scale, height * 0.4))
+    for node in graph.get("nodes") or ():
+        node_id = str(node.get("id"))
+        if node_id not in positions:
+            continue
+        x, y, width, height = positions[node_id]
+        x, y = point((x, y))
+        width *= scale
+        height *= scale
+        lines = boxes[node_id]["lines"]
+        style = _FLOW_NODE_STYLES.get(
+            str(node.get("kind") or "block"), _FLOW_NODE_STYLES["block"]
         )
+        face = "#000000" if dark else style["face"]
+        edge_color = style["edge"]
+        text_color = "#ffffff" if dark else "#111827"
+        font = max(4.0, _FLOW_FONT_SIZE * scale)
+        line_height = max(4.0, _FLOW_LINE_HEIGHT * scale)
         ax.add_patch(
             Rectangle(
                 (x - width / 2.0, y - height / 2.0),
                 width,
                 height,
-                linewidth=1.0,
+                linewidth=0.8,
                 edgecolor=edge_color,
                 facecolor=face,
                 zorder=2,
             )
         )
-        ax.add_patch(
-            Rectangle(
-                (x - width / 2.0, y + height / 2.0 - header_height),
-                width,
-                header_height,
-                linewidth=0,
-                edgecolor="none",
-                facecolor=edge_color,
-                zorder=3,
+        start = y + height / 2.0 - line_height / 2.0
+        for index, line in enumerate(lines):
+            ax.text(
+                x,
+                start - index * line_height,
+                line,
+                ha="center",
+                va="center",
+                fontsize=font,
+                family="monospace",
+                fontweight="bold" if index == 0 else "normal",
+                color=text_color,
+                zorder=4,
             )
-        )
-        ax.text(
-            x,
-            y + height / 2.0 - header_height / 2.0,
-            header,
-            ha="center",
-            va="center",
-            fontsize=font,
-            family="monospace",
-            fontweight="bold",
-            color="white",
-            zorder=4,
-        )
-        if body:
-            available = max(1.0, height - header_height)
-            line_height = min(12.0 * scale, available / len(body))
-            start = y + height / 2.0 - header_height - line_height / 2.0
-            for index, line in enumerate(body):
-                ax.text(
-                    x,
-                    start - index * line_height,
-                    line,
-                    ha="center",
-                    va="center",
-                    fontsize=font,
-                    family="monospace",
-                    color="#111827",
-                    zorder=4,
-                )
-    padding = 6.0 * scale
-    ax.set_xlim(-padding, (max_x - min_x) * scale + padding)
-    ax.set_ylim(-padding, (max_y - min_y) * scale + padding)
+    padding = max(2.0, 4.0 * scale)
+    ax.set_xlim(min_x * scale - padding, max_x * scale + padding)
+    ax.set_ylim(min_y * scale - padding, max_y * scale + padding)
     ax.set_aspect("equal", adjustable="box")
     ax.set_axis_off()
     try:
-        width = max(6.0, min(32.0, (max_x - min_x) * scale / 72.0))
-        height = max(4.0, min(40.0, (max_y - min_y) * scale / 72.0))
+        graph_width = width_pt * scale / 72.0 + 2.0 * padding / 72.0
+        graph_height = height_pt * scale / 72.0 + 2.0 * padding / 72.0
+        if sixel:
+            width = max(0.5, graph_width)
+            height = max(0.5, graph_height)
+            available = _available_inches(None)
+            if available is not None:
+                fit = min(1.0, available[0] / width, available[1] / height)
+                width *= fit
+                height *= fit
+        else:
+            width = max(1.0, graph_width)
+            height = max(1.0, graph_height)
         ax.figure.set_size_inches(width, height)
+        ax.figure.subplots_adjust(left=0, right=1, bottom=0, top=1)
     except Exception:
         pass
     return graph
@@ -1151,20 +1410,21 @@ def _flow_dot(graph):
     dot = AGraph(directed=True, strict=False, name="cfg")
     dot.graph_attr.update(
         rankdir="TB",
-        splines="polyline",
-        nodesep="0.35",
-        ranksep="0.55",
+        splines="ortho",
+        nodesep="0.14",
+        ranksep="0.24",
         bgcolor="white",
-        pad="0.2",
+        pad="0.05",
     )
     dot.node_attr.update(
         shape="box",
-        style="rounded,filled",
+        style="filled",
         fontname="monospace",
-        fontsize="10",
-        margin="0.08,0.04",
+        fontsize="8",
+        margin="0.03,0.015",
+        penwidth="0.7",
     )
-    dot.edge_attr.update(fontname="monospace", fontsize="8", arrowsize="0.7")
+    dot.edge_attr.update(fontname="monospace", fontsize="7", arrowsize="0.45")
     if not nodes:
         dot.add_node(
             "empty",
@@ -1207,14 +1467,14 @@ def _flow_dot(graph):
             label = "T"
         elif kind == "fallthrough" and "conditional" in outgoing.get(source, ()):
             label = "F"
-        dot.add_edge(
-            ids[source],
-            ids[target],
-            label=label,
-            color=style["color"],
-            style=style_name,
-            penwidth=str(style["width"]),
-        )
+        attributes = {
+            "color": style["color"],
+            "style": style_name,
+            "penwidth": str(style["width"]),
+        }
+        if label is not None:
+            attributes["label"] = label
+        dot.add_edge(ids[source], ids[target], **attributes)
     return dot
 
 
@@ -1223,11 +1483,12 @@ def _flow_dot_source(graph):
 
 
 def _flow_render_bytes(graph, fmt):
-    try:
-        return bytes(_flow_agraph(graph).draw(format=fmt, prog="dot"))
-    except Exception:
-        data = _flow_dot(graph).draw(format=fmt, prog="dot")
-        return data.encode() if isinstance(data, str) else data
+    from pygraphviz import AGraph
+
+    with _quiet_stderr():
+        ag = AGraph(string=_flow_dot_source(graph))
+        ag.layout(prog="dot")
+        return bytes(ag.draw(format=fmt, prog="dot"))
 
 
 def _flow_render_dot(graph, output_path):
@@ -1257,7 +1518,16 @@ def _flow_render_dot(graph, output_path):
 
 def _show_flow(graph):
     fig, ax = plt.subplots()
+    try:
+        if _is_window_backend(plt.get_backend()):
+            fig.canvas.manager.show()
+    except Exception:
+        pass
     _draw_flow(ax, graph)
+    try:
+        fig.canvas.draw_idle()
+    except Exception:
+        pass
     _show_or_save(fig, None)
 
 
@@ -1282,21 +1552,31 @@ def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
         if not _has_flow_columns(df):
             raise ValueError(
                 "no control flow data: cfg needs address, size, and assembly "
-                "columns (use the default `perf analyze` columns)"
+                "columns (use the default `perf analyze` columns)\n"
+                f"{_chart_help()}"
             )
     saved = []
+    ascii_text = None
     for output_path in paths:
         if output_path is None:
-            _show_flow(graph)
+            if ascii_backend:
+                if ascii_text is None:
+                    ascii_text = _flow_ascii_text(graph)
+                print(ascii_text, end="", flush=True)
+            else:
+                _show_flow(graph)
             continue
         suffix = Path(str(output_path)).suffix.lower()
         if suffix in (".dot", ".gv"):
             saved.append(_flow_render_dot(graph, output_path))
             continue
         if ascii_backend and suffix not in _IMAGE_EXTS:
-            fig, ax = plt.subplots()
-            _draw_flow(ax, graph)
-            saved.append(_save_ascii_fig(fig, output_path))
+            if ascii_text is None:
+                ascii_text = _flow_ascii_text(graph)
+            path = Path(str(output_path))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(ascii_text, encoding="utf-8")
+            saved.append(str(path))
             continue
         saved.append(_flow_render_dot(graph, output_path))
     return saved
@@ -2484,6 +2764,19 @@ def _is_window_backend(backend):
     return any(name in text for name in ("qt", "gtk", "tk", "wx", "macosx", "cocoa"))
 
 
+def _window_backend_available(name):
+    modules = _WINDOW_BACKEND_MODULES.get(name)
+    if not modules:
+        return True
+    for module in modules:
+        try:
+            if find_spec(module) is not None:
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _window_backend(mpl):
     try:
         current = mpl.get_backend()
@@ -2500,7 +2793,7 @@ def _window_backend(mpl):
     except Exception:
         pass
     for name in candidates:
-        if not _is_window_backend(name):
+        if not _is_window_backend(name) or not _window_backend_available(name):
             continue
         try:
             mpl.use(name, force=True)

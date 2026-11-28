@@ -23,6 +23,7 @@
 # SOFTWARE.
 
 import argparse
+import copy
 import os
 import sys
 
@@ -36,19 +37,19 @@ from perf.data import (
     _aliases as _data_aliases,
     _flag_only as _flag_only,
     _known as _data_known,
+    _optional_value as _optional_value,
+    _read_result_paths,
     _truthy as _truthy,
     apply_filter,
     apply_perfconfig as _data_apply,
     data_columns,
-    emit_output,
+    emit_json,
     eval_events,
     expand_names,
     generic_frame as generic_frame,
     load,
     loads_json,
-    metadata_from_frame,
     metric_columns,
-    output_targets,
     parse_value,
     perfconfig_entries,
     resolve_groupby,
@@ -57,7 +58,9 @@ from perf.data import (
     table_to_df as table_to_df,
 )
 from perf.plot import (
+    _CHART,
     _canonical_data_col,
+    _chart_help,
     _expand_types,
     _flow_for,
     _flow_mode,
@@ -131,6 +134,23 @@ def main(args):
         _split_groups(type_value, ["auto"], expand=True) if type_value else [["auto"]]
     )
     auto_types = _has_auto(type_groups)
+    if (
+        auto_types
+        and not getattr(args, "json", False)
+        and not getattr(args, "interactive", False)
+        and not _stdin_has_data()
+    ):
+        try:
+            files = _read_result_paths(args.data)
+        except Exception:
+            files = []
+        if len(files) > 1:
+            for path, _ in files:
+                single = copy.copy(args)
+                single.data = [str(path)]
+                single.paths = [str(path)]
+                main(single)
+            return
     loaded = None
     if auto_types:
         loaded = _load_flow_frame(args, config)
@@ -145,6 +165,10 @@ def main(args):
             perf.bench._as_records(load(args)), getattr(args, "filter", None)
         )
     )
+    for group in type_groups:
+        for name in group:
+            if str(name).strip().lower() != "auto" and name not in _CHART:
+                raise SystemExit(f"unknown chart {name!r}\n{_chart_help()}")
     groupby = resolve_groupby(df, args.groupby)
     if args.event:
         event_groups = groups(args.event, expand=False)
@@ -163,44 +187,23 @@ def main(args):
             else None
         )
     if requested is None and not metric_columns(df):
-        raise SystemExit(
-            _flow_requirement(df, auto_types) or "no metric columns found in data"
-        )
+        raise SystemExit(_metric_requirement(df, auto_types))
     df, metrics = eval_events(df, requested)
     if event_groups is None:
         if not metrics:
-            raise SystemExit(
-                _flow_requirement(df, auto_types) or "no metric columns found in data"
-            )
+            raise SystemExit(_metric_requirement(df, auto_types))
         perop = [m for m in metrics if str(m).endswith("/operations")]
         event_groups = [[m] for m in (perop or metrics)]
     event_groups = [[e for e in g if e in df.columns] for g in event_groups]
     event_groups = [g for g in event_groups if g]
     if not event_groups:
-        raise SystemExit(
-            _flow_requirement(df, auto_types) or "no metric columns found in data"
-        )
+        raise SystemExit(_metric_requirement(df, auto_types))
     df, xaxis = _resolve_axis(df, getattr(args, "xaxis", None))
     df, yaxis = _resolve_axis(df, getattr(args, "yaxis", None))
-    targets = output_targets(getattr(args, "output", None))
-    json_targets = []
-    image_targets = []
-    for target in targets:
-        if target is True or (
-            isinstance(target, str) and target.lower().endswith(".json")
-        ):
-            json_targets.append(target)
-        else:
-            image_targets.append(target)
-    if json_targets:
-        emit_output(
-            json_targets,
-            df.to_dict(orient="records"),
-            values=metadata_from_frame(df, command="plot"),
-            template=getattr(args, "_output_template", None),
-        )
-    try:
-        if not targets:
+    if getattr(args, "json", False):
+        emit_json(df.to_dict(orient="records"), args.json)
+    else:
+        try:
             perf.plot(
                 df,
                 type_groups,
@@ -211,21 +214,10 @@ def main(args):
                 config,
                 None,
             )
-        for target in image_targets:
-            perf.plot(
-                df,
-                type_groups,
-                event_groups,
-                xaxis,
-                yaxis,
-                groupby,
-                config,
-                str(target),
-            )
-    except KeyError as e:
-        raise SystemExit(e.args[0] if e.args else e)
-    except ValueError as e:
-        raise SystemExit(str(e))
+        except KeyError as e:
+            raise SystemExit(e.args[0] if e.args else e)
+        except ValueError as e:
+            raise SystemExit(str(e))
     if args.interactive:
         try:
             import matplotlib.pyplot as plt
@@ -256,6 +248,13 @@ def _flow_requirement(df, auto_types):
         "cfg requires address, size, and assembly columns; "
         f"missing: {', '.join(missing)}"
     )
+
+
+def _metric_requirement(df, auto_types):
+    detail = _flow_requirement(df, auto_types)
+    if detail:
+        return f"{detail}\n{_chart_help()}"
+    return f"no metric columns found in data\n{_chart_help()}"
 
 
 def _flow_binary_path(value):
@@ -353,25 +352,10 @@ def _flow_records(df):
 def _main_flow(args, config, type_groups, df=None):
     if df is None:
         df = _load_flow_frame(args, config)
-    targets = output_targets(getattr(args, "output", None))
-    json_targets = []
-    image_targets = []
-    for target in targets:
-        if target is True or (
-            isinstance(target, str) and target.lower().endswith(".json")
-        ):
-            json_targets.append(target)
-        else:
-            image_targets.append(target)
-    if json_targets:
-        emit_output(
-            json_targets,
-            _flow_records(df),
-            values=metadata_from_frame(df, command="plot"),
-            template=getattr(args, "_output_template", None),
-        )
-    try:
-        if not targets:
+    if getattr(args, "json", False):
+        emit_json(_flow_records(df), args.json)
+    else:
+        try:
             perf.plot(
                 df,
                 type_groups,
@@ -382,21 +366,10 @@ def _main_flow(args, config, type_groups, df=None):
                 config,
                 None,
             )
-        for target in image_targets:
-            perf.plot(
-                df,
-                type_groups,
-                None,
-                None,
-                None,
-                getattr(args, "groupby", None),
-                config,
-                str(target),
-            )
-    except KeyError as e:
-        raise SystemExit(e.args[0] if e.args else e)
-    except ValueError as e:
-        raise SystemExit(str(e))
+        except KeyError as e:
+            raise SystemExit(e.args[0] if e.args else e)
+        except ValueError as e:
+            raise SystemExit(str(e))
     if args.interactive:
         try:
             import matplotlib.pyplot as plt
@@ -573,19 +546,14 @@ def _build_parser():
         "win, e.g. --config.backend=sixel or --config.logx=true)",
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
-        metavar="PATH",
-        help="save a chart to PATH (e.g. chart.png, chart.pdf, or out/ for one "
-        "file per chart type); write plotted JSON records when PATH ends in .json, "
-        "or to stdout when no PATH is given; repeat --output to write several "
-        "destinations; a directory gets one image per chart type; a .json path "
-        "writes plotted JSON records",
+        metavar="FILE",
+        help="write plotted JSON records to FILE, or to stdout without FILE, "
+        "instead of drawing charts",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser

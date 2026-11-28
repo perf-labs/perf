@@ -29,14 +29,12 @@ import stat
 import subprocess
 import sys
 import threading
-from datetime import datetime
 from pathlib import Path
 
 import orjson
 import pandas as pd
 
 from . import cfg as _cfg
-from .cfg import output_targets
 from .core import (
     _is_duration_event,
     _split_list,
@@ -49,14 +47,12 @@ _aliases = _cfg._aliases
 _flag_only = _cfg._flag_only
 _given = _cfg._given
 _known = _cfg._known
+_optional_value = _cfg._optional_value
 _option_name = _cfg._option_name
 _perfconfig_path = _cfg._perfconfig_path
 _truthy = _cfg._truthy
 apply_perfconfig = _cfg.apply_perfconfig
-has_output = _cfg.has_output
-output_template = _cfg.output_template
 perfconfig_entries = _cfg.perfconfig_entries
-show_table = _cfg.show_table
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _DATA_BUCKETS = ("regs", "mem")
@@ -78,7 +74,6 @@ _NON_METRIC_COLUMNS = frozenset(
         "ip",
     }
 )
-_DEFAULT_OUTPUT_TEMPLATE = _cfg._DEFAULT_OUTPUT_TEMPLATE
 _WILDCARDS = ("*", "?")
 _TABLE_EXTS = frozenset({".txt", ".tsv", ".csv"})
 _SOURCE_COL = "__source__"
@@ -462,114 +457,29 @@ def table_to_df(text):
     return _read_fixed(lines, header)
 
 
-def metadata(payload=None, **extra):
-    data = dict(payload) if isinstance(payload, dict) else {}
-    data.update({key: value for key, value in extra.items() if value is not None})
-    file_label = "" if data.get("file") is None else str(data.get("file"))
-    base_file, _, file_hash = file_label.partition("@")
-    if base_file:
-        base_file = Path(base_file).name
-    name = "" if data.get("name") is None else str(data.get("name"))
-    run_id = "" if data.get("id") is None else str(data.get("id"))
-    if run_id and name.endswith(f"-{run_id}"):
-        name = name[: -(len(run_id) + 1)]
-    stamp = "" if data.get("time") is None else str(data.get("time")).strip()
-    if stamp:
-        stamp = stamp.replace(" ", "_").replace(":", "").replace("-", "")
-        stamp = stamp.replace("T", "_")
-    else:
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    command = _output_component(data.get("command"), "perf")
-    file_value = _output_component(base_file, "")
-    hash_value = _output_component(file_hash, "")
-    name_value = _output_component(name or data.get("command"), "track")
-    target = (
-        f"{file_value}@{hash_value}"
-        if file_value and hash_value
-        else file_value or name_value or command
-    )
-    return {
-        "file": file_value,
-        "hash": hash_value,
-        "name": name_value,
-        "id": _output_component(run_id, ""),
-        "time": _output_component(stamp, datetime.now().strftime("%Y%m%d_%H%M%S_%f")),
-        "command": command,
-        "target": _output_component(target, "track"),
-    }
-
-
-def metadata_from_frame(df, command=None):
-    attrs = dict(getattr(df, "attrs", {}) or {})
-    record = {}
+def write_json_text(text, path=None, *, stdout=None):
+    target = None
+    if path not in (None, True, False):
+        target = str(path).strip()
+        if target in ("", "-"):
+            target = None
+    if target is None:
+        print(text, file=stdout, flush=True)
+        return None
+    file = Path(target)
     try:
-        if len(df):
-            record = df.iloc[0].to_dict()
-    except Exception:
-        pass
-    return metadata(
-        {
-            "file": attrs.get("file") or record.get("file"),
-            "name": attrs.get("name") or record.get("name"),
-            "id": attrs.get("id") or record.get("id"),
-            "time": attrs.get("time"),
-            "command": attrs.get("command") or command,
-        }
+        if str(file.parent) not in ("", "."):
+            file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+    except OSError as ex:
+        raise SystemExit(f"cannot write --json {str(file)!r}: {ex}") from ex
+    return str(file)
+
+
+def emit_json(payload, path=None, *, indent=2, stdout=None):
+    return write_json_text(
+        dumps_json_bytes(payload, indent=indent).decode(), path, stdout=stdout
     )
-
-
-def resolve_path(destination, values=None, template=None):
-    values = values or metadata()
-    text = str(destination)
-    directory = text.endswith(("/", os.sep)) or text in (".", "..")
-    if not directory:
-        try:
-            directory = Path(text).is_dir()
-        except OSError:
-            pass
-    if directory:
-        if template is None:
-            template = _DEFAULT_OUTPUT_TEMPLATE
-        text = str(Path(text) / str(template))
-    if "{" in text and "}" in text:
-        text = text.format_map(values)
-    return Path(text)
-
-
-def emit_output(
-    value,
-    payload,
-    *,
-    values=None,
-    template=None,
-    indent=2,
-    stdout=None,
-):
-    targets = output_targets(value)
-    if not targets:
-        return []
-    values = values or metadata(payload)
-    blob = dumps_json_bytes(payload, indent=indent)
-    text = None
-    saved = []
-    printed = False
-    for target in targets:
-        if target is True:
-            if not printed:
-                if text is None:
-                    text = blob.decode()
-                print(text, end="", file=stdout, flush=True)
-                printed = True
-            continue
-        path = resolve_path(target, values, template)
-        try:
-            if str(path.parent) not in ("", "."):
-                path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(blob)
-        except OSError as ex:
-            raise SystemExit(f"cannot write --output {str(path)!r}: {ex}") from ex
-        saved.append(str(path))
-    return saved
 
 
 def split_after_dashes(argv):
@@ -1689,14 +1599,6 @@ def _trimmed(series):
         return series
 
 
-def _output_component(value, default):
-    text = "" if value is None else str(value).strip()
-    if not text or text.casefold() in ("nan", "none", "nat"):
-        text = ""
-    text = text.replace("/", "_").replace(os.sep, "_").replace("\x00", "").strip()
-    return text or default
-
-
 def _blank(value):
     try:
         return bool(pd.isna(value))
@@ -2125,37 +2027,8 @@ def _resolve_list_columns(df, events, strict=True):
     return df[spec] if spec else df
 
 
-def _looks_like_output(value):
-    text = str(value or "").strip()
-    if not text:
-        return True
-    if text.endswith((".json", ".o", ".out")):
-        return True
-    if text.startswith((".", "~")) or "/" in text or os.sep in text:
-        return True
-    if "{" in text and "}" in text:
-        return True
-    try:
-        return Path(text).exists()
-    except OSError:
-        return False
-
-
 def _is_asm_source_file(path):
     return is_asm_source(path)
-
-
-def _fix_output_code_ambiguity(args):
-    code = getattr(args, "code", None)
-    values = getattr(args, "output", None)
-    if code or not isinstance(values, list) or len(values) != 1:
-        return args
-    value = values[0]
-    if not isinstance(value, str) or _looks_like_output(value):
-        return args
-    args.code = value
-    args.output = [True]
-    return args
 
 
 _ASM_LABEL = re.compile(r"[.\w$@]+")

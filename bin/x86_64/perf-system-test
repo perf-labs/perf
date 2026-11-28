@@ -42,15 +42,12 @@ except OSError:
 import perf
 from perf.data import (
     _json_records,
-    emit_output,
+    _truthy,
+    emit_json,
     format_trace_table,
     loads_json,
-    metadata,
-    output_targets,
-    output_template,
     parse_option_value as _config_value,
     perfconfig_entries,
-    show_table,
 )
 
 _CONFIG_DEFAULTS = {"cpu": None, "iterations": 20, "samples": 1}
@@ -1286,18 +1283,14 @@ def _build_parser():
         help="CPU to pin the checks to (default: the first online CPU)",
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
         metavar="FILE",
-        help="write JSON records to FILE, or to stdout when no FILE is given; "
-        "repeat --output to write several destinations; a directory (or a path "
-        "ending in /) uses the output template (default "
-        "{time}-{command}-{target}-{id}.json, override in .perfconfig)",
+        help="write JSON records to FILE, or to stdout without FILE, instead of "
+        "the table",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser
@@ -1314,20 +1307,9 @@ def _run(args, config):
         iterations=int(config["iterations"]),
         samples=int(config["samples"]),
     )
-    if output_targets(getattr(args, "output", None)):
-        payload = _json_records(df)
-        emit_output(
-            args.output,
-            payload,
-            values=metadata(
-                {"file": "", "name": "test", "command": "system test"},
-            ),
-            template=getattr(args, "_output_template", None),
-        )
-    if show_table(
-        getattr(args, "output", None),
-        bool(getattr(args, "_output_from_config", False)),
-    ):
+    if getattr(args, "json", False):
+        emit_json(_json_records(df), args.json)
+    else:
         print(format_trace_table(df), flush=True)
     if args.interactive:
         embed({"perf": perf, "df": df})
@@ -1342,12 +1324,12 @@ def main(argv=None):
     args, unknown = parser.parse_known_args(argv)
     if unknown:
         parser.error(f"unknown argument: {unknown[0]}")
-    configured = _config_entries().get("output")
-    if configured:
-        args._output_template = output_template(configured)
-        if args.output is None:
-            args.output = [configured]
-            args._output_from_config = True
+    configured = _config_entries().get("json")
+    if isinstance(configured, list):
+        configured = configured[-1] if configured else None
+    if configured is not None and args.json is None:
+        enabled = _truthy(configured)
+        args.json = enabled if enabled is not None else str(configured).strip()
     config = dict(_CONFIG_DEFAULTS)
     config.update(_perfconfig_config())
     config.update(overrides)

@@ -2,7 +2,7 @@
 
 One library, eight commands. Most command behavior lives in `src/perf/` and is
 re-exported from `perf`: `import perf` is the public API. The `bin/` layer parses
-arguments, formats tables, and implements `--output`.
+arguments, formats tables, and implements `--json`.
 
 ```mermaid
 flowchart TD
@@ -154,9 +154,8 @@ consume the DataFrame the other commands produce.
   The CLI requires `--filter`; Python defaults `filter` to `main`.
 - A label or region endpoint gets a trampoline, so the filter costs nothing per
   instruction.
-- `output=` and `buffer_size=` mirror `--output` and `--buffer-size`.
-  `output=` accepts the same repeatable destinations; without it no file is
-  written and the CLI prints the table.
+- `buffer_size=` mirrors `--buffer-size`. The result frame carries the JSON
+  envelope in `attrs["payload"]`; the CLI writes it for `--json [FILE]`.
 
 #### `view` / `plot`
 
@@ -173,10 +172,10 @@ consume the DataFrame the other commands produce.
   `cfg_emulated` are accepted as `emulated`). Analyze rows must provide
   `address`, `size`, and an assembly column (`assembly`, `.intel_syntax`,
   `.att_syntax`, `disassembly`, or `text`); rows without all three are not
-  rendered as a CFG. Every CFG output is laid out and rendered with Graphviz
-  DOT and shows every instruction in each block; image files keep the
-  DOT-rendered output, `.dot`/`.gv` files keep the source, and no output shows
-  the graph through the selected backend (sixel, GUI, or ASCII).
+  rendered as a CFG. Graphical backends (sixel, GUI) draw a compact layered graph
+  with a small monospace font, straight edges, and dark-theme black boxes with
+  white text; image files keep the Graphviz DOT-rendered output and `.dot`/`.gv`
+  files keep the source. ASCII output is a compact block-and-edge listing.
   `df.attrs["flow_graph"]` supplies a ready graph.
   `config.cfg` applies to binaries only; row-derived graphs are always static.
 - `type=["auto"]` is the default (also settable as `[plot] type = auto` in
@@ -259,9 +258,10 @@ re-exported from the package root.
 | `--buffer-size` (`profile`)                    | `buffer_size=`         |
 | `-f` (`compare`, `plot`, `analyze`, `profile`) | `filter=`              |
 
-`--output` is CLI-first. In Python, write frames with the pandas methods for
-`benchmark`, `analyze`, `compare`, and use `output=` for `profile`, `plot`, and
-`optimize`. `perf view`, interactive `-i` sessions, and `--list` are CLI-only.
+`--json` is CLI-first: bare `--json` prints JSON to stdout and `--json FILE`
+writes it to FILE. In Python, use `df.to_json()` (the benchmark frame returns
+the envelope) and `output=` for `plot` and `optimize`. `perf view`, interactive
+`-i` sessions, and `--list` are CLI-only.
 
 Python-only arguments: `args=` (`analyze`), `bin=`/`fields=`
 (`perf.data.samples`), `on=`/`variant=` (`compare`), and `auto_backend=`
@@ -275,8 +275,7 @@ perf.benchmark(target=None, name=None, *, mode=None,
 perf.analyze(target=None, name=None, *, event=None,
              args=None, config=None, data=None, setup=None, teardown=None,
              filter=None)
-perf.profile(cmd, event=None, filter=None, output=None,
-             buffer_size=65536, output_template=None)
+perf.profile(cmd, event=None, filter=None, buffer_size=65536)
 perf.compare(df, event=None, baseline=None, alpha=0.05, on=None,
              variant=None, filter=None)
 perf.optimize(exec=None, output=None, data=None, opt=None, config=None,

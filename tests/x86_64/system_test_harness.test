@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
 # RUN: sed -n -e 's/^#@ //p' -e 's/^#@$//p' %s > %t.runner.py
 # RUN: chmod +x %t.runner.py
-# RUN: perf system test --config.test=%t.runner.py --config.iterations=7 --config.samples=3 --output > %t.json 2> %t.err
+# RUN: perf system test --config.test=%t.runner.py --config.iterations=7 --config.samples=3 --json %t.json 2> %t.err
 # RUN: python3 -c "import json; rows = json.load(open('%t.json')); assert isinstance(rows, list) and len(rows) == 2, rows; fields = ('property', 'measured', 'documented', 'unit', 'delta', 'status', 'detail', 'source'); assert all(isinstance(row, dict) and all(field in row for field in fields) for row in rows), rows; assert all(row['status'] in ('ok', 'fail') for row in rows), rows; print('validated', len(rows), 'rows')"
 # RUN: %FileCheck %s --check-prefix=JSON < %t.json
 # RUN: perf system test --config.test=%t.runner.py --config.iterations=7 --config.samples=3 > %t.table 2> %t.table.err
@@ -67,16 +67,22 @@
 #@     ]
 #@
 #@
+#@ def _json_target(argv):
+#@     for index, arg in enumerate(argv):
+#@         if arg == "--json":
+#@             if index + 1 < len(argv) and not argv[index + 1].startswith("-"):
+#@                 return argv[index + 1]
+#@             return "-"
+#@         if arg.startswith("--json="):
+#@             return arg.split("=", 1)[1] or "-"
+#@     return None
+#@
+#@
 #@ def main(argv):
 #@     config = _config(argv)
 #@     rows = _rows(config)
-#@     outputs = []
-#@     for index, arg in enumerate(argv):
-#@         if arg == "--output":
-#@             outputs.append((index, True))
-#@         elif arg.startswith("--output="):
-#@             outputs.append((index, arg.split("=", 1)[1]))
-#@     if not outputs:
+#@     target = _json_target(argv)
+#@     if target is None:
 #@         print("property measured documented unit delta status detail source")
 #@         for row in rows:
 #@             print(
@@ -85,13 +91,12 @@
 #@                 f"{row['detail']} {row['source']}"
 #@             )
 #@         return 0
-#@     blob = json.dumps(rows, indent=2)
-#@     for _index, target in outputs:
-#@         if target is True:
-#@             print(blob)
-#@         else:
-#@             with open(target, "w", encoding="utf-8") as fh:
-#@                 fh.write(blob)
+#@     text = json.dumps(rows, indent=2)
+#@     if target == "-":
+#@         print(text)
+#@     else:
+#@         with open(target, "w", encoding="utf-8") as fh:
+#@             fh.write(text)
 #@     return 1 if config["iterations"] < 1 else 0
 #@
 #@

@@ -1,5 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf system info --output 2>&1 | %FileCheck %s
+# RUN: perf system info --json %t.json 2> %t.err
+# RUN: cat %t.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: "arch": "x86_64"
 # CHECK-NOT: Traceback

@@ -63,7 +63,7 @@ from .core import (
     track_target_cpus,
     with_leader,
 )
-from .data import emit_output, metadata, output_targets, region as _region
+from .data import region as _region
 from .exec import is_shared_library, resolve_exec
 from .info import functions, perf_labels
 
@@ -357,9 +357,7 @@ def profile(
     cmd,
     event=None,
     filter=None,
-    output=None,
     buffer_size=_DEFAULT_BUFFER_SIZE,
-    output_template=None,
 ):
     if isinstance(cmd, str):
         cmd = shlex.split(cmd)
@@ -736,10 +734,8 @@ def profile(
             exec_path,
             cmd,
             selected,
-            output,
             overhead,
             drop_last=died_signal,
-            output_template=output_template,
         )
         return df
     except KeyboardInterrupt:  # pragma: no cover
@@ -760,11 +756,9 @@ def profile(
                 exec_path,
                 cmd,
                 selected,
-                output,
                 overhead,
                 drop_last=True,
                 open_ended=True,
-                output_template=output_template,
             )
         except Exception:
             pass
@@ -1284,11 +1278,9 @@ def _dump_results(
     exec_path,
     cmd,
     selected,
-    output,
     overhead=None,
     drop_last=False,
     open_ended=False,
-    output_template=None,
 ):
     records = RingReader(ring_path, ev_list).records()
     if drop_last and records and not open_ended:
@@ -1354,21 +1346,9 @@ def _dump_results(
         df.attrs["id"] = payload["id"]
         df.attrs["info"] = payload["info"]
         df.attrs["config"] = payload["config"]
+        df.attrs["payload"] = payload
     except Exception:  # pragma: no cover
         pass
-    if output_targets(output):
-        try:
-            saved = emit_output(
-                output,
-                payload,
-                values=metadata(payload, command="profile"),
-                template=output_template,
-            )
-            df.attrs["output_paths"] = saved
-        except (OSError, SystemExit) as ex:
-            if isinstance(ex, SystemExit):
-                raise
-            raise SystemExit(f"cannot write --output {output!r}: {ex}") from ex
     return df
 
 

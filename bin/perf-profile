@@ -36,12 +36,9 @@ from perf.data import (
     _filter_list_df,
     _list_patterns,
     _resolve_list_columns,
-    emit_output,
+    emit_json,
     format_trace_table,
-    has_output,
-    metadata_from_frame,
     perfconfig_entries,
-    show_table,
     split_after_dashes,
 )
 from perf.data import (
@@ -87,7 +84,6 @@ def main(args):
         return
     if not cmd:
         raise SystemExit("perf profile needs a command, e.g. `perf profile -- ./a.out`")
-    out = getattr(args, "output", None)
     try:
         raw = getattr(args, "buffer_size", 65536)
         slots = 65536 if raw is None else int(raw)
@@ -106,23 +102,17 @@ def main(args):
             cmd,
             event=getattr(args, "event", None),
             filter=_filter(raw_filter),
-            output=out,
             buffer_size=slots,
-            output_template=getattr(args, "_output_template", None),
         )
     except (ValueError, TypeError) as ex:
         raise SystemExit(str(ex))
     except KeyboardInterrupt:
-        print("perf profile interrupted (partial results dumped)", file=sys.stderr)
+        print("perf profile interrupted", file=sys.stderr)
         raise SystemExit(130)
-    if show_table(out, bool(getattr(args, "_output_from_config", False))):
-        print(format_trace_table(df))
+    if getattr(args, "json", False):
+        emit_json((getattr(df, "attrs", {}) or {}).get("payload", []), args.json)
     else:
-        saved = list((getattr(df, "attrs", {}) or {}).get("output_paths", []) or [])
-        if saved:
-            print(
-                f"tracked {len(df)} samples -> {saved[-1]}", file=sys.stderr, flush=True
-            )
+        print(format_trace_table(df))
 
 
 def _is_numeric(df, column):
@@ -192,17 +182,9 @@ def _list_targets(args, cmd):
         raise SystemExit(str(ex))
     df = _filter_list_df(df, _list_patterns(raw_targets))
     df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
-    if has_output(getattr(args, "output", None)):
-        emit_output(
-            args.output,
-            df.to_dict(orient="records"),
-            values=metadata_from_frame(df, command="profile"),
-            template=getattr(args, "_output_template", None),
-        )
-    if show_table(
-        getattr(args, "output", None),
-        bool(getattr(args, "_output_from_config", False)),
-    ):
+    if getattr(args, "json", False):
+        emit_json(df.to_dict(orient="records"), args.json)
+    else:
         print(format_trace_table(perf.info.hex_addresses(df)))
 
 
@@ -234,18 +216,14 @@ def _build_parser():
         "regions (sides may mix)",
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        dest="output",
-        action="append",
+        "--json",
+        dest="json",
         nargs="?",
         const=True,
         default=None,
         metavar="FILE",
-        help="write the JSON envelope to FILE, or to stdout when no FILE is given; "
-        "repeat to write several destinations; a directory (or a path ending in /) "
-        "uses the output template (default {time}-{command}-{target}-{id}.json, "
-        "override in .perfconfig)",
+        help="write the JSON envelope to FILE, or to stdout without FILE, instead "
+        "of the table",
     )
     parser.add_argument(
         "--buffer-size",

@@ -68,7 +68,7 @@ Evidence hierarchy; never promote a weaker item to a stronger one:
 
 ```sh
 uname -r                                      # 6.x+ expected
-perf system info --output env.json            # topology, TSC frequency, caches
+perf system info --json env.json            # topology, TSC frequency, caches
 perf system tune --status                     # read-only: values tune would set
 perf system tune --status --profile=latency   # a specific profile
 perf system tune --dry-run                    # plan; does not write
@@ -111,9 +111,9 @@ artifacts and keep each artifact next to its command line.
 | inputs and controls      | `config.*` and `data.*` in the benchmark envelope                    |
 | environment              | `info.cpu`, `info.hostname`, `perf system info/tune --status` output |
 | top-down                 | `perf benchmark -e 'topdown-*'` columns                              |
-| disassembly              | `perf analyze --output` records                                      |
-| hotness                  | `perf optimize --list --output` records                              |
-| verdict                  | `perf compare --output` records                                      |
+| disassembly              | `perf analyze --json` records                                        |
+| hotness                  | `perf optimize --list --json` records                                |
+| verdict                  | `perf compare --json` records                                        |
 
 `null`/missing is unknown, never zero. A result belongs to the exact binary,
 host, tune profile, inputs, and target region that produced it; a new build or
@@ -147,8 +147,7 @@ CPU and keep it. On hybrid CPUs, top-down events may exist on only one core type
 
 ### 2.3 Canonical A/B
 
-Write explicit JSON files; a directory output also works, using the default
-`{time}-{command}-{target}-{id}.json` template.
+Write explicit JSON files with `--json FILE`.
 
 ```sh
 EXP=".perf/experiments/$(date -u +%Y%m%dT%H%M%S)-fizz"
@@ -160,15 +159,15 @@ PIN=(--config.backend=loop --config.backend.loop.runs=10
      --config.func.align=16 --config.func.order=as-is
      --config.thread.affinity=0)
 
-perf system info --output "$EXP/env.json"
-perf system tune --status --output "$EXP/status.json"
-perf system test --output "$EXP/selftest.json"
+perf system info --json "$EXP/env.json"
+perf system tune --status --json "$EXP/status.json"
+perf system test --json "$EXP/selftest.json"
 
 perf benchmark a.old:fizz_buzz -n old -m latency -e cycles,instructions \
-  "${PIN[@]}" -o "$EXP/old.json"
+  "${PIN[@]}" --json "$EXP/old.json"
 perf benchmark a.new:fizz_buzz -n new -m latency -e cycles,instructions \
-  "${PIN[@]}" -o "$EXP/new.json"
-perf compare -b old --output "$EXP/compare.json" -- "$EXP/old.json" "$EXP/new.json"
+  "${PIN[@]}" --json "$EXP/new.json"
+perf compare -b old --json "$EXP/compare.json" -- "$EXP/old.json" "$EXP/new.json"
 ```
 
 For a config experiment, keep the binary identical and change exactly one
@@ -393,7 +392,7 @@ emit no instructions; `foo_begin..foo_end` is one region.
 ```sh
 # live: --filter is required; repeat it for several targets
 perf profile -f hot -e cycles,branch-misses -- ./a.out --work 100
-perf profile -f hot -f cold -e cycles -o profile.json -- ./a.out
+perf profile -f hot -f cold -e cycles --json profile.json -- ./a.out
 
 # isolated: latency and throughput answer different questions
 perf benchmark a.out:fizz_buzz -m latency -e cycles,instructions
@@ -407,10 +406,10 @@ perf analyze a.out:fizz_buzz --filter 'latency > 4'
 perf analyze a.out:fizz_buzz --filter '15 in `data.rdi`'
 perf analyze a.out:fizz_buzz -e assembly | llvm-mca -mcpu=alderlake
 
-# optimize: DATA is required; non-.json output is the binary
+# optimize: DATA is required; --output is the binary, --json is the report
 perf optimize a.out -- bench.json
 perf optimize a.out --output b.out --opt peephole,branch -- bench.json
-perf optimize a.out --list --output hot.json -- bench.json
+perf optimize a.out --list --json hot.json -- bench.json
 ```
 
 A benchmark target must be callable on its own and a program target must be
@@ -470,7 +469,7 @@ selected. Use `-g '' -s ''` for raw rows.
 | Eyeballing medians                       | Use `perf compare`; a non-significant delta is not a speedup                                 |
 | Reusing memory without checking identity | A past number is not a current measurement                                                   |
 | Reporting a model as a measurement       | `perf analyze` latency/throughput are models                                                 |
-| Target stdout in the JSON stream         | Keep `--config.external.stdout=false` when `--output` must own stdout                        |
+| Target stdout in the JSON stream         | Keep `--config.external.stdout=false` when `--json` must own stdout                          |
 
 ## 7. Reporting
 
@@ -505,8 +504,8 @@ with the available counters, say so and name the experiment that would answer it
 | `src/perf/prof.py`          | ptrace detours, ring buffer, shadow stack                                             |
 | `src/perf/tune.py`          | Profiles, sysfs/procfs/dev reads and writes, snapshots                                |
 | `src/perf/info.py`          | CPU topology, labels, functions, metadata, formatting                                 |
-| `src/perf/data.py`          | Frames, `perf.data` samples, queries, output templates                                |
-| `src/perf/cfg.py`           | `.perfconfig` parsing/injection, generic config and output helpers                    |
+| `src/perf/data.py`          | Frames, `perf.data` samples, queries, JSON output                                    |
+| `src/perf/cfg.py`           | `.perfconfig` parsing/injection, generic config helpers                              |
 | `src/perf/cmp.py`           | CLT z-tests                                                                           |
 | `src/perf/plot.py`          | Charts and the sixel backend                                                          |
 | `bin/perf-*`                | One parser per command; `perf <command>` dispatches to it                             |

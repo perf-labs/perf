@@ -2324,11 +2324,10 @@ class TestSystemTestExit(unittest.TestCase):
 
         failed = pd.DataFrame([{"property": "Clock", "status": "fail"}])
         failed.attrs["ok"] = False
-        args = SimpleNamespace(cpu=None, output=None, interactive=False)
+        args = SimpleNamespace(cpu=None, json=False, interactive=False)
         with patch.object(module, "_st_test", return_value=failed):
-            with patch.object(module, "show_table", return_value=False):
-                with self.assertRaises(SystemExit) as error:
-                    module._run(args, {"iterations": 1, "samples": 1})
+            with self.assertRaises(SystemExit) as error:
+                module._run(args, {"iterations": 1, "samples": 1})
         self.assertEqual(error.exception.code, 1)
 
     def test_compare_uses_a_documented_range(self):

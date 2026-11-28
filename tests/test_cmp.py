@@ -809,7 +809,7 @@ class TestCompareCmd(unittest.TestCase):
             filter=kw.get("filter", None),
             baseline=kw.get("baseline", None),
             alpha=kw.get("alpha", 0.05),
-            output=[True] if kw.get("json") else None,
+            json=bool(kw.get("json")),
             interactive=False,
         )
         return SimpleNamespace(**base)

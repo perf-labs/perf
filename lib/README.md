@@ -101,5 +101,5 @@ perf benchmark work_c:loop --list # regex filter
 perf benchmark work_c:work -m latency -e cycles,instructions
 perf benchmark work_c:loop_begin..loop_end -m latency -e cycles
 perf profile -f work -e cycles -- ./work_c
-perf profile -f loop_begin -e cycles -o p.json -- ./work_c
+perf profile -f loop_begin -e cycles --json p.json -- ./work_c
 ```

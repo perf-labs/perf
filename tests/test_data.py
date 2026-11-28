@@ -1042,160 +1042,33 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestOutputHelpers(unittest.TestCase):
-    def test_output_targets(self):
-        self.assertEqual(pr.output_targets(None), [])
-        self.assertEqual(pr.output_targets(False), [])
-        self.assertEqual(pr.output_targets(True), [True])
-        self.assertEqual(pr.output_targets("-"), [True])
-        self.assertEqual(pr.output_targets("stdout"), [True])
-        self.assertEqual(pr.output_targets("none"), [])
-        self.assertEqual(pr.output_targets(" out.json "), ["out.json"])
-        self.assertEqual(
-            pr.output_targets(["a.json", ["b.json", "off"]]), ["a.json", "b.json"]
-        )
+class TestJsonEmit(unittest.TestCase):
+    def test_emit_json_writes_stdout(self):
+        with patch("sys.stdout", new=io.StringIO()) as out:
+            pr.emit_json({"value": 1})
+        self.assertEqual(out.getvalue(), '{\n  "value": 1\n}\n')
 
-    def test_has_output_and_show_table(self):
-        self.assertFalse(pr.has_output(None))
-        self.assertTrue(pr.has_output("a.json"))
-        self.assertTrue(pr.show_table(None))
-        self.assertFalse(pr.show_table("a.json"))
-        self.assertTrue(pr.show_table("a.json", from_config=True))
-        self.assertFalse(pr.show_table("a.json", from_config=False))
-
-    def test_output_template_only_accepts_a_relative_name(self):
-        self.assertEqual(pr.output_template("{name}.json"), "{name}.json")
-        self.assertIsNone(pr.output_template(None))
-        self.assertIsNone(pr.output_template("none"))
-        self.assertIsNone(pr.output_template("true"))
-        self.assertIsNone(pr.output_template("dir/"))
-        self.assertIsNone(pr.output_template("/tmp/{name}.json"))
-        self.assertIsNone(pr.output_template("sub/{name}.json"))
-
-    def test_metadata_normalizes_components(self):
-        values = pr.metadata(
-            {
-                "file": "/tmp/bin@abc",
-                "name": "fizz-123",
-                "id": "123",
-                "time": "2026-01-02 03:04:05",
-            }
-        )
-        self.assertEqual(values["file"], "bin")
-        self.assertEqual(values["hash"], "abc")
-        self.assertEqual(values["name"], "fizz")
-        self.assertEqual(values["id"], "123")
-        self.assertEqual(values["time"], "20260102_030405")
-        self.assertEqual(values["command"], "perf")
-        self.assertEqual(values["target"], "bin@abc")
-
-    def test_metadata_uses_command_and_target_tokens(self):
-        values = pr.metadata(
-            {
-                "file": "/tmp/bin@abc",
-                "name": "fizz-123",
-                "id": "123",
-                "time": "2026-01-02 03:04:05",
-                "command": "benchmark",
-            }
-        )
-        self.assertEqual(
-            pr.resolve_path("{time}-{command}-{target}-{id}.json", values).name,
-            "20260102_030405-benchmark-bin@abc-123.json",
-        )
-
-    def test_metadata_without_a_file_keeps_the_file_component_empty(self):
-        values = pr.metadata({"name": "imul eax, 42", "id": "1", "time": "t"})
-        self.assertEqual(values["file"], "")
-        self.assertEqual(values["hash"], "")
-        self.assertEqual(values["target"], "imul eax, 42")
-        self.assertEqual(
-            pr.resolve_path("{file}@{hash}-{name}-{id}-{time}.json", values).name,
-            "@-imul eax, 42-1-t.json",
-        )
-
-    def test_metadata_from_frame_uses_attrs_and_record(self):
-        df = pd.DataFrame(
-            {
-                "file": ["a.out@deadbeef"],
-                "name": ["hot-1"],
-                "id": ["1"],
-                "time": ["t"],
-            }
-        )
-        values = pr.metadata_from_frame(df)
-        self.assertEqual(values["file"], "a.out")
-        self.assertEqual(values["hash"], "deadbeef")
-        self.assertEqual(values["name"], "hot")
-
-    def test_resolve_path_formats_templates(self):
-        values = pr.metadata(
-            {"file": "bin@abc", "name": "fizz", "id": "1", "time": "t"}
-        )
-        path = pr.resolve_path("custom-{name}-{hash}.json", values)
-        self.assertEqual(path.name, "custom-fizz-abc.json")
-
-    def test_directory_without_a_template_uses_the_default(self):
+    def test_emit_json_writes_file(self):
         with tempfile.TemporaryDirectory() as d:
-            values = pr.metadata(
-                {"file": "bin@abc", "name": "fizz", "id": "1", "time": "t"}
-            )
-            path = pr.resolve_path(f"{d}/", values)
-            self.assertEqual(path.parent, Path(d))
-            self.assertEqual(path.name, "t-perf-bin@abc-1.json")
-
-    def test_directory_uses_the_configured_template(self):
-        with tempfile.TemporaryDirectory() as d:
-            values = pr.metadata(
-                {"file": "bin@abc", "name": "fizz", "id": "1", "time": "t"}
-            )
-            path = pr.resolve_path(f"{d}/", values, template="{name}-{hash}.json")
-            self.assertEqual(path.parent, Path(d))
-            self.assertEqual(path.name, "fizz-abc.json")
-
-    def test_emit_output_writes_every_target(self):
-        with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "a.json"
-            b = Path(d) / "b.json"
+            path = Path(d) / "nested" / "out.json"
             with patch("sys.stdout", new=io.StringIO()) as out:
-                saved = pr.emit_output([str(a), str(b)], {"value": 1})
-                self.assertEqual(out.getvalue(), "")
-            self.assertEqual(saved, [str(a), str(b)])
-            self.assertEqual(pr.loads_json(a.read_bytes()), {"value": 1})
-            self.assertEqual(pr.loads_json(b.read_bytes()), {"value": 1})
+                saved = pr.emit_json({"value": 1}, str(path))
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(saved, str(path))
+            self.assertEqual(pr.loads_json(path.read_bytes()), {"value": 1})
 
-    def test_emit_output_stdout_and_file_share_one_serialization(self):
-        with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "a.json"
-            with patch.object(
-                pr, "dumps_json_bytes", wraps=pr.dumps_json_bytes
-            ) as dump:
-                with patch("sys.stdout", new=io.StringIO()) as out:
-                    saved = pr.emit_output([True, str(a)], {"value": 1})
-                self.assertEqual(out.getvalue(), '{\n  "value": 1\n}')
-            self.assertEqual(dump.call_count, 1)
-            self.assertEqual(saved, [str(a)])
+    def test_emit_json_dash_writes_stdout(self):
+        with patch("sys.stdout", new=io.StringIO()) as out:
+            pr.emit_json({"value": 1}, "-")
+        self.assertEqual(out.getvalue(), '{\n  "value": 1\n}\n')
 
-    def test_emit_output_large_payload_round_trips(self):
+    def test_emit_json_large_payload_round_trips(self):
         rows = [{"mode": "latency", "cycles": float(i)} for i in range(20000)]
-        with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "a.json"
-            b = Path(d) / "b.json"
-            with patch.object(
-                pr, "dumps_json_bytes", wraps=pr.dumps_json_bytes
-            ) as dump:
-                saved = pr.emit_output([str(a), str(b)], {"output": rows})
-            self.assertEqual(dump.call_count, 1)
-            self.assertEqual(saved, [str(a), str(b)])
-            for path in (a, b):
-                payload = pr.loads_json(path.read_bytes())
-                self.assertEqual(len(payload["output"]), len(rows))
-                self.assertEqual(payload["output"][-1]["cycles"], 19999.0)
-
-    def test_emit_output_disabled_does_not_serialize(self):
-        with patch.object(pr, "dumps_json_bytes") as dump:
-            self.assertEqual(pr.emit_output("none", {"value": 1}), [])
-        dump.assert_not_called()
+        with patch("sys.stdout", new=io.StringIO()) as out:
+            pr.emit_json({"output": rows})
+        payload = pr.loads_json(out.getvalue())
+        self.assertEqual(len(payload["output"]), len(rows))
+        self.assertEqual(payload["output"][-1]["cycles"], 19999.0)
 
 
 class TestPerfconfigHelpers(unittest.TestCase):
@@ -1227,15 +1100,15 @@ class TestPerfconfigHelpers(unittest.TestCase):
         import argparse
 
         parser = argparse.ArgumentParser()
-        parser.add_argument("--output", action="append", nargs="?", const=True)
+        parser.add_argument("--json", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
-        self.assertTrue(pr._known(parser, "output"))
+        self.assertTrue(pr._known(parser, "json"))
         self.assertTrue(pr._known(parser, "config.style", ("config.",)))
         self.assertFalse(pr._known(parser, "config.style"))
         self.assertEqual(pr._aliases(parser, "dry_run"), {"dry-run", "dry_run"})
         self.assertEqual(pr._aliases(parser, "dry-run"), {"dry-run"})
         self.assertTrue(pr._flag_only(parser, "dry-run"))
-        self.assertFalse(pr._flag_only(parser, "output"))
+        self.assertTrue(pr._flag_only(parser, "json"))
         self.assertEqual(
             pr._given(["-m", "latency", "--event=cycles", "--", "--quiet"]),
             {"m", "event"},
@@ -1248,32 +1121,15 @@ class TestPerfconfigHelpers(unittest.TestCase):
         import argparse
 
         parser = argparse.ArgumentParser()
-        parser.add_argument("--output", action="append", nargs="?", const=True)
+        parser.add_argument("--json", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
         parser.add_argument("target", nargs="*")
-        path = self._write(
-            "[view]\noutput = {name}.json\ndry-run = true\nunknown = 1\n"
-        )
+        path = self._write("[view]\njson = true\ndry-run = true\nunknown = 1\n")
         argv = pr.apply_perfconfig(parser, ["data/"], "view", path)
-        self.assertEqual(argv, ["--output={name}.json", "--dry-run", "data/"])
+        self.assertEqual(argv, ["--json", "--dry-run", "data/"])
         args = parser.parse_args(argv)
         self.assertTrue(args.dry_run)
-        self.assertEqual(args.output, ["{name}.json"])
-        self.assertTrue(args._output_from_config)
-        self.assertEqual(args._output_template, "{name}.json")
-
-    def test_cli_output_wins_but_keeps_the_configured_template(self):
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--output", action="append", nargs="?", const=True)
-        parser.add_argument("target", nargs="*")
-        path = self._write("[view]\noutput = {name}.json\n")
-        argv = pr.apply_perfconfig(parser, ["--output", "out/", "data/"], "view", path)
-        self.assertEqual(argv, ["--output", "out/", "data/"])
-        args = parser.parse_args(argv)
-        self.assertEqual(args.output, ["out/"])
-        self.assertEqual(args._output_template, "{name}.json")
+        self.assertTrue(args.json)
 
     def test_apply_perfconfig_skip_callback_and_prepend(self):
         import argparse
@@ -1516,12 +1372,7 @@ class TestDataHelperEdges(unittest.TestCase):
         with self.assertRaises(SystemExit):
             pr._filter_list_df(named, ["["])
 
-    def test_output_value_detection_edges(self):
-        self.assertTrue(pr._looks_like_output(""))
-        self.assertTrue(pr._looks_like_output("run.json"))
-        self.assertTrue(pr._looks_like_output("dir/file"))
-        self.assertTrue(pr._looks_like_output("{name}"))
-        self.assertFalse(pr._looks_like_output("definitely-not-here"))
+    def test_code_detection_edges(self):
         self.assertTrue(pr._is_asm_source_file("a.S"))
         self.assertTrue(pr._is_asm_source_file("a.asm"))
         self.assertFalse(pr._is_asm_source_file("a.out"))
@@ -1530,18 +1381,6 @@ class TestDataHelperEdges(unittest.TestCase):
         self.assertEqual(pr.bench_code("mov eax, 42")[2], "mov eax, 42")
         with self.assertRaises(SystemExit):
             pr.bench_code(["a.out", "foo.."])
-
-    def test_fix_output_code_ambiguity(self):
-        from types import SimpleNamespace
-
-        args = SimpleNamespace(code=None, output=["nop"])
-        self.assertIs(pr._fix_output_code_ambiguity(args), args)
-        self.assertEqual(args.code, "nop")
-        self.assertEqual(args.output, [True])
-        args = SimpleNamespace(code=None, output=["out.json"])
-        self.assertEqual(pr._fix_output_code_ambiguity(args).output, ["out.json"])
-        args = SimpleNamespace(code="nop", output=["x"])
-        self.assertEqual(pr._fix_output_code_ambiguity(args).code, "nop")
 
     def test_parse_scalar_non_finite_and_quotes(self):
         self.assertEqual(pr._parse_scalar("'hello'"), "hello")

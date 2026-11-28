@@ -283,7 +283,7 @@ class TestProfileCmd(unittest.TestCase):
             command=kw.get("command", []),
             event=kw.get("event", None),
             filter=kw.get("filter", None),
-            output=kw.get("output", "profile.json"),
+            json=kw.get("json", False),
             buffer_size=kw.get("buffer_size", 64),
             list=kw.get("list", False),
             paths=kw.get("command", []),
@@ -312,7 +312,7 @@ class TestProfileCmd(unittest.TestCase):
             patch("perf.prof._resolve_track_points", return_value=[]),
         ):
             with self.assertRaises(SystemExit) as ctx:
-                profile(["/tmp/a.out"], event=["duration_time"], output=None)
+                profile(["/tmp/a.out"], event=["duration_time"])
         self.assertNotIn("shared library", str(ctx.exception))
 
 
@@ -654,7 +654,7 @@ class TestTrackEnvelope(unittest.TestCase):
             payload = _payload(str(link), [str(obj)], ["cycles"], rows)
         self.assertTrue(payload["file"].startswith("bundle.o@"), payload["file"])
 
-    def test_dump_results_writes_given_path_with_file_and_mode(self):
+    def test_dump_results_stores_payload_with_file_and_mode(self):
         from perf.prof import _dump_results
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -662,11 +662,10 @@ class TestTrackEnvelope(unittest.TestCase):
             exe.write_bytes(b"\x7fELF-profile-test")
             ring = str(Path(tmp) / "empty.ring")
             Path(ring).write_bytes(b"\x00" * 64)
-            out = str(Path(tmp) / "foo.json")
             df = _dump_results(
-                ring, ["cycles"], str(exe), [str(exe)], [], out, overhead=None
+                ring, ["cycles"], str(exe), [str(exe)], [], overhead=None
             )
-            payload = json.loads(Path(out).read_text())
+            payload = df.attrs["payload"]
             self.assertIn("output", payload)
             self.assertEqual(payload.get("mode"), "record")
             self.assertIn("file", df.columns)
@@ -708,7 +707,7 @@ class TestTrackEnvelope(unittest.TestCase):
                 "cpuinfo",
                 return_value=pd.DataFrame({"freq": [1_000_000_000.0]}),
             ):
-                df = _dump_results(ring, events, str(exe), [str(exe)], selected, None)
+                df = _dump_results(ring, events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time:u"].iloc[0], 200.0)
 
     def test_dump_results_drop_last_ignores_torn_sample(self):
@@ -740,18 +739,17 @@ class TestTrackEnvelope(unittest.TestCase):
             exe = Path(tmp) / "a.out"
             exe.write_bytes(b"\x7fELF-profile-test")
             ring = str(Path(tmp) / "torn.ring")
-            out = str(Path(tmp) / "profile.json")
             Path(ring).write_bytes(bytes(blob))
-            df = _dump_results(ring, events, str(exe), [str(exe)], selected, out)
+            df = _dump_results(ring, events, str(exe), [str(exe)], selected)
             self.assertEqual(len(df), 1)
             self.assertGreater(int(df["cycles"].iloc[0]), 2**63)
             Path(ring).write_bytes(bytes(blob))
             df = _dump_results(
-                ring, events, str(exe), [str(exe)], selected, out, drop_last=True
+                ring, events, str(exe), [str(exe)], selected, drop_last=True
             )
             self.assertEqual(len(df), 0)
 
-    def _dump_open_ended(self, tmp, head, out=None):
+    def _dump_open_ended(self, tmp, head):
         from perf.prof import _dump_results
 
         events = ["cycles"]
@@ -786,7 +784,6 @@ class TestTrackEnvelope(unittest.TestCase):
             str(exe),
             [str(exe)],
             selected,
-            out,
             drop_last=True,
             open_ended=True,
         )
@@ -814,9 +811,11 @@ class TestTrackEnvelope(unittest.TestCase):
             raise ValueError(f"non-JSON constant {name!r}")
 
         with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "profile.json"
-            self._dump_open_ended(tmp, 3, str(dest))
-            payload = json.loads(dest.read_text(), parse_constant=_reject_constant)
+            df = self._dump_open_ended(tmp, 3)
+            payload = json.loads(
+                json.dumps(df.attrs["payload"], allow_nan=False),
+                parse_constant=_reject_constant,
+            )
         self.assertEqual(len(payload["output"]), 2)
         self.assertIsNone(payload["output"][1]["cycles"])
 
@@ -1685,7 +1684,7 @@ class TestProfileCleanup(unittest.TestCase):
             patch("perf.prof.os.fork", side_effect=OSError("fork failed")),
         ):
             with self.assertRaises(exc):
-                profile(["/bin/true"], event=["duration_time"], output=None)
+                profile(["/bin/true"], event=["duration_time"])
         return close, unlink
 
     def test_ring_is_unlinked_when_init_fails(self):
@@ -1757,7 +1756,6 @@ class TestProfileLive(unittest.TestCase):
                 [str(exe)],
                 event=["duration_time"],
                 filter=["main"],
-                output=None,
                 buffer_size=1024,
             )
             self.assertGreater(len(df), 0)
@@ -2166,21 +2164,6 @@ class TestTlsTidDiscovery(unittest.TestCase):
         self.assertEqual(_tls_tid_offset(1, 0x1000, 7), 0x2D0)
 
 
-class TestNormalizeOutput(unittest.TestCase):
-    def test_forms(self):
-        from perf.prof import output_targets
-
-        self.assertEqual(output_targets(None), [])
-        self.assertEqual(output_targets(""), [True])
-        self.assertEqual(output_targets(" none "), [])
-        self.assertEqual(output_targets(" out.json "), ["out.json"])
-
-    def test_disabled_values_are_dropped(self):
-        from perf.prof import output_targets
-
-        self.assertEqual(output_targets(["false", "none", "out.json"]), ["out.json"])
-
-
 class TestDumpDurationTime(unittest.TestCase):
     def _ring(self, events, samples):
         lay = ring_layout(len(events), slots=8)
@@ -2218,18 +2201,13 @@ class TestDumpDurationTime(unittest.TestCase):
             exe.write_bytes(b"\x7fELF")
             ring = Path(tmp) / "one.ring"
             ring.write_bytes(blob)
-            out = str(Path(tmp) / "profile.json")
             with patch(
                 "perf.prof._info.cpuinfo",
                 return_value=pd.DataFrame([{"freq": 2.0}]),
             ):
-                df = _dump_results(
-                    str(ring), events, str(exe), [str(exe)], selected, out
-                )
+                df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
             self.assertEqual(df["duration_time"].iloc[0], 200 * 1e9 / 2.0)
-            saved = Path(df.attrs["output_paths"][0])
-            self.assertTrue(saved.is_file())
-            self.assertTrue(saved.is_relative_to(tmp))
+            self.assertEqual(len(df.attrs["payload"]["output"]), len(df))
 
     def test_frequency_lookup_failure_keeps_raw_duration(self):
         from perf.prof import _dump_results
@@ -2246,9 +2224,7 @@ class TestDumpDurationTime(unittest.TestCase):
             ring = Path(tmp) / "one.ring"
             ring.write_bytes(blob)
             with patch("perf.prof._info.cpuinfo", side_effect=RuntimeError("no")):
-                df = _dump_results(
-                    str(ring), events, str(exe), [str(exe)], selected, None
-                )
+                df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time"].iloc[0], 200)
 
     def test_non_numeric_duration_column_is_coerced(self):
@@ -2297,9 +2273,7 @@ class TestDumpDurationTime(unittest.TestCase):
                 ),
             ):
                 reader.return_value.records.return_value = []
-                df = _dump_results(
-                    str(ring), events, str(exe), [str(exe)], selected, None
-                )
+                df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time"].iloc[0], 200 * 1e9 / 2.0)
 
 
@@ -2885,7 +2859,6 @@ class TestProfileLivePaths(unittest.TestCase):
             [self.exe],
             event=["duration_time"],
             filter=filter,
-            output=None,
             buffer_size=1024,
         )
 
@@ -2901,17 +2874,15 @@ class TestProfileLivePaths(unittest.TestCase):
             with self.subTest(filter=filter):
                 self.assertGreater(len(self._run(filter)), 0)
 
-    def test_output_file_and_command_string(self):
-        out = Path(self._tmp) / "trace.json"
+    def test_command_string_and_payload(self):
         df = prof.profile(
             f"{self.exe}",
             event=["duration_time"],
             filter=["main"],
-            output=str(out),
             buffer_size=64,
         )
         self.assertGreater(len(df), 0)
-        self.assertTrue(out.is_file())
+        self.assertEqual(len(df.attrs["payload"]["output"]), len(df))
 
 
 class TestProfileHelpers(unittest.TestCase):

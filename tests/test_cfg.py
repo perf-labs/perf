@@ -96,30 +96,26 @@ class TestApplyPerfconfig(unittest.TestCase):
         args = parser.parse_args(argv)
         self.assertEqual(args.event, ["assembly", "source"])
 
-    def test_output_template_and_flags(self):
+    def test_flags_from_config(self):
         parser = argparse.ArgumentParser()
-        parser.add_argument("--output", action="append", nargs="?", const=True)
+        parser.add_argument("--json", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
         parser.add_argument("target", nargs="*")
-        path = self._write(
-            "[view]\noutput = {name}.json\ndry-run = true\nunknown = 1\n"
-        )
+        path = self._write("[view]\njson = true\ndry-run = true\nunknown = 1\n")
         argv = cg.apply_perfconfig(parser, ["data/"], "view", path)
-        self.assertEqual(argv, ["--output={name}.json", "--dry-run", "data/"])
+        self.assertEqual(argv, ["--json", "--dry-run", "data/"])
         args = parser.parse_args(argv)
         self.assertTrue(args.dry_run)
-        self.assertEqual(args.output, ["{name}.json"])
-        self.assertTrue(args._output_from_config)
-        self.assertEqual(args._output_template, "{name}.json")
+        self.assertTrue(args.json)
 
     def test_cli_wins_and_skip_and_prepend(self):
         parser = argparse.ArgumentParser()
         sub = parser.add_subparsers(dest="command")
         tune = sub.add_parser("tune")
         tune.add_argument("--dry-run", action="store_true")
-        tune.add_argument("--output", action="append", nargs="?", const=True)
-        parser.add_argument("--output", action="append", nargs="?", const=True)
-        path = self._write("[system]\ndry-run = true\noutput = out.json\n")
+        tune.add_argument("--json", action="store_true")
+        parser.add_argument("--json", action="store_true")
+        path = self._write("[system]\ndry-run = true\njson = true\n")
         argv = cg.apply_perfconfig(
             parser,
             ["tune", "--dry-run"],
@@ -128,7 +124,7 @@ class TestApplyPerfconfig(unittest.TestCase):
             options=tune,
             prepend=True,
         )
-        self.assertEqual(argv, ["tune", "--output=out.json", "--dry-run"])
+        self.assertEqual(argv, ["tune", "--json", "--dry-run"])
 
     def test_invalid_boolean_is_rejected(self):
         parser = argparse.ArgumentParser()
@@ -176,39 +172,17 @@ class TestGenericConfig(unittest.TestCase):
         self.assertTrue(cg.config_flag(obj, "logx"))
 
 
-class TestOutputHelpers(unittest.TestCase):
-    def test_output_targets_and_table_visibility(self):
-        self.assertEqual(cg.output_targets(None), [])
-        self.assertEqual(cg.output_targets(True), [True])
-        self.assertEqual(cg.output_targets("-"), [True])
-        self.assertEqual(cg.output_targets("none"), [])
-        self.assertEqual(
-            cg.output_targets(["a.json", ["b.json", "off"]]), ["a.json", "b.json"]
-        )
-        self.assertFalse(cg.has_output(None))
-        self.assertTrue(cg.has_output("a.json"))
-        self.assertTrue(cg.show_table(None))
-        self.assertFalse(cg.show_table("a.json"))
-        self.assertTrue(cg.show_table("a.json", from_config=True))
-
-    def test_output_template_only_accepts_a_relative_name(self):
-        self.assertEqual(cg.output_template("{name}.json"), "{name}.json")
-        self.assertIsNone(cg.output_template(None))
-        self.assertIsNone(cg.output_template("none"))
-        self.assertIsNone(cg.output_template("dir/"))
-        self.assertIsNone(cg.output_template("/tmp/{name}.json"))
-        self.assertIsNone(cg.output_template("sub/{name}.json"))
-
+class TestOptionHelpers(unittest.TestCase):
     def test_option_helpers(self):
         parser = argparse.ArgumentParser()
-        parser.add_argument("--output", action="append", nargs="?", const=True)
+        parser.add_argument("--json", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
-        self.assertTrue(cg.is_known(parser, "output"))
+        self.assertTrue(cg.is_known(parser, "json"))
         self.assertTrue(cg.is_known(parser, "config.style", ("config.",)))
         self.assertFalse(cg.is_known(parser, "config.style"))
         self.assertEqual(cg.aliases(parser, "dry_run"), {"dry-run", "dry_run"})
         self.assertTrue(cg.is_flag_only(parser, "dry-run"))
-        self.assertFalse(cg.is_flag_only(parser, "output"))
+        self.assertTrue(cg.is_flag_only(parser, "json"))
         self.assertEqual(
             cg.given_options(["-m", "latency", "--event=cycles", "--", "--quiet"]),
             {"m", "event"},
@@ -262,21 +236,6 @@ class TestCoverageGaps(unittest.TestCase):
         path = self._write("[view]\nstat = p50\n")
         with patch.object(cg, "_PerfconfigDict", dict):
             self.assertEqual(cg.perfconfig_entries("view", path), {"stat": "p50"})
-
-    def test_output_template_with_existing_dir_returns_none(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            name = os.path.basename(tmp)
-            parent = os.path.dirname(tmp)
-            cwd = os.getcwd()
-            os.chdir(parent)
-            try:
-                self.assertIsNone(cg.output_template(name))
-            finally:
-                os.chdir(cwd)
-
-    def test_output_template_ignores_isdir_errors(self):
-        with patch.object(cg.Path, "is_dir", side_effect=OSError("denied")):
-            self.assertEqual(cg.output_template("{name}.json"), "{name}.json")
 
     def test_option_name_falls_back_to_short_flag(self):
         parser = argparse.ArgumentParser()
