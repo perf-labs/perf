@@ -2,11 +2,11 @@
 
 `PERF_LABEL(name)` marks a point in a program.
 
-| Property       | Value                                            |
-| -------------- | ------------------------------------------------ |
-| Instructions   | Zero                                             |
-| ELF artifact   | One `(address, name)` pair in `.perf.label`      |
-| Consumers      | `perf benchmark`, `perf analyze`; `perf profile` |
+| Property     | Value                                            |
+| ------------ | ------------------------------------------------ |
+| Instructions | Zero                                             |
+| ELF artifact | One `(address, name)` pair in `.perf.label`      |
+| Consumers    | `perf benchmark`, `perf analyze`; `perf profile` |
 
 | Language | File       | Marker               |
 | -------- | ---------- | -------------------- |

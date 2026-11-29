@@ -3048,6 +3048,59 @@ class TestOptPure(unittest.TestCase):
             self.assertFalse(_same_file(str(a), str(b)))
         self.assertFalse(_same_file("/nope-a-xyz", "/nope-b-xyz"))
 
+    def test_match_hotness_tolerates_demangle_and_score_failures(self):
+        from perf.opt import _match_hotness
+
+        with patch("perf.opt.demangle", side_effect=RuntimeError("boom")):
+            self.assertEqual(_match_hotness("f", {"f": 3.0}), 3.0)
+        self.assertEqual(_match_hotness("f", {"f": object()}), 0.0)
+        self.assertEqual(_match_hotness("f-1234abcd", {"f": object()}), 0.0)
+
+    def test_data_sources_accepts_scalars_and_skips_bad_text(self):
+        from perf.opt import _data_sources
+
+        class BadStr:
+            def __str__(self):
+                raise RuntimeError("boom")
+
+        self.assertEqual(_data_sources(42), [42])
+        self.assertEqual(_data_sources([BadStr()]), [])
+
+    def test_range_lookup_rejects_invalid_addresses(self):
+        from perf.opt import _range_lookup
+
+        items = [(0x1000, 0x1010, 0x2000, 0x2010)]
+        self.assertIsNone(_range_lookup("bad", items, [0x1000]))
+        self.assertEqual(
+            _range_lookup(0x1004, items, [0x1000]),
+            (0x1000, 0x1010, 0x2000, 0x2010),
+        )
+
+    def test_discover_functions_skips_invalid_symbols(self):
+        from perf.opt import discover_functions
+
+        text = {"addr": 0x1000, "offset": 0, "size": 0x100}
+        with (
+            patch("perf.opt._text_section", return_value=text),
+            patch("perf.opt._symtab_functions", return_value={"bad": ("x", "y")}),
+            patch("perf.opt._has_symtab", return_value=True),
+        ):
+            self.assertEqual(discover_functions("/tmp/a.out"), {})
+
+    def test_branch_targets_conservative_fallback(self):
+        from perf.opt import _branch_targets
+
+        with patch("perf.opt.get_arch", side_effect=RuntimeError("boom")):
+            self.assertEqual(
+                _branch_targets({"f": (0x1000, 0x1010)}, {}),
+                {0x100F},
+            )
+        with patch("perf.opt.get_arch", side_effect=RuntimeError("boom")):
+            self.assertEqual(
+                _branch_targets({"bad": ("x", "y"), "f": (0x1000, 0x1010)}, {}),
+                {0x100F},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

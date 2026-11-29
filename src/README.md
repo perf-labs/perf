@@ -75,7 +75,7 @@ consume the DataFrame the other commands produce.
 | `optimize`  | `perf.optimize`    | Hotness-guided ELF rewrites                                            |
 | `profile`   | `perf.profile`     | Live `ptrace` + `rdpmc` detours, no harness                            |
 | `compare`   | `perf.compare`     | CLT z-tests on mean and geometric mean                                 |
-| `plot`      | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs      |
+| `plot`      | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
 | `view`      | CLI only           | Reshape and aggregate a DataFrame                                      |
 | `system`    | `perf.system.*`    | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
 
@@ -321,17 +321,17 @@ perf.system.test(cpu=None, iterations=20, samples=1)
 
 `perf.benchmark` and `perf.analyze` take one `target=`: a dict or a short string.
 
-| Form                                                    | Meaning                       |
-| ------------------------------------------------------- | ----------------------------- |
-| `{"asm": "mov eax, 42"}`                                | Raw asm snippet, no file      |
-| `{"file": "a.out", "symbol": "func"}`                   | Function of a binary          |
-| `{"file": "a.out", "region": ["hot_begin", "hot_end"]}` | Region of a binary            |
-| `{"file": "foo.s", "symbol": "foo"}`                    | Label of an assembly source   |
-| `{"file": "foo.s", "region": ["foo", "bar"]}`           | Region of an assembly source  |
-| `"mov eax, 42"`                                         | Short asm snippet             |
-| `"a.out:func"`                                          | Short function form           |
-| `"a.out:hot_begin..hot_end"`                            | Short region form             |
-| `"a.out:0x401000..0x401020"`                            | Address range of a binary     |
+| Form                                                    | Meaning                      |
+| ------------------------------------------------------- | ---------------------------- |
+| `{"asm": "mov eax, 42"}`                                | Raw asm snippet, no file     |
+| `{"file": "a.out", "symbol": "func"}`                   | Function of a binary         |
+| `{"file": "a.out", "region": ["hot_begin", "hot_end"]}` | Region of a binary           |
+| `{"file": "foo.s", "symbol": "foo"}`                    | Label of an assembly source  |
+| `{"file": "foo.s", "region": ["foo", "bar"]}`           | Region of an assembly source |
+| `"mov eax, 42"`                                         | Short asm snippet            |
+| `"a.out:func"`                                          | Short function form          |
+| `"a.out:hot_begin..hot_end"`                            | Short region form            |
+| `"a.out:0x401000..0x401020"`                            | Address range of a binary    |
 
 Mixed keys are rejected, as is `asm` combined with `file`. A raw snippet is
 Intel syntax. A bare file is not a target; use `perf benchmark FILE --list` to

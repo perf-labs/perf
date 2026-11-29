@@ -1209,7 +1209,9 @@ class TestDecompileFunctionLookup(unittest.TestCase):
             return func if name == "f" else None
 
         funcs = SimpleNamespace(get_by_addr=get_by_addr, get=get)
-        self.assertIs(mca_mod._decompile_function(self._cfg(funcs), "f(int)", 0x10), func)
+        self.assertIs(
+            mca_mod._decompile_function(self._cfg(funcs), "f(int)", 0x10), func
+        )
 
     def test_lookup_by_label_failure_is_tolerated(self):
         func = object()
@@ -1223,7 +1225,9 @@ class TestDecompileFunctionLookup(unittest.TestCase):
             return func
 
         funcs = SimpleNamespace(get_by_addr=get_by_addr, get=get)
-        self.assertIs(mca_mod._decompile_function(self._cfg(funcs), "f(int)", 0x10), func)
+        self.assertIs(
+            mca_mod._decompile_function(self._cfg(funcs), "f(int)", 0x10), func
+        )
 
     def test_lookup_by_floor_function_fallback(self):
         func = object()
@@ -1244,6 +1248,98 @@ class TestDecompileFunctionLookup(unittest.TestCase):
             floor_func=floor_func,
         )
         self.assertIsNone(mca_mod._decompile_function(self._cfg(funcs), "", 0x10))
+
+    def test_decompile_info_rejects_missing_function_and_empty_code(self):
+        project = SimpleNamespace(
+            analyses=SimpleNamespace(CFGFast=lambda **_kw: object())
+        )
+        with patch.object(mca_mod, "_decompile_function", return_value=None):
+            with self.assertRaises(ValueError):
+                mca_mod._decompile_info(project, "f", 0x10, [])
+        codegen = SimpleNamespace(text="", map_addr_to_pos={})
+        dec = SimpleNamespace(codegen=codegen)
+        with (
+            patch.object(mca_mod, "_decompile_function", return_value=object()),
+            patch.object(project.analyses, "Decompiler", return_value=dec, create=True),
+        ):
+            with self.assertRaises(ValueError):
+                mca_mod._decompile_info(project, "f", 0x10, [])
+
+    def test_decompile_info_tolerates_bad_address_maps(self):
+        class BadMap:
+            def items(self):
+                raise TypeError("items")
+
+            def get_nearest_pos(self, _addr):
+                raise TypeError("nearest")
+
+        codegen = SimpleNamespace(
+            text="int f() { return 0; }", map_addr_to_pos=BadMap()
+        )
+        dec = SimpleNamespace(codegen=codegen)
+        project = SimpleNamespace(
+            analyses=SimpleNamespace(
+                CFGFast=lambda **_kw: object(),
+                Decompiler=lambda *_a, **_kw: dec,
+            )
+        )
+        with patch.object(mca_mod, "_decompile_function", return_value=object()):
+            info = mca_mod._decompile_info(
+                project,
+                "f",
+                0x10,
+                [SimpleNamespace(address=0x10), SimpleNamespace(address="bad")],
+            )
+        self.assertEqual(info["by_addr"], {})
+
+    def test_decompile_info_skips_malformed_positions(self):
+        class Table:
+            def items(self):
+                return [("bad",), ("neg", -1), ("badaddr", 0), (0x20, 0)]
+
+        codegen = SimpleNamespace(text="int f() { return 0; }", map_addr_to_pos=Table())
+        dec = SimpleNamespace(codegen=codegen)
+        project = SimpleNamespace(
+            analyses=SimpleNamespace(
+                CFGFast=lambda **_kw: object(),
+                Decompiler=lambda *_a, **_kw: dec,
+            )
+        )
+        with patch.object(mca_mod, "_decompile_function", return_value=object()):
+            info = mca_mod._decompile_info(
+                project, "f", 0x10, [SimpleNamespace(address=0x20)]
+            )
+        self.assertEqual(info["by_addr"][0x20][1], 1)
+
+    def test_decompile_rows_tolerates_bad_addresses(self):
+        rows = mca_mod._decompile_rows(
+            [0x10, "bad"], {"by_addr": {0x10: ("a", 1, "x")}}
+        )
+        self.assertEqual(rows, [("a", 1, "x"), None])
+
+    def test_source_values_fall_back_when_the_line_is_not_numeric(self):
+        self.assertEqual(mca_mod._source_values([("a.c", object(), "")], 1), ["a.c"])
+
+
+class TestExploredDataDict(unittest.TestCase):
+    def test_models_are_merged_and_harness_registers_are_skipped(self):
+        models = [
+            {
+                "regs": {"rdi": 1, "rsp": 0x999},
+                "reads": [(0x1000, 4, 7)],
+                "writes": [],
+            },
+            {
+                "regs": {"rdi": 2},
+                "reads": [],
+                "writes": [(0x1000, 4, 8), (0x2000, 8, 0)],
+            },
+            {"regs": {"rdi": "bad"}, "reads": [(object(), 1, 1)], "writes": []},
+        ]
+        out = mca_mod.explored_data_dict(models=models)
+        self.assertEqual(out["regs"], {"rdi": [1, 2]})
+        self.assertEqual(out["mem"]["0x1000"], [7, 8])
+        self.assertEqual(out["mem"]["0x2000"], 0)
 
 
 class TestDebugUnits(unittest.TestCase):
@@ -1324,9 +1420,7 @@ class TestDebugUnits(unittest.TestCase):
         )
         obj = SimpleNamespace(compilation_units=[unit], mapped_base="bad")
         project = SimpleNamespace(loader=SimpleNamespace(main_object=obj))
-        self.assertEqual(
-            mca_mod._debug_units(project), [(0x100, 0x110, "/tmp/a.c")]
-        )
+        self.assertEqual(mca_mod._debug_units(project), [(0x100, 0x110, "/tmp/a.c")])
 
 
 class TestCodeHelpers(unittest.TestCase):

@@ -1427,9 +1427,12 @@ class TestDataHelperEdges(unittest.TestCase):
         self.assertIn("a", out.getvalue())
 
         out = io.StringIO()
-        with patch(
-            "perf.data.pd.api.types.is_numeric_dtype", side_effect=TypeError("bad")
-        ), patch("sys.stdout", out):
+        with (
+            patch(
+                "perf.data.pd.api.types.is_numeric_dtype", side_effect=TypeError("bad")
+            ),
+            patch("sys.stdout", out),
+        ):
             pr._write_frame(pd.DataFrame({"a": [1]}))
         self.assertIn("a", out.getvalue())
 
@@ -1458,7 +1461,9 @@ class TestDataHelperEdges(unittest.TestCase):
                 raise TypeError("bad")
 
         df = pd.DataFrame({"b": [1], "a": [2]})
-        self.assertEqual(pr._order_bench_columns(df, BadEvents()).columns.tolist(), ["b", "a"])
+        self.assertEqual(
+            pr._order_bench_columns(df, BadEvents()).columns.tolist(), ["b", "a"]
+        )
 
         class BadFrame:
             columns = ["b", "config.x", "a"]
@@ -1475,9 +1480,67 @@ class TestDataHelperEdges(unittest.TestCase):
             self.assertEqual(pr._read_result_paths([missing]), [])
 
     def test_json_dict_frame_rejects_mismatched_shape(self):
-        self.assertIsNone(
-            pr._json_dict_frame({"a": {"x": 1}, "b": {"x": 2, "y": 3}})
+        self.assertIsNone(pr._json_dict_frame({"a": {"x": 1}, "b": {"x": 2, "y": 3}}))
+
+    def test_format_table_tolerates_formatting_failures(self):
+        df = pd.DataFrame(
+            {
+                "stat": ["min"],
+                "duration_time": [3.0],
+                "cycles": [100.0],
+                "enabled": [True],
+            }
         )
+        with patch("perf.data._is_bool_series", side_effect=RuntimeError("boom")):
+            self.assertEqual(pr.format_table(df).shape, df.shape)
+        with patch(
+            "perf.data._format_duration_values", side_effect=RuntimeError("boom")
+        ):
+            out = pr.format_table(df)
+        self.assertTrue(str(out["duration_time"].iloc[0]).endswith("ns"))
+        with patch("perf.data._format_number_values", side_effect=RuntimeError("boom")):
+            out = pr.format_table(df)
+        self.assertEqual(out["cycles"].iloc[0], "100.00")
+        with patch("perf.data.pd.notna", side_effect=RuntimeError("boom")):
+            out = pr.format_table(df)
+        self.assertEqual(out.shape, df.shape)
+
+    def test_json_records_tolerates_conversion_failures(self):
+        df = pd.DataFrame({"a": [1.0]})
+        with patch.object(pd.DataFrame, "to_dict", side_effect=RuntimeError("boom")):
+            self.assertEqual(pr._json_records(df), [])
+        with patch("perf.data.pd.isna", side_effect=TypeError("boom")):
+            self.assertEqual(pr._json_records(df), [{"a": 1.0}])
+        with patch("perf.data.pd.isna", side_effect=RuntimeError("boom")):
+            self.assertEqual(pr._json_records(df), [{"a": 1.0}])
+
+    def test_format_table_formats_plain_boolean_columns(self):
+        out = pr.format_table(pd.DataFrame({"stat": [True, False]}))
+        self.assertEqual(out["stat"].tolist(), ["True", "False"])
+
+    def test_value_helpers_tolerate_bad_series(self):
+        with patch("perf.data.pd.isna", side_effect=TypeError("boom")):
+            self.assertFalse(pr._blank(object()))
+        with patch("perf.data.pd.to_numeric", side_effect=RuntimeError("boom")):
+            self.assertEqual(pr._format_duration_values([1.0]), ["1.00ns"])
+            self.assertEqual(pr._format_number_values([1.234]), ["1.23"])
+
+    def test_read_table_text_rejects_empty_tables(self):
+        with patch("perf.data.table_to_df", return_value=pd.DataFrame()):
+            self.assertIsNone(pr._read_table_text("x", "x", strict=False))
+            with self.assertRaises(SystemExit):
+                pr._read_table_text("x", "x", strict=True)
+
+    def test_json_frame_tolerates_bad_payload_shapes(self):
+        class FlakyDataFrame(pd.DataFrame):
+            def __init__(self, data=None, *args, **kwargs):
+                if data is not None and len(data):
+                    raise TypeError("boom")
+                super().__init__(data, *args, **kwargs)
+
+        with patch("perf.data.pd.DataFrame", FlakyDataFrame):
+            self.assertIsNone(pr._json_dict_frame({"a": 1}))
+            self.assertTrue(pr.json_frame([1, 2]).empty)
 
     def test_parse_scalar_non_finite_and_quotes(self):
         self.assertEqual(pr._parse_scalar("'hello'"), "hello")

@@ -941,6 +941,171 @@ class TestFlowGraph(unittest.TestCase):
         self.assertEqual(calls[0][0], "fast")
         self.assertEqual(calls[1], ("emulated", {"keep_state": True}))
 
+    def test_binary_graph_tolerates_invalid_nodes_and_edge_fallbacks(self):
+        from types import SimpleNamespace
+
+        class BadNode:
+            addr = "bad"
+            size = 2
+
+        class BrokenBlock:
+            @property
+            def capstone(self):
+                raise RuntimeError("capstone")
+
+        class BrokenNode:
+            addr = 0x1004
+            size = 2
+
+            @property
+            def block(self):
+                return BrokenBlock()
+
+        class Node:
+            def __init__(self, addr, mnemonic="nop"):
+                self.addr = addr
+                self.size = 2
+                self.name = ""
+                self.block = SimpleNamespace(
+                    capstone=SimpleNamespace(
+                        insns=[SimpleNamespace(mnemonic=mnemonic, op_str="")]
+                    )
+                )
+
+        class Graph:
+            def __init__(self):
+                self.nodes_list = [
+                    Node(0x1000),
+                    Node(0x1002),
+                    BadNode(),
+                    BrokenNode(),
+                ]
+
+            def nodes(self):
+                return list(self.nodes_list)
+
+            def edges(self, data=False):
+                if data:
+                    raise RuntimeError("data")
+                return [
+                    (self.nodes_list[0], self.nodes_list[1]),
+                    (object(), self.nodes_list[0]),
+                ]
+
+        class BadMain:
+            @property
+            def min_addr(self):
+                raise RuntimeError("min")
+
+            @property
+            def max_addr(self):
+                raise RuntimeError("max")
+
+        class Analyses:
+            def CFGFast(self, **_kwargs):
+                return SimpleNamespace(graph=Graph())
+
+        project = SimpleNamespace(
+            loader=SimpleNamespace(main_object=BadMain()),
+            analyses=Analyses(),
+            entry=0x1000,
+        )
+        with patch("angr.Project", return_value=project):
+            graph = pl._flow_from_binary("a.out")
+        self.assertEqual(
+            [node["id"] for node in graph["nodes"]], [0x1000, 0x1002, 0x1004]
+        )
+
+        class NoEdges(Graph):
+            def edges(self, data=False):
+                raise RuntimeError("edges")
+
+        class NoEdgesAnalyses:
+            def CFGFast(self, **_kwargs):
+                return SimpleNamespace(graph=NoEdges())
+
+        project = SimpleNamespace(
+            loader=SimpleNamespace(main_object=SimpleNamespace(min_addr=0, max_addr=0)),
+            analyses=NoEdgesAnalyses(),
+            entry=0x1000,
+        )
+        with patch("angr.Project", return_value=project):
+            graph = pl._flow_from_binary("a.out")
+        self.assertEqual(graph["edges"], [])
+
+    def test_binary_graph_edge_kinds_and_empty_selection_fallback(self):
+        from types import SimpleNamespace
+
+        class Node:
+            def __init__(self, addr, mnemonic="ret"):
+                self.addr = addr
+                self.size = 2
+                self.name = ""
+                self.block = SimpleNamespace(
+                    capstone=SimpleNamespace(
+                        insns=[SimpleNamespace(mnemonic=mnemonic, op_str="")]
+                    )
+                )
+
+        nodes = [Node(0x1000), Node(0x1002), Node(0x1004), Node(0x1006)]
+        edges = [
+            (nodes[0], nodes[1], {"jumpkind": "Ijk_Ret"}),
+            (nodes[1], nodes[2], {"jumpkind": "Ijk_FakeRet"}),
+            (nodes[2], nodes[3], {"jumpkind": "Ijk_Sys_syscall"}),
+        ]
+
+        class Graph:
+            def nodes(self):
+                return list(nodes)
+
+            def edges(self, data=False):
+                if data:
+                    return list(edges)
+                return [(a, b) for a, b, _ in edges]
+
+        class Analyses:
+            def CFGFast(self, **_kwargs):
+                return SimpleNamespace(graph=Graph())
+
+        project = SimpleNamespace(
+            loader=SimpleNamespace(
+                main_object=SimpleNamespace(min_addr=0x1000, max_addr=0x1100)
+            ),
+            analyses=Analyses(),
+            entry=0x1000,
+        )
+        with patch("angr.Project", return_value=project):
+            graph = pl._flow_from_binary("a.out")
+        self.assertEqual(
+            [edge["kind"] for edge in graph["edges"]],
+            ["return", "fallthrough", "syscall"],
+        )
+
+        class EmptyThenNode(Graph):
+            def __init__(self):
+                self.calls = 0
+
+            def nodes(self):
+                self.calls += 1
+                return [] if self.calls == 1 else [Node(0x1000)]
+
+            def edges(self, data=False):
+                return []
+
+        class FallbackAnalyses:
+            def CFGFast(self, **_kwargs):
+                return SimpleNamespace(graph=EmptyThenNode())
+
+        project = SimpleNamespace(
+            loader=SimpleNamespace(main_object=SimpleNamespace(min_addr=0, max_addr=0)),
+            analyses=FallbackAnalyses(),
+            entry=0x9999,
+        )
+        with patch("angr.Project", return_value=project):
+            graph = pl._flow_from_binary("a.out")
+        self.assertEqual([node["id"] for node in graph["nodes"]], [0x1000])
+        self.assertEqual(graph["entry"], 0x1000)
+
     def test_draw_empty_flow_and_connected(self):
         fig, ax = plt.subplots()
         pl._draw_flow(ax, pl._empty_flow())
@@ -3737,9 +3902,9 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_flow_attr("notadict", "c", "dflt"), "dflt")
 
     def test_flow_label_lines_handles_escapes(self):
-        from perf.plot import _flow_label_lines
-
-        self.assertEqual(pl._flow_label_lines(r"a\lb\nc\\d\"e\rf\\"), ["a", "b", 'c\\d"e', "f\\"])
+        self.assertEqual(
+            pl._flow_label_lines(r"a\lb\nc\\d\"e\rf\\"), ["a", "b", 'c\\d"e', "f\\"]
+        )
         self.assertEqual(pl._flow_label_lines(r"a\n\n"), ["a"])
         self.assertEqual(pl._flow_label_lines(""), [""])
         self.assertEqual(pl._flow_label_lines(None), [""])
@@ -3868,6 +4033,77 @@ class TestPlotPure(unittest.TestCase):
         ):
             ag = pl._flow_agraph(graph)
         self.assertEqual(ag.prog, "dot")
+
+    def test_save_fig_falls_back_when_backend_probe_fails(self):
+        from types import SimpleNamespace
+
+        fig = SimpleNamespace(savefig=Mock())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.txt"
+            with (
+                patch.object(pl, "_ascii_canvas", return_value=False),
+                patch.object(pl.plt, "get_backend", side_effect=RuntimeError("boom")),
+                patch.object(pl.plt, "close"),
+            ):
+                self.assertEqual(pl._save_fig(fig, path), str(path))
+        fig.savefig.assert_called_once_with(path)
+
+    def test_save_ascii_fig_raises_without_a_printer(self):
+        from types import SimpleNamespace
+
+        fig = SimpleNamespace()
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(pl, "FigureCanvasAscii", side_effect=RuntimeError("boom")),
+                patch.object(pl, "_ascii_prepare"),
+                patch.object(pl.plt, "close"),
+            ):
+                with self.assertRaises(RuntimeError):
+                    pl._save_ascii_fig(fig, Path(tmp) / "out.txt")
+
+    def test_show_flow_tolerates_missing_canvas_hooks(self):
+        fig = Mock()
+        fig.canvas.draw_idle.side_effect = RuntimeError("idle")
+        ax = Mock()
+        with (
+            patch.object(pl.plt, "subplots", return_value=(fig, ax)),
+            patch.object(pl, "_is_window_backend", return_value=True),
+            patch.object(pl, "_draw_flow") as draw,
+            patch.object(pl, "_show_or_save") as show,
+        ):
+            pl._show_flow({"nodes": [], "edges": []})
+        draw.assert_called_once_with(ax, {"nodes": [], "edges": []})
+        show.assert_called_once_with(fig, None)
+        fig.canvas.manager.show.assert_called_once_with()
+
+    def test_plot_flow_groups_prints_ascii_without_output(self):
+        from io import StringIO
+
+        graph = {"nodes": [{"id": 1, "lines": ["a"]}], "edges": []}
+        with (
+            patch.object(pl, "_flow_for", return_value=graph),
+            patch.object(pl, "_flow_ascii_text", return_value="ascii\n"),
+            patch("sys.stdout", StringIO()) as out,
+        ):
+            saved = pl._plot_flow_groups(
+                pd.DataFrame({"a": [1]}), [["cfg"]], None, {}, True
+            )
+        self.assertEqual(saved, [])
+        self.assertEqual(out.getvalue(), "ascii\n")
+
+    def test_window_backend_falls_back_to_agg(self):
+        from types import SimpleNamespace
+
+        mpl = SimpleNamespace(
+            get_backend=Mock(side_effect=RuntimeError("boom")),
+            use=Mock(),
+            rcParamsDefault={},
+        )
+        with (
+            patch.object(pl, "_is_window_backend", return_value=False),
+            patch.object(pl, "_window_backend_available", return_value=False),
+        ):
+            self.assertEqual(pl._window_backend(mpl), "agg")
 
 
 if __name__ == "__main__":

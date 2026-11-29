@@ -35,6 +35,7 @@ perf system tune --status | tee "${PERF_SYSTEM_STATUS_LOG:-/dev/null}"
 perf system test | tee "${PERF_SYSTEM_TEST_LOG:-/dev/null}"
 
 # benchmark
+perf benchmark rdtsc
 perf benchmark 'imul eax, 42' -m latency -e duration_time
 perf benchmark 'mov eax, 42' -m throughput -e duration_time --json snippet.json
 perf benchmark 'mov eax, 42' -m latency,throughput -e duration_time

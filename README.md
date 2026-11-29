@@ -4,13 +4,14 @@
 
 ## Features
 
-- Tune the host with different profiles and validate the results against the documented values.
-- Profile binaries without re-compiling with minimal overhead.
-- Benchmark assembly snippets, functions and regions of a binary with hardware performance counters and CPU/OS state control.
-- Analyze machine code together with measurements.
-- Compare results via central limit theorem and null-hypothesis tests.
-- Optimize binaries with measured-data-guided passes.
-- View/Plot in the terminal, via interactive mode or jupyter notebooks.
+- Tune the host with custom profiles and validate against documented values.
+- Profile binaries without recompilation, interrupts, or syscalls.
+- Benchmark assembly, functions, and code regions using hardware performance counters.
+- Discover symbolic inputs, configure CPU/OS state, and control benchmark conditions.
+- Compare results using the Central Limit Theorem and null-hypothesis testing.
+- Analyze, disassemble, and decompile machine code alongside measured data.
+- Optimize binaries through measurement-guided passes.
+- Visualize results in the terminal, interactive mode, or Jupyter notebooks.
 
 ## Documentation
 

@@ -3494,5 +3494,72 @@ class TestNormalizeDataRegsMasking(unittest.TestCase):
         self.assertNotIn("rdi", out)
 
 
+class TestCoreFallbacks(unittest.TestCase):
+    def test_stable_falls_back_to_canonical_and_repr(self):
+        value = {1, 2}
+        with patch.object(core, "dumps_json", side_effect=[TypeError, "[1, 2]"]):
+            self.assertEqual(core._stable(value), "[1, 2]")
+        with patch.object(core, "dumps_json", side_effect=TypeError):
+            self.assertIsInstance(core._stable(value), str)
+
+    def test_content_hash8_handles_missing_and_unreadable_files(self):
+        self.assertIsNone(core._content_hash8("/does/not/exist"))
+        with tempfile.NamedTemporaryFile() as handle:
+            with patch.object(core, "_hashed_content", side_effect=OSError("boom")):
+                self.assertIsNone(core._content_hash8(handle.name))
+
+    def test_debug_log_ignores_stderr_failures(self):
+        stderr = SimpleNamespace(write=Mock(side_effect=OSError("boom")))
+        with patch.object(core.sys, "stderr", stderr):
+            core._debug_log("hello")
+
+    def test_set_simulated_ranges_filters_bad_objects_and_keep(self):
+        old = core._SIMULATED_RANGES
+        self.addCleanup(setattr, core, "_SIMULATED_RANGES", old)
+        good = SimpleNamespace(min_addr=0x1000, max_addr=0x2000)
+        other = SimpleNamespace(min_addr=0x3000, max_addr=0x4000)
+        bad = SimpleNamespace(min_addr="bad", max_addr=0x5000)
+        loader = SimpleNamespace(all_objects=[good, other, bad, good])
+        self.assertEqual(
+            core._set_simulated_ranges(loader, keep=other),
+            [(0x1000, 0x2000), (0x1000, 0x2000)],
+        )
+        self.assertEqual(
+            core._set_simulated_ranges(loader),
+            [(0x1000, 0x2000), (0x1000, 0x2000), (0x3000, 0x4000)],
+        )
+
+    def test_min_mmap_addr_defaults_when_unreadable(self):
+        with patch("builtins.open", side_effect=OSError("boom")):
+            self.assertEqual(core._min_mmap_addr(), 0x1000)
+
+    def test_waitpid_reports_exit_and_signal(self):
+        with patch.object(core.os, "waitpid", return_value=(1, 0x7F)):
+            self.assertEqual(core.waitpid(1), 0x7F)
+        with patch.object(core.os, "waitpid", return_value=(1, 1 << 8)):
+            with self.assertRaises(SystemExit):
+                core.waitpid(1)
+        with patch.object(core.os, "waitpid", return_value=(1, 9)):
+            with self.assertRaises(SystemExit):
+                core.waitpid(1)
+
+    def test_signed_rax_wraps_64_bit_values(self):
+        self.assertEqual(core.signed_rax(0xFFFFFFFFFFFFFFFF), -1)
+        self.assertEqual(core.signed_rax(0x7FFFFFFFFFFFFFFF), 0x7FFFFFFFFFFFFFFF)
+        self.assertEqual(core.signed_rax(1), 1)
+
+    def test_silence_fd_returns_none_when_dup_fails(self):
+        with patch.object(core.os, "dup", side_effect=OSError("boom")):
+            self.assertIsNone(core._silence_fd(2))
+
+    def test_discard_buffered_output_ignores_libc_failures(self):
+        with patch.object(core, "_libc", side_effect=RuntimeError("boom")):
+            core._discard_buffered_output()
+
+    def test_json_canonical_sorts_sets_and_handles_nested_values(self):
+        self.assertEqual(core._json_canonical({1, 2}), [1, 2])
+        self.assertEqual(core._json_canonical({1: {2, 3}}), {"1": [2, 3]})
+
+
 if __name__ == "__main__":
     unittest.main()

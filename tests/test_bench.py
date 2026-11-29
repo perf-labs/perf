@@ -4979,6 +4979,31 @@ class TestSlotColumns(unittest.TestCase):
         self.assertIn("data.rdi", slots)
         self.assertNotIn("data.0x42000000000", slots)
 
+    def test_slot_columns_tolerate_malformed_metadata_and_inputs(self):
+        from perf.bench import _slot_columns
+
+        buf, meta, models, data = self._buffer()
+
+        class BadMeta(dict):
+            def get(self, key, default=None):
+                if key in ("reg_col", "val_col"):
+                    raise TypeError("boom")
+                return super().get(key, default)
+
+        self.assertIsNone(_slot_columns(buf, BadMeta(k=5), models, data))
+        with patch("perf.bench._collect_mem_addrs", side_effect=RuntimeError("boom")):
+            slots = _slot_columns(buf, meta, models, data)
+        self.assertIn("data.rdi", slots)
+        slots = _slot_columns(buf, meta, models, {"mem": {"bad": None}})
+        self.assertIn("data.rdi", slots)
+        slots = _slot_columns(buf, meta, models, data, indices=object())
+        self.assertIn("data.rdi", slots)
+        with patch(
+            "perf.bench._canonical_data_reg_key", side_effect=RuntimeError("boom")
+        ):
+            slots = _slot_columns(buf, meta, models, data)
+        self.assertIn("data.rdi", slots)
+
 
 class TestFallbackNanEdges(unittest.TestCase):
     def test_three_dimensional_results_are_filled_per_event(self):
@@ -9902,9 +9927,7 @@ class TestAddParamColumns(unittest.TestCase):
         with patch("perf.bench.data_param_columns", side_effect=RuntimeError("boom")):
             self.assertIs(add_param_columns(df, {"regs": {"rdi": 1}}), df)
         existing = pd.DataFrame({"cycles": [1.0], "data.rdi": [5]})
-        with patch(
-            "perf.bench._order_bench_columns", side_effect=RuntimeError("boom")
-        ):
+        with patch("perf.bench._order_bench_columns", side_effect=RuntimeError("boom")):
             self.assertIs(add_param_columns(existing, {"regs": {"rdi": 5}}), existing)
         with patch("perf.bench._order_bench_columns", side_effect=RuntimeError("boom")):
             out = add_param_columns(df, {"regs": {"rdi": 1}})

@@ -2749,6 +2749,15 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         self.assertIsNone(_resolve_single_side(None, self.LABELS))
         self.assertIsNone(_resolve_single_side("nope", self.LABELS, self.FUNCS))
 
+    def test_function_lookup_failures_return_none(self):
+        from perf.prof import _resolve_single_side
+
+        with patch("perf.prof._match_function", side_effect=RuntimeError("boom")):
+            self.assertIsNone(_resolve_single_side("nope", [], self.FUNCS))
+        bad = {"nope": (object(), object())}
+        with patch("perf.prof._match_function", return_value="nope"):
+            self.assertIsNone(_resolve_single_side("nope", [], bad))
+
 
 class TestResolveTrackPointsExtra(unittest.TestCase):
     LABELS = [{"name": "lab_begin", "addr": 0x1000}]
@@ -2788,6 +2797,23 @@ class TestResolveTrackPointsExtra(unittest.TestCase):
 
     def test_none_and_blank_patterns_are_ignored(self):
         self.assertEqual(self._resolve([None, "  "]), [])
+
+    def test_demangle_failure_falls_back_to_the_function_name(self):
+        from perf.prof import _resolve_track_points
+
+        with (
+            patch("perf.prof.resolve_exec", return_value="/tmp/a.out"),
+            patch(
+                "perf.prof._find_trackable",
+                side_effect=lambda _p, with_functions: {
+                    "labels": self.LABELS,
+                    "functions": self.FUNCS if with_functions else {},
+                },
+            ),
+            patch("perf.prof._demangle_sym", side_effect=RuntimeError("boom")),
+        ):
+            pts = _resolve_track_points("/tmp/a.out", ["fizz"])
+        self.assertEqual([p["name"] for p in pts], ["fizz", "fizz"])
 
 
 class TestInterruptHandler(unittest.TestCase):

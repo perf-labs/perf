@@ -493,24 +493,24 @@ with the available counters, say so and name the experiment that would answer it
 
 ## 8. Repository map
 
-| Path                        | Contents                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------- |
-| `src/perf/core.py`          | Events, `perf_event_open`, RDPMC, affinity/NUMA, paging, JIT and process primitives   |
-| `src/perf/bench.py`         | Benchmark pipeline, config expansion, data/branch synthesis, harness and measurement  |
-| `src/perf/mca.py`           | Symbolic exploration/solving, disassembly, `perf analyze`                             |
-| `src/perf/exec.py`          | ELF loading, relocations, perf map                                                    |
-| `src/perf/opt.py`           | Hotness aggregation, ELF rewrite, fixups                                              |
-| `src/perf/arch/x86_64.py`   | Harness templates, counters, TSC/CPUID, eviction/priming, optimizer primitives        |
-| `src/perf/prof.py`          | ptrace detours, ring buffer, shadow stack                                             |
-| `src/perf/tune.py`          | Profiles, sysfs/procfs/dev reads and writes, snapshots                                |
-| `src/perf/info.py`          | CPU topology, labels, functions, metadata, formatting                                 |
+| Path                        | Contents                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| `src/perf/core.py`          | Events, `perf_event_open`, RDPMC, affinity/NUMA, paging, JIT and process primitives  |
+| `src/perf/bench.py`         | Benchmark pipeline, config expansion, data/branch synthesis, harness and measurement |
+| `src/perf/mca.py`           | Symbolic exploration/solving, disassembly, `perf analyze`                            |
+| `src/perf/exec.py`          | ELF loading, relocations, perf map                                                   |
+| `src/perf/opt.py`           | Hotness aggregation, ELF rewrite, fixups                                             |
+| `src/perf/arch/x86_64.py`   | Harness templates, counters, TSC/CPUID, eviction/priming, optimizer primitives       |
+| `src/perf/prof.py`          | ptrace detours, ring buffer, shadow stack                                            |
+| `src/perf/tune.py`          | Profiles, sysfs/procfs/dev reads and writes, snapshots                               |
+| `src/perf/info.py`          | CPU topology, labels, functions, metadata, formatting                                |
 | `src/perf/data.py`          | Frames, `perf.data` samples, queries, JSON output                                    |
 | `src/perf/cfg.py`           | `.perfconfig` parsing/injection, generic config helpers                              |
-| `src/perf/cmp.py`           | CLT z-tests                                                                           |
-| `src/perf/plot.py`          | Charts and the sixel backend                                                          |
-| `bin/perf-*`                | One parser per command; `perf <command>` dispatches to it                             |
-| `tests/README.md`           | Test and coverage commands                                                            |
-| `.github/workflows/perf.sh` | End-to-end smoke suite                                                                |
+| `src/perf/cmp.py`           | CLT z-tests                                                                          |
+| `src/perf/plot.py`          | Charts and the sixel backend                                                         |
+| `bin/perf-*`                | One parser per command; `perf <command>` dispatches to it                            |
+| `tests/README.md`           | Test and coverage commands                                                           |
+| `.github/workflows/perf.sh` | End-to-end smoke suite                                                               |
 
 Development loop: `pytest --cov`, `lit -v -j2 --timeout 600 tests/x86_64`,
 `ruff check src tests bin`, `ruff format --check src tests bin`, and papermill
