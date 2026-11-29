@@ -1382,6 +1382,103 @@ class TestDataHelperEdges(unittest.TestCase):
         with self.assertRaises(SystemExit):
             pr.bench_code(["a.out", "foo.."])
 
+    def test_cell_text_formats_each_scalar_kind(self):
+        self.assertEqual(pr._cell_text("x"), "x")
+        self.assertEqual(pr._cell_text(None), "")
+        self.assertEqual(pr._cell_text(1.5), "1.5")
+        self.assertEqual(pr._cell_text(float("nan")), "")
+        self.assertEqual(pr._cell_text(3), "3")
+        self.assertEqual(pr._cell_text(True), "True")
+        self.assertEqual(pr._cell_text([1, 2]), "[1, 2]")
+        value = object()
+        with patch("perf.data.pd.isna", side_effect=TypeError("bad")):
+            self.assertEqual(pr._cell_text(value), str(value))
+
+    def test_bool_and_numeric_probes_tolerate_bad_inputs(self):
+        class BadSeries:
+            dtype = "bool"
+
+            def __bool__(self):
+                raise TypeError("bad")
+
+        with patch("perf.data.pd.api.types.is_bool_dtype", side_effect=TypeError):
+            self.assertTrue(pr._is_bool_series(BadSeries()))
+
+        class BadFrame:
+            @property
+            def columns(self):
+                raise TypeError("columns")
+
+        self.assertFalse(pr._has_numeric(BadFrame()))
+        with patch(
+            "perf.data.pd.api.types.is_numeric_dtype", side_effect=TypeError("bad")
+        ):
+            self.assertFalse(pr._has_numeric(pd.DataFrame({"a": [1]})))
+
+    def test_write_frame_handles_empty_and_numeric_frames(self):
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            pr._write_frame(pd.DataFrame())
+        self.assertIn("Empty DataFrame", out.getvalue())
+
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            pr._write_frame(pd.DataFrame({"a": [1, 2]}))
+        self.assertIn("a", out.getvalue())
+
+        out = io.StringIO()
+        with patch(
+            "perf.data.pd.api.types.is_numeric_dtype", side_effect=TypeError("bad")
+        ), patch("sys.stdout", out):
+            pr._write_frame(pd.DataFrame({"a": [1]}))
+        self.assertIn("a", out.getvalue())
+
+    def test_restore_attrs_skips_existing_and_unwritable_values(self):
+        frame = pd.DataFrame({"a": [1]})
+        frame.attrs["data"] = {"x": 1}
+        frame.attrs["config"] = {"y": 2}
+        df = pd.DataFrame({"a": [1]})
+        df.attrs["data"] = "kept"
+        pr.restore_attrs([frame], df)
+        self.assertEqual(df.attrs["data"], "kept")
+        self.assertEqual(df.attrs["config"], {"y": 2})
+
+        class BadAttrs(dict):
+            def __setitem__(self, key, value):
+                raise TypeError("readonly")
+
+        class BadFrame:
+            attrs = BadAttrs()
+
+        pr.restore_attrs([frame], BadFrame())
+
+    def test_order_bench_columns_handles_bad_events_and_frames(self):
+        class BadEvents:
+            def __iter__(self):
+                raise TypeError("bad")
+
+        df = pd.DataFrame({"b": [1], "a": [2]})
+        self.assertEqual(pr._order_bench_columns(df, BadEvents()).columns.tolist(), ["b", "a"])
+
+        class BadFrame:
+            columns = ["b", "config.x", "a"]
+
+            def __getitem__(self, _key):
+                raise TypeError("bad")
+
+        frame = BadFrame()
+        self.assertIs(pr._order_bench_columns(frame), frame)
+
+    def test_read_result_paths_skips_missing_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing"
+            self.assertEqual(pr._read_result_paths([missing]), [])
+
+    def test_json_dict_frame_rejects_mismatched_shape(self):
+        self.assertIsNone(
+            pr._json_dict_frame({"a": {"x": 1}, "b": {"x": 2, "y": 3}})
+        )
+
     def test_parse_scalar_non_finite_and_quotes(self):
         self.assertEqual(pr._parse_scalar("'hello'"), "hello")
         self.assertEqual(pr._parse_scalar("nan"), "nan")

@@ -112,7 +112,11 @@ consume the DataFrame the other commands produce.
   `event=["source"]`. `config={"source": {"backend": "auto"}}` uses DWARF
   debug info when available and falls back to the angr decompiler
   (`CFGFast(normalize=True)` + `Decompiler`); `debug` and `decompile` force one
-  backend. The latest mapped source line is used, closing braces are skipped
+  backend. A language suffix selects the decompiler output language:
+  `decompile.c`, `decompile.go`, `decompile.rs` (also `.rust`), and the same
+  under `auto` (`auto.c`, `auto.go`, `auto.rs`); a bare `auto` or `decompile`
+  means `.c`. The requested language is in `df.attrs["decompile_language"]`.
+  The latest mapped source line is used, closing braces are skipped
   when a better line is available, and each source line is shown once.
   Combined with other selectors, for example `event=["assembly,source"]` or
   `event=["assembly", "source"]`, the source is interleaved between the

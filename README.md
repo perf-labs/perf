@@ -54,8 +54,9 @@ perf system test  # measured vs documented
 perf profile -f hot_begin..hot_end -e cycles -- ./a.out
 
 # benchmark
-perf benchmark 'imul eax, 0' -m latency -e cycles
-perf benchmark snippet.s:label
+perf benchmark rdstc
+perf benchmark 'imul eax, 0' -e cycles
+perf benchmark snippet.s:label -m latency
 perf benchmark a.out:func -m throughput -e cycles,instructions
 perf benchmark a.out:func -e L1-dcache-load-misses,LLC-load-misses,dTLB-load-misses
 perf benchmark a.out:func -e 'topdown-*'
@@ -76,6 +77,7 @@ perf analyze a.out:func --filter 'latency > 4'
 perf analyze a.out:func -e source
 perf analyze a.out:func -e source --config.source.backend=debug
 perf analyze a.out:func -e source --config.source.backend=decompile
+perf analyze a.out:func -e source --config.source.backend=decompile.go
 perf analyze a.out:func -e assembly,source
 perf analyze a.out:func -e assembly -e source
 perf analyze a.out:func -e 'index,assembly,data*'
@@ -118,8 +120,9 @@ print(perf.system.test())
 df = perf.profile(["./a.out"], event=["cycles"], filter=["hot_begin..hot_end"])
 
 # benchmark
-df = perf.benchmark("imul eax, 0", mode=["latency"], event=["cycles"])
-df = perf.benchmark("snippet.s:label")
+df = perf.benchmark("rdtsc")
+df = perf.benchmark("imul eax, 0", event=["cycles"])
+df = perf.benchmark("snippet.s:label", mode=["latency"])
 df = perf.benchmark("a.out:func", event=["cycles", "instructions"])
 df = perf.benchmark("a.out:func", event=["L1-dcache-load-misses"])
 df = perf.benchmark("a.out:func", event=["topdown-*"])

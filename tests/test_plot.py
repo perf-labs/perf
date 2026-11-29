@@ -3736,6 +3736,139 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_flow_attr({"c": None}, "c", "dflt"), "dflt")
         self.assertEqual(_flow_attr("notadict", "c", "dflt"), "dflt")
 
+    def test_flow_label_lines_handles_escapes(self):
+        from perf.plot import _flow_label_lines
+
+        self.assertEqual(pl._flow_label_lines(r"a\lb\nc\\d\"e\rf\\"), ["a", "b", 'c\\d"e', "f\\"])
+        self.assertEqual(pl._flow_label_lines(r"a\n\n"), ["a"])
+        self.assertEqual(pl._flow_label_lines(""), [""])
+        self.assertEqual(pl._flow_label_lines(None), [""])
+
+    def test_flow_bounds_and_scale(self):
+        from types import SimpleNamespace
+
+        ag = SimpleNamespace(graph_attr={"bb": "10,20,30,40"})
+        self.assertEqual(pl._flow_bounds(ag), [10.0, 20.0, 30.0, 40.0])
+        bad = SimpleNamespace(graph_attr={"bb": "bad,1"})
+        self.assertEqual(pl._flow_bounds(bad), [0.0, 1.0, 0.0, 0.0])
+        square = SimpleNamespace(graph_attr={"bb": "0,0,100,100"})
+        self.assertAlmostEqual(pl._flow_scale(square), 5.76)
+
+    def test_flow_display_layout_routes_cycles_and_skips_missing_nodes(self):
+        nodes = [
+            {"id": 0, "address": 0, "lines": ["a"]},
+            {"id": 1, "address": 1, "lines": ["b"]},
+            {"id": 2, "address": 2, "lines": ["c"]},
+            {"id": 3, "address": 3, "lines": ["d"]},
+        ]
+        graph = {
+            "nodes": nodes,
+            "edges": [
+                {"source": 0, "target": 1, "kind": "jump"},
+                {"source": 1, "target": 2, "kind": "jump"},
+                {"source": 2, "target": 3, "kind": "jump"},
+                {"source": 3, "target": 1, "kind": "jump"},
+                {"source": 0, "target": 3, "kind": "jump"},
+                {"source": 1, "target": 1, "kind": "jump"},
+                {"source": 99, "target": 1, "kind": "jump"},
+            ],
+        }
+        boxes, positions, routed = pl._flow_display_layout(graph)
+        self.assertEqual(set(boxes), {"0", "1", "2", "3"})
+        self.assertEqual(set(positions), {"0", "1", "2", "3"})
+        self.assertEqual(len(routed), 6)
+        self.assertTrue(any(len(route) == 4 for route, _kind, _a, _b in routed))
+
+    def test_sample_rows_caps_large_frames(self):
+        df = pd.DataFrame({"g": list(range(10)), "v": list(range(10))})
+        out = pl._sample_rows(df, ["g"], 3)
+        self.assertEqual(len(out), 3)
+        with patch.object(pd.DataFrame, "groupby", side_effect=RuntimeError("boom")):
+            out = pl._sample_rows(df, ["g"], 3)
+        self.assertEqual(len(out), 3)
+
+    def test_auto_types_tolerates_bad_columns(self):
+        class BadFrame:
+            attrs = {}
+
+            @property
+            def columns(self):
+                raise RuntimeError("columns")
+
+        self.assertEqual(pl._auto_types(BadFrame()), ["ecdf"])
+
+    def test_ascii_figure_saving_uses_canvas_and_fallback(self):
+        from types import SimpleNamespace
+
+        fig = SimpleNamespace()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a" / "out.txt"
+
+            class Canvas:
+                def __init__(self, _fig):
+                    pass
+
+                def print_txt(self, target):
+                    Path(target).write_text("ascii", encoding="utf-8")
+
+            with (
+                patch.object(pl, "FigureCanvasAscii", Canvas),
+                patch.object(pl, "_ascii_prepare"),
+                patch.object(pl.plt, "close"),
+            ):
+                self.assertEqual(pl._save_ascii_fig(fig, path), str(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), "ascii")
+
+            path2 = Path(tmp) / "b" / "out.txt"
+            fake = SimpleNamespace(
+                canvas=SimpleNamespace(
+                    print_txt=lambda target: Path(target).write_text(
+                        "fallback", encoding="utf-8"
+                    )
+                )
+            )
+            with (
+                patch.object(pl, "FigureCanvasAscii", side_effect=RuntimeError("boom")),
+                patch.object(pl, "_ascii_prepare"),
+                patch.object(pl.plt, "close"),
+            ):
+                self.assertEqual(pl._save_ascii_fig(fake, path2), str(path2))
+            self.assertEqual(path2.read_text(encoding="utf-8"), "fallback")
+
+    def test_save_fig_uses_ascii_for_non_image_suffix(self):
+        from types import SimpleNamespace
+
+        fig = SimpleNamespace()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.txt"
+            with (
+                patch.object(pl, "_ascii_canvas", return_value=False),
+                patch.object(pl, "_is_ascii_backend", return_value=True),
+                patch.object(pl, "_save_ascii_fig", return_value=str(path)) as save,
+            ):
+                self.assertEqual(pl._save_fig(fig, path), str(path))
+            save.assert_called_once_with(fig, path)
+
+    def test_flow_agraph_quiet_stderr_open_failure(self):
+        from types import SimpleNamespace
+
+        class FakeAGraph:
+            def __init__(self, string=None):
+                self.string = string
+
+            def layout(self, prog=None):
+                self.prog = prog
+
+        fake_module = SimpleNamespace(AGraph=FakeAGraph)
+        graph = {"nodes": [], "edges": []}
+        with (
+            patch.dict(sys.modules, {"pygraphviz": fake_module}),
+            patch.object(pl.os, "open", side_effect=OSError("boom")),
+            patch.object(pl, "_flow_dot_source", return_value="digraph {}"),
+        ):
+            ag = pl._flow_agraph(graph)
+        self.assertEqual(ag.prog, "dot")
+
 
 if __name__ == "__main__":
     unittest.main()

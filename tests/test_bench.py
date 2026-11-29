@@ -4850,6 +4850,17 @@ class TestDefaultThreadCpus(unittest.TestCase):
 
 
 class TestSlotColumns(unittest.TestCase):
+    def test_merge_slot_lists_combines_dicts_and_lists(self):
+        from perf.bench import _merge_slot_lists
+
+        self.assertEqual(_merge_slot_lists(None), [])
+        self.assertEqual(_merge_slot_lists([None, []]), [])
+        self.assertEqual(
+            _merge_slot_lists([[{"a": [1]}, {"a": [2, 3], "b": 4}]]),
+            [{"a": [1, 2, 3], "b": [4]}],
+        )
+        self.assertEqual(_merge_slot_lists([[[1, 2]], [[3]]]), [[1, 2, 3]])
+
     def _buffer(self):
         import random
 
@@ -9882,6 +9893,33 @@ class TestAddParamColumns(unittest.TestCase):
         out = add_param_columns(df, {"regs": {"rdi": 5}, "mem": {}})
         self.assertEqual(out["data.rdi"].tolist(), [5])
 
+    def test_param_column_failures_leave_the_frame_usable(self):
+        import pandas as pd
+
+        from perf.bench import add_param_columns
+
+        df = pd.DataFrame({"cycles": [1.0]})
+        with patch("perf.bench.data_param_columns", side_effect=RuntimeError("boom")):
+            self.assertIs(add_param_columns(df, {"regs": {"rdi": 1}}), df)
+        existing = pd.DataFrame({"cycles": [1.0], "data.rdi": [5]})
+        with patch(
+            "perf.bench._order_bench_columns", side_effect=RuntimeError("boom")
+        ):
+            self.assertIs(add_param_columns(existing, {"regs": {"rdi": 5}}), existing)
+        with patch("perf.bench._order_bench_columns", side_effect=RuntimeError("boom")):
+            out = add_param_columns(df, {"regs": {"rdi": 1}})
+        self.assertEqual(out["data.rdi"].tolist(), [1])
+
+    def test_param_columns_fall_back_when_concat_changes_length(self):
+        import pandas as pd
+
+        from perf.bench import add_param_columns
+
+        df = pd.DataFrame({"cycles": [1.0, 2.0]})
+        with patch("perf.bench.pd.concat", return_value=pd.DataFrame({"x": [1]})):
+            out = add_param_columns(df, {"regs": {"rdi": 5}})
+        self.assertEqual(out["data.rdi"].tolist(), [5, 5])
+
 
 class TestTagConfigColumnsEdges(unittest.TestCase):
     def test_list_values_are_repeated_per_row(self):
@@ -10515,15 +10553,51 @@ class TestSourceConfig(unittest.TestCase):
         validate_spec({"source": {"backend": "auto"}})
         validate_spec({"source": {"backend": "debug"}})
         validate_spec({"source": {"backend": "decompile"}})
+        validate_spec({"source": {"backend": "auto.c"}})
+        validate_spec({"source": {"backend": "auto.go"}})
+        validate_spec({"source": {"backend": "auto.rs"}})
+        validate_spec({"source": {"backend": "auto.rust"}})
+        validate_spec({"source": {"backend": "decompile.c"}})
+        validate_spec({"source": {"backend": "decompile.go"}})
+        validate_spec({"source": {"backend": "decompile.rs"}})
         validate_spec({"source": {}})
         with self.assertRaises(ValueError):
             validate_spec({"source": "auto"})
         with self.assertRaises(ValueError):
             validate_spec({"source": {"backend": "missing"}})
         with self.assertRaises(ValueError):
+            validate_spec({"source": {"backend": "auto.python"}})
+        with self.assertRaises(ValueError):
+            validate_spec({"source": {"backend": "decompile."}})
+        with self.assertRaises(ValueError):
             validate_spec({"source": {"unknown": "auto"}})
         with self.assertRaises(ValueError):
             validate_spec({"source": []})
+
+    def test_source_backend_parses_languages(self):
+        from perf.bench import _parse_source_backend
+
+        for value, expected in (
+            ("auto", ("auto", "c")),
+            ("auto.c", ("auto", "c")),
+            ("auto.go", ("auto", "go")),
+            ("auto.golang", ("auto", "go")),
+            ("auto.rs", ("auto", "rust")),
+            ("auto.rust", ("auto", "rust")),
+            (" Auto.GO ", ("auto", "go")),
+            ("debug", ("debug", "c")),
+            ("debug.go", ("debug", "go")),
+            ("decompile", ("decompile", "c")),
+            ("decompile.c", ("decompile", "c")),
+            ("decompile.go", ("decompile", "go")),
+            ("decompile.rs", ("decompile", "rust")),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(_parse_source_backend(value), expected)
+        for value in ("", "missing", "auto.", "auto..go", "auto.python"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    _parse_source_backend(value)
 
     def test_config_validation_edges(self):
         from perf.bench import validate_spec

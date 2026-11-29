@@ -893,6 +893,44 @@ class TestSourceEvents(unittest.TestCase):
                 config={"source": {"backend": "missing"}},
             )
 
+    def test_source_backend_languages_are_parsed(self):
+        from perf.mca import _source_backend
+
+        for backend, expected in (
+            ("auto", ("auto", "c")),
+            ("auto.c", ("auto", "c")),
+            ("auto.go", ("auto", "go")),
+            ("auto.rs", ("auto", "rust")),
+            ("auto.rust", ("auto", "rust")),
+            ("decompile", ("decompile", "c")),
+            ("decompile.c", ("decompile", "c")),
+            ("decompile.go", ("decompile", "go")),
+            ("decompile.rs", ("decompile", "rust")),
+        ):
+            with self.subTest(backend=backend):
+                self.assertEqual(
+                    _source_backend({"source": {"backend": backend}}), expected
+                )
+        for backend in ("auto.", "auto.python", "decompile."):
+            with self.subTest(backend=backend):
+                with self.assertRaises(ValueError):
+                    _source_backend({"source": {"backend": backend}})
+
+    def test_cli_accepts_source_backend_languages(self):
+        parser = cli._build_parser()
+        for backend in ("auto.go", "auto.rs", "decompile.go", "decompile.rs"):
+            with self.subTest(backend=backend):
+                args = cli.parse_target_args(
+                    parser,
+                    ["a.out:main", f"--config.source.backend={backend}"],
+                )
+                self.assertEqual(args.config["source"]["backend"], backend)
+        with self.assertRaises(SystemExit):
+            cli.parse_target_args(
+                parser,
+                ["a.out:main", "--config.source.backend=decompile.python"],
+            )
+
     def test_source_auto_falls_back_to_decompile_without_debug_info(self):
         if shutil.which("gcc") is None:
             self.skipTest("gcc unavailable")
@@ -1090,6 +1128,205 @@ class TestDecompile(unittest.TestCase):
         rendered = cli.format_analyze_table(df)
         self.assertIn("int f() {", rendered)
         self.assertIn("return 0;", rendered)
+
+    def test_decompile_c_suffix_reports_the_language(self):
+        exe = _debug_exe(self)
+        df = perf.analyze(
+            target=f"{exe}:myfunc",
+            event=["source"],
+            config={"source": {"backend": "decompile.c"}},
+        )
+        self.assertEqual(df.attrs["decompile_language"], "c")
+        self.assertTrue(_nonempty(df, "source"))
+
+    def test_decompile_go_and_rust_suffixes_are_accepted(self):
+        exe = _debug_exe(self)
+        for backend, language in (("decompile.go", "go"), ("decompile.rs", "rust")):
+            with self.subTest(backend=backend):
+                df = perf.analyze(
+                    target=f"{exe}:myfunc",
+                    event=["source"],
+                    config={"source": {"backend": backend}},
+                )
+                self.assertEqual(df.attrs["decompile_language"], language)
+                self.assertTrue(_nonempty(df, "source"))
+
+    def test_decompile_language_suffixes_pass_the_angr_flavor(self):
+        seen = []
+
+        class _Codegen:
+            text = "int f() {\n  return 0;\n}"
+            map_addr_to_pos = {}
+
+        class _Analyses:
+            def CFGFast(self, **kwargs):
+                return object()
+
+            def Decompiler(self, func, cfg=None, flavor=None):
+                seen.append(flavor)
+                return SimpleNamespace(codegen=_Codegen())
+
+        project = SimpleNamespace(analyses=_Analyses())
+        with patch.object(mca_mod, "_decompile_function", return_value=object()):
+            info = mca_mod._decompile_info(project, "f", 0x1000, [])
+            self.assertEqual(seen, ["pseudocode"])
+            self.assertEqual(info["language"], "c")
+
+            for language, flavor in (("go", "go"), ("rust", "rust")):
+                with self.subTest(language=language):
+                    info = mca_mod._decompile_info(
+                        project, "f", 0x1000, [], language=language
+                    )
+                    self.assertEqual(seen[-1], flavor)
+                    self.assertEqual(info["language"], language)
+                    self.assertEqual(info["flavor"], flavor)
+
+
+class TestDecompileFunctionLookup(unittest.TestCase):
+    def _cfg(self, funcs):
+        return SimpleNamespace(kb=SimpleNamespace(functions=funcs))
+
+    def test_missing_function_manager_returns_none(self):
+        self.assertIsNone(mca_mod._decompile_function(SimpleNamespace(), "f", 0x10))
+        self.assertIsNone(
+            mca_mod._decompile_function(
+                SimpleNamespace(kb=SimpleNamespace(functions=None)), "f", 0x10
+            )
+        )
+
+    def test_lookup_by_address(self):
+        func = object()
+        funcs = SimpleNamespace(get_by_addr=lambda _addr: func)
+        self.assertIs(mca_mod._decompile_function(self._cfg(funcs), "f", 0x10), func)
+
+    def test_lookup_by_label_when_address_lookup_fails(self):
+        func = object()
+
+        def get_by_addr(_addr):
+            raise KeyError("addr")
+
+        def get(name):
+            return func if name == "f" else None
+
+        funcs = SimpleNamespace(get_by_addr=get_by_addr, get=get)
+        self.assertIs(mca_mod._decompile_function(self._cfg(funcs), "f(int)", 0x10), func)
+
+    def test_lookup_by_label_failure_is_tolerated(self):
+        func = object()
+
+        def get_by_addr(_addr):
+            return None
+
+        def get(name):
+            if name == "f(int)":
+                raise KeyError("label")
+            return func
+
+        funcs = SimpleNamespace(get_by_addr=get_by_addr, get=get)
+        self.assertIs(mca_mod._decompile_function(self._cfg(funcs), "f(int)", 0x10), func)
+
+    def test_lookup_by_floor_function_fallback(self):
+        func = object()
+        funcs = SimpleNamespace(
+            get_by_addr=lambda _addr: None,
+            get=lambda _name: None,
+            floor_func=lambda _addr: func,
+        )
+        self.assertIs(mca_mod._decompile_function(self._cfg(funcs), None, 0x10), func)
+
+    def test_lookup_by_floor_function_failure_returns_none(self):
+        def floor_func(_addr):
+            raise KeyError("floor")
+
+        funcs = SimpleNamespace(
+            get_by_addr=lambda _addr: None,
+            get=lambda _name: None,
+            floor_func=floor_func,
+        )
+        self.assertIsNone(mca_mod._decompile_function(self._cfg(funcs), "", 0x10))
+
+
+class TestDebugUnits(unittest.TestCase):
+    def test_missing_loader_returns_empty(self):
+        self.assertEqual(mca_mod._debug_units(SimpleNamespace()), [])
+
+    def test_units_are_normalized_and_filtered(self):
+        class BadPath:
+            @property
+            def file_path(self):
+                raise RuntimeError("path")
+
+        class BadRange:
+            def __init__(self):
+                self.file_path = "/tmp/range.c"
+                self.name = None
+                self.min_addr = 4
+                self.max_addr = 4
+
+            @property
+            def ranges(self):
+                raise RuntimeError("ranges")
+
+        class BadCompDir:
+            def __init__(self):
+                self.file_path = "rel.c"
+                self.name = None
+                self.min_addr = 0x30
+                self.max_addr = 0x40
+
+            @property
+            def comp_dir(self):
+                raise RuntimeError("comp_dir")
+
+        units = [
+            SimpleNamespace(
+                file_path="/tmp/a.c",
+                name=None,
+                min_addr=0x10,
+                max_addr=0x20,
+                ranges=(),
+            ),
+            SimpleNamespace(
+                file_path=None,
+                name="rel.c",
+                min_addr=0,
+                max_addr=0,
+                comp_dir="/tmp",
+                ranges=[(0x100, 0x110)],
+            ),
+            SimpleNamespace(file_path=None, name=None, min_addr=0, max_addr=0),
+            BadPath(),
+            BadRange(),
+            BadCompDir(),
+            SimpleNamespace(
+                file_path="/tmp/bad.c",
+                name=None,
+                min_addr="bad",
+                max_addr="bad",
+                ranges=(),
+            ),
+        ]
+        obj = SimpleNamespace(compilation_units=units, mapped_base=0x1000)
+        project = SimpleNamespace(loader=SimpleNamespace(main_object=obj))
+        out = mca_mod._debug_units(project)
+        self.assertIn((0x10, 0x20, "/tmp/a.c"), out)
+        self.assertIn((0x1100, 0x1110, "/tmp/rel.c"), out)
+        self.assertIn((0x30, 0x40, "rel.c"), out)
+        self.assertNotIn("/tmp/range.c", [path for _lo, _hi, path in out])
+
+    def test_invalid_mapped_base_falls_back_to_zero(self):
+        unit = SimpleNamespace(
+            file_path="/tmp/a.c",
+            name=None,
+            min_addr=0,
+            max_addr=0,
+            ranges=[(0x100, 0x110)],
+        )
+        obj = SimpleNamespace(compilation_units=[unit], mapped_base="bad")
+        project = SimpleNamespace(loader=SimpleNamespace(main_object=obj))
+        self.assertEqual(
+            mca_mod._debug_units(project), [(0x100, 0x110, "/tmp/a.c")]
+        )
 
 
 class TestCodeHelpers(unittest.TestCase):

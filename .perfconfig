@@ -13,7 +13,7 @@ mode = latency,throughput
 [analyze]
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source
-config.source.backend = auto ; auto|debug|decompile
+config.source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
 
 [compare]
 alpha = 0.05

@@ -958,7 +958,9 @@ def _build_parser():
         "`source` is a column when comma-separated with other columns "
         "(`-e assembly,source`) and a repeated -e puts the source lines on their "
         "own lines instead (`-e assembly -e source`); "
-        "`--config.source.backend` selects auto, debug, or decompile",
+        "`--config.source.backend` selects auto, debug, or decompile, optionally "
+        "with a language: auto.c, auto.go, auto.rs, decompile.c, decompile.go, or "
+        "decompile.rs (auto defaults to auto.c)",
     )
     parser.add_argument(
         "--list",

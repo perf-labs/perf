@@ -1,6 +1,6 @@
 # References
 
-Curated reading list for performance engineering on modern hardware.
+Performance engineering on modern hardware.
 
 ## Specifications
 

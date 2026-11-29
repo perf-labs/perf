@@ -92,7 +92,8 @@ pub fn main() void {
 ## Usage
 
 ```sh
-objdump -s -j .perf.label work_c
+objdump -s -j .perf.label work_c # print
+objcopy --remove-section=.perf.label work_c # remove (does not affect the binary's execution or functionality)
 ```
 
 ```sh

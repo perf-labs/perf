@@ -130,7 +130,7 @@ def analyze(
         _bench.check_data(data)
     columns, column_source, annotate_source = _event_options(event)
     source_requested = bool(column_source or annotate_source)
-    backend = _source_backend(config)
+    backend, language = _source_backend(config)
     strict = bool(columns)
     if not columns:
         columns = [*_DEFAULT_EVENTS, "*"]
@@ -152,6 +152,7 @@ def analyze(
             data,
             teardown,
             source=backend if source_requested else None,
+            language=language,
         )
         label = name or label
         code = raw
@@ -192,6 +193,7 @@ def analyze(
         text = decompile_info.get("text") or ""
         df.attrs["decompile"] = text
         df.attrs["decompiled"] = text
+        df.attrs["decompile_language"] = decompile_info.get("language", language)
         df.attrs["decompile_source"] = decompile_info.get("source")
         if decompile_rows is not None:
             df.attrs["decompile_debug"] = decompile_rows
@@ -645,13 +647,7 @@ def _event_options(event):
 def _source_backend(config):
     spec = _bench._merge_config(config)
     source = (spec or {}).get("source") or {}
-    backend = str(source.get("backend", "auto")).strip().lower()
-    if backend not in _bench._SOURCE_BACKENDS:
-        raise ValueError(
-            f"unknown source backend {backend!r}; expected one of "
-            f"{', '.join(_bench._SOURCE_BACKENDS)}"
-        )
-    return backend
+    return _bench._parse_source_backend(source.get("backend", "auto"))
 
 
 def _record_regs(records, solution, addrs, harness):
@@ -1024,6 +1020,7 @@ def _binary_instructions(
     data=None,
     teardown=None,
     source=None,
+    language="c",
 ):
     backend = source
     want_debug = backend in ("auto", "debug")
@@ -1081,7 +1078,7 @@ def _binary_instructions(
         want_decompile = not any(addr in debug_map for addr in addresses)
     if want_decompile:
         try:
-            info = _decompile_info(project, label, start, insns)
+            info = _decompile_info(project, label, start, insns, language=language)
         except Exception as ex:
             if backend != "auto":
                 raise ValueError(f"cannot decompile {label!r}: {ex}") from ex
@@ -1414,12 +1411,13 @@ def _decompile_function(cfg, label, start):
         return None
 
 
-def _decompile_info(project, label, start, insns):
+def _decompile_info(project, label, start, insns, language="c"):
     cfg = project.analyses.CFGFast(normalize=True)
     func = _decompile_function(cfg, label, start)
     if func is None:
         raise ValueError(f"no function found at 0x{int(start):x}")
-    dec = project.analyses.Decompiler(func, cfg=cfg)
+    flavor = _bench._SOURCE_FLAVORS.get(language, "pseudocode")
+    dec = project.analyses.Decompiler(func, cfg=cfg, flavor=flavor)
     codegen = getattr(dec, "codegen", None)
     text = str(getattr(codegen, "text", "") or "").rstrip()
     if not text.strip():
@@ -1475,7 +1473,13 @@ def _decompile_info(project, label, start, insns):
         if line is None or not 0 < line <= len(lines):
             continue
         by_addr[addr] = (source, line, lines[line - 1].rstrip())
-    return {"text": text, "source": source, "by_addr": by_addr}
+    return {
+        "text": text,
+        "source": source,
+        "language": language,
+        "flavor": flavor,
+        "by_addr": by_addr,
+    }
 
 
 def _decompile_rows(addresses, info):

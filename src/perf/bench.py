@@ -236,6 +236,15 @@ _DEFAULT_BENCH = {
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
 _SOURCE_BACKENDS = ("auto", "debug", "decompile")
+_SOURCE_LANGUAGES = ("c", "go", "rust")
+_SOURCE_LANGUAGE_ALIASES = {
+    "c": "c",
+    "go": "go",
+    "golang": "go",
+    "rs": "rust",
+    "rust": "rust",
+}
+_SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _VALID_SOURCE_KEYS = frozenset({"backend"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset(_DEFAULT_BENCH.keys())
@@ -1008,6 +1017,30 @@ def _validate_backend(config):
             _validate_positive_number(f"backend.{name}.target", opts["target"])
 
 
+def _parse_source_backend(value):
+    text = str(value).strip().lower()
+    backend, dot, language = text.partition(".")
+    if backend not in _SOURCE_BACKENDS:
+        raise ValueError(
+            f"unknown source backend {value!r}; expected auto, debug, or "
+            "decompile, optionally followed by a language: .c, .go, or .rs"
+        )
+    if not dot:
+        return backend, "c"
+    if not language:
+        raise ValueError(
+            f"source backend {value!r} is missing its language; expected .c, "
+            ".go, or .rs"
+        )
+    canonical = _SOURCE_LANGUAGE_ALIASES.get(language)
+    if canonical is None:
+        raise ValueError(
+            f"unknown source language {language!r} in {value!r}; expected one "
+            f"of {', '.join(_SOURCE_LANGUAGES)} (.rs is an alias for rust)"
+        )
+    return backend, canonical
+
+
 def _validate_source(config):
     source = (config or {}).get("source")
     if source is None:
@@ -1027,12 +1060,7 @@ def _validate_source(config):
     if backend is None:
         return
     for value in _nonempty_values("source.backend", backend):
-        text = str(value).strip().lower()
-        if text not in _SOURCE_BACKENDS:
-            raise ValueError(
-                f"unknown source backend {value!r}; expected one of "
-                f"{', '.join(_SOURCE_BACKENDS)}"
-            )
+        _parse_source_backend(value)
 
 
 def _list_entry(key, value):

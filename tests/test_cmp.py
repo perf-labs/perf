@@ -1798,6 +1798,76 @@ class TestCompHashableAndStrata(unittest.TestCase):
         frame = pd.DataFrame({"data.rsi": [1] * 29, "cycles": np.arange(29.0)})
         self.assertEqual(_stratified_groups(base, frame, ["data.rsi"]), [])
 
+    def test_stratified_groups_tolerates_bad_columns_and_empty_frames(self):
+        from perf.cmp import _stratified_groups
+
+        class BadFrame:
+            @property
+            def columns(self):
+                raise TypeError("columns")
+
+        base = pd.DataFrame({"data.rsi": [1] * 30, "cycles": np.arange(30.0)})
+        self.assertEqual(_stratified_groups(BadFrame(), base, ["data.rsi"]), [])
+        empty = pd.DataFrame({"data.rsi": [], "cycles": []})
+        self.assertEqual(_stratified_groups(empty, empty, ["data.rsi"]), [])
+        left = pd.DataFrame({"data.rsi": [1] * 30, "cycles": np.arange(30.0)})
+        right = pd.DataFrame({"data.rsi": [2] * 30, "cycles": np.arange(30.0)})
+        self.assertEqual(_stratified_groups(left, right, ["data.rsi"]), [])
+
+    def test_stratified_groups_sorts_mixed_hashable_keys(self):
+        from perf.cmp import _stratified_groups
+
+        values = [1] * 30 + ["a"] * 30
+        base = pd.DataFrame({"data.rsi": values, "cycles": np.arange(60.0)})
+        frame = pd.DataFrame({"data.rsi": values, "cycles": np.arange(60.0)})
+        out = _stratified_groups(base, frame, ["data.rsi"])
+        self.assertEqual(len(out), 2)
+
+    def test_per_operation_tolerates_derived_metric_and_thread_failures(self):
+        from perf.cmp import _per_operation
+
+        df = pd.DataFrame({"cycles": [1.0], "operations": [1], "threads": [2]})
+        with patch("perf.cmp.derived_metrics", side_effect=RuntimeError("boom")):
+            self.assertIsNone(_per_operation(df))
+        with patch("perf.cmp.pd.to_numeric", side_effect=RuntimeError("boom")):
+            self.assertEqual(_per_operation(df), ["cycles/operations"])
+
+    def test_eval_events_tolerates_non_iterable_events_and_metric_failures(self):
+        from perf.cmp import _eval_events
+
+        df = pd.DataFrame({"cycles": [1.0]})
+        out, events = _eval_events(df, 42)
+        self.assertEqual(events, [42])
+        with patch(
+            "perf.cmp.metric_columns", side_effect=[RuntimeError("boom"), ["cycles"]]
+        ):
+            out, events = _eval_events(df, None)
+        self.assertEqual(events, ["cycles"])
+
+    def test_detect_variant_handles_source_and_nested_failures(self):
+        from perf.cmp import _detect_variant
+
+        df = pd.DataFrame(
+            {"name": ["a", "b"], "file": ["f", "f"], "source": ["s", "s"]}
+        )
+        with patch("pandas.Series.nunique", side_effect=RuntimeError("boom")):
+            self.assertEqual(_detect_variant(df), "name")
+        with patch("pandas.Series.fillna", side_effect=RuntimeError("boom")):
+            self.assertEqual(_detect_variant(df), "name")
+
+    def test_ztest_handles_bad_summary_values(self):
+        from perf.cmp import ztest
+
+        bad = {
+            "n": 1,
+            "mean": object(),
+            "std": 1.0,
+            "se": 1.0,
+        }
+        with patch("perf.cmp._summarize", return_value=bad):
+            out = ztest([1.0], [2.0])
+        self.assertTrue(math.isnan(out["diff_pct"]))
+
     def test_resolve_on_variants(self):
         from perf.cmp import _resolve_on
 
