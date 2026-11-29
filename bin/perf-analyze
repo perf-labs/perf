@@ -407,6 +407,8 @@ def parse_target_args(parser, argv):
             "heap": ("size", "mode"),
             "iterations": ("min", "max"),
             "external": ("lib", "stdout", "stderr"),
+            "source": ("backend",),
+            "assembly": ("syntax",),
         }.get(top)
         if expected is not None and leaf not in expected:
             parser.error(
@@ -601,54 +603,47 @@ def format_analyze_table(df):
     for column in out.columns:
         if _is_state_col(column):
             out[column] = _format_state(out[column].tolist())
-    table = perf.info.hex_addresses(format_table(out), columns=("address",))
-    table = table.astype(str)
-    lines = _fixed_width_table(table)
-    script = _is_asm_script(table) and lines and lines[0].split() == ["assembly"]
-    if script:
-        lines[0] = arch.asm_syntax()
     attrs = getattr(df, "attrs", {}) if hasattr(df, "attrs") else {}
     debug = attrs.get("debug")
     decompile = attrs.get("decompile") or attrs.get("decompiled")
     decompile_debug = attrs.get("decompile_debug")
     annotations = attrs.get(_SOURCE_ANNOTATIONS)
-    if annotations is None:
-        if decompile_debug is not None and debug is decompile_debug:
-            debug = None
+    source_rows = decompile_debug if decompile and decompile_debug else debug
+    outline = []
+    if _SOURCE in out.columns or annotations is not None:
+        outline = _source_outline(source_rows, decompile)
+    if list(out.columns) == [_SOURCE]:
+        if outline:
+            return "\n".join([_SOURCE, *(text for _key, text in outline)])
+    annotated = handled = False
+    if outline and any(_source_key(row) for row in source_rows or ()):
         if _SOURCE in out.columns:
-            debug = None
-            decompile = None
-        if debug:
-            lines = _with_debug(lines, debug)
-        if decompile:
-            if decompile_debug is not None:
-                lines = _with_debug(lines, decompile_debug)
-            else:
-                text = str(decompile).splitlines()
-                if text:
-                    lines = [lines[0], *text, *lines[1:]]
-    else:
+            out = _source_presentation(out, source_rows, outline)
+            handled = True
+        elif annotations is not None:
+            annotated = handled = True
+    table = perf.info.hex_addresses(format_table(out), columns=("address",))
+    table = table.astype(str)
+    lines = _fixed_width_table(table)
+    script = _is_asm_script(table) and lines and lines[0].split() == ["assembly"]
+    if script:
         try:
-            annotate_debug, annotate_decompile = annotations
-        except (TypeError, ValueError):
-            annotate_debug = annotate_decompile = False
-        if debug is decompile_debug:
-            debug = None
-        if not annotate_debug:
-            debug = None
-        if not annotate_decompile:
-            decompile = None
-            decompile_debug = None
-        rows = _combine_debug_rows(
-            debug if annotate_debug else None,
-            decompile_debug if annotate_decompile else None,
-        )
-        if rows is not None:
-            lines = _with_debug(lines, rows)
-        elif decompile:
-            text = str(decompile).splitlines()
-            if text:
-                lines = [lines[0], *text, *lines[1:]]
+            config = (attrs.get("config") or {}).get("assembly") or {}
+            syntax = config.get("syntax", "intel")
+        except Exception:
+            syntax = "intel"
+        try:
+            lines[0] = arch.asm_syntax(syntax)
+        except TypeError:
+            lines[0] = arch.asm_syntax()
+    if annotated:
+        lines = _with_source(lines, source_rows, outline)
+    if not handled:
+        text = str(decompile).splitlines() if decompile else []
+        if text:
+            lines = [lines[0], *text, *lines[1:]]
+        elif debug and _SOURCE not in out.columns:
+            lines = _with_debug(lines, debug)
     if script:
         return "\n".join(line.rstrip() for line in lines)
     return "\n".join(lines)
@@ -822,17 +817,95 @@ def _emit_debug(out, text):
         out.append(str(text).rstrip())
 
 
-def _combine_debug_rows(*tables):
-    present = [table for table in tables if table is not None]
-    if not present:
-        return None
-    if len(present) == 1:
-        return present[0]
+def _source_key(row):
+    for item in row if isinstance(row, list) else (row,):
+        if item:
+            try:
+                return str(item[0]), int(item[1])
+            except Exception:
+                continue
+    return None
+
+
+def _source_outline(rows, decompile=None):
+    if decompile:
+        text = str(decompile).splitlines()
+        keys = map(_source_key, rows or ())
+        src = next((key[0] for key in keys if key), "<decompiled>")
+        return [((src, num), line.rstrip()) for num, line in enumerate(text, 1)]
+    found = {}
+    for row in rows or ():
+        for item in row if isinstance(row, list) else (row,):
+            if not item:
+                continue
+            try:
+                src, num, code = str(item[0]), int(item[1]), item[2]
+            except Exception:
+                continue
+            found.setdefault(src, {})[num] = code
+    cache = {}
     out = []
-    for entries in zip(*present):
-        row = [entry for entry in entries if entry is not None]
-        out.append(row or None)
+    for src, lines in found.items():
+        nums = sorted(lines)
+        lo, hi = nums[0], nums[-1]
+        text = _debug_source_lines(src, cache)
+        if text and 0 < lo <= len(text) and hi <= len(text):
+            out.extend(((src, n), text[n - 1].rstrip()) for n in range(lo, hi + 1))
+        else:
+            out.extend(
+                ((src, n), str(lines[n]).rstrip())
+                for n in nums
+                if str(lines[n]).strip()
+            )
     return out
+
+
+def _source_groups(rows):
+    groups = {}
+    leading = []
+    last = None
+    for index, row in enumerate(rows or ()):
+        key = _source_key(row) or last
+        if key is None:
+            leading.append(index)
+            continue
+        last = key
+        groups.setdefault(key, []).append(index)
+    return groups, leading
+
+
+def _with_source(lines, rows, outline):
+    if not lines or not rows or len(lines) - 1 != len(rows):
+        return lines
+    groups, leading = _source_groups(rows)
+    merged = [lines[0], *(lines[index + 1] for index in leading)]
+    for key, text in outline:
+        _emit_debug(merged, text)
+        merged.extend(lines[index + 1] for index in groups.pop(key, ()))
+    return merged
+
+
+def _source_presentation(out, rows, outline):
+    groups, leading = _source_groups(rows)
+    columns = list(out.columns)
+    if _SOURCE not in columns:
+        columns = [_SOURCE, *columns]
+    blank = dict.fromkeys(columns)
+    result = []
+    for index in leading:
+        row = out.iloc[index].to_dict()
+        row.setdefault(_SOURCE, None)
+        result.append(row)
+    for key, text in outline:
+        indexes = groups.pop(key, ())
+        if not indexes:
+            result.append({**blank, _SOURCE: text})
+            continue
+        for position, index in enumerate(indexes):
+            row = out.iloc[index].to_dict()
+            row[_SOURCE] = text if position == 0 else None
+            result.append(row)
+    return pd.DataFrame(result, columns=columns)
 
 
 def _with_debug(lines, debug):
@@ -960,7 +1033,8 @@ def _build_parser():
         "own lines instead (`-e assembly -e source`); "
         "`--config.source.backend` selects auto, debug, or decompile, optionally "
         "with a language: auto.c, auto.go, auto.rs, decompile.c, decompile.go, or "
-        "decompile.rs (auto defaults to auto.c)",
+        "decompile.rs (auto defaults to auto.c); `--config.assembly.syntax` "
+        "selects intel or att for the assembly column (default intel)",
     )
     parser.add_argument(
         "--list",

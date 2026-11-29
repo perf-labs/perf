@@ -65,9 +65,12 @@ perf plot [-- DATA ...] [-e EVENT] [-x XAXIS] [-y YAXIS] [-t TYPE]
 | [`perf system test`](#perf-system-test)                 | no     | run architecture-specific known-answer checks |
 
 - <a id="perf-system-info"></a>`perf system info`: CPU topology, frequency, and cache sizes (read-only).
-  - `freq` is Hz from CPUID leaf 0x15 (exact TSC frequency), falling back to a wall-clock
-    measurement off the TSC, then to the OS value.
-  - `--json [FILE]` writes Hz as JSON to FILE, or to stdout; the table abbreviates it (e.g. `2.7Ghz`).
+  - `freq` is the current operating frequency in Hz from
+    `/sys/devices/system/cpu/cpuN/cpufreq/scaling_cur_freq`, falling back to
+    the CPUID leaf 0x15 TSC frequency, a wall-clock measurement off the TSC,
+    then the static OS value.
+  - `--json [FILE]` writes Hz as JSON to FILE, or to stdout; the table
+    abbreviates it (e.g. `3.8Ghz`).
 - <a id="perf-system-tune-status"></a>`perf system tune --status`: checks the tuning against a profile
   (`performance` by default) without writing anything.
   - Prints one row per setting with `setting`, `path`, `status`; it never shows
@@ -556,38 +559,44 @@ code dereferences. Give it an object: an address for `this` plus the bytes of it
 
 struct Counter {
     long value, step;
-    __attribute__((noinline)) long member(long n) {   // rdi = this, rsi = n
-        PERF_LABEL(member_begin);
-        long s = 0;
-        for (long i = 0; i < n; ++i) { s += value; value += step; }
-        PERF_LABEL(member_end);
-        return s;
-    }
+    long member(long n);   // rdi = this, rsi = n
 };
+
+long Counter::member(long n) {
+    PERF_LABEL(member_begin);
+    long s = 0;
+    for (long i = 0; i < n; ++i) { s += value; value += step; }
+    PERF_LABEL(member_end);
+    return s;
+}
+
 Counter global{0, 3};
 void setup() { global.value = 1; }
 void teardown() { global.value = 0; }
-int main() { return (int)global.member(10); }
 ```
 
 ```sh
-g++ -O2 -I lib/perf -o a.out a.cpp
+# compile to an object; the out-of-class definition is a real symbol
+g++ -O2 -I lib/perf -c -o a.o a.cpp
 
 # the target is the name exactly as `--list` prints it
-perf benchmark a.out --list | grep member
+perf benchmark a.o --list | grep member
 
 # `this` in rdi, `n` in rsi, and the two fields as bytes at `this`
-perf benchmark "a.out:Counter::member(long)" -m latency -e cycles,instructions \
-  --setup a.out:setup --teardown a.out:teardown \
+perf benchmark "a.o:Counter::member(long)" -m latency -e cycles,instructions \
+  --setup a.o:setup --teardown a.o:teardown \
   --data.rdi=0x42000000000 --data.rsi=1000 \
   '--data[0x42000000000:]=1' '--data[0x42000000008:]=3'
 
 # or only the loop, as a region
-perf benchmark a.out:member_begin..member_end -m latency -e cycles \
-  --setup a.out:setup --teardown a.out:teardown \
+perf benchmark a.o:member_begin..member_end -m latency -e cycles \
+  --setup a.o:setup --teardown a.o:teardown \
   --data.rdi=0x42000000000 --data.rsi=1000 \
   '--data[0x42000000000:]=1' '--data[0x42000000008:]=3'
 ```
+
+No `noinline`, no synthetic `main`, and no PIE flags are needed: the object
+keeps the definition, and the harness calls it directly.
 
 - `--data[ADDR:]=BYTES` writes the bytes the target reads at `ADDR`.
   - Say where the object is with `--data.rdi`; without contents the call faults.
@@ -692,10 +701,12 @@ perf compare --event cycles,instructions --alpha 0.01 --json -- data/
   ``--filter '15 in `data.rdi`'``.
 - `index` numbers instructions from 0; it is in the default selection and comes first when
   selected. `-e assembly` leaves it out.
-- When `assembly` is the only column shown, its header is printed as `.intel_syntax`, so
+- When `assembly` is the only column shown, its header is printed as `.intel_syntax`
+  (or `.att_syntax` with `--config.assembly.syntax=att`), so
   the table is a valid [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html) script:
   `perf analyze a.out:func -e assembly | llvm-mca -mcpu=alderlake`. The column is still
   called `assembly` everywhere else (`-e assembly`, `df.assembly`, `--json`, Python API).
+  `--config.assembly.syntax=intel|att` selects the disassembly flavor (default `intel`).
 - `latency`/`throughput` are modelled cycles per instruction from
   [OSACA](https://github.com/RRZE-HPC/OSACA): dependency latency and port pressure for its
   default model (`ICX` for x86-64, `A64FX` for aarch64). They are `nan` when the model has
@@ -715,7 +726,7 @@ perf compare --event cycles,instructions --alpha 0.01 --json -- data/
 | `DATA`                         | data to join, after `--` (e.g. `-- perf.data`); every `ip` that matches an instruction adds a column; PIE runtime addresses are translated back to the file, so ASLR does not break the join                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--data ...`                   | input data for exploration, same as `perf benchmark --data`: JSON string/file plus dotted overrides (`--data.rdi=15`, `--data[0x1000]=1`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `-f FILTER`, `--filter FILTER` | pandas query over any column, e.g. `--filter 'size > 4'`; a `data.*` column is a list, so test it with `in` (``--filter '15 in `data.rdi`'``)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `-e EVENT`, `--event EVENT`    | columns to show, comma-separated or repeated: instruction columns (`index,assembly,encoding,size,latency,throughput`), identity (`file,name`), state (`data.rdi`, `data.0x42000000000` or `data[0x42000000000]`), joined counters (`cycles`), or expressions (`instructions/cycles`); `*` expands; every name must exist; unselected columns are not shown (default: `file,name,index,address,encoding,size,latency,throughput,assembly,data*` plus all joined counters, with `index` first). Commas make every name a column, including `source` (`-e assembly,source`); a repeated `-e` puts source lines on their own lines instead (`-e assembly -e source`). `source` holds the DWARF source line when debug info is available and falls back to the angr `Decompiler` pseudocode (`CFGFast(normalize=True)`, binary targets); `--config.source.backend=auto\|debug\|decompile` selects the backend, optionally with a language (`auto.c`, `auto.go`, `auto.rs`, `decompile.c`, `decompile.go`, `decompile.rs`; bare `auto`/`decompile` means `.c`) |
+| `-e EVENT`, `--event EVENT`    | columns to show, comma-separated or repeated: instruction columns (`index,assembly,encoding,size,latency,throughput`), identity (`file,name`), state (`data.rdi`, `data.0x42000000000` or `data[0x42000000000]`), joined counters (`cycles`), or expressions (`instructions/cycles`); `*` expands; every name must exist; unselected columns are not shown (default: `file,name,index,address,encoding,size,latency,throughput,assembly,data*` plus all joined counters, with `index` first). Commas make every name a column, including `source` (`-e assembly,source`); a repeated `-e` puts source lines on their own lines instead (`-e assembly -e source`). `source` holds the DWARF source line when debug info is available and falls back to the angr `Decompiler` pseudocode (`CFGFast(normalize=True)`, binary targets); selected alone (`-e source`) it is rendered as a source-line-ordered listing, while combined with instruction columns the instructions are grouped under their source lines in source-line order; `--config.source.backend=auto\|debug\|decompile` selects the backend, optionally with a language (`auto.c`, `auto.go`, `auto.rs`, `decompile.c`, `decompile.go`, `decompile.rs`; bare `auto`/`decompile` means `.c`); `--config.assembly.syntax=intel\|att` selects the `assembly` flavor (default `intel`) |
 | `-n NAME`, `--name NAME`       | label of the `name` column (default: symbol or snippet)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `--setup SETUP`                | setup symbol or asm snippet run before the symbol during exploration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `--teardown TEARDOWN`          | teardown symbol or asm snippet run after the symbol during exploration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -1137,12 +1148,18 @@ booleans map `true`→`2`, `false`→`0`), `smt` (boolean), `thp`
 merged over `default` and every `--profile.KEY=VALUE` wins over both.
 
 ```ini
+[system]
+test = {arch}/perf-system-test
+profile = latency
+
+[profile]
+buffer-size = 65536
+
 [benchmark]
 mode = latency,throughput
 event = duration_time
-; json = true                     # print JSON instead of the table
-; a cold TLB costs an extra mprotect per iteration in latency mode
-; (throughput establishes the TLB state once before the loop)
+; config.dcache = cold
+; config.icache = cold
 ; config.dtlb = cold
 ; config.itlb = cold
 
@@ -1150,6 +1167,15 @@ event = duration_time
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source                    # auto debug/decompile source lines
 config.source.backend = auto      # auto|debug|decompile[.c|.go|.rs]
+config.assembly.syntax = intel    # intel|att
+
+[compare]
+alpha = 0.05
+
+[optimize]
+opt = peephole,branch,layout,align
+config.layout.align = 64
+config.layout.order = hot-first
 
 [view]
 group-by = file,name,mode,data.*
@@ -1163,25 +1189,4 @@ config.logy = false              # log scale on the y-axis
 config.backend = auto            # auto|sixel|ascii|window|module://..., sixel/ascii by terminal, else agg
 config.style = dark_background   # inline comments are stripped
 config.figure.figsize = [25, 20]
-; config.cfg = emulated         # -t cfg: static CFGFast or dynamic CFGEmulated
-
-[compare]
-alpha = 0.05
-
-[profile]
-buffer-size = 65536
-
-[system]
-profile = latency
-profile.aslr = true
-profile.turbo = false
-test = {arch}/perf-system-test
-; config.iterations = 20
-; config.samples = 1
-; config.cpu = 4
-
-[optimize]
-opt = peephole,branch,layout,align
-config.layout.align = 64
-config.layout.order = hot-first
 ```

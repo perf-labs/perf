@@ -57,7 +57,9 @@ perf benchmark 'mov eax, [rdi]' -e cycles --data.rdi=0x42000000000 --data[0x4200
 perf benchmark 'mov eax, 42' -e cycles --debug
 
 cat > fizz.cpp <<'EOF'
-extern "C" [[nodiscard, gnu::noinline]] auto func(int n) -> const char* {
+#include <perf/perf.h>
+
+extern "C" [[nodiscard]] auto func(int n) -> const char* {
     auto r = "Unknown";
     if (n % 15 == 0) r = "FizzBuzz";
     else if (n % 3 == 0) r = "Fizz";
@@ -65,7 +67,7 @@ extern "C" [[nodiscard, gnu::noinline]] auto func(int n) -> const char* {
     return r;
 }
 
-extern "C" [[nodiscard, gnu::noinline]] auto hot(int n) -> int {
+extern "C" [[nodiscard]] auto hot(int n) -> int {
     auto s = 0;
     PERF_LABEL(hot_begin);
     for (int i = 0; i < n; ++i) {
@@ -74,14 +76,19 @@ extern "C" [[nodiscard, gnu::noinline]] auto hot(int n) -> int {
     PERF_LABEL(hot_end);
     return s;
 }
+EOF
 
+cat > fizz_main.cpp <<'EOF'
+extern "C" auto func(int n) -> const char*;
+extern "C" auto hot(int n) -> int;
 int main(int argc, const char**) {
     return func(argc + 14)[0] + hot(argc + 99);
 }
 EOF
 
-g++ -O3 -I lib -include perf/perf.h -c -o fizz.o fizz.cpp
-g++ -o fizz fizz.o
+g++ -O3 -I lib -c -o fizz.o fizz.cpp
+g++ -O3 -c -o fizz_main.o fizz_main.cpp
+g++ -o fizz fizz_main.o fizz.o
 
 perf benchmark fizz.o --list
 perf benchmark fizz.o:hot -m latency -e duration_time --data.arg0=100 --json hot.json
@@ -90,21 +97,25 @@ perf benchmark fizz.o:func -m latency -e cycles --data.arg0=15
 perf benchmark fizz.o:func -e cycles --data.arg0='[1,3,5]'
 
 cat > work.cpp <<'EOF'
-extern "C" [[gnu::noinline]] auto work(int n) -> int {
+extern "C" auto work(int n) -> int {
     auto s = 0;
     for (auto i = 0; i < n; ++i) {
         s += i;
     }
     return s;
 }
+EOF
 
+cat > work_main.cpp <<'EOF'
+extern "C" auto work(int n) -> int;
 int main(int argc, const char**) {
     return work(argc);
 }
 EOF
 
 g++ -O3 -c -o work.o work.cpp
-g++ -o work work.o
+g++ -O3 -c -o work_main.o work_main.cpp
+g++ -o work work_main.o work.o
 perf benchmark work.o:work -m latency -e duration_time --data.rdi=100 --json work.json
 perf benchmark work.o:work -m throughput -e cycles --data.rdi=100
 perf benchmark work.o:work -e cycles --data.rdi=100
@@ -124,28 +135,30 @@ perf benchmark asm.s:asm_bench -e cycles
 perf benchmark asm.s:asm_bench..asm_end -e cycles
 
 cat > member.cpp <<'EOF'
-struct counter {
-    [[nodiscard, gnu::noinline]] auto member(long n) -> long {
-        PERF_LABEL(member_begin);
-        auto s = 0;
-        for (long i = 0; i < n; ++i) {
-            s += value; value += step;
-        }
-        PERF_LABEL(member_end);
-        return s;
-    }
+#include <perf/perf.h>
 
+struct counter {
+    long member(long n);
     long value{};
     long step{};
 };
 
+long counter::member(long n) {
+    PERF_LABEL(member_begin);
+    auto s = 0;
+    for (long i = 0; i < n; ++i) {
+        s += value; value += step;
+    }
+    PERF_LABEL(member_end);
+    return s;
+}
+
 counter global{0, 3};
 void setup() { global.value = 1; }
 void teardown() { global.value = 0; }
-int main() { return static_cast<int>(global.member(10)); }
 EOF
 
-g++ -O3 -I lib -include perf/perf.h -c -o member.o member.cpp
+g++ -O3 -I lib -c -o member.o member.cpp
 g++ -O3 -shared -o libwork.so work.cpp
 
 perf benchmark "member.o:counter::member(long)" -m latency -e cycles --setup member.o:setup --teardown member.o:teardown --data.rdi=0x42000000000 --data.rsi=100 --data[0x42000000000:]=1 --data[0x42000000008:]=3

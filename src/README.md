@@ -68,18 +68,20 @@ consume the DataFrame the other commands produce.
 
 ### Command responsibilities
 
-| Command     | Python entry point | Responsibility                                                         |
-| ----------- | ------------------ | ---------------------------------------------------------------------- |
-| `benchmark` | `perf.benchmark`   | Explore, synthesize inputs, JIT the harness, measure                   |
-| `analyze`   | `perf.analyze`     | Explore and disassemble; modelled cost, no counters                    |
-| `optimize`  | `perf.optimize`    | Hotness-guided ELF rewrites                                            |
-| `profile`   | `perf.profile`     | Live `ptrace` + `rdpmc` detours, no harness                            |
-| `compare`   | `perf.compare`     | CLT z-tests on mean and geometric mean                                 |
-| `plot`      | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
-| `view`      | CLI only           | Reshape and aggregate a DataFrame                                      |
-| `system`    | `perf.system.*`    | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
+| Command                           | Python entry point                  | Responsibility                                                         |
+| --------------------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| [`benchmark`](#command-benchmark) | `perf.benchmark`                    | Explore, synthesize inputs, JIT the harness, measure                   |
+| [`analyze`](#command-analyze)     | `perf.analyze`                      | Explore and disassemble; modelled cost, no counters                    |
+| [`optimize`](#command-optimize)   | `perf.optimize`                     | Hotness-guided ELF rewrites                                            |
+| [`profile`](#command-profile)     | `perf.profile`                      | Live `ptrace` + `rdpmc` detours, no harness                            |
+| [`compare`](#command-compare)     | `perf.compare`                      | CLT z-tests on mean and geometric mean                                 |
+| [`plot`](#command-view-plot)      | `perf.plot`                         | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
+| [`view`](#command-view-plot)      | CLI only                            | Reshape and aggregate a DataFrame                                      |
+| [`system`](#command-system)       | `perf.system.*`                     | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
 
 ### Per-command notes
+
+<a id="command-benchmark"></a>
 
 #### `benchmark`
 
@@ -96,6 +98,8 @@ consume the DataFrame the other commands produce.
 - Non-PIE executables are typically linked at `0x400000`, where the measuring
   process already lives; mapping them is refused instead of overwriting the
   process.
+
+<a id="command-analyze"></a>
 
 #### `analyze`
 
@@ -118,12 +122,18 @@ consume the DataFrame the other commands produce.
   means `.c`. The requested language is in `df.attrs["decompile_language"]`.
   The latest mapped source line is used, closing braces are skipped
   when a better line is available, and each source line is shown once.
+  Selected alone, the source is rendered as a listing in source-line order,
+  including lines between mapped ones that produced no instruction, so
+  compiler reordering cannot scramble the displayed function.
   Combined with other selectors, for example `event=["assembly,source"]` or
-  `event=["assembly", "source"]`, the source is interleaved between the
-  instruction rows instead of repeating the same source line in a column. The
+  `event=["assembly", "source"]`, the instructions are grouped under their
+  source lines in source-line order instead of repeating the same source line
+  in a column, so each instruction stays with the line that produced it. The
   full pseudocode is also in `df.attrs["decompile"]`.
 - The listing covers every instruction the target disassembles to. Exploration
   only supplies state columns, so an unfollowed call cannot truncate it.
+
+<a id="command-optimize"></a>
 
 #### `optimize`
 
@@ -148,6 +158,8 @@ consume the DataFrame the other commands produce.
 - Result columns: `name,address,new_address,size,new_size,hotness,moved`; pass
   stats and fixup counts are in `attrs`.
 
+<a id="command-profile"></a>
+
 #### `profile`
 
 - Starts the program under `ptrace`, patches an `int3` at the entry, and
@@ -160,6 +172,8 @@ consume the DataFrame the other commands produce.
   instruction.
 - `buffer_size=` mirrors `--buffer-size`. The result frame carries the JSON
   envelope in `attrs["payload"]`; the CLI writes it for `--json [FILE]`.
+
+<a id="command-view-plot"></a>
 
 #### `view` / `plot`
 
@@ -188,6 +202,8 @@ consume the DataFrame the other commands produce.
   multi-value `xaxis` uses `line`, and benchmark or profile samples use `ecdf`.
   An explicit `-t`/`type=` overrides the automatic choice.
 
+<a id="command-compare"></a>
+
 #### `compare`
 
 - CLT z-test on the mean and on the geometric mean. When both p-values are
@@ -205,6 +221,8 @@ consume the DataFrame the other commands produce.
   with no challenger still shows its baseline.
 - `diff` is `-` when not significant, else a signed percentage (`-` faster,
   `+` slower). A shown value therefore implies significance.
+
+<a id="command-system"></a>
 
 #### `system`
 
@@ -238,88 +256,49 @@ consume the DataFrame the other commands produce.
 - `perf benchmark FILE --list` (also `perf analyze FILE --list` and
   `perf profile --list -- FILE`) lists `.perf.label` sections and functions.
 
+<a id="api"></a>
+
 # API
 
-`import perf` exposes `benchmark`, `analyze`, `profile`, `compare`, `optimize`,
-`plot`, and `system`. Binary metadata, `perf.data` helpers, and
-`perf.data.region` are in `perf.info` and `perf.data`; `region` and `cfg` are not
-re-exported from the package root.
+`import perf` is the public Python API. Measurement functions return a pandas
+`DataFrame`; results can be passed directly between `perf.analyze`,
+`perf.compare`, `perf.plot`, and `perf.optimize`.
 
-| CLI spelling                                   | Python spelling        |
-| ---------------------------------------------- | ---------------------- |
-| `TARGET` (`benchmark`, `analyze`)              | `target=...`           |
-| `-m MODE` (`benchmark`)                        | `mode=[...]`           |
-| `-e EVENT` (all measuring commands)            | `event=[...]`          |
-| `-n NAME` (`benchmark`, `analyze`)             | `name=`                |
-| `--backend` (`benchmark`)                      | `backend=`             |
-| `--config` (all relevant commands)             | `config=`              |
-| `--data` (`benchmark`, `analyze`)              | `data=`                |
-| `--setup` / `--teardown`                       | `setup=` / `teardown=` |
-| `--env KEY=VALUE`                              | `env=[...]`            |
-| `-- ARGS...`                                   | `argv=[...]`           |
-| `--debug` (`benchmark`)                        | `debug=True`           |
-| `-e source` (`analyze`)                        | `event=["source"]`     |
-| `--buffer-size` (`profile`)                    | `buffer_size=`         |
-| `-f` (`compare`, `plot`, `analyze`, `profile`) | `filter=`              |
+```py
+import pandas as pd
+import perf
 
-`--json` is CLI-first: bare `--json` prints JSON to stdout and `--json FILE`
-writes it to FILE. In Python, use `df.to_json()` (the benchmark frame returns
-the envelope) and `output=` for `plot` and `optimize`. `perf view`, interactive
-`-i` sessions, and `--list` are CLI-only.
+old = perf.benchmark("a.old:func", name="old", mode=["latency"], event=["cycles"])
+new = perf.benchmark("a.new:func", name="new", mode=["latency"], event=["cycles"])
 
-Python-only arguments: `args=` (`analyze`), `bin=`/`fields=`
-(`perf.data.samples`), `on=`/`variant=` (`compare`), and `auto_backend=`
-(`benchmark`).
-
-```text
-perf.benchmark(target=None, name=None, *, mode=None,
-               config=None, data=None, event=None, setup=None, teardown=None,
-               argv=None, env=None, backend=None, auto_backend=False,
-               debug=False)
-perf.analyze(target=None, name=None, *, event=None,
-             args=None, config=None, data=None, setup=None, teardown=None,
-             filter=None)
-perf.profile(cmd, event=None, filter=None, buffer_size=65536)
-perf.compare(df, event=None, baseline=None, alpha=0.05, on=None,
-             variant=None, filter=None)
-perf.optimize(exec=None, output=None, data=None, opt=None, config=None,
-              dry_run=False)
-perf.plot(df, type=None, event=None, xaxis=None, yaxis=None, groupby=None,
-          config=None, output=None, filter=None)
-perf.system.info(fields=None)
-perf.system.status(profile=None, *, overrides=None)
-perf.system.tune(profile=None, *, overrides=None, dry_run=False)
-perf.system.reset(*, dry_run=False)
-perf.system.test(cpu=None, iterations=20, samples=1)
+disasm = perf.analyze("a.new:func", args=new)
+perf.compare(pd.concat([old, new]), baseline="old")
+perf.plot(new, type=["ecdf"], event=["cycles"])
 ```
 
-- `perf.benchmark` defaults to both modes when `mode=` is omitted.
-  `auto_backend=True` downgrades cache-sensitive `unroll` combos to `loop`; a
-  collection restricts which cache keys matter.
-- `perf.compare` detects the variant column (`name`, `file`, or the data source)
-  like the CLI unless `variant=` is given. With no `event=`, it compares every
-  measured event per operation. `alpha` defaults to `0.05`.
-- `perf.plot` with no `event=` charts `duration_time` when present, otherwise
-  every measured event. The CLI defaults to one per-operation chart per event.
-- `perf.optimize` takes `exec=`, `output=` (default `EXEC.opt<EXT>`), `data=`,
-  `opt=`, `config=`, and `dry_run=`. `data=` is required and must be a non-empty
-  path, directory, sequence of paths, or DataFrame; missing or unusable data
-  raises `ValueError`.
-- A `benchmark` frame adds `df.to_json()`. Other frames use pandas methods.
-  `df.to_json()` records `hostname` alongside `cpu`.
-- `perf.info.metadata(file)` returns binary metadata; `perf.data.samples(path)`
-  returns `perf.data` samples; `perf.info.asm_labels(file)` returns
-  `(name, position, size)` tuples; `perf.info.format_hz(hz)` formats
-  frequencies.
-- `perf.benchmark` dumps every measured sample: latency one row per loop trip
-  with its scalar `data.*` input in slot order; throughput one row per sample.
-- `perf.profile(filter=...)` takes a label/function name, a `(begin, end)` pair,
-  a `begin..end` string, or `perf.data.region(begin, end)`. The CLI `-f` accepts
-  the same forms.
+| API                                  | Purpose                                                       |
+| ------------------------------------ | ------------------------------------------------------------- |
+| [`perf.benchmark`](#perf-benchmark)  | Measure a snippet, function, or region with hardware counters |
+| [`perf.analyze`](#perf-analyze)      | Disassemble and model per-instruction cost; join measurements |
+| [`perf.profile`](#perf-profile)      | Trace labels and functions in a live process                  |
+| [`perf.compare`](#perf-compare)      | Test whether result sets differ significantly                 |
+| [`perf.optimize`](#perf-optimize)    | Rewrite an ELF using measured hotness                         |
+| [`perf.plot`](#perf-plot)            | Plot result frames and control-flow graphs                    |
+| [`perf.system`](#perf-system)        | Inspect, tune, and validate the host                          |
+| [`perf.info`](#perf-info)            | Read ELF metadata and CPU information                         |
+| [`perf.data`](#perf-data)            | Read and query `perf.data`                                    |
 
-## `target`
+`perf.benchmark` frames are indexed by `file`, `name`, and `mode`; the other
+frames use a row index. Frames carry their inputs and metadata in `df.attrs`
+(for example `config`, `data`, `info`, `payload`, `debug`, and `decompile`).
+`perf.benchmark` frames also provide `df.to_json()` for the complete JSON
+envelope.
 
-`perf.benchmark` and `perf.analyze` take one `target=`: a dict or a short string.
+## Shared arguments
+
+### `target`
+
+`perf.benchmark` and `perf.analyze` take one `target`: a short string or a dict.
 
 | Form                                                    | Meaning                      |
 | ------------------------------------------------------- | ---------------------------- |
@@ -333,176 +312,597 @@ perf.system.test(cpu=None, iterations=20, samples=1)
 | `"a.out:hot_begin..hot_end"`                            | Short region form            |
 | `"a.out:0x401000..0x401020"`                            | Address range of a binary    |
 
-Mixed keys are rejected, as is `asm` combined with `file`. A raw snippet is
-Intel syntax. A bare file is not a target; use `perf benchmark FILE --list` to
-list its symbols.
+Raw snippets are Intel syntax. Mixed dict keys are rejected, and a bare file is
+not a target; list its symbols with `perf benchmark FILE --list`.
 
-## `argv` and `env`
+### `data`
 
-| Form              | Behavior                                                              |
-| ----------------- | --------------------------------------------------------------------- |
-| `argv=[...]`      | Full argument list, including `argv[0]`                               |
-| `argv=None`       | Empty `argv`; `argv[0]` is `file`, `argc = 1`                         |
-| `env=[...]`       | Environment strings; default is empty (`env -i`)                      |
-| ABI               | `argc` in `rdi`, `argv` in `rsi`, `envp` in `rdx`                     |
-| Stack             | Strings and an `AT_*` auxiliary vector are laid out like the kernel's |
-| Refused with `--` | `data.rdi`, `data.rsi`, `data.rdx` (and `arg0`-`arg2`)                |
+Input data constrains symbolic exploration and overrides synthesized values.
+
+- Flat (`{"rdi": 15}`) and grouped (`{"regs": {...}, "mem": {...}}`) forms work.
+- Keys are register names, `argN` aliases, or memory addresses.
+- Scalars are fixed; lists are sampled per iteration.
+- `{"0x4200000000:": "bytes"}` writes a byte range;
+  `{"0x4200000000": 123}` writes one value.
 
 ```py
-df = perf.benchmark(
-    target="/usr/bin/tree:main",
-    mode=["latency"],
-    argv=["/usr/bin/tree", "/path/to/folder"],
-    env=["LANG=C.UTF-8"],
-)
-```
-
-## `data`
-
-- Accepts flat `{"rdi": 15}` and grouped `{"regs": {...}, "mem": {...}}` forms.
-- Keys are register names, `argN` aliases, or memory addresses.
-- Values are scalars or lists; lists are sampled per iteration according to
-  `branch`.
-- `{"0x4200000000:": "bytes"}` writes a string/byte range;
-  `{"0x4200000000": 123}` writes one value.
-- Explicit data constrains exploration and overrides synthesized values.
-
-## `config`
-
-`perf.benchmark(config={...})` takes the same object as `--config`: a JSON file
-plus `--config.KEY=VALUE` overrides, merged over defaults. A list value sweeps
-the cartesian product; a single value runs once.
-
-| Key                     | Forms and meaning                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `seed`                  | Integer or string, default `0`; `random` for a fresh seed per run                                    |
-| `samples`               | Throughput samples per series; default `100`                                                         |
-| `iterations`            | Scalar pins trips; `{"min": 100, "max": 1000000}` is the calibration window                          |
-| `backend`               | `loop` / `unroll`; option dict; per-mode map; list to sweep                                          |
-| `backend.loop.count`    | Throughput repeats per trip; default `16`; `operations = iterations * count`                         |
-| `backend.unroll.count`  | Unroll differential factor; default `5`; latency only                                                |
-| `backend.<name>.probes` | Calibration runs; default `3`                                                                        |
-| `backend.<name>.runs`   | Measurement runs; default `10`                                                                       |
-| `backend.<name>.target` | Target relative standard error; default `0.01`                                                       |
-| `branch`                | `predictable` / `unpredictable`, bool, dict, or list                                                 |
-| `dcache`                | `hot` / `warm` / `cool` / `cold`, rate, level map, address/register override                         |
-| `icache`                | Single-tier `L1i`: same shortcut/rate forms; default `hot,cold`                                      |
-| `dtlb`                  | Single-tier `TLBd`: same forms; default `hot,cold`                                                   |
-| `itlb`                  | Single-tier `TLBi`: same forms; default `hot,cold`                                                   |
-| `code`                  | `[{"align": <power-of-two>}]`; `1` keeps native layout; default `1,16`                               |
-| `stack`                 | `[{"size": "auto" or bytes, "align": "auto" or power-of-two, "mode": "random", "zero", or "fixed"}]` |
-| `heap`                  | `[{"size": "auto" or 8..65536, "mode": "random", "zero", or "fixed"}]`                               |
-| `func`                  | `[{"align": <power-of-two>, "order": "as-is" or "random"}]`                                          |
-| `thread`                | Thread alternatives: `{"numa", "affinity", "priority"}`                                              |
-| `external`              | `lib`, `stdout`, `stderr`; booleans or lists to sweep                                                |
-
-Cache/TLB values:
-
-- A numeric cache value is a `hit_rate` shorthand. `{"dcache": 50}` means 50%
-  L1d and zero L2/L3; `{"dtlb": 50}` means 50% TLBd.
-- A register key applies to the addresses the register points at. `arg0` is the
-  first integer argument. `{"dcache": {"L1": {"arg0": "cold"}}}` flushes the
-  touched memory in the first argument's 4 KiB window.
-- Register and address overrides work under `icache`, `dtlb`, and `itlb`.
-  Explicit address levels win over register levels.
-- `L1`, `L2`, and `L3` are `dcache` level keys; `L1` is the sole level key for
-  `icache`, `dtlb`, and `itlb`. Internal tier names are rejected as config keys.
-
-`stack.mode` and `heap.mode`:
-
-| Mode               | Behavior                                         |
-| ------------------ | ------------------------------------------------ |
-| `random` (default) | Fresh random contents before every measured call |
-| `zero`             | Zeros before every measured call                 |
-| `fixed`            | Initialize once, then leave contents alone       |
-
-For binary targets in latency mode, `stack.mode` also switches the measured call
-to the harness stack and refreshes a small top window. Asm snippets run on the
-process stack; `stack.mode` controls only their symbolic-exploration stack.
-
-Example:
-
-```json
-{
-  "seed": 123,
-  "samples": 100,
-  "iterations": {"min": 100, "max": 1000000},
-  "backend": {"latency": "unroll", "throughput": "loop"},
-  "branch": {
-    "prediction": "predictable",
-    "regs": {"rdi": ["predictable", "unpredictable"]},
-    "mem": {"0x1000": "predictable"}
-  },
-  "dcache": [
-    "hot",
-    {"L1": {"hit_rate": 100}, "L2": 50},
-    {"L1": {"arg0": "cold"}},
-    50
-  ],
-  "icache": ["hot", {"hit_rate": 50}],
-  "dtlb": ["hot", {"hit_rate": 50}],
-  "itlb": ["hot", {"hit_rate": 100, "0x401000": "hot"}],
-  "code": [{"align": 1}, {"align": 32}],
-  "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
-  "heap": [{"size": 8192, "mode": "fixed"}],
-  "func": [{"align": 16, "order": "as-is"}],
-  "thread": [[{"numa": 0, "affinity": 0, "priority": "normal"}]],
-  "external": {"lib": false, "stdout": false, "stderr": false}
+data = {
+    "regs": {"rdi": 15, "rsi": [1, 2, 3]},
+    "mem": {"0x4200000000": 123, "0x4200000100:": "hello"},
 }
 ```
 
-## Synopsis
+`arg0`, `arg1`, ... alias the integer argument registers. Harness-owned
+registers such as `rsp`, `rip`, `r8`, and `r10` cannot be set.
+
+### `event`
+
+An event selects a counter or a result column. Events accept names, groups, and
+wildcards:
 
 ```py
-import perf
+event = "cycles"  # one event
+event = ["cycles", "instructions"]  # measured together
+event = [["cycles"], ["instructions"]]  # separate measurements
+event = "topdown-*"  # wildcard expansion
+```
 
-# benchmark
-bench = perf.benchmark(target="a.out:func", mode=["latency"], event=["cycles"])
-bench = perf.benchmark(target="imul eax, 0", mode=["latency"], event=["cycles"])
+`perf.benchmark` defaults to `duration_time`; `perf.profile` defaults to
+`cycles`. `perf.analyze` and `perf.plot` use `event` to select columns, and
+`perf.compare` uses it to select metrics.
+
+### `config`
+
+`config` is the same object as the CLI's `--config`: a dict merged over the
+defaults. A list expands to every combination (the Cartesian product); a single
+value runs once. See the [CLI reference](../bin/README.md#config) for every
+nested form.
+
+| Key                        | Values                                                                  |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `seed`                     | Integer or string; `"random"` for a fresh seed per run                  |
+| `samples`                  | Throughput samples per series (default `100`)                           |
+| `iterations`               | Scalar trip count, or `{"min": ..., "max": ...}` for auto-calibration   |
+| `backend`                  | `"loop"`, `"unroll"`, a per-mode map, or a list to sweep                |
+| `backend.<name>.probes`    | Calibration runs (default `3`)                                          |
+| `backend.<name>.runs`      | Measurement runs (default `10`)                                         |
+| `backend.<name>.target`    | Target relative standard error (default `0.01`)                         |
+| `backend.loop.count`       | Target copies per throughput trip (default `16`)                        |
+| `backend.unroll.count`     | Unroll differential factor (default `5`)                                |
+| `branch`                   | `predictable` / `unpredictable`, bool, dict, or list                   |
+| `dcache`                   | `hot` / `warm` / `cool` / `cold`, hit rate, level map, or override      |
+| `icache`, `dtlb`, `itlb`   | Single-tier forms of the same cache/TLB selectors                       |
+| `code`                     | `[{"align": <power-of-two>}]`                                           |
+| `stack`                    | `size`, `align`, and `mode` (`random`, `zero`, `fixed`)                 |
+| `heap`                     | `size` and `mode`                                                       |
+| `func`                     | `align` and `order` (`as-is` or `random`)                               |
+| `thread`                   | `numa`, `affinity`, and `priority` alternatives                         |
+| `external`                 | `lib`, `stdout`, and `stderr`; booleans or lists to sweep               |
+| `source.backend`           | `auto`, `debug`, or `decompile` for `perf.analyze(event=["source"])`    |
+| `assembly.syntax`          | `intel` (default) or `att` for the `assembly` column                    |
+
+Cache/TLB shortcuts:
+
+- A number is a hit-rate shorthand: `{"dcache": 50}` means 50% L1d.
+- `dcache` has `L1`, `L2`, and `L3`; `icache`, `dtlb`, and `itlb` have `L1`.
+- Register and address overrides apply to the memory a register points at:
+  `{"dcache": {"L1": {"arg0": "cold"}}}`.
+
+```py
+config = {
+    "seed": 123,
+    "samples": 100,
+    "iterations": {"min": 100, "max": 1_000_000},
+    "backend": {"latency": "unroll", "throughput": "loop"},
+    "branch": ["predictable", "unpredictable"],
+    "dcache": ["hot", "cold"],
+}
+```
+
+<a id="perf-benchmark"></a>
+
+## `perf.benchmark`
+
+### Synopsis
+
+```py
+perf.benchmark(
+    target=None,
+    name=None,
+    *,
+    mode=None,
+    config=None,
+    data=None,
+    event=None,
+    setup=None,
+    teardown=None,
+    argv=None,
+    env=None,
+    backend=None,
+    auto_backend=False,
+    debug=False,
+) -> pd.DataFrame
+```
+
+Measure a target with hardware performance counters. The target is explored
+symbolically first so branches and input-dependent paths are covered, then a
+harness loop is JIT-compiled around it.
+
+`mode` is `["latency"]`, `["throughput"]`, or both (default). Latency reports
+one row per loop trip; throughput reports one row per sample. `backend` is
+usually left unset: `"loop"` calls the target once per trip, while `"unroll"`
+measures a differential of N versus 2N copies for very short snippets.
+`auto_backend=True` applies the CLI's cache-aware choice automatically.
+
+`setup` and `teardown` run once before and after the measurement loop, as
+`FILE:SYMBOL` or a snippet. `argv` is the target's full argument list,
+including `argv[0]`; `env` is a list of `KEY=VALUE` strings. Supplying `argv`
+sets `rdi`, `rsi`, and `rdx`, so do not also set them in `data`. `debug=True`
+prints the resolved config, states, synthesized data, and runs to stderr.
+
+Returns the measured rows with `file`, `name`, `mode`, `operations`, `data.*`,
+`config.*`, and counter columns. A `name` labels the run.
+
+### Example
+
+```py
 bench = perf.benchmark(
-    target="a.out:hot_begin..hot_end",
+    "a.out:func",
     mode=["latency"],
+    event=["cycles", "instructions"],
+    config={
+        "seed": 123,
+        "branch": "unpredictable",
+        "dcache": ["hot", "cold"],
+    },
 )
+
+bench[["cycles", "instructions"]]
+bench.to_json(indent=2)
+```
+
+Sweeping two config values returns both variants in one frame:
+
+```py
 bench = perf.benchmark(
-    target="a.out:func",
+    "a.out:func",
     mode=["latency", "throughput"],
-    config={"dcache": ["hot", "cold"], "branch": {"prediction": "predictable"}},
+    config={"dcache": ["hot", "cold"], "branch": ["predictable", "unpredictable"]},
 )
+```
+
+Run a `main` function with program arguments:
+
+```py
 bench = perf.benchmark(
-    target="/usr/bin/tree:main",
+    "/usr/bin/tree:main",
     mode=["latency"],
     argv=["/usr/bin/tree", "/path/to/folder"],
     env=["LANG=C.UTF-8"],
 )
-
-# analyze: one row per instruction
-disasm = perf.analyze(target="a.out:func")
-disasm = perf.analyze(
-    target="a.out:hot_begin..hot_end",
-    event=["assembly", "encoding"],
-)
-disasm = perf.analyze(target="a.out:func", filter="latency > 4")
-disasm = perf.analyze(target="a.out:func", event=["source"])
-disasm = perf.analyze(target="a.out:func", event=["assembly", "source"])
-disasm = perf.analyze(target="a.out:func", filter="15 in `data.rdi`")
-disasm = perf.analyze(target="mov rax, rdi", args=bench)
-disasm = perf.analyze(target="a.out:func", args=perf.data.parse(["perf.data"]))
-
-# profile: a label, a function, an address, or a begin..end region
-trace = perf.profile(cmd=["./a.out"], event=["cycles"], filter=["main"])
-trace = perf.profile(cmd=["./a.out"], event=["cycles"], filter=["work_begin..work_end"])
-
-# compare and plot
-old = perf.benchmark(target="a.old:func", mode=["latency"], name="old")
-new = perf.benchmark(target="a.new:func", mode=["latency"], name="new")
-result = perf.compare(pd.concat([old, new]), baseline="old")
-perf.plot(bench, type=["ecdf"], event=["cycles"])
-perf.plot(disasm, type=["cfg"])
-
-# optimize and serialize
-opt = perf.optimize(exec="a.out", output="b.out", data=[bench], opt=["layout"])
-envelope = bench.to_json(indent=4)
 ```
+
+<a id="perf-analyze"></a>
+
+## `perf.analyze`
+
+### Synopsis
+
+```py
+perf.analyze(
+    target=None,
+    name=None,
+    *,
+    event=None,
+    args=None,
+    config=None,
+    data=None,
+    setup=None,
+    teardown=None,
+    filter=None,
+) -> pd.DataFrame
+```
+
+Disassemble the target and add modelled latency and throughput from OSACA. The
+result has one row per instruction; no harness is run.
+
+`event` selects the output columns. The default includes `file`, `name`,
+`index`, `address`, `encoding`, `size`, `latency`, `throughput`, `assembly`, and
+all `data.*` columns. `"*"` selects everything, and expressions such as
+`instructions/cycles` are evaluated. `config={"assembly": {"syntax": "att"}}`
+renders AT&T syntax instead of the default Intel syntax.
+
+`event=["source"]` adds a DWARF or decompiled source column; combining
+`assembly` and `source` interleaves source lines between instructions. Select
+the backend with `config={"source": {"backend": "debug"}}` (or `"decompile"` /
+`"auto"`), optionally with a language suffix such as `decompile.go`.
+
+`args` joins a benchmark, profile, or `perf.data` frame on instruction address.
+`filter` is a pandas query applied after the join; `data.*` cells are lists, so
+test membership with `in`.
+
+Returns the instruction frame. Source listings are also available in
+`df.attrs["decompile"]`.
+
+### Example
+
+```py
+disasm = perf.analyze("a.out:func")
+disasm = perf.analyze(
+    "a.out:func",
+    event=["index", "assembly", "latency", "throughput"],
+)
+
+# join measured counters onto the listing
+disasm = perf.analyze("a.out:func", args=bench)
+disasm = perf.analyze(
+    "a.out:func",
+    args=perf.data.parse(["perf.data"]),
+    filter="cycles > 100",
+)
+
+# inspect the input state that reaches a path
+disasm = perf.analyze("a.out:func", filter="15 in `data.rdi`")
+
+# source annotation
+disasm = perf.analyze(
+    "a.out:func",
+    event=["assembly", "source"],
+    config={"source": {"backend": "decompile.go"}},
+)
+```
+
+<a id="perf-profile"></a>
+
+## `perf.profile`
+
+### Synopsis
+
+```py
+perf.profile(
+    cmd,
+    event=None,
+    filter=None,
+    buffer_size=65536,
+) -> pd.DataFrame
+```
+
+Run a command under `ptrace` and patch the tracked addresses with counter
+detours. No recompilation or harness is needed.
+
+`cmd` is a command list or a shell string. `filter` is a label, function name,
+hex address, `(begin, end)` pair, `"begin..end"` string, or
+`perf.data.region(...)`; it defaults to `main`. `event` defaults to `cycles`.
+`buffer_size` is the size of the shared hit ring.
+
+Returns one row per tracked hit or region pair with `name`, `iteration`,
+`operations`, the requested counters, and `file`/`mode` columns. The complete
+JSON envelope is in `df.attrs["payload"]`.
+
+### Example
+
+```py
+trace = perf.profile(
+    ["./a.out", "--help"],
+    event=["cycles", "instructions"],
+    filter=["hot_begin..hot_end"],
+)
+
+perf.plot(trace, event=["cycles"])
+```
+
+Track several points at once:
+
+```py
+trace = perf.profile(
+    "./a.out",
+    event=["cycles"],
+    filter=["main", "work_begin..work_end", "0x401000"],
+)
+```
+
+<a id="perf-compare"></a>
+
+## `perf.compare`
+
+### Synopsis
+
+```py
+perf.compare(
+    df,
+    event=None,
+    baseline=None,
+    alpha=0.05,
+    on=None,
+    variant=None,
+    filter=None,
+) -> pd.DataFrame
+```
+
+Compare variants with a CLT z-test on the mean and geometric mean. Each side
+needs at least 30 usable samples. `baseline` defaults to the first variant in
+sort order; pass it explicitly. `variant` is detected from `name`, `file`, or
+the data source unless given. `on` selects grouping columns and defaults to
+`mode` plus every `data.*` value, so runs match on the same benchmark
+conditions rather than on binary or name.
+
+With no `event`, every per-operation metric is compared. `filter` narrows the
+input before grouping.
+
+Returns one row per event and group with `event`, `baseline`, `challenger`,
+`mode`, `diff`, `ci_low`, `ci_high`, `p_value`, `alpha`, and `significant`.
+`diff` is a signed percentage; negative means the challenger is faster. Rows
+that cannot be tested (too few samples, disjoint modes, failed test) are kept
+as `inconclusive` with `NaN` statistics.
+
+### Example
+
+```py
+old = perf.benchmark("a.old:func", name="old", mode=["latency"], event=["cycles"])
+new = perf.benchmark("a.new:func", name="new", mode=["latency"], event=["cycles"])
+
+result = perf.compare(
+    pd.concat([old, new]),
+    event=["cycles/operations"],
+    baseline="old",
+    alpha=0.05,
+)
+```
+
+Compare a named subset:
+
+```py
+result = perf.compare(
+    pd.concat([old, new]),
+    baseline="old",
+    filter="mode == 'latency'",
+)
+```
+
+<a id="perf-optimize"></a>
+
+## `perf.optimize`
+
+### Synopsis
+
+```py
+perf.optimize(
+    exec=None,
+    output=None,
+    data=None,
+    opt=None,
+    config=None,
+    dry_run=False,
+) -> pd.DataFrame
+```
+
+Rewrite an ELF with measured-data-guided passes. `data` is required and must
+be non-empty: pass a benchmark, profile, or analyze frame, a JSON file, a
+directory of results, or a `perf.data` file. Missing or unusable data raises
+`ValueError`.
+
+`opt` selects passes from `peephole`, `branch`, `layout`, and `align`; it
+defaults to all of them. `config` accepts `{"layout": {"align": 16,
+"order": "hot-first" | "as-is"}}`. `output` defaults to `EXEC.opt<EXT>`.
+`dry_run=True` computes the plan without writing.
+
+Returns one row per function with `name`, `address`, `new_address`, `size`,
+`new_size`, `hotness`, and `moved`. Pass statistics and fixup counts are in
+`df.attrs`.
+
+Layout and alignment need a PIE binary. Non-PIE binaries, binaries with
+exception tables, or functions that cannot be moved safely keep their original
+layout; the reason is in `df.attrs["layout_skipped"]`.
+
+### Example
+
+```py
+bench = perf.benchmark("a.out:hot", mode=["throughput"], event=["cycles"])
+
+plan = perf.optimize(
+    "a.out",
+    data=bench,
+    opt=["peephole", "branch"],
+    dry_run=True,
+)
+
+optimized = perf.optimize(
+    "a.out",
+    output="a.out.opt",
+    data=[bench],
+    opt=["peephole", "branch", "layout"],
+    config={"layout": {"align": 32, "order": "hot-first"}},
+)
+```
+
+<a id="perf-plot"></a>
+
+## `perf.plot`
+
+### Synopsis
+
+```py
+perf.plot(
+    df,
+    type=None,
+    event=None,
+    xaxis=None,
+    yaxis=None,
+    groupby=None,
+    config=None,
+    output=None,
+    filter=None,
+) -> list[str]
+```
+
+Plot a result frame or a control-flow graph. `type` is a chart name or list:
+`auto`, `ecdf`, `point`, `scatter`, `line`, `hist`, `bar`, `box`, `boxen`,
+`rug`, `kde`, `violin`, `strip`, `swarm`, or `cfg`. The default `auto` uses
+`cfg` for disassembly/analyze rows, `line` when `xaxis` is set, and `ecdf`
+otherwise.
+
+With no `event`, `duration_time` is charted when present, otherwise every
+measured event is charted. `groupby` defaults to the frame identity. `filter`
+is applied before plotting.
+
+With `output=`, the chart is written to a file or directory and the written
+paths are returned. Without `output=`, it is shown using the terminal or an
+interactive backend.
+
+`config` accepts matplotlib rcParams plus `style`, `backend`, `logx`, `logy`,
+and `cfg` (`static` or `emulated`). Set a global default with
+`perf.plot.config = {...}`.
+
+### Example
+
+```py
+perf.plot(bench, type=["ecdf"], event=["cycles"])
+perf.plot(bench, type=["line"], xaxis="iterations", yaxis="cycles")
+perf.plot(disasm, type=["cfg"], output="cfg.svg")
+perf.plot(bench, type=["ecdf"], output="charts/")
+```
+
+```py
+perf.plot.config = {"style": "dark_background", "figure.figsize": [12, 6]}
+```
+
+<a id="perf-system"></a>
+
+## `perf.system`
+
+<a id="perf-system-info"></a>
+
+### `perf.system.info`
+
+```py
+perf.system.info(fields=None) -> pd.DataFrame
+```
+
+Report CPU topology, frequency, and cache sizes. `fields` selects columns from
+`cpu`, `core`, `numa`, `arch`, `platform`, `vendor`, `model`, `family`,
+`stepping`, `freq`, `L1i`, `L1d`, `L2`, and `L3`.
+
+```py
+info = perf.system.info(fields=["cpu", "freq", "L1d", "L2", "L3"])
+print(perf.info.format_hz(info["freq"].iloc[0]))
+```
+
+<a id="perf-system-status"></a>
+
+### `perf.system.status`
+
+```py
+perf.system.status(profile=None, *, overrides=None) -> pd.DataFrame
+```
+
+Report what tuning would set without writing anything. `profile` defaults to
+`performance`; `default` reports stock settings. `overrides` is a dict or a
+list of `"key=value"` strings. Returns `setting`, `path`, and `status`, where
+`status` is the value `tune` would apply (or
+`unavailable`/`unsupported`/`denied`/`failed`).
+
+```py
+perf.system.status("latency")
+perf.system.status(overrides={"swappiness": 0})
+```
+
+<a id="perf-system-tune"></a>
+
+### `perf.system.tune`
+
+```py
+perf.system.tune(profile=None, *, overrides=None, dry_run=False) -> pd.DataFrame
+```
+
+Apply a tuning profile. `profile` defaults to `performance`; `overrides` is a
+dict or a list of `"key=value"` strings. `dry_run=True` shows the plan without
+writing. Before the first write, the current configuration is saved to
+`.perftune`. Returns `setting`, `path`, `before`, and `after`.
+
+```py
+perf.system.tune(dry_run=True)
+perf.system.tune("latency", overrides={"swappiness": 0})
+perf.system.tune(overrides=["governor=performance", "aslr=false"])
+```
+
+<a id="perf-system-reset"></a>
+
+### `perf.system.reset`
+
+```py
+perf.system.reset(*, dry_run=False) -> pd.DataFrame
+```
+
+Restore the `.perftune` snapshot and remove it after a successful restore.
+`dry_run=True` previews the restore. Returns `setting`, `path`, `before`, and
+`after`.
+
+```py
+perf.system.reset(dry_run=True)
+perf.system.reset()
+```
+
+<a id="perf-system-test"></a>
+
+### `perf.system.test`
+
+```py
+perf.system.test(cpu=None, iterations=20, samples=1) -> pd.DataFrame
+```
+
+Run the architecture-specific known-answer checks. `cpu` defaults to the first
+online CPU. Returns one row per check with `property`, `measured`,
+`documented`, `unit`, `delta`, `status`, `detail`, and `source`;
+`df.attrs["ok"]` is true only when every check passes.
+
+```py
+checks = perf.system.test(cpu=0, iterations=20)
+assert checks.attrs["ok"]
+```
+
+<a id="perf-info"></a>
+
+## `perf.info`
+
+| Function                          | Returns                                              |
+| --------------------------------- | ---------------------------------------------------- |
+| `perf.info.metadata(file)`        | `kind`, `begin`, `end`, `size`, `name` per label/function |
+| `perf.info.asm_labels(file)`      | `(name, offset, size)` tuples for an asm source      |
+| `perf.info.cpuinfo(fields=None)`  | The CPU table used by `perf.system.info`             |
+| `perf.info.format_hz(hz)`         | Short frequency string such as `2.7Ghz`              |
+| `perf.info.hostname()`            | Host name                                            |
+
+```py
+meta = perf.info.metadata("a.out")
+functions = meta[meta["kind"] == "func"]
+labels = perf.info.asm_labels("snippet.s")
+perf.info.format_hz(2_700_000_000)
+```
+
+<a id="perf-data"></a>
+
+## `perf.data`
+
+| Function                                     | Returns                                              |
+| -------------------------------------------- | ---------------------------------------------------- |
+| `perf.data.samples(path, bin=None, fields=...)` | Long `perf script` rows                             |
+| `perf.data.parse(paths, bin=None)`           | Wide event table from one or more `perf.data` files  |
+| `perf.data.metrics(df, events=None)`         | Pivot long samples into one column per event         |
+| `perf.data.query(df, expression)`            | Pandas query with list-aware `data.*` support        |
+| `perf.data.region(begin, end=None)`          | Normalized `(begin, end)` region tuple               |
+
+```py
+raw = perf.data.samples("perf.data")
+table = perf.data.parse(["perf.data"])
+filtered = perf.data.query(table, "cycles > 100")
+region = perf.data.region("hot_begin", "hot_end")
+```
+
+`perf.data.samples` requires the system `perf` binary; use `bin=` to point at a
+different one. `perf.data.parse` adds a `file` column when several files are
+given.
+
+<a id="how-it-works"></a>
 
 # How it works
 
@@ -724,12 +1124,4 @@ The overwritten instructions are disassembled, relocated (RIP-relative operands
 fixed up, short branches expanded to rel32), and emitted between the recording
 block and the jump back. Function entry patches additionally push the real
 return address onto a per-thread shadow stack indexed by the TLS thread id and
-rewrite the saved slot with the trampoline's exit stub, so every `ret` is
-intercepted by one patch even when threads overlap. The 1 MiB trampoline cave is
-mapped within 1 GiB of the binary; the original file on disk is untouched.
-
-```sh
-perf benchmark a.out --list                 # what can be tracked
-perf profile -f func -e cycles -- ./a.out   # one function, live
-perf analyze a.out:func -- profile.json     # join counts onto instructions
-```
+rewrite the saved slot with the trampoline's exit stub; the original file on disk is untouched.

@@ -130,6 +130,7 @@ def analyze(
     columns, column_source, annotate_source = _event_options(event)
     source_requested = bool(column_source or annotate_source)
     backend, language = _source_backend(config)
+    syntax = _assembly_syntax(config)
     strict = bool(columns)
     if not columns:
         columns = [*_DEFAULT_EVENTS, "*"]
@@ -167,7 +168,7 @@ def analyze(
     decompile_info = None
     if isinstance(debug_map, dict):
         decompile_info = debug_map.pop(_DECOMPILE_KEY, None)
-    df = _instruction_frame(insns, records)
+    df = _instruction_frame(insns, records, syntax=syntax)
     df = _merge_args(df, args, file_label, label)
     df = _apply_filter(df, filter)
     debug_rows = _debug_rows(df["address"].tolist(), debug_map) if debug_map else None
@@ -647,6 +648,21 @@ def _source_backend(config):
     spec = _bench._merge_config(config)
     source = (spec or {}).get("source") or {}
     return _bench._parse_source_backend(source.get("backend", "auto"))
+
+
+def _assembly_syntax(config):
+    try:
+        return _bench._assembly_syntax(config)
+    except AttributeError:
+        spec = _bench._merge_config(config)
+        assembly = (spec or {}).get("assembly") or {}
+        raw = assembly.get("syntax", "intel") if isinstance(assembly, dict) else "intel"
+        text = str(raw).strip().lower()
+        if text not in ("intel", "att"):
+            raise ValueError(
+                f"unknown assembly syntax {raw!r}; expected 'intel' or 'att'"
+            )
+        return text
 
 
 def _record_regs(records, solution, addrs, harness):
@@ -1360,9 +1376,22 @@ def _osaca_cycles(lines):
     return out
 
 
-def _instruction_frame(insns, records=None):
+def _instruction_frame(insns, records=None, syntax="intel"):
+    try:
+        syntax = _bench._parse_assembly_syntax(syntax)
+    except (AttributeError, ValueError):
+        text = str(syntax or "intel").strip().lower()
+        if text not in ("intel", "att"):
+            raise ValueError(
+                f"unknown assembly syntax {syntax!r}; expected 'intel' or 'att'"
+            )
+        syntax = text
     labels = _branch_labels(get_arch(), insns)
     cycles = _osaca_cycles(_att_lines(insns))
+    if syntax == "att":
+        texts = _render_att_lines(insns, labels)
+    else:
+        texts = [_render_insn(insn, labels) for insn in insns]
     df = pd.DataFrame(
         [
             {
@@ -1372,9 +1401,11 @@ def _instruction_frame(insns, records=None):
                 "size": int(insn.size),
                 "latency": latency,
                 "throughput": throughput,
-                "assembly": _render_insn(insn, labels),
+                "assembly": text,
             }
-            for (index, insn), (latency, throughput) in zip(enumerate(insns), cycles)
+            for (index, insn), (latency, throughput), text in zip(
+                enumerate(insns), cycles, texts
+            )
         ],
         columns=[*_INSN_COLUMNS, *_OSACA_COLUMNS, *_TEXT_COLUMNS],
     )
@@ -1416,7 +1447,18 @@ def _decompile_info(project, label, start, insns, language="c"):
     if func is None:
         raise ValueError(f"no function found at 0x{int(start):x}")
     flavor = _bench._SOURCE_FLAVORS.get(language, "pseudocode")
-    dec = project.analyses.Decompiler(func, cfg=cfg, flavor=flavor)
+    name = getattr(func, "name", None)
+    try:
+        if str(name).startswith("_Z"):
+            rust = getattr(func, "is_rust_function", lambda: False)()
+            short = getattr(func, "short_name", None)
+            if not rust and short and not str(short).startswith("<"):
+                # C++ mangled names make angr drop return values.
+                func.name = short
+        dec = project.analyses.Decompiler(func, cfg=cfg, flavor=flavor)
+    finally:
+        if name is not None:
+            func.name = name
     codegen = getattr(dec, "codegen", None)
     text = str(getattr(codegen, "text", "") or "").rstrip()
     if not text.strip():
@@ -3387,6 +3429,30 @@ def _render_insn(insn, labels):
     if _is_branch_mnemonic(insn.mnemonic) and op_str:
         op_str = _sub_intel_labels(op_str, labels)
     return f"{insn.mnemonic} {op_str}".strip()
+
+
+def _render_att_lines(insns, labels):
+    arch = get_arch()
+    try:
+        decoder = arch.att_disassembler()
+    except Exception:
+        return [_render_insn(insn, labels) for insn in insns]
+    out = []
+    for insn in insns:
+        try:
+            rendered = None
+            for att in decoder.disasm(bytes(insn.bytes), int(insn.address)):
+                op_str = att.op_str or ""
+                if arch.is_branch_mnemonic(att.mnemonic) and op_str:
+                    op_str = _sub_intel_labels(op_str, labels)
+                rendered = f"{att.mnemonic} {op_str}".strip()
+                break
+        except Exception:
+            rendered = None
+        if rendered is None:
+            rendered = _render_insn(insn, labels)
+        out.append(rendered)
+    return out
 
 
 def _sub_intel_labels(op_str, labels):

@@ -877,7 +877,9 @@ def asm_example():
     return "mov eax, 42"
 
 
-def asm_syntax():
+def asm_syntax(syntax="intel"):
+    if str(syntax or "intel").strip().lower() == "att":
+        return ".att_syntax"
     return ".intel_syntax"
 
 

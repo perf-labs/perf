@@ -1,4 +1,4 @@
-# See bin/README.md#perfconfig
+# See https://github.com/perf-labs/perf/blob/main/bin/README.md#perfconfig
 
 [profile]
 buffer-size = 65536
@@ -12,8 +12,9 @@ mode = latency,throughput
 
 [analyze]
 event = index,address,encoding,size,latency,throughput,assembly,data.*
-event = source
+event = source ; inline
 config.source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
+config.assembly.syntax = intel ; intel|att
 
 [compare]
 alpha = 0.05

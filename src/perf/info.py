@@ -727,7 +727,13 @@ def _os_cpu_freq():
         cpu = (_online_cpus() or [0])[0]
     except Exception:
         cpu = 0
-    for name in ("base_frequency", "cpuinfo_max_freq", "scaling_max_freq"):
+    for name in (
+        "scaling_cur_freq",
+        "cpuinfo_cur_freq",
+        "base_frequency",
+        "cpuinfo_max_freq",
+        "scaling_max_freq",
+    ):
         txt = _read_text(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/{name}")
         if not txt:
             continue
@@ -757,9 +763,9 @@ def _os_cpu_freq():
 @functools.lru_cache(maxsize=1)
 def _cpu_freq():
     for probe in (
+        _os_cpu_freq,
         lambda: _arch_fn().cpuid_tsc_hz(),
         _tsc_calibrate,
-        _os_cpu_freq,
     ):
         try:
             hz = probe()

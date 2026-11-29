@@ -644,6 +644,32 @@ class TestCpuinfo(unittest.TestCase):
             self.assertEqual(freq, _cpu_freq())
             self.assertGreater(freq, 0)
 
+    def test_os_cpu_freq_prefers_the_current_scaling_frequency(self):
+        with (
+            patch.object(info, "_online_cpus", return_value=[0]),
+            patch.object(info, "_read_text", return_value="3200000\n") as read,
+        ):
+            info._os_cpu_freq.cache_clear()
+            try:
+                self.assertEqual(info._os_cpu_freq(), 3_200_000_000)
+            finally:
+                info._os_cpu_freq.cache_clear()
+        read.assert_called_once_with(
+            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"
+        )
+
+    def test_cpu_freq_prefers_the_current_os_value(self):
+        with (
+            patch.object(info, "_os_cpu_freq", return_value=3_800_000_000),
+            patch("perf.arch.x86_64.cpuid_tsc_hz", return_value=2_700_000_000),
+            patch.object(info, "_tsc_calibrate", return_value=2_600_000_000),
+        ):
+            info._cpu_freq.cache_clear()
+            try:
+                self.assertEqual(info._cpu_freq(), 3_800_000_000)
+            finally:
+                info._cpu_freq.cache_clear()
+
     def test_display_abbreviates_freq_but_values_stay_hz(self):
         from perf.info import cpuinfo
 

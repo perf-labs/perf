@@ -2952,9 +2952,10 @@ class TestPlotBackendAndAscii(unittest.TestCase):
             ax.add_collection(good)
             ax.add_collection(bad)
             keep = plt.Rectangle((0, 0), 1, 1)
-            drop = plt.Rectangle((0, 0), np.inf, 1)
+            drop = plt.Rectangle((0, 0), 1, 1)
             ax.add_patch(keep)
             ax.add_patch(drop)
+            drop.set_width(np.inf)
             ax.legend([inf_line], ["a"])
             with patch.object(
                 broken_line, "get_xdata", side_effect=RuntimeError("boom")

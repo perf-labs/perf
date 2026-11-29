@@ -824,6 +824,94 @@ class TestDebugTable(unittest.TestCase):
         self.assertIn("mov eax, 1", rows[first + 1])
         self.assertIn("ret", rows[second + 1])
 
+    def test_source_only_output_follows_source_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "a.c"
+            source.write_text("\n".join(f"line{i}" for i in range(1, 7)))
+            df = pd.DataFrame({"source": [None, None, None]})
+            df.attrs["debug"] = [
+                (str(source), 5, "line5"),
+                (str(source), 3, "line3"),
+                (str(source), 1, "line1"),
+            ]
+            text = cli.format_analyze_table(df)
+        rows = text.splitlines()
+        self.assertEqual(rows[0], "source")
+        self.assertEqual(rows[1:], [f"line{i}" for i in range(1, 6)])
+
+    def test_combined_source_follows_source_order(self):
+        df = pd.DataFrame(
+            {
+                "source": [None, None, None],
+                "assembly": ["a3", "a1", "a2"],
+            }
+        )
+        df.attrs["debug"] = [
+            ("<missing>", 3, "line3"),
+            ("<missing>", 1, "line1"),
+            ("<missing>", 2, "line2"),
+        ]
+        rows = cli.format_analyze_table(df).splitlines()
+        self.assertEqual(rows[0].split(), ["source", "assembly"])
+        self.assertEqual(
+            [row.split() for row in rows[1:]],
+            [
+                ["line1", "a1"],
+                ["line2", "a2"],
+                ["line3", "a3"],
+            ],
+        )
+
+    def test_combined_source_fills_unmapped_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "a.c"
+            source.write_text("\n".join(f"line{i}" for i in range(1, 5)))
+            df = pd.DataFrame({"source": [None, None], "assembly": ["last", "first"]})
+            df.attrs["debug"] = [
+                (str(source), 4, "line4"),
+                (str(source), 1, "line1"),
+            ]
+            text = cli.format_analyze_table(df)
+        rows = text.splitlines()
+        self.assertEqual(rows[0].split(), ["source", "assembly"])
+        self.assertEqual(rows[1].split(), ["line1", "first"])
+        self.assertEqual([row.strip() for row in rows[2:4]], ["line2", "line3"])
+        self.assertEqual(rows[4].split(), ["line4", "last"])
+
+    def test_source_only_decompile_output_uses_the_full_text(self):
+        df = pd.DataFrame({"source": [None, None]})
+        df.attrs["debug"] = [
+            ("<decompiled f>", 1, "a"),
+            ("<decompiled f>", 2, "b"),
+        ]
+        df.attrs["decompile"] = "a\nb\nc\nd"
+        text = cli.format_analyze_table(df)
+        self.assertEqual(text.splitlines()[1:], ["a", "b", "c", "d"])
+
+    def test_source_only_output_sorts_mapped_lines_without_a_file(self):
+        df = pd.DataFrame({"source": [None, None, None]})
+        df.attrs["debug"] = [
+            ("<missing>", 12, "second"),
+            ("<missing>", 4, "first"),
+            ("<missing>", 7, "middle"),
+        ]
+        text = cli.format_analyze_table(df)
+        self.assertEqual(text.splitlines()[1:], ["first", "middle", "second"])
+
+    def test_source_only_decompile_output_lists_the_decompiled_text(self):
+        df = pd.DataFrame({"source": [None, None, None]})
+        df.attrs["debug"] = [
+            ("<decompiled f>", 3, "  return 0;"),
+            ("<decompiled f>", 1, "int f() {"),
+            ("<decompiled f>", 4, "}"),
+        ]
+        df.attrs["decompile"] = "int f() {\n  int x;\n  return 0;\n}"
+        text = cli.format_analyze_table(df)
+        self.assertEqual(
+            text.splitlines()[1:],
+            ["int f() {", "  int x;", "  return 0;", "}"],
+        )
+
     def test_unmapped_source_lines_are_not_filled_in(self):
         df = pd.DataFrame(
             {
@@ -1264,6 +1352,31 @@ class TestDecompileFunctionLookup(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 mca_mod._decompile_info(project, "f", 0x10, [])
+
+    def test_decompile_info_unmangles_cpp_names_before_decompiling(self):
+        codegen = SimpleNamespace(text="int f() { return 0; }", map_addr_to_pos={})
+        dec = SimpleNamespace(codegen=codegen)
+        func = SimpleNamespace(
+            name="_Z1fi",
+            short_name="f",
+            is_rust_function=lambda: False,
+        )
+        seen = []
+
+        def decompile(target, **_kw):
+            seen.append(target.name)
+            return dec
+
+        project = SimpleNamespace(
+            analyses=SimpleNamespace(
+                CFGFast=lambda **_kw: object(),
+                Decompiler=decompile,
+            )
+        )
+        with patch.object(mca_mod, "_decompile_function", return_value=func):
+            mca_mod._decompile_info(project, "f", 0x10, [])
+        self.assertEqual(seen, ["f"])
+        self.assertEqual(func.name, "_Z1fi")
 
     def test_decompile_info_tolerates_bad_address_maps(self):
         class BadMap:
@@ -3578,6 +3691,114 @@ class TestMcaPure(unittest.TestCase):
         self.assertEqual(_state_addr(SimpleNamespace(addr=0x1000)), 0x1000)
         self.assertIsNone(_state_addr(Bad()))
         self.assertIsNone(_state_addr(SimpleNamespace()))
+
+
+class TestAssemblySyntax(unittest.TestCase):
+    def test_default_is_intel(self):
+        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
+        self.assertEqual(df["assembly"].tolist(), ["mov eax, 0x2a"])
+        self.assertEqual(df.attrs["config"].get("assembly"), {"syntax": "intel"})
+
+    def test_att_syntax(self):
+        df = perf.analyze(
+            target={"asm": "mov eax, 42"},
+            event=["assembly"],
+            config={"assembly": {"syntax": "att"}},
+        )
+        self.assertEqual(df["assembly"].tolist(), ["movl $0x2a, %eax"])
+        self.assertEqual(df.attrs["config"].get("assembly"), {"syntax": "att"})
+
+    def test_syntax_is_case_insensitive(self):
+        df = perf.analyze(
+            target={"asm": "mov eax, 42"},
+            event=["assembly"],
+            config={"assembly": {"syntax": "ATT"}},
+        )
+        self.assertEqual(df["assembly"].tolist(), ["movl $0x2a, %eax"])
+
+    def test_att_branch_is_labelled(self):
+        df = perf.analyze(
+            target={"asm": "mov eax, 1; jl 0x1000007; mov ebx, 2"},
+            event=["assembly"],
+            config={"assembly": {"syntax": "att"}},
+        )
+        self.assertIn("jl .L1000007", df["assembly"].tolist())
+
+    def test_unknown_syntax_is_rejected(self):
+        with self.assertRaises(ValueError):
+            perf.analyze(
+                target={"asm": "mov eax, 42"},
+                config={"assembly": {"syntax": "missing"}},
+            )
+        with self.assertRaises(ValueError):
+            perf.analyze(
+                target={"asm": "mov eax, 42"},
+                config={"assembly": {"unknown": "intel"}},
+            )
+
+    def test_instruction_frame_syntax(self):
+        from perf.mca import _instruction_frame
+
+        arch = get_arch()
+        blob = arch.assemble("mov eax, 42", 0x1000)
+        insns = list(arch.disassembler().disasm(blob, 0x1000))
+        intel = _instruction_frame(insns, {}, syntax="intel")
+        att = _instruction_frame(insns, {}, syntax="att")
+        self.assertEqual(intel["assembly"].tolist(), ["mov eax, 0x2a"])
+        self.assertEqual(att["assembly"].tolist(), ["movl $0x2a, %eax"])
+        with self.assertRaises(ValueError):
+            _instruction_frame(insns, {}, syntax="missing")
+
+    def test_cli_accepts_assembly_syntax(self):
+        parser = cli._build_parser()
+        args = cli.parse_target_args(
+            parser, ["a.out:main", "--config.assembly.syntax=att"]
+        )
+        self.assertEqual(args.config["assembly"]["syntax"], "att")
+        args = cli.parse_target_args(
+            parser, ["a.out:main", "--config.assembly.syntax=intel"]
+        )
+        self.assertEqual(args.config["assembly"]["syntax"], "intel")
+        with self.assertRaises(SystemExit):
+            cli.parse_target_args(
+                parser, ["a.out:main", "--config.assembly.syntax=missing"]
+            )
+        with self.assertRaises(SystemExit):
+            cli.parse_target_args(
+                parser, ["a.out:main", "--config.assembly.bogus=intel"]
+            )
+
+    def test_cli_table_header_matches_syntax(self):
+        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
+        self.assertEqual(
+            cli.format_analyze_table(df).splitlines()[0].strip(), ".intel_syntax"
+        )
+        df = perf.analyze(
+            target={"asm": "mov eax, 42"},
+            event=["assembly"],
+            config={"assembly": {"syntax": "att"}},
+        )
+        self.assertEqual(
+            cli.format_analyze_table(df).splitlines()[0].strip(), ".att_syntax"
+        )
+
+    def test_syntax_works_from_perfconfig(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "analyze.perfconfig"
+        path.write_text("[analyze]\nconfig.assembly.syntax = att\n")
+        parser = cli._build_parser()
+        argv = cli.apply_perfconfig(parser, ["a.out:main"], config_path=str(path))
+        args = cli.parse_target_args(parser, argv)
+        self.assertEqual(args.config["assembly"]["syntax"], "att")
+
+    def test_asm_syntax_helper(self):
+        arch = get_arch()
+
+        self.assertEqual(arch.asm_syntax(), ".intel_syntax")
+        self.assertEqual(arch.asm_syntax("intel"), ".intel_syntax")
+        self.assertEqual(arch.asm_syntax("att"), ".att_syntax")
+        self.assertEqual(arch.asm_syntax("ATT"), ".att_syntax")
 
 
 if __name__ == "__main__":

@@ -375,6 +375,8 @@ def parse_target_args(parser, argv):
             "heap": ("size", "mode"),
             "iterations": ("min", "max"),
             "external": ("lib", "stdout", "stderr"),
+            "source": ("backend",),
+            "assembly": ("syntax",),
         }.get(top)
         if expected is not None and leaf not in expected:
             parser.error(

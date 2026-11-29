@@ -34,10 +34,6 @@ auto work(int n) -> int {
     PERF_LABEL(loop_end);
     return s;
 }
-
-int main() {
-    return work(1000) == 0;
-}
 ```
 
 Save the same code as `work.cpp` for C++.
@@ -55,10 +51,6 @@ pub extern "C" fn work(n: i32) -> i32 {
     perf_label!(loop_end);
     s
 }
-
-fn main() {
-    println!("{}", work(1000));
-}
 ```
 
 ```zig
@@ -74,33 +66,40 @@ export fn work(n: i32) i32 {
     perf.perf_label("loop_end");
     return s;
 }
-
-pub fn main() void {
-    _ = work(1000);
-}
 ```
 
-## Build & Run
+## Build
 
-| Language | Build                                                             |
-| -------- | ----------------------------------------------------------------- |
-| C        | `gcc -O2 -I lib -o work_c work.c`                                 |
-| C++      | `g++ -O2 -I lib -o work_cpp work.cpp` (same `perf.h`)             |
-| Rust     | `cp lib/perf/perf.rs . && rustc -O -o work_rust work.rs`          |
-| Zig      | `cp lib/perf/perf.zig . && zig build-exe work.zig -O ReleaseFast` |
+Build an object file for `perf benchmark`. No driver, `main`, `noinline`,
+`volatile`, sink, or position-independent flag is needed.
+
+| Language | Build                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------ |
+| C        | `gcc -O2 -I lib -c -o work_c.o work.c`                                                           |
+| C++      | `g++ -O2 -I lib -c -o work_cpp.o work.cpp` (same `perf.h`)                                       |
+| Rust     | `cp lib/perf/perf.rs . && rustc --crate-type staticlib -C panic=abort -O -o work_rust.a work.rs` |
+| Zig      | `cp lib/perf/perf.zig . && zig build-obj work.zig -O ReleaseFast`                                |
 
 ## Usage
 
 ```sh
-objdump -s -j .perf.label work_c # print
-objcopy --remove-section=.perf.label work_c # remove (does not affect the binary's execution or functionality)
+objdump -s -j .perf.label work_c.o # print
+objcopy --remove-section=.perf.label work_c.o # remove (does not affect linking or execution)
 ```
 
 ```sh
-perf benchmark work_c --list # every label and function
-perf benchmark work_c:loop --list # regex filter
-perf benchmark work_c:work -m latency -e cycles,instructions
-perf benchmark work_c:loop_begin..loop_end -m latency -e cycles
-perf profile -f work -e cycles -- ./work_c
-perf profile -f loop_begin -e cycles --json p.json -- ./work_c
+perf benchmark work_c.o --list # every label and function
+perf benchmark work_c.o:loop --list # regex filter
+perf benchmark work_c.o:work -m latency -e cycles,instructions
+perf benchmark work_c.o:loop_begin..loop_end -m latency -e cycles
+perf benchmark work_rust.a:work -m latency -e cycles
+```
+
+For a live profile, link the object into any application that already calls it.
+The application is ordinary code; no benchmark attribute or source change is
+added.
+
+```sh
+perf profile -f work -e cycles -- ./app
+perf profile -f loop_begin -e cycles --json p.json -- ./app
 ```

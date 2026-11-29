@@ -5866,7 +5866,12 @@ class TestBackend(unittest.TestCase):
         self.assertNotIn("config.backend_options", rec.columns)
         self.assertFalse([c for c in rec.columns if ".backend_options." in str(c)])
         cols = list(result.columns)
-        self.assertEqual(cols[0], "config.backend.unroll.count")
+        self.assertEqual(cols[0], "config.assembly.syntax")
+        self.assertEqual(rec["config.assembly.syntax"].tolist(), ["intel"] * len(rec))
+        self.assertLess(
+            cols.index("config.assembly.syntax"),
+            cols.index("config.backend.unroll.count"),
+        )
         self.assertLess(
             cols.index("config.backend.unroll.count"), cols.index("config.branch")
         )
@@ -10701,6 +10706,56 @@ class TestSourceConfig(unittest.TestCase):
         self.assertEqual(asm_source_target(["a"]), "a")
         self.assertEqual(asm_source_target(["a", "b"]), "a..b")
         self.assertEqual(asm_source_target(["a", ""]), "")
+
+
+class TestAssemblyConfig(unittest.TestCase):
+    def test_assembly_syntax_validation(self):
+        from perf.bench import validate_spec
+
+        validate_spec({"assembly": {"syntax": "intel"}})
+        validate_spec({"assembly": {"syntax": "att"}})
+        validate_spec({"assembly": {"syntax": "ATT"}})
+        validate_spec({"assembly": {"syntax": " Intel "}})
+        validate_spec({"assembly": {}})
+        validate_spec({})
+        validate_spec({"assembly": {"syntax": ["intel", "att"]}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": "intel"})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"syntax": "missing"}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"syntax": ["intel", "missing"]}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"syntax": []}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"unknown": "intel"}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": []})
+
+    def test_assembly_syntax_parsing(self):
+        from perf.bench import _assembly_syntax, _parse_assembly_syntax
+
+        self.assertEqual(_parse_assembly_syntax("intel"), "intel")
+        self.assertEqual(_parse_assembly_syntax("ATT"), "att")
+        self.assertEqual(_parse_assembly_syntax(" Intel "), "intel")
+        with self.assertRaises(ValueError):
+            _parse_assembly_syntax("missing")
+        with self.assertRaises(ValueError):
+            _parse_assembly_syntax(["intel"])
+        self.assertEqual(_assembly_syntax(None), "intel")
+        self.assertEqual(_assembly_syntax({}), "intel")
+        self.assertEqual(_assembly_syntax({"assembly": {"syntax": "att"}}), "att")
+        with self.assertRaises(ValueError):
+            _assembly_syntax({"assembly": {"syntax": "missing"}})
+        with self.assertRaises(ValueError):
+            _assembly_syntax({"assembly": {"syntax": ["intel", "att"]}})
+
+    def test_assembly_default_is_intel(self):
+        from perf.bench import _DEFAULT_BENCH, _merge_config
+
+        self.assertEqual(_DEFAULT_BENCH.get("assembly"), {"syntax": "intel"})
+        self.assertEqual(_merge_config(None).get("assembly"), {"syntax": "intel"})
+        self.assertEqual(_merge_config({}).get("assembly"), {"syntax": "intel"})
 
 
 class TestBenchPure(unittest.TestCase):

@@ -232,9 +232,13 @@ _DEFAULT_BENCH = {
     "source": {
         "backend": "auto",
     },
+    "assembly": {
+        "syntax": "intel",
+    },
 }
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
+_ASSEMBLY_SYNTAXES = ("intel", "att")
 _SOURCE_BACKENDS = ("auto", "debug", "decompile")
 _SOURCE_LANGUAGES = ("c", "go", "rust")
 _SOURCE_LANGUAGE_ALIASES = {
@@ -246,6 +250,7 @@ _SOURCE_LANGUAGE_ALIASES = {
 }
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _VALID_SOURCE_KEYS = frozenset({"backend"})
+_VALID_ASSEMBLY_KEYS = frozenset({"syntax"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset(_DEFAULT_BENCH.keys())
 _VALID_FUNC_KEYS = frozenset({"align", "order"})
@@ -483,6 +488,7 @@ def validate_spec(config):
             )
     _validate_backend(config)
     _validate_source(config)
+    _validate_assembly(config)
     branch = config.get("branch", None)
     if branch is not None and not isinstance(branch, (list, str, bool, dict)):
         raise ValueError(
@@ -1017,6 +1023,31 @@ def _validate_backend(config):
             _validate_positive_number(f"backend.{name}.target", opts["target"])
 
 
+def _parse_assembly_syntax(value):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(
+            f"assembly syntax must be a single value, got {value!r}; "
+            "expected 'intel' or 'att'"
+        )
+    text = str(value).strip().lower()
+    if text not in _ASSEMBLY_SYNTAXES:
+        raise ValueError(
+            f"unknown assembly syntax {value!r}; expected 'intel' or 'att'"
+        )
+    return text
+
+
+def _assembly_syntax(config):
+    spec = _merge_config(config)
+    assembly = (spec or {}).get("assembly") or {}
+    if not isinstance(assembly, dict):
+        raise ValueError(
+            f"unknown assembly config {assembly!r}; expected a dict like "
+            "{'syntax': 'intel'}"
+        )
+    return _parse_assembly_syntax(assembly.get("syntax", "intel"))
+
+
 def _parse_source_backend(value):
     text = str(value).strip().lower()
     backend, dot, language = text.partition(".")
@@ -1061,6 +1092,28 @@ def _validate_source(config):
         return
     for value in _nonempty_values("source.backend", backend):
         _parse_source_backend(value)
+
+
+def _validate_assembly(config):
+    assembly = (config or {}).get("assembly")
+    if assembly is None:
+        return
+    if not isinstance(assembly, dict):
+        raise ValueError(
+            f"unknown assembly config {assembly!r}; expected a dict like "
+            "{'syntax': 'intel'}"
+        )
+    for key in assembly:
+        if key not in _VALID_ASSEMBLY_KEYS:
+            raise ValueError(
+                f"unknown assembly key {key!r}; expected one of "
+                f"{', '.join(sorted(_VALID_ASSEMBLY_KEYS))}"
+            )
+    syntax = assembly.get("syntax")
+    if syntax is None:
+        return
+    for value in _nonempty_values("assembly.syntax", syntax):
+        _parse_assembly_syntax(value)
 
 
 def _list_entry(key, value):

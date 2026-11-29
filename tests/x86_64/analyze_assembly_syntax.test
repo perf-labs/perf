@@ -1,0 +1,19 @@
+# REQUIRES: x86_64
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly 2>&1 | %FileCheck %s --check-prefix=INTEL
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --config.assembly.syntax=intel 2>&1 | %FileCheck %s --check-prefix=INTEL
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --config.assembly.syntax=att 2>&1 | %FileCheck %s --check-prefix=ATT
+# RUN: not perf analyze 'mov eax, 42' -e assembly --config.assembly.syntax=missing 2>&1 | %FileCheck %s --check-prefix=BAD
+
+# INTEL-NOT: Traceback
+# INTEL: .intel_syntax
+# INTEL-NEXT: mov eax, 0x2a
+# INTEL-NEXT: add eax, ebx
+# INTEL-NOT: Traceback
+
+# ATT-NOT: Traceback
+# ATT: .att_syntax
+# ATT-NEXT: movl $0x2a, %eax
+# ATT-NEXT: addl %ebx, %eax
+# ATT-NOT: Traceback
+
+# BAD: unknown assembly syntax

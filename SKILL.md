@@ -68,7 +68,7 @@ Evidence hierarchy; never promote a weaker item to a stronger one:
 
 ```sh
 uname -r                                      # 6.x+ expected
-perf system info --json env.json            # topology, TSC frequency, caches
+perf system info --json env.json            # topology, current CPU frequency, caches
 perf system tune --status                     # read-only: values tune would set
 perf system tune --status --profile=latency   # a specific profile
 perf system tune --dry-run                    # plan; does not write
@@ -386,6 +386,13 @@ A target is one `CODE` argument: `FILE:SYMBOL` or `FILE:begin..end` for a binary
 there is no `FILE:`. Put `PERF_LABEL(name)` around suspect regions
 (`lib/perf/perf.h` for C/C++, `lib/perf/perf.rs`, `lib/perf/perf.zig`). Labels
 emit no instructions; `foo_begin..foo_end` is one region.
+
+Benchmark the code as compiled: build an object (`gcc/g++ -c`, `rustc
+--crate-type staticlib`, `zig build-obj`) and target `foo.o:func` or
+`foo.o:begin..end`. Do not add `volatile`/a sink, `noinline`, PIE flags, or a
+synthetic `main` just to make a target survive. A driver is only for live
+`perf profile`, and then it is ordinary application code that calls the real
+function.
 
 ### `perf profile`, `benchmark`, `analyze`, `optimize`
 

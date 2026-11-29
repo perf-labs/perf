@@ -74,6 +74,20 @@ run() {
     "$@" >"$work/$log" 2>&1 || die "$name" "$work/$log"
 }
 
+repo_url() {
+    local url
+    url=$(git config --get remote.origin.url 2>/dev/null || true)
+    case $url in
+        git@github.com:*) url="https://github.com/${url#git@github.com:}" ;;
+        ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
+        git://github.com/*) url="https://github.com/${url#git://github.com/}" ;;
+        https://github.com/* | http://github.com/*) ;;
+        *) url="https://github.com/perf-labs/perf" ;;
+    esac
+    url=${url%.git}
+    printf '%s' "${url%/}"
+}
+
 authenticate_sudo() {
     [ "$(id -u)" -eq 0 ] && return 0
     command -v sudo >/dev/null 2>&1 || return 0
@@ -168,21 +182,28 @@ execute_notebooks() {
         if ! papermill "$notebook" "$notebook" >"$work/notebook" 2>&1; then
             die "notebook $notebook" "$work/notebook"
         fi
-        printf -- '- %s: pass\n' "$notebook" >>"$work/notebooks"
+        printf -- '- [%s](%s/blob/main/%s): pass\n' \
+            "$notebook" "$(repo_url)" "$notebook" >>"$work/notebooks"
     done < <(find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | sort -z)
 }
 
 write_report() {
-    local pytest_summary coverage_summary
+    local pytest_summary coverage_summary repo
 
     pytest_summary=$(tail -n 1 "$work/pytest" 2>/dev/null || true)
     coverage_summary=$(awk '/^TOTAL/ { print $NF; exit }' "$work/coverage" 2>/dev/null || true)
+    repo=$(repo_url)
 
     {
         printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n\n'
-        printf '### tests\n\n- pytest: %s\n- coverage: %s\n- lit: pass\n\n' \
-            "${pytest_summary:-n/a}" "${coverage_summary:-n/a}"
-        printf '### examples\n\n- perf.sh: pass\n\n'
+        printf '### tests\n\n- [pytest](%s/tree/main/tests): %s\n' \
+            "$repo" "${pytest_summary:-n/a}"
+        printf -- '- [coverage](%s/blob/main/tests/README.md): %s\n' \
+            "$repo" "${coverage_summary:-n/a}"
+        printf -- '- [lit](%s/tree/main/tests/x86_64): pass\n\n' "$repo"
+        printf '### examples\n\n'
+        printf -- '- [perf.sh](%s/blob/main/.github/workflows/perf.sh): pass\n\n' \
+            "$repo"
         printf '### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
             cat "$work/notebooks"
@@ -190,12 +211,12 @@ write_report() {
             echo "n/a"
         fi
         printf '\n---\n'
-        printf '\n### info\n\n```\n'
-        cat "$work/info" 2>/dev/null || true
-        printf '```\n\n### status\n\n```\n'
-        cat "$work/status" 2>/dev/null || true
-        printf '```\n\n### verification\n\n```\n'
-        cat "$work/verification" 2>/dev/null || true
+        printf '\n### perf system info\n\n```\n'
+        cat "$work/system-info" 2>/dev/null || true
+        printf '```\n\n### perf system tune --status\n\n```\n'
+        cat "$work/system-status" 2>/dev/null || true
+        printf '```\n\n### perf system test\n\n```\n'
+        cat "$work/system-test" 2>/dev/null || true
         printf '```\n'
     } >"$work/report"
 }
@@ -284,10 +305,10 @@ run "coverage json" coverage-json python -m coverage json --fail-under=90
 run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
 
 run "perf.sh" smoke env \
-    PERF_SYSTEM_INFO_LOG="$work/info" \
-    PERF_SYSTEM_STATUS_LOG="$work/status" \
-    PERF_SYSTEM_TUNE_LOG="$work/tune" \
-    PERF_SYSTEM_TEST_LOG="$work/verification" \
+    PERF_SYSTEM_INFO_LOG="$work/system-info" \
+    PERF_SYSTEM_STATUS_LOG="$work/system-status" \
+    PERF_SYSTEM_TUNE_LOG="$work/system-tune" \
+    PERF_SYSTEM_TEST_LOG="$work/system-test" \
     "$script_dir/perf.sh"
 
 say "notebooks"
