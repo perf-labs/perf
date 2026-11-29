@@ -333,6 +333,46 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
+    @patch("perf.plot._show_or_save", return_value=None)
+    def test_ascii_log_scales_transform_data_and_ticks(self, _show):
+        import numpy as np
+
+        df = pd.DataFrame(
+            {
+                "name": ["a"] * 5,
+                "mode": ["latency"] * 5,
+                "samples": [1, 2, 3, 4, 5],
+                "cycles": [0.0, 1.0, 10.0, 100.0, 1000.0],
+            }
+        )
+        try:
+            with patch.object(pl, "_ensure_backend", return_value="module://mpl_ascii"):
+                pl.plot(
+                    df,
+                    ["line"],
+                    ["cycles"],
+                    "samples",
+                    config={"logx": True, "logy": True},
+                )
+            ax = plt.gcf().axes[0]
+            self.assertEqual(ax.get_xscale(), "linear")
+            self.assertEqual(ax.get_yscale(), "linear")
+            ydata = np.concatenate(
+                [
+                    np.asarray(line.get_ydata(), dtype=float)
+                    for line in ax.lines
+                    if len(line.get_ydata())
+                ]
+            )
+            self.assertTrue(np.isfinite(ydata).all())
+            self.assertTrue(np.isclose(ydata.max(), 3.0))
+            self.assertIn("1000", [tick.get_text() for tick in ax.get_yticklabels()])
+            self.assertNotIn(
+                "$", "".join(tick.get_text() for tick in ax.get_yticklabels())
+            )
+        finally:
+            plt.close("all")
+
     @patch("perf.plot.plt.show")
     def test_config_is_read_off_an_object(self, mock_show):
         from types import SimpleNamespace
@@ -1769,7 +1809,7 @@ class TestBackendSelection(unittest.TestCase):
                 patch.object(matplotlib, "use") as use,
             ):
                 pl._ensure_backend()
-        use.assert_called_once_with("module://matplotlib_backend_sixel", force=True)
+        use.assert_called_once_with("module://matplotlib-backend-sixel", force=True)
 
     def test_console_backend_falls_back_to_ascii_without_sixel(self):
         import os
@@ -1850,7 +1890,7 @@ class TestBackendSelection(unittest.TestCase):
         import matplotlib
 
         for name, expected in (
-            ("sixel", "module://matplotlib_backend_sixel"),
+            ("sixel", "module://matplotlib-backend-sixel"),
             ("ascii", "module://mpl_ascii"),
         ):
             with self.subTest(backend=name):
@@ -2744,12 +2784,24 @@ class TestPlotBackendAndAscii(unittest.TestCase):
 
         self.assertEqual(
             pl._backend_name(matplotlib, "sixel"),
-            "module://matplotlib_backend_sixel",
+            "module://matplotlib-backend-sixel",
         )
         self.assertEqual(pl._backend_name(matplotlib, "ascii"), "module://mpl_ascii")
         self.assertEqual(pl._backend_name(matplotlib, "Agg"), "Agg")
         gui = pl._backend_name(matplotlib, "window")
         self.assertTrue(gui)
+
+    def test_sixel_backend_uses_the_installed_module_name(self):
+        for module in pl._SIXEL_MODULES:
+            with self.subTest(module=module):
+                with patch.object(
+                    pl,
+                    "_module_available",
+                    side_effect=lambda name: name == module,
+                ):
+                    self.assertEqual(pl._sixel_backend_name(), f"module://{module}")
+        with patch.object(pl, "_module_available", return_value=False):
+            self.assertIsNone(pl._sixel_backend_name())
 
     def test_pygraphviz_is_imported_lazily(self):
         import subprocess

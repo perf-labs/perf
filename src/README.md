@@ -454,11 +454,7 @@ Example:
 ## Synopsis
 
 ```py
-import pandas as pd
-
 import perf
-import perf.data
-import perf.info
 
 # benchmark
 bench = perf.benchmark(target="a.out:func", mode=["latency"], event=["cycles"])

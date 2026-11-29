@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69,<81"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,36 +7,36 @@ name = "perf-labs"
 version = "0.1.1"
 description = "profile -> benchmark -> analyze -> optimize"
 readme = "README.md"
-requires-python = ">=3.11"
-license = { text = "MIT" }
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Kris Jusiak", email = "kris@jusiak.net" }]
 maintainers = [{ name = "Kris Jusiak", email = "kris@jusiak.net" }]
 keywords = ["profile", "benchmark", "analyze", "optimize"]
 classifiers = [
-  "License :: OSI Approved :: MIT License",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python",
+  "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "angr>=9.2.213,<10",
-    "bitstring>=4.4.0,<5", # pyvex
-    "capstone>=5.0.6,<6",
-    "claripy>=9.2.213,<10",
-    "pycparser>=3.0,<3.12", # angr
-    "osaca>=0.7.1,<0.8",
-    "cxxfilt>=0.3.0,<0.4",
-    "pygraphviz>=2.0.4,<3",
-    "ipython>=9.17.1,<10",
-    "keystone-engine>=0.9.2,<0.10",
-    "matplotlib>=3.11.2,<3.12",
-    "matplotlib-backend-sixel>=0.1.0,<0.2",
-    "mpl-ascii>=1.0.1,<2",
-    "numpy>=2.4.6,<3",
-    "orjson>=3.11,<4",
-    "pandas>=3.0.6,<4",
-    "py-cpuinfo>=9.0.0,<10",
-    "pyelftools>=0.33,<0.34",
-    "seaborn>=0.13.2,<0.14",
+    "angr==10.0.7",
+    "bitstring==4.4.0",
+    "capstone==5.0.9",
+    "pycparser==3.11",
+    "osaca==0.7.1",
+    "cxxfilt==0.3.0",
+    "pygraphviz==2.0.4",
+    "ipython==9.19.1",
+    "keystone-engine==0.9.2",
+    "matplotlib==3.11.2",
+    "matplotlib-backend-sixel==0.1.0",
+    "mpl-ascii==1.0.1",
+    "numpy==2.5.5",
+    "orjson==3.13.0",
+    "pandas==3.1.1",
+    "py-cpuinfo==9.0.0",
+    "pyelftools==0.33",
+    "seaborn==0.13.2",
 ]
 
 [project.urls]
@@ -47,14 +47,14 @@ Documentation = "https://github.com/perf-labs/perf/blob/main/README.md"
 
 [project.optional-dependencies]
 test = [
-    "coverage>=7.6,<8",
-    "ipykernel>=7.4.0,<8",
-    "lit>=16,<17",
-    "papermill>=2.7.0,<3",
-    "psutil>=7.2.2,<8",
-    "pytest>=9.1.1,<10",
-    "pytest-cov>=7.0,<8",
-    "ruff>=0.17,<0.18",
+    "coverage==7.17.5",
+    "ipykernel==7.4.0",
+    "lit==23.1.6",
+    "papermill==2.7.0",
+    "psutil==7.2.2",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
 ]
 
 [tool.setuptools]
@@ -77,7 +77,7 @@ include = ["perf*"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py311"
+target-version = "py312"
 extend-exclude = ["tests/*/Output"]
 
 [tool.ruff.lint]

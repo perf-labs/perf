@@ -29,7 +29,7 @@
 
 - [x86-64](https://github.com/perf-labs/perf/blob/main/REFERENCES.md#specifications) (requires user-space [rdpmc](https://intel.github.io/SDM/instruction/RDPMC.html) access)
 - [Linux 6.x+](https://kernel.org) (requires [linux-perf](https://perfwiki.github.io))
-- [Python 3.11+](https://www.python.org) (see [pyproject.toml](pyproject.toml))
+- [Python 3.12+](https://www.python.org) (see [pyproject.toml](pyproject.toml))
 
 ## Install
 
@@ -74,15 +74,10 @@ perf benchmark gcc.out:func_v2 --json func_v2.json
 perf compare --baseline func_v1 -- func_v1.json func_v2.json
 
 # analyze
-perf analyze a.out:func --filter 'latency > 4'
-perf analyze a.out:func -e source
-perf analyze a.out:func -e source --config.source.backend=debug
-perf analyze a.out:func -e source --config.source.backend=decompile
-perf analyze a.out:func -e source --config.source.backend=decompile.go
-perf analyze a.out:func -e assembly,source
-perf analyze a.out:func -e assembly -e source
-perf analyze a.out:func -e 'index,assembly,data*'
+perf analyze a.out:func
 perf analyze a.out:func -e assembly | llvm-mca
+perf analyze a.out:func -e 'index,assembly,data*'
+perf analyze a.out:func --filter 'latency > 4'
 perf analyze a.out:func --filter '15 in `data.rdi`'
 perf analyze a.out:func -- perf.data profile.json
 
@@ -103,10 +98,7 @@ perf plot -e instructions/cycles -- perf.data
 See [CLI reference](bin/README.md).
 
 ```py
-import pandas as pd
-
 import perf
-import perf.data
 
 # info
 print(perf.system.info())
@@ -139,10 +131,10 @@ v2 = perf.benchmark("gcc.out:func_v2")
 print(perf.compare(pd.concat([v1, v2]), baseline="func_v1"))
 
 # analyze
-df = perf.analyze("a.out:func", filter="latency > 4")
-df = perf.analyze("a.out:func", event=["source"])
-df = perf.analyze("a.out:func", event=["index", "assembly", "data*"])
+df = perf.analyze("a.out:func")
 df = perf.analyze("a.out:func", event=["assembly"])
+df = perf.analyze("a.out:func", event=["index", "assembly", "data*"])
+df = perf.analyze("a.out:func", filter="latency > 4")
 df = perf.analyze("a.out:func", filter="15 in `data.rdi`")
 df = perf.analyze("a.out:func", data=[perf.data.parse(["perf.data"])])
 

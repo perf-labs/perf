@@ -2696,7 +2696,7 @@ class TestSolveReturnValueSplit(unittest.TestCase):
         proj = angr.load_shellcode(b"\x90", arch="x86_64", load_address=0x1000)
         state = proj.factory.blank_state(addr=0x1000)
         if x is None:
-            import claripy
+            from angr import claripy
 
             x = claripy.BVS("x_1_64", 64)
         state.regs.rdi = x
@@ -2704,7 +2704,7 @@ class TestSolveReturnValueSplit(unittest.TestCase):
         return {"state": state, "reg": {"rdi": x}, "reads": [], "writes": []}
 
     def test_conditional_return_splits_into_two(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import solve
 
@@ -2719,7 +2719,7 @@ class TestSolveReturnValueSplit(unittest.TestCase):
         self.assertEqual(len(vals), 2)
 
     def test_linear_return_not_split(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import solve
 
@@ -2734,7 +2734,7 @@ class TestSolveReturnValueSplit(unittest.TestCase):
         self.assertEqual(len(models), 1)
 
     def test_incomplete_memory_resolution_is_skipped(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import solve
 
@@ -2835,7 +2835,7 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
         return get_arch()
 
     def test_concrete_false_adds_constraint_only(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import _ASM_SCRATCH_BASE, _pin_unknown_regs
 
@@ -2853,7 +2853,7 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
         self.assertIn(hex(_ASM_SCRATCH_BASE), str(constraint).lower())
 
     def test_concrete_true_stores_scratch_concretely(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import _ASM_SCRATCH_BASE, _pin_unknown_regs
 
@@ -2878,7 +2878,7 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
             self.assertEqual(bvv.size(), 64)
 
     def test_skips_explicit_and_harness(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import _pin_unknown_regs
 
@@ -2914,7 +2914,7 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
         self.assertEqual(bvv.args[0], _ASM_SCRATCH_BASE)
 
     def test_store_failure_still_pins(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import _pin_unknown_regs
 
@@ -2928,7 +2928,7 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
         self.assertEqual(pins, {"rdi"})
 
     def test_symbolic_and_solver_failures_skipped(self):
-        import claripy
+        from angr import claripy
 
         from perf.mca import _pin_unknown_regs
 
@@ -2995,7 +2995,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         mock_functions.assert_called_once()
 
     def test_explicit_list_value_skipped(self):
-        import claripy
+        from angr import claripy
 
         sym_regs = {"rdi": claripy.BVS("rdi_sym", 64)}
         _proj, state, out = self._explore_with(sym_regs, {"rdi": [1, 2]})
@@ -3004,7 +3004,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         state.registers.store.assert_not_called()
 
     def test_explicit_values_masked_and_stored(self):
-        import claripy
+        from angr import claripy
 
         sym_regs = {"rdi": claripy.BVS("rdi_sym", 64)}
         _proj, state, _out = self._explore_with(sym_regs, {"rdi": -1})
@@ -3016,7 +3016,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         self.assertEqual(bvv.size(), 64)
 
     def test_explicit_overflow_masked(self):
-        import claripy
+        from angr import claripy
 
         sym_regs = {"rdi": claripy.BVS("rdi_sym", 64)}
         _proj, state, _out = self._explore_with(sym_regs, {"rdi": (1 << 70) + 5})
@@ -3038,7 +3038,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         self.assertEqual(bvv.args[0], 99)
 
     def test_explicit_store_failure_ignored(self):
-        import claripy
+        from angr import claripy
 
         sym_regs = {"rdi": claripy.BVS("rdi_sym", 64)}
         proj = Mock()
@@ -3067,7 +3067,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         state.solver.add.assert_called_once()
 
     def test_explicit_invalid_value_ignored(self):
-        import claripy
+        from angr import claripy
 
         sym_regs = {"rcx": claripy.BVS("rcx_sym", 64)}
         _proj, state, out = self._explore_with(sym_regs, {"rcx": "bad"})
@@ -3076,7 +3076,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         state.registers.store.assert_not_called()
 
     def test_explicit_solver_type_error_ignored(self):
-        import claripy
+        from angr import claripy
 
         sym_regs = {"rdi": claripy.BVS("rdi_sym", 64)}
         proj = Mock()
@@ -3104,7 +3104,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         self.assertEqual(out, ["ok"])
 
     def test_second_pass_pins_concretely_with_fallbacks_and_teardown(self):
-        import claripy
+        from angr import claripy
 
         proj = Mock()
         state = Mock()

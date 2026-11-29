@@ -40,10 +40,10 @@ import threading
 import time
 import warnings
 
-import claripy
 import cxxfilt
 import orjson
 import pandas as pd
+from angr import claripy
 from angr.calling_conventions import SimTypeFunction, SimTypeNum
 
 from .arch import arch as _get_arch, arch as get_arch
@@ -1040,11 +1040,11 @@ def _bv_bits(expr):
 
 
 def _any_in_range(state, expr, bits, lo, hi):
-    window = (
-        claripy.UGE(expr, claripy.BVV(lo, bits)),
-        claripy.ULE(expr, claripy.BVV(hi, bits)),
-    )
     try:
+        window = (
+            claripy.UGE(expr, claripy.BVV(lo, bits)),
+            claripy.ULE(expr, claripy.BVV(hi, bits)),
+        )
         return int(state.solver.eval(expr, extra_constraints=window))
     except Exception:
         return None

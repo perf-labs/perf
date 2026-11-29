@@ -5102,16 +5102,33 @@ class TestSetupAsmFor(unittest.TestCase):
         from perf.exec import Elf, _symtab_values
         from perf.mca import _setup_asm_for
 
-        values, _ = _symtab_values(sys.executable)
-        name = next(
-            (sym for sym, value in values.items() if value and not sym.startswith("_")),
-            None,
-        )
-        if name is None:
-            self.skipTest("no suitable symbol in the running interpreter")
-        project = angr.Project(
-            sys.executable, auto_load_libs=False, load_debug_info=False
-        )
+        name = None
+        project = None
+        for path in (sys.executable, "/bin/ls", "/usr/bin/gcc"):
+            try:
+                values, _ = _symtab_values(path)
+            except Exception:
+                continue
+            symbol = next(
+                (
+                    sym
+                    for sym, value in values.items()
+                    if value and not sym.startswith("_")
+                ),
+                None,
+            )
+            if symbol is None:
+                continue
+            try:
+                project = angr.Project(
+                    path, auto_load_libs=False, load_debug_info=False
+                )
+            except Exception:
+                continue
+            name = symbol
+            break
+        if project is None or name is None:
+            self.skipTest("no loadable executable with a suitable symbol")
         obj = Elf.__new__(Elf)
         obj.loader = project.loader
         obj.runtime_base = 0

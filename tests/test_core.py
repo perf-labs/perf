@@ -976,7 +976,7 @@ class TestOneLine(unittest.TestCase):
 
 class TestConcreteEval(unittest.TestCase):
     def test_concrete_int_bvv(self):
-        import claripy
+        from angr import claripy
 
         self.assertEqual(core.concrete_int(claripy.BVV(7, 64)), 7)
         self.assertIsNone(core.concrete_int(claripy.BVS("x", 64)))
@@ -984,7 +984,7 @@ class TestConcreteEval(unittest.TestCase):
         self.assertIsNone(core.concrete_int(42))
 
     def test_eval_int_none_and_bvv(self):
-        import claripy
+        from angr import claripy
 
         self.assertIsNone(core.eval_int(None, None))
         self.assertEqual(core.eval_int(None, claripy.BVV(9, 64)), 9)
@@ -992,14 +992,14 @@ class TestConcreteEval(unittest.TestCase):
     def test_eval_int_solver(self):
         state = Mock()
         state.solver.eval.return_value = 11
-        import claripy
+        from angr import claripy
 
         self.assertEqual(core.eval_int(state, claripy.BVS("y", 64)), 11)
         state.solver.eval.side_effect = RuntimeError("boom")
         self.assertIsNone(core.eval_int(state, claripy.BVS("z", 64)))
 
     def test_eval_ints_dedupes(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
         state.solver.eval.return_value = 5
@@ -1007,7 +1007,7 @@ class TestConcreteEval(unittest.TestCase):
         self.assertEqual(core.eval_ints(state, [None, x, x]), [None, 5, 5])
 
     def test_min_int_bvv_and_none(self):
-        import claripy
+        from angr import claripy
 
         self.assertIsNone(core.min_int(None, None))
         self.assertEqual(core.min_int(None, claripy.BVV(3, 64)), 3)
@@ -1017,12 +1017,12 @@ class TestConcreteEval(unittest.TestCase):
             self.assertEqual(core.min_int(state, claripy.BVS("q", 64)), 4)
 
     def test_min_ints_mixed(self):
-        import claripy
+        from angr import claripy
 
         self.assertEqual(core.min_ints(None, [None, claripy.BVV(2, 64)]), [None, 2])
 
     def test_min_int_solver_error_falls_back(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
         state.solver.eval.return_value = 7
@@ -1192,14 +1192,14 @@ class TestEvalHelpers(unittest.TestCase):
         self.assertEqual(core.eval_ints(state, [[1]]), [42])
 
     def test_min_int_cap_of_zero_falls_back_to_solver(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
         state.solver.eval.return_value = 6
         self.assertEqual(core.min_int(state, claripy.BVS("cap", 64), cap=0), 6)
 
     def test_min_int_binary_searches_for_the_smallest_value(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
 
@@ -1210,7 +1210,7 @@ class TestEvalHelpers(unittest.TestCase):
             self.assertEqual(core.min_int(state, claripy.BVS("small", 64)), 10)
 
     def test_min_int_searches_past_the_old_default_cap(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
 
@@ -1221,7 +1221,7 @@ class TestEvalHelpers(unittest.TestCase):
             self.assertEqual(core.min_int(state, claripy.BVS("large", 64)), 10000)
 
     def test_min_int_explicit_cap_still_bounds_the_search(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
         state.solver.eval.return_value = 6
@@ -1921,7 +1921,7 @@ class TestBitHelpers(unittest.TestCase):
         self.assertEqual(core._bv_bits(Mock(size=Mock(return_value=64))), 64)
 
     def test_any_in_range_uses_solver_constraints(self):
-        import claripy
+        from angr import claripy
 
         state = Mock()
         state.solver.eval.return_value = 7
@@ -2832,17 +2832,16 @@ class TestEventCatalogBranches(unittest.TestCase):
         core.event_catalog.cache_clear()
 
 
-class TestAnyInRangeImportError(unittest.TestCase):
-    def test_missing_claripy_returns_none(self):
-        real_import = __import__
+class TestAnyInRangeErrors(unittest.TestCase):
+    def test_invalid_expression_returns_none(self):
+        self.assertIsNone(core._any_in_range(object(), object(), 32, 0, 1))
 
-        def fake_import(name, *args, **kwargs):
-            if name == "claripy":
-                raise ImportError("missing")
-            return real_import(name, *args, **kwargs)
-
-        with patch("builtins.__import__", side_effect=fake_import):
-            self.assertIsNone(core._any_in_range(object(), object(), 32, 0, 1))
+    def test_solver_error_returns_none(self):
+        state = Mock()
+        state.solver.eval.side_effect = RuntimeError("boom")
+        expr = Mock()
+        expr.size.return_value = 32
+        self.assertIsNone(core._any_in_range(state, expr, 32, 0, 1))
 
 
 class TestFuncPrototypeBranches(unittest.TestCase):

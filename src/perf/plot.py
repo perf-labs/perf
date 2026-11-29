@@ -45,6 +45,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
 from matplotlib.patches import Polygon, Rectangle
+from matplotlib.path import Path as _MplPath
 from mpl_ascii.parsing import figure
 from mpl_ascii.rendering.canvas import AsciiCanvas
 from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
@@ -159,9 +160,10 @@ _FLOW_MODES = frozenset(
         "cfg_emulated",
     }
 )
+_SIXEL_MODULES = ("matplotlib-backend-sixel", "matplotlib_backend_sixel")
 _BACKEND_ALIASES = {
     "ascii": "module://mpl_ascii",
-    "sixel": "module://matplotlib_backend_sixel",
+    "sixel": "module://matplotlib-backend-sixel",
 }
 _WINDOW_BACKEND_MODULES = {
     "qtagg": ("PyQt6", "PySide6", "PyQt5", "PySide2"),
@@ -362,8 +364,6 @@ def plot(
             backend = _ensure_backend("ascii")
     ascii_backend = _is_ascii_backend(backend)
     logx, logy = _plot_options(config)
-    if ascii_backend:
-        logx = logy = False
     type_groups = _expand_types(_split_groups(type, ["ecdf"]), df, xaxis)
     for group in type_groups:
         for name in group:
@@ -463,6 +463,9 @@ def plot(
                     ax.set_xlabel(xaxis)
                 except Exception:
                     pass
+        if ascii_backend:
+            for ax in flat:
+                _ascii_log_axes(ax)
         entries = _legend_entries(flat) if ascii_backend else None
         if ascii_backend:
             _ascii_legend_frames()
@@ -2629,6 +2632,131 @@ def _is_agg_backend(backend):
     )
 
 
+def _log10(values, floor):
+    try:
+        arr = np.asarray(values, dtype=float)
+    except Exception:
+        return values
+    try:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            positive = np.isfinite(arr) & (arr > 0)
+            out = np.full(arr.shape, np.nan)
+            out[positive] = np.log10(arr[positive])
+            if floor is not None and floor > 0:
+                out[~positive] = math.log10(floor)
+        return out
+    except Exception:
+        return values
+
+
+def _log_xy(values, xlog, ylog, xfloor, yfloor):
+    try:
+        arr = np.array(values, dtype=float, copy=True)
+    except Exception:
+        return values
+    if arr.size == 0 or arr.ndim < 2:
+        return arr
+    if xlog:
+        arr[..., 0] = _log10(arr[..., 0], xfloor)
+    if ylog:
+        arr[..., 1] = _log10(arr[..., 1], yfloor)
+    return arr
+
+
+def _ascii_log_axes(ax):
+    try:
+        xlog = ax.get_xscale() == "log"
+        ylog = ax.get_yscale() == "log"
+    except Exception:
+        return
+    if not (xlog or ylog):
+        return
+    try:
+        xlim = sorted(float(value) for value in ax.get_xlim())
+        ylim = sorted(float(value) for value in ax.get_ylim())
+    except Exception:
+        return
+    xfloor, _xceil = xlim
+    yfloor, _yceil = ylim
+    try:
+        xticks = [float(value) for value in ax.get_xticks()]
+    except Exception:
+        xticks = []
+    try:
+        yticks = [float(value) for value in ax.get_yticks()]
+    except Exception:
+        yticks = []
+    for line in list(ax.lines):
+        with contextlib.suppress(Exception):
+            line.set_data(
+                _log10(line.get_xdata(), xfloor) if xlog else line.get_xdata(),
+                _log10(line.get_ydata(), yfloor) if ylog else line.get_ydata(),
+            )
+    for coll in list(ax.collections):
+        with contextlib.suppress(Exception):
+            offsets = coll.get_offsets()
+            if offsets is not None and len(offsets):
+                coll.set_offsets(_log_xy(offsets, xlog, ylog, xfloor, yfloor))
+        with contextlib.suppress(Exception):
+            coll.set_segments(
+                [
+                    _log_xy(seg, xlog, ylog, xfloor, yfloor)
+                    for seg in coll.get_segments()
+                ]
+            )
+        with contextlib.suppress(Exception):
+            coll.set_verts(
+                [
+                    _log_xy(path.vertices, xlog, ylog, xfloor, yfloor)
+                    for path in coll.get_paths()
+                ]
+            )
+    for patch in list(ax.patches):
+        with contextlib.suppress(Exception):
+            if isinstance(patch, Rectangle):
+                x, y = float(patch.get_x()), float(patch.get_y())
+                width, height = float(patch.get_width()), float(patch.get_height())
+                if xlog and x + width > 0:
+                    lo = xfloor if x <= 0 else x
+                    if lo > 0:
+                        patch.set_x(math.log10(lo))
+                        patch.set_width(
+                            max(0.0, math.log10(x + width) - math.log10(lo))
+                        )
+                if ylog and y + height > 0:
+                    lo = yfloor if y <= 0 else y
+                    if lo > 0:
+                        patch.set_y(math.log10(lo))
+                        patch.set_height(
+                            max(0.0, math.log10(y + height) - math.log10(lo))
+                        )
+                continue
+            if hasattr(patch, "get_xy") and hasattr(patch, "set_xy"):
+                patch.set_xy(_log_xy(patch.get_xy(), xlog, ylog, xfloor, yfloor))
+            else:
+                path = patch.get_path()
+                patch.set_path(
+                    _MplPath(
+                        _log_xy(path.vertices, xlog, ylog, xfloor, yfloor),
+                        path.codes,
+                    )
+                )
+    for axis, is_log, (lo, hi), saved in (
+        ("x", xlog, xlim, xticks),
+        ("y", ylog, ylim, yticks),
+    ):
+        if not is_log:
+            continue
+        with contextlib.suppress(Exception):
+            getattr(ax, f"set_{axis}scale")("linear")
+            if lo > 0:
+                getattr(ax, f"set_{axis}lim")(math.log10(lo), math.log10(hi))
+            ticks = [value for value in saved if lo <= value <= hi and value > 0]
+            if ticks:
+                getattr(ax, f"set_{axis}ticks")([math.log10(value) for value in ticks])
+                getattr(ax, f"set_{axis}ticklabels")([f"{value:g}" for value in ticks])
+
+
 def _ascii_canvas_guard():
     if getattr(AsciiCanvas, "_perf_bounds_guard", False):
         return
@@ -2815,6 +2943,8 @@ def _backend_name(mpl, backend):
     text = str(backend).strip()
     if text.lower() in ("window", "gui"):
         return _window_backend(mpl)
+    if text.lower() == "sixel":
+        return _sixel_backend_name() or _BACKEND_ALIASES["sixel"]
     return _BACKEND_ALIASES.get(text.lower(), text)
 
 
@@ -2831,6 +2961,13 @@ def _module_available(name):
         return True
     except Exception:
         return False
+
+
+def _sixel_backend_name():
+    for module in _SIXEL_MODULES:
+        if _module_available(module):
+            return f"module://{module}"
+    return None
 
 
 def _da1_supports_sixel(data):
@@ -2920,12 +3057,10 @@ def _auto_backend(mpl, current=None):
     if "inline" in str(current or "").lower():
         return current
     candidates = []
-    if (
-        _terminal_supports_sixel()
-        and _module_available("matplotlib_backend_sixel")
-        and shutil.which("convert")
-    ):
-        candidates.append("module://matplotlib_backend_sixel")
+    if _terminal_supports_sixel() and shutil.which("convert"):
+        sixel_backend = _sixel_backend_name()
+        if sixel_backend:
+            candidates.append(sixel_backend)
     if _terminal_supports_ascii() and _module_available("mpl_ascii"):
         candidates.append("module://mpl_ascii")
     candidates.append("Agg")

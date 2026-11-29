@@ -30,9 +30,8 @@ import threading
 from collections import Counter, deque
 
 import angr
-import claripy
 import pandas as pd
-from angr import concretization_strategies
+from angr import claripy, concretization_strategies
 from osaca.osaca import DEFAULT_ARCHS
 from osaca.parser import get_parser
 from osaca.semantics.arch_semantics import ArchSemantics
@@ -3101,9 +3100,9 @@ def _track_mem_access(state):
         _record(s, "writes", "mem-stores", "mem_write")
 
     def _record(s, key, kind, event):
-        addr = getattr(s.inspect, f"{event}_address")
-        length = getattr(s.inspect, f"{event}_length")
-        value = getattr(s.inspect, f"{event}_expr")
+        addr = getattr(s.inspect.attrs, f"{event}_address")
+        length = getattr(s.inspect.attrs, f"{event}_length")
+        value = getattr(s.inspect.attrs, f"{event}_expr")
         s.globals[key] = [*tuple(s.globals.get(key) or ()), (addr, length, value)]
         _record_access(s, addr, kind, value)
         _bound_unknown(s, addr, value)
@@ -3116,7 +3115,7 @@ def _record_access(state, addr, kind, value):
     accesses = tuple(state.globals.get("accesses") or ())
     state.globals["accesses"] = (
         *accesses,
-        (addr, state.inspect.instruction, kind, value),
+        (addr, state.inspect.attrs.instruction, kind, value),
     )
 
 
@@ -3161,11 +3160,14 @@ def _track_branches(state):
 
     def _on_exit(s):
         exits = tuple(s.globals.get("exits") or ())
-        s.globals["exits"] = (*exits, (s.inspect.exit_target, s.inspect.instruction))
-        guard = s.inspect.exit_guard
+        s.globals["exits"] = (
+            *exits,
+            (s.inspect.attrs.exit_target, s.inspect.attrs.instruction),
+        )
+        guard = s.inspect.attrs.exit_guard
         if guard is None or getattr(guard, "concrete", False):
             return
-        if str(s.inspect.exit_jumpkind).lower() not in _BRANCH_JUMPKINDS:
+        if str(s.inspect.attrs.exit_jumpkind).lower() not in _BRANCH_JUMPKINDS:
             return
         s.globals["branches"] = s.globals.get("branches", 0) + 1
 
