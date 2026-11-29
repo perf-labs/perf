@@ -1651,7 +1651,7 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({}, "--config.iterations.max=10000")
         self.assertEqual(args.config["iterations"], {"min": 100, "max": 10000})
         args = self._parse_config({}, "--config.iterations.min=64")
-        self.assertEqual(args.config["iterations"], {"min": 64, "max": 1_000_000})
+        self.assertEqual(args.config["iterations"], {"min": 64, "max": 16_384})
 
     def test_backend_select_and_options(self):
         args = self._parse_config({}, "--config.backend=unroll")
@@ -3086,21 +3086,18 @@ class TestSystemTune(unittest.TestCase):
             ["tune", "--profile=latency"],
             ["tune", "--dry-run"],
             ["tune", "--status"],
-            ["tune", "--status", "--profile=default"],
             ["tune", "--reset"],
             ["tune", "--reset", "--dry-run"],
         ):
             cli.s.require_tune_scope(parser, parser.parse_args(argv))
 
-    def test_profile_default_is_rejected_when_tuning(self):
-        parser = cli.s._build_parser()
-        args = parser.parse_args(["tune", "--profile=default"])
-        with patch("sys.stderr", new=io.StringIO()):
-            with self.assertRaises(SystemExit) as ex:
-                cli.s.require_tune_scope(parser, args)
-        self.assertEqual(ex.exception.code, 2)
-        status = parser.parse_args(["tune", "--status", "--profile=default"])
-        cli.s.require_tune_scope(parser, status)
+    def test_profile_default_is_unknown(self):
+        with self.assertRaises(ValueError) as ex:
+            cli.perf.system.tune(profile="default")
+        self.assertIn("unknown profile 'default'", str(ex.exception))
+        with self.assertRaises(ValueError) as ex:
+            cli.perf.system.status(profile="default")
+        self.assertIn("unknown profile 'default'", str(ex.exception))
 
     def test_reset_is_a_tune_flag(self):
         parser = cli.s._build_parser()
@@ -3155,7 +3152,7 @@ class TestSystemTune(unittest.TestCase):
         self.assertIn('"setting": "aslr"', buf.getvalue())
         self.assertIn('"after": "on"', buf.getvalue())
 
-    def test_bare_tune_applies_the_default_profile(self):
+    def test_bare_tune_applies_the_performance_profile(self):
         df = pd.DataFrame(
             {
                 "setting": ["aslr"],
@@ -3252,10 +3249,10 @@ class TestSystemTune(unittest.TestCase):
             ["setting", "path", "status"],
         )
 
-    def test_system_status_accepts_the_default_profile(self):
-        with patch.object(tune_mod, "_status", return_value=self.status_df()) as status:
+    def test_system_status_rejects_the_default_profile(self):
+        with self.assertRaises(ValueError) as ex:
             cli.perf.system.status(profile="default")
-        status.assert_called_once_with(profile="default", overrides=None)
+        self.assertIn("unknown profile 'default'", str(ex.exception))
 
     def test_tune_prints_a_table(self):
         df = pd.DataFrame(
@@ -3345,7 +3342,7 @@ class TestSystemTune(unittest.TestCase):
                 cli.s.main(self.args(dry_run=False))
         self.assertIn("failed", buf.getvalue())
 
-    def test_bare_tune_applies_the_performance_profile(self):
+    def test_system_tune_applies_the_performance_profile(self):
         df = pd.DataFrame(
             {
                 "setting": ["aslr", "governor"],
@@ -3363,9 +3360,10 @@ class TestSystemTune(unittest.TestCase):
         self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
         self.assertEqual(out["after"].tolist(), ["off", "performance"])
 
-    def test_system_tune_rejects_default_profile(self):
-        with self.assertRaises(ValueError):
+    def test_system_tune_rejects_the_default_profile(self):
+        with self.assertRaises(ValueError) as ex:
             cli.perf.system.tune(profile="default")
+        self.assertIn("unknown profile 'default'", str(ex.exception))
 
     def test_system_reset_restores_the_snapshot(self):
         df = pd.DataFrame(

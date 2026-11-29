@@ -39,26 +39,18 @@ except OSError:
 import perf
 from perf.data import (
     _aliases as _data_aliases,
-)
-from perf.data import (
     _json_records,
+    _known as _data_known,
     _truthy as _truthy,
+    apply_perfconfig as _data_apply,
     emit_json,
     expand_names,
     format_trace_table,
+    is_numeric as is_numeric,
+    parse_option_value as _profile_value,
     perfconfig_entries,
     split_after_dashes,
     split_spec,
-)
-from perf.data import (
-    _known as _data_known,
-)
-from perf.data import (
-    apply_perfconfig as _data_apply,
-)
-from perf.data import is_numeric as is_numeric
-from perf.data import (
-    parse_option_value as _profile_value,
 )
 from perf.tune import _system_test_script
 
@@ -353,9 +345,7 @@ def _run_test(argv):
     configured = perfconfig_entries("system").get("json")
     if isinstance(configured, list):
         configured = configured[-1] if configured else None
-    json_given = any(
-        arg == "--json" or arg.startswith("--json=") for arg in forwarded
-    )
+    json_given = any(arg == "--json" or arg.startswith("--json=") for arg in forwarded)
     if not json_given and configured is not None:
         enabled = _truthy(configured)
         if enabled is True:
@@ -402,11 +392,6 @@ def require_tune_scope(parser, args):
             parser.error("--reset does not accept --profile.KEY=VALUE")
     if status and bool(getattr(args, "dry_run", False)):
         parser.error("--status does not accept --dry-run")
-    if not status and not reset and (getattr(args, "profile", None) or "") == "default":
-        parser.error(
-            "tune no longer accepts --profile=default; use "
-            "`perf system tune --reset` instead"
-        )
 
 
 def _build_parser():
@@ -453,8 +438,8 @@ def _build_parser():
         default=None,
         metavar="NAME|FILE",
         help="tuning profile for `perf system tune` (and `--status`): a "
-        "predefined profile (default, performance, latency, throughput) or a "
-        "JSON file (e.g. latency.json); the default is performance",
+        "predefined profile (performance, powersave, latency, throughput) or "
+        "a JSON file (e.g. latency.json); the default is performance",
     )
     tune.add_argument(
         "--status",

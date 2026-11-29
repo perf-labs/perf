@@ -644,25 +644,21 @@ class TestCpuinfo(unittest.TestCase):
             self.assertEqual(freq, _cpu_freq())
             self.assertGreater(freq, 0)
 
-    def test_os_cpu_freq_prefers_the_current_scaling_frequency(self):
+    def test_os_cpu_max_hz_prefers_the_scaling_limit(self):
         with (
             patch.object(info, "_online_cpus", return_value=[0]),
             patch.object(info, "_read_text", return_value="3200000\n") as read,
         ):
-            info._os_cpu_freq.cache_clear()
-            try:
-                self.assertEqual(info._os_cpu_freq(), 3_200_000_000)
-            finally:
-                info._os_cpu_freq.cache_clear()
+            self.assertEqual(info._os_cpu_max_hz(0), 3_200_000_000)
         read.assert_called_once_with(
-            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"
+            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"
         )
 
-    def test_cpu_freq_prefers_the_current_os_value(self):
+    def test_cpu_freq_prefers_the_stable_os_limit(self):
         with (
-            patch.object(info, "_os_cpu_freq", return_value=3_800_000_000),
-            patch("perf.arch.x86_64.cpuid_tsc_hz", return_value=2_700_000_000),
-            patch.object(info, "_tsc_calibrate", return_value=2_600_000_000),
+            patch.object(info, "_os_cpu_max_hz", return_value=3_800_000_000),
+            patch.object(info, "_os_cpu_cur_hz", return_value=1_000_000_000),
+            patch.object(info, "_tsc_hz", return_value=2_700_000_000),
         ):
             info._cpu_freq.cache_clear()
             try:
@@ -719,18 +715,20 @@ class TestCpuinfo(unittest.TestCase):
 
         info_mod = importlib.import_module("perf.info")
         info_mod._cpu_freq.cache_clear()
+        info_mod._tsc_hz.cache_clear()
         try:
             with (
-                patch(
-                    "perf.arch.x86_64.cpuid_tsc_hz",
-                    return_value=None,
-                ),
-                patch.object(info_mod, "_tsc_calibrate", return_value=None),
-                patch.object(info_mod, "_os_cpu_freq", return_value=2_500_000_000),
+                patch.object(info_mod, "_os_cpu_max_hz", return_value=2_500_000_000),
+                patch.object(info_mod, "_tsc_hz", return_value=None),
+                patch.object(info_mod, "_os_cpu_cur_hz", return_value=None),
             ):
                 self.assertEqual(info_mod._cpu_freq(), 2_500_000_000)
         finally:
             info_mod._cpu_freq.cache_clear()
+            try:
+                info_mod._tsc_hz.cache_clear()
+            except Exception:
+                pass
 
 
 class TestCpuinfoErrors(unittest.TestCase):
@@ -1596,7 +1594,6 @@ class TestCpuInfoParsing(unittest.TestCase):
             "_cpuinfo",
             "_proc_cpuinfo",
             "hostname",
-            "_os_cpu_freq",
             "_cpu_freq",
             "_online_cpus",
             "_cpu_core_id",
@@ -1629,15 +1626,12 @@ class TestCpuInfoParsing(unittest.TestCase):
     def test_format_size_malformed_number_is_kept(self):
         self.assertEqual(self.info._format_size(".. Kb"), "..Kb")
 
-    def test_os_cpu_freq_ignores_zero_sysfs_and_an_empty_proc_table(self):
-        self.info._os_cpu_freq.cache_clear()
+    def test_os_cpu_cur_hz_ignores_zero_sysfs_and_an_empty_proc_table(self):
         with (
-            patch.object(self.info, "_online_cpus", return_value=[0]),
             patch.object(self.info, "_read_text", return_value="0\n"),
             patch("builtins.open", return_value=io.StringIO("")),
         ):
-            self.assertIsNone(self.info._os_cpu_freq())
-        self.info._os_cpu_freq.cache_clear()
+            self.assertIsNone(self.info._os_cpu_cur_hz(0))
 
     def test_format_size_string_and_numeric_forms(self):
         self.assertEqual(self.info._format_size("1.5 GiB"), "1.5Gb")
@@ -1647,10 +1641,15 @@ class TestCpuInfoParsing(unittest.TestCase):
         self.assertEqual(self.info._format_size("16.0"), "16")
         self.assertEqual(self.info._format_size("2048b"), "2048b")
         self.assertEqual(self.info._format_size("1Tb"), "1Tb")
+        self.assertEqual(self.info._format_size("24576K"), "24Mb")
+        self.assertEqual(self.info._format_size("24576Kb"), "24Mb")
+        self.assertEqual(self.info._format_size("1280K"), "1.25Mb")
         self.assertEqual(self.info._format_size("abc"), "abc")
         self.assertEqual(self.info._format_size(""), None)
-        self.assertEqual(self.info._format_size(2**40), "1024Gb")
+        self.assertEqual(self.info._format_size(2**40), "1Tb")
         self.assertEqual(self.info._format_size(-5), None)
+        self.assertIsNone(self.info._format_size(float("nan")))
+        self.assertIsNone(self.info._format_size(float("inf")))
         self.assertIsNone(self.info._format_size(object()))
 
     def test_proc_cpuinfo_parses_and_casts(self):
@@ -1862,6 +1861,9 @@ class TestCpuInfoParsing(unittest.TestCase):
             ),
             patch.object(self.info, "_cpu_core_id", side_effect=[0, 1]),
             patch.object(self.info, "_cpu_numa_node", side_effect=[0, 1]),
+            patch.object(
+                self.info, "_cpu_freq", side_effect=[4_600_000_000, 4_700_000_000]
+            ),
         ):
             rows = self.info._compute_cpuinfo_rows()
         self.assertEqual(
@@ -1872,6 +1874,7 @@ class TestCpuInfoParsing(unittest.TestCase):
                     "core": 0,
                     "numa": 0,
                     "arch": "x86_64",
+                    "freq": 4_600_000_000,
                     "L1i": None,
                     "L1d": "32Kb",
                     "L2": None,
@@ -1882,6 +1885,7 @@ class TestCpuInfoParsing(unittest.TestCase):
                     "core": 1,
                     "numa": 1,
                     "arch": "x86_64",
+                    "freq": 4_700_000_000,
                     "L1i": None,
                     "L1d": None,
                     "L2": "1Mb",
@@ -1913,43 +1917,36 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.info._cpuinfo_rows_cached.cache_clear()
             self.assertEqual(self.info._cpuinfo_rows_cached((0,)), [{"cpu": 2}])
 
-    def test_os_cpu_freq_prefers_sysfs(self):
+    def test_os_cpu_max_hz_prefers_sysfs(self):
         with (
-            patch.object(self.info, "_online_cpus", side_effect=RuntimeError("bad")),
             patch.object(
                 self.info,
                 "_read_text",
                 side_effect=["bad", "2400000\n"],
             ),
         ):
-            self.info._os_cpu_freq.cache_clear()
-            self.assertEqual(self.info._os_cpu_freq(), 2_400_000_000)
+            self.assertEqual(self.info._os_cpu_max_hz(0), 2_400_000_000)
 
-    def test_os_cpu_freq_falls_back_to_proc(self):
-        fake = io.StringIO("cpu MHz\t\t: 3200.000\n")
+    def test_os_cpu_cur_hz_falls_back_to_proc(self):
+        fake = io.StringIO("processor : 0\ncpu MHz\t\t: 3200.000\n")
         with (
-            patch.object(self.info, "_online_cpus", return_value=[0]),
             patch.object(self.info, "_read_text", return_value=""),
             patch("builtins.open", return_value=fake),
         ):
-            self.info._os_cpu_freq.cache_clear()
-            self.assertEqual(self.info._os_cpu_freq(), 3_200_000_000)
+            self.assertEqual(self.info._os_cpu_cur_hz(0), 3_200_000_000)
 
-    def test_os_cpu_freq_missing(self):
+    def test_os_cpu_cur_hz_missing(self):
         with (
-            patch.object(self.info, "_online_cpus", return_value=[0]),
             patch.object(self.info, "_read_text", return_value=""),
             patch("builtins.open", side_effect=OSError("bad")),
         ):
-            self.info._os_cpu_freq.cache_clear()
-            self.assertIsNone(self.info._os_cpu_freq())
+            self.assertIsNone(self.info._os_cpu_cur_hz(0))
 
     def test_cpu_freq_all_probes_fail(self):
-        arch = SimpleNamespace(cpuid_tsc_hz=Mock(side_effect=RuntimeError("bad")))
         with (
-            patch.object(self.info, "_arch_fn", return_value=arch),
-            patch.object(self.info, "_tsc_calibrate", return_value=None),
-            patch.object(self.info, "_os_cpu_freq", return_value=None),
+            patch.object(self.info, "_os_cpu_max_hz", return_value=None),
+            patch.object(self.info, "_os_cpu_cur_hz", return_value=None),
+            patch.object(self.info, "_tsc_hz", return_value=None),
         ):
             self.info._cpu_freq.cache_clear()
             self.assertIsNone(self.info._cpu_freq())
@@ -1983,7 +1980,6 @@ class TestCpuInfoParsing(unittest.TestCase):
                     "stepping": 3,
                 },
             ),
-            patch.object(self.info, "_cpu_freq", return_value=1000),
             patch("platform.platform", return_value="Linux"),
         ):
             self.assertEqual(
@@ -1995,7 +1991,6 @@ class TestCpuInfoParsing(unittest.TestCase):
                     "model": 1,
                     "family": 2,
                     "stepping": 3,
-                    "freq": 1000,
                 },
             )
 
@@ -2117,16 +2112,21 @@ class TestCpuInfoErrorPaths(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 info._compute_cpuinfo_rows()
 
-    def test_os_cpu_freq_skips_bad_proc_values(self):
+    def test_os_cpu_cur_hz_skips_bad_proc_values(self):
         text = "processor : 0\ncpu MHz : not-a-number\ncpu MHz : 0\ncpu MHz : 2000.0\n"
-        info._os_cpu_freq.cache_clear()
         with (
-            patch.object(info, "_online_cpus", return_value=[0]),
             patch.object(info, "_read_text", return_value=None),
             patch("builtins.open", return_value=io.StringIO(text)),
         ):
-            self.assertEqual(info._os_cpu_freq(), 2_000_000_000)
-        info._os_cpu_freq.cache_clear()
+            self.assertEqual(info._os_cpu_cur_hz(0), 2_000_000_000)
+
+    def test_os_cpu_cur_hz_does_not_borrow_another_cpu(self):
+        text = "processor : 1\ncpu MHz : 3200.0\n"
+        with (
+            patch.object(info, "_read_text", return_value=None),
+            patch("builtins.open", return_value=io.StringIO(text)),
+        ):
+            self.assertIsNone(info._os_cpu_cur_hz(0))
 
     def test_format_size_megabyte_and_byte_units(self):
         self.assertEqual(info._format_size(2 * 1024**2), "2Mb")

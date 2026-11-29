@@ -702,10 +702,13 @@ class TestTrackEnvelope(unittest.TestCase):
             exe.write_bytes(b"\x7fELF-profile-test")
             ring = str(Path(tmp) / "duration.ring")
             Path(ring).write_bytes(bytes(blob))
-            with patch.object(
-                prof._info,
-                "cpuinfo",
-                return_value=pd.DataFrame({"freq": [1_000_000_000.0]}),
+            with (
+                patch.object(
+                    prof._info,
+                    "cpuinfo",
+                    return_value=pd.DataFrame({"freq": [1_000_000_000.0]}),
+                ),
+                patch.object(prof._info, "tsc_freq", return_value=1_000_000_000.0),
             ):
                 df = _dump_results(ring, events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time:u"].iloc[0], 200.0)
@@ -2201,9 +2204,12 @@ class TestDumpDurationTime(unittest.TestCase):
             exe.write_bytes(b"\x7fELF")
             ring = Path(tmp) / "one.ring"
             ring.write_bytes(blob)
-            with patch(
-                "perf.prof._info.cpuinfo",
-                return_value=pd.DataFrame([{"freq": 2.0}]),
+            with (
+                patch(
+                    "perf.prof._info.cpuinfo",
+                    return_value=pd.DataFrame([{"freq": 2.0}]),
+                ),
+                patch("perf.prof._info.tsc_freq", return_value=2.0),
             ):
                 df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
             self.assertEqual(df["duration_time"].iloc[0], 200 * 1e9 / 2.0)
@@ -2223,7 +2229,10 @@ class TestDumpDurationTime(unittest.TestCase):
             exe.write_bytes(b"\x7fELF")
             ring = Path(tmp) / "one.ring"
             ring.write_bytes(blob)
-            with patch("perf.prof._info.cpuinfo", side_effect=RuntimeError("no")):
+            with (
+                patch("perf.prof._info.cpuinfo", side_effect=RuntimeError("no")),
+                patch("perf.prof._info.tsc_freq", side_effect=RuntimeError("no")),
+            ):
                 df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time"].iloc[0], 200)
 
@@ -2271,6 +2280,7 @@ class TestDumpDurationTime(unittest.TestCase):
                     "perf.prof._info.cpuinfo",
                     return_value=pd.DataFrame([{"freq": 2.0}]),
                 ),
+                patch("perf.prof._info.tsc_freq", return_value=2.0),
             ):
                 reader.return_value.records.return_value = []
                 df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)

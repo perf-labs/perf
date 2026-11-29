@@ -56,19 +56,29 @@ perf plot [-- DATA ...] [-e EVENT] [-x XAXIS] [-y YAXIS] [-t TYPE]
 
 #### Subcommands
 
-| Command                                                 | Writes | Purpose                                       |
-| ------------------------------------------------------- | ------ | --------------------------------------------- |
-| [`perf system info`](#perf-system-info)                 | no     | CPU topology, frequency, and cache sizes      |
-| [`perf system tune`](#perf-system-tune)                 | yes    | apply a preset or JSON profile                |
-| [`perf system tune --status`](#perf-system-tune-status) | no     | show the resolved values without writing      |
-| [`perf system tune --reset`](#perf-system-tune-reset)   | yes    | restore the `.perftune` snapshot              |
-| [`perf system test`](#perf-system-test)                 | no     | run architecture-specific known-answer checks |
+| Command                                                 | Writes  | Purpose                                       |
+| ------------------------------------------------------- | ------- | --------------------------------------------- |
+| [`perf system info`](#perf-system-info)                 | no      | CPU topology, frequency, and cache sizes      |
+| [`perf system tune`](#perf-system-tune)                 | yes     | apply a preset or JSON profile                |
+| [`perf system tune --status`](#perf-system-tune-status) | no      | show the resolved values without writing      |
+| [`perf system tune --reset`](#perf-system-tune-reset)   | yes     | restore the `.perftune` snapshot              |
+| [`perf system test`](#perf-system-test)                 | no      | run architecture-specific known-answer checks |
 
 - <a id="perf-system-info"></a>`perf system info`: CPU topology, frequency, and cache sizes (read-only).
-  - `freq` is the current operating frequency in Hz from
-    `/sys/devices/system/cpu/cpuN/cpufreq/scaling_cur_freq`, falling back to
-    the CPUID leaf 0x15 TSC frequency, a wall-clock measurement off the TSC,
-    then the static OS value.
+  - `freq` is the pinned operating frequency in Hz per CPU, resolved in order:
+    | Priority | Source                                                  | Notes                            |
+    | -------- | ------------------------------------------------------- | -------------------------------- |
+    | 1        | `scaling_max_freq`                                      | Pinned limit set by `tune`       |
+    | 2        | `cpuinfo_max_freq`                                      | Hardware limit                   |
+    | 3        | `base_frequency`                                        | Nominal base clock               |
+    | 4        | invariant TSC                                           | CPUID leaf 0x15, else wall clock |
+    | 5        | `scaling_cur_freq`, `cpuinfo_cur_freq`, `/proc/cpuinfo` | Volatile, last resort            |
+  - Current frequency is idle-averaged on `intel_pstate`/HWP, so it swings by
+    GHz even with `governor=performance` and `scaling_max_freq=max` pinned.
+  - Reporting the pinned limit keeps `info` stable and matches what `tune`
+    sets.
+  - `duration_time` (`rdtsc` ticks) is always converted with the invariant
+    TSC, not with this operating frequency.
   - `--json [FILE]` writes Hz as JSON to FILE, or to stdout; the table
     abbreviates it (e.g. `3.8Ghz`).
 - <a id="perf-system-tune-status"></a>`perf system tune --status`: checks the tuning against a profile
@@ -82,20 +92,18 @@ perf plot [-- DATA ...] [-e EVENT] [-x XAXIS] [-y YAXIS] [-t TYPE]
     `unavailable`/`unsupported`; read failures report `denied` or `failed`.
   - Accepts the same `--profile NAME|FILE` and `--profile.KEY=VALUE` overrides
     as `tune`, so it can check a hypothetical configuration.
-  - `--profile=default` is accepted here (unlike an applying `tune`) to check
-    the stock settings.
   - Read-only: it never writes and never re-executes through `sudo`.
 - <a id="perf-system-tune"></a>`perf system tune`: applies the `performance` profile by default.
   - `--profile NAME|FILE` selects a preset or JSON profile; `--profile.KEY=VALUE`
-    overrides one setting.
+    overrides one setting. Presets include `powersave` for low power.
   - Before writing, it saves the pre-tune configuration to `.perftune` (next to
     the nearest `.perfconfig`, or in the current directory). Later tunes keep the
     first snapshot, so `--reset` always returns to the configuration from before
     the tuning session; remove `.perftune` to start a new baseline.
   - Prints one row per setting with `setting`, `path`, `before`, `after`.
-  - A JSON profile is merged over the defaults, so it only has to list the settings it
-    changes; every `--profile.KEY=VALUE` wins over both preset and file.
-  - `--profile=default` is rejected when applying; use `tune --reset`.
+  - A JSON profile is merged over the stock settings, so it only has to list
+    the settings it changes; every `--profile.KEY=VALUE` wins over both preset
+    and file.
 - <a id="perf-system-tune-reset"></a>`perf system tune --reset`: restores the configuration saved in `.perftune`
   before the last tuning session.
   - Restores file-backed settings (`governor`, frequency limits, SMT, THP, perf
@@ -137,22 +145,31 @@ perf plot [-- DATA ...] [-e EVENT] [-x XAXIS] [-y YAXIS] [-t TYPE]
 
 #### Profiles
 
-| Profile       | Intended use                                                                                                                                                                                                                                                                                                                                          |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default`     | Kernel/firmware defaults: turbo/boost on, user-space `rdpmc` restricted, IRQ balance active, isolation checks off                                                                                                                                                                                                                                     |
-| `performance` | Default tuning: settings shared by `latency`/`throughput` (performance governor and max CPU frequency, user-space `rdpmc` on, ASLR off, IRQ balance/watchdogs off, NUMA balancing/KSM off, perf limits exposed); leaves turbo/boost, SMT, THP, isolation, and scheduler choices at their defaults                                                     |
-| `latency`     | Low jitter: performance governor and max CPU frequency (base clock once turbo is off; the kernel rejects turbo frequencies with turbo disabled), user-space `rdpmc` on, turbo/boost off, SMT off, IRQ balance off plus isolation/affinity checks, NMI watchdog/NUMA balancing/THP/khugepaged/KSM/timer migration off, `swappiness=0`, sample rate 1/s |
-| `throughput`  | Sustained throughput: performance governor and max CPU frequency, turbo/boost and SMT on, user-space `rdpmc` on, IRQ balance off, THP always, `swappiness=10`, sample rate 1/s                                                                                                                                                                        |
+| Profile       | Intended use                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `performance` | Shared performance subset: performance governor, max CPU frequency, `rdpmc` on, ASLR off, watchdogs/IRQ balance off |
+| `powersave`   | Low power: powersave governor, `power` EPP, minimum CPU frequency, turbo/boost off, works on AC or battery          |
+| `latency`     | Low jitter: turbo/boost off, SMT off, isolation/affinity checks, VM and scheduler knobs off                         |
+| `throughput`  | Sustained throughput: turbo/boost and SMT on, THP always, `swappiness=10`                                           |
 
-The three presets are predefined: `performance` is the common subset; `latency` trades
-peak clock for low jitter; `throughput` keeps SMT and turbo and uses huge pages.
+- `performance` is the common subset used by `latency` and `throughput`.
+- `powersave` leaves SMT, THP, and scheduler defaults alone; it sets
+  `power_supply=any` so it also applies on battery.
+- `latency` trades peak clock for low jitter.
+- `throughput` keeps SMT and turbo and uses huge pages.
 
-Settings: `aslr`, `governor`, `energy_performance_preference`, `cpu_frequency`, `turbo`,
-`turbo_msr`, `boost`, `rdpmc`, `smt`, `nmi_watchdog`, `watchdog`, `numa_balancing`, `thp`,
-`thp_defrag`, `khugepaged_defrag`, `ksm`, `swappiness`, `stat_interval`, `timer_migration`,
-`perf_event_max_sample_rate`, `perf_event_mlock_kb`, `perf_event_paranoid`,
-`kptr_restrict`, `sched_autogroup_enabled`, `sched_rt_runtime_us`, `irqbalance`,
-`irq_affinity`, `power_supply`, `isolcpus`, `rcu_nocbs`, and `nohz_full`.
+Settings (31):
+
+- CPU: `governor`, `energy_performance_preference`, `cpu_frequency`, `turbo`,
+  `turbo_msr`, `boost`, `smt`.
+- Perf and counters: `rdpmc`, `perf_event_max_sample_rate`,
+  `perf_event_mlock_kb`, `perf_event_paranoid`, `kptr_restrict`.
+- Memory and VM: `numa_balancing`, `thp`, `thp_defrag`, `khugepaged_defrag`,
+  `ksm`, `swappiness`, `stat_interval`.
+- Kernel and scheduler: `aslr`, `nmi_watchdog`, `watchdog`, `timer_migration`,
+  `sched_autogroup_enabled`, `sched_rt_runtime_us`.
+- IRQ and power: `irqbalance`, `irq_affinity`, `power_supply`.
+- Isolation (read-only): `isolcpus`, `rcu_nocbs`, `nohz_full`.
 
 Value forms:
 
@@ -168,7 +185,7 @@ Value forms:
   `/dev/cpu/*/msr`; `boost` the generic `cpufreq` switch on AMD. Missing controls report
   `unavailable`.
 - `rdpmc` writes `/sys/devices/*/rdpmc`: presets set `2`; `reset` restores the
-  captured pre-tune level (the stock `default` profile writes `1`).
+  captured pre-tune level (the stock settings use `1`).
 - `irqbalance` uses `systemctl`, falling back to `service`.
 - `irq_affinity` tunes `/proc/irq/default_smp_affinity` and `/proc/irq/N/smp_affinity` to
   exclude isolated CPUs (from `/sys/devices/system/cpu/isolated` or
@@ -180,25 +197,29 @@ Value forms:
 This covers the writable pyperf system-tune knobs and adds the CPU/cache/memory controls
 above.
 
-Benchmarkable targets are listed by `perf benchmark FILE --list` and
-`perf analyze FILE --list` (filter with `FILE:PATTERN`), and by
-`perf profile --list -- FILE` (filter with `-f PATTERN`). A target that is not found
-prints the same table before it exits (see [perf benchmark](#perf-benchmark)).
+Benchmarkable targets are listed by:
+
+- `perf benchmark FILE --list`.
+- `perf analyze FILE --list` (filter with `FILE:PATTERN`).
+- `perf profile --list -- FILE` (filter with `-f PATTERN`).
+
+A target that is not found prints the same table before it exits (see
+[perf benchmark](#perf-benchmark)).
 
 #### Options
 
-| Option                      | Applies to        | Meaning                                                                                                                                                             |
-| --------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--status`                  | `tune`            | show the tuning values for `--profile` (read-only); rows are `setting`, `path`, `status`                                                                            |
-| `--reset`                   | `tune`            | restore the configuration captured in `.perftune` before the last tune                                                                                              |
-| `--dry-run`                 | `tune`/`--reset`  | show `before`/`after` without writing (and without `sudo`)                                                                                                          |
-| `--profile NAME\|FILE`      | `tune`/`--status` | preset (`default`, `performance`, `latency`, `throughput`) or JSON profile (e.g. `--profile=latency.json`); default `performance`; `default` is for `--status` only |
-| `--profile.KEY=VALUE`       | `tune`/`--status` | override one setting, e.g. `--profile.aslr=true`, `--profile.governor=performance`, `--profile.rdpmc=2`, `--profile.swappiness=0`                                   |
-| `--cpu N`                   | `test`            | CPU to pin the checks to (default: the first online CPU)                                                                                                            |
-| `--config.KEY=VALUE`        | `test`            | `test` config: `cpu`, `iterations`, `samples`, or `test` runner path                                                                                                |
-| `-e EVENT`, `--event EVENT` | `info`            | columns to show, comma-separated or repeated; `*` expands (`-e cpu,core,L1d`, `-e 'L*'`; default: all)                                                              |
-| `--json`                    | all               | write JSON records to FILE, or to stdout without FILE, instead of the table                                                                                         |
-| `-i`, `--interactive`       | all               | interactive IPython session with `df`                                                                                                                               |
+| Option                      | Applies to        | Meaning                                                                                                                                                                          |
+| --------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--status`                  | `tune`            | show the tuning values for `--profile` (read-only); rows are `setting`, `path`, `status`                                                                                         |
+| `--reset`                   | `tune`            | restore the configuration captured in `.perftune` before the last tune                                                                                                           |
+| `--dry-run`                 | `tune`/`--reset`  | show `before`/`after` without writing (and without `sudo`)                                                                                                                       |
+| `--profile NAME\|FILE`      | `tune`/`--status` | preset (`performance`, `powersave`, `latency`, `throughput`) or JSON profile (e.g. `--profile=latency.json`); default `performance`                                              |
+| `--profile.KEY=VALUE`       | `tune`/`--status` | override one setting, e.g. `--profile.aslr=true`, `--profile.governor=performance`, `--profile.rdpmc=2`, `--profile.swappiness=0`                                                |
+| `--cpu N`                   | `test`            | CPU to pin the checks to (default: the first online CPU)                                                                                                                         |
+| `--config.KEY=VALUE`        | `test`            | `test` config: `cpu`, `iterations`, `samples`, or `test` runner path                                                                                                             |
+| `-e EVENT`, `--event EVENT` | `info`            | columns to show, comma-separated or repeated; `*` expands (`-e cpu,core,L1d`, `-e 'L*'`; default: all)                                                                           |
+| `--json`                    | all               | write JSON records to FILE, or to stdout without FILE, instead of the table                                                                                                      |
+| `-i`, `--interactive`       | all               | interactive IPython session with `df`                                                                                                                                            |
 
 #### Examples
 
@@ -211,6 +232,8 @@ perf system tune --status --profile=latency
 perf system tune --status --profile=latency --profile.aslr=true
 perf system tune --status --profile=latency --json
 perf system tune --dry-run
+perf system tune --profile=powersave
+perf system tune --dry-run --profile=powersave
 perf system tune --profile=latency
 perf system tune --profile=latency.json
 perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=max
@@ -264,26 +287,35 @@ perf profile -f hot -e 'topdown-*' -- ./a.out
 
 ### perf benchmark
 
-Measure an assembly snippet, function, region, or assembly-source label/region with
-hardware counters. `CODE` is `FILE:SYMBOL`, `FILE:begin..end`, `FILE:LABEL`, or a raw
-snippet with no `FILE:`.
-
-`FILE` may be any x86-64 ELF: a program, an object or archive (linked into a temporary
-copy that keeps the original name, so `q.o` still reports as `q.o`), or a shared library
-(then `SYMBOL` is an exported symbol; `perf benchmark libstdc++.so.6 --list` lists them).
-An indirect function (`strlen`, `memcpy`, anything glibc picks per CPU) resolves to the
-implementation the loader installed. Programs must be position-independent: a non-PIE
-executable cannot be mapped where it is linked (usually `0x400000`), so the run stops
-with that reason instead of overwriting the process.
-
-The harness calls the target directly. It first runs it once in a throwaway child, and
-refuses the run if the child faults, exits, replaces the process, or does not return
-(e.g. a program entry point such as `_start`, or a library routine that expects state the
-harness does not own). In that case, benchmark the surrounding function or restrict the
-target to a `foo_begin..foo_end` region. Entry points named `main`, `_main`, `__main`,
-`wmain`, or `WinMain` are special-cased for throughput: they use one configuration and
-single-call batches because they are not re-entrant. Latency still measures them
-normally.
+- Measures an assembly snippet, function, region, or assembly-source
+  label/region with hardware counters.
+- `CODE` is one of:
+  - `FILE:SYMBOL`
+  - `FILE:begin..end`
+  - `FILE:LABEL`
+  - a raw snippet with no `FILE:`
+- `FILE` may be:
+  - Any x86-64 ELF: a program, an object, or an archive.
+  - An object or archive is linked into a temporary copy that keeps the
+    original name, so `q.o` still reports as `q.o`.
+  - A shared library: `SYMBOL` is an exported symbol;
+    `perf benchmark libstdc++.so.6 --list` lists them.
+  - An indirect function (`strlen`, `memcpy`, anything glibc picks per CPU)
+    resolves to the implementation the loader installed.
+- Programs must be position-independent:
+  - A non-PIE executable cannot be mapped where it is linked (usually
+    `0x400000`), so the run stops with that reason instead of overwriting the
+    process.
+- The harness calls the target directly:
+  - It first runs it once in a throwaway child.
+  - It refuses the run if the child faults, exits, replaces the process, or
+    does not return (e.g. `_start`, or a library routine that expects state the
+    harness does not own).
+  - In that case, benchmark the surrounding function or restrict the target to
+    a `foo_begin..foo_end` region.
+- Entry points named `main`, `_main`, `__main`, `wmain`, or `WinMain` use one
+  throughput configuration and single-call batches because they are not
+  re-entrant. Latency still measures them normally.
 
 #### Modes
 
@@ -296,23 +328,23 @@ Explicit `--backend` or `--config.backend` wins over these defaults.
 
 #### Options
 
-| Option                      | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CODE`                      | target: `FILE:SYMBOL` or `FILE:begin..end` (`a.out:func`, `a.out:hot_begin..hot_end`, `a.out:0x401000..0x401020`), `FILE:LABEL` for assembly (`a.s:label`), or a raw snippet (`perf benchmark 'mov eax, 42'`); a bare `FILE` is an error, use `--list`                                                                                                                                                                  |
-| `-m MODE`, `--mode MODE`    | `latency` and/or `throughput` (comma-separated or repeated; default: both); each mode is measured against every config combination                                                                                                                                                                                                                                                                                      |
-| `-e EVENT`, `--event EVENT` | comma-separated events share one measurement; a repeated `-e` is a separate measurement; wildcards/regex expand, e.g. `topdown-*` (see [Events](#events))                                                                                                                                                                                                                                                               |
-| `-n NAME`, `--name NAME`    | benchmark name; labels the `name` column                                                                                                                                                                                                                                                                                                                                                                                |
-| `--backend {loop,unroll}`   | `loop` (latency: one snippet/call per iteration; throughput: `backend.loop.count` copies per iteration so loop control does not dominate; repeatable snippets below timer resolution are re-measured with the differential) or `unroll` (latency differential: snippets measure N vs 2N copies, binary targets N calls against N zero-cost calls; factor via `--config.backend.unroll.count`); `unroll` is latency-only |
-| `--config ...`              | config JSON file plus dotted overrides (see [Config](#config))                                                                                                                                                                                                                                                                                                                                                          |
-| `--data ...`                | input data as JSON string/file plus dotted overrides (see [Data](#data))                                                                                                                                                                                                                                                                                                                                                |
-| `--setup CODE`              | setup run once before the measurement loop: `FILE:SYMBOL` of the benchmarked file, or an asm snippet for a snippet target                                                                                                                                                                                                                                                                                               |
-| `--teardown CODE`           | teardown run once after the measurement loop, same forms as `--setup`                                                                                                                                                                                                                                                                                                                                                   |
-| `--list`                    | list targets instead of measuring; `a.out:foo --list` filters by regex `foo`                                                                                                                                                                                                                                                                                                                                            |
-| `--env KEY=VALUE`           | environment variable for the benchmarked program, repeated per variable, added to `envp` (default: empty environment)                                                                                                                                                                                                                                                                                                   |
-| `-- ARGS...`                | the benchmarked program's arguments (see [Program arguments](#program-arguments))                                                                                                                                                                                                                                                                                                                                       |
-| `--json`                    | write the JSON envelope to FILE, or to stdout without FILE, instead of the table                                                                                                                                                                                                                                                                                                                                        |
-| `--debug`                   | print config, found solutions, synthesized data, full assembly, and per-run results to stderr                                                                                                                                                                                                                                                                                                                           |
-| `-i`, `--interactive`       | interactive IPython session with `df`                                                                                                                                                                                                                                                                                                                                                                                   |
+| Option                      | Meaning                                                                                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CODE`                      | target: `FILE:SYMBOL` or `FILE:begin..end` (`a.out:func`, `a.out:hot_begin..hot_end`, `a.out:0x401000..0x401020`), `FILE:LABEL` for assembly (`a.s:label`), or a raw snippet (`perf benchmark 'mov eax, 42'`); a bare `FILE` is an error, use `--list` |
+| `-m MODE`, `--mode MODE`    | `latency` and/or `throughput` (comma-separated or repeated; default: both); each mode is measured against every config combination                                                                                                                     |
+| `-e EVENT`, `--event EVENT` | comma-separated events share one measurement; a repeated `-e` is a separate measurement; wildcards/regex expand, e.g. `topdown-*` (see [Events](#events))                                                                                              |
+| `-n NAME`, `--name NAME`    | benchmark name; labels the `name` column                                                                                                                                                                                                               |
+| `--backend {loop,unroll}`   | `loop` or `unroll`; see [Backend selection](#backend-selection)                                                                                                                                                                                        |
+| `--config ...`              | config JSON file plus dotted overrides (see [Config](#config))                                                                                                                                                                                         |
+| `--data ...`                | input data as JSON string/file plus dotted overrides (see [Data](#data))                                                                                                                                                                               |
+| `--setup CODE`              | setup run once before the measurement loop: `FILE:SYMBOL` of the benchmarked file, or an asm snippet for a snippet target                                                                                                                              |
+| `--teardown CODE`           | teardown run once after the measurement loop, same forms as `--setup`                                                                                                                                                                                  |
+| `--list`                    | list targets instead of measuring; `a.out:foo --list` filters by regex `foo`                                                                                                                                                                           |
+| `--env KEY=VALUE`           | environment variable for the benchmarked program, repeated per variable, added to `envp` (default: empty environment)                                                                                                                                  |
+| `-- ARGS...`                | the benchmarked program's arguments (see [Program arguments](#program-arguments))                                                                                                                                                                      |
+| `--json`                    | write the JSON envelope to FILE, or to stdout without FILE, instead of the table                                                                                                                                                                       |
+| `--debug`                   | print config, found solutions, synthesized data, full assembly, and per-run results to stderr                                                                                                                                                          |
+| `-i`, `--interactive`       | interactive IPython session with `df`                                                                                                                                                                                                                  |
 
 #### Program arguments
 
@@ -351,40 +383,199 @@ perf.benchmark(
 `--config` takes a JSON file plus dotted overrides; `perf.benchmark(config=...)` takes the
 same dict.
 
-| Key                     | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dcache`                | Data-cache residency. Shortcut `"hot"` (`L1d`: 100%), `"warm"` (`L2`: 100%), `"cool"` (`L3`: 100%), `"cold"` (0% everywhere); a number `0..100` (= `{"hit_rate": N}`); `{"hit_rate": 50}` (global rate: `L1d` = N, `L2`/`L3` = 0); or per-level rates `{"L1": 100}` / `{"L1": {"hit_rate": 50}, "L2": ..., "L3": ...}` (`L1`/`L2`/`L3` are the config level names for `L1d`/`L2`/`L3`; the internal tier names `L1d`/`L2`/`L3` are rejected). Only cache key with levels. Default sweep: all four shortcuts.                                                                                   |
-| `icache`                | Instruction-side residency of measured code (`L1i`): `"hot"` (100%), `"warm"`/`"cool"`/`"cold"` (accepted, all 0% — non-resident), a number `0..100`, `{"hit_rate": 50}`, or `{"L1": ...}` (`L1` is the only level of `icache`; `L1i` is rejected as an internal tier name). Applies to the measured code's pages. Steers the code's data-hierarchy line and translation; x86-64 has no user-mode `L1i` flush, so the instruction cache is only displaced by code pressure.                                                                                                                    |
-| `dtlb`                  | Data-translation residency (`TLBd`): same single-tier forms as `icache` (`"hot"` = 100%, `"warm"`/`"cool"`/`"cold"` = 0%, number, `{"hit_rate": N}`, `{"L1": ...}`). Flushed with `mprotect` PTE toggles (ring-3 alternative to `invlpg`); pages coalesce into one range/mapping, one syscall per cluster.                                                                                                                                                                                                                                                                                     |
-| `itlb`                  | Instruction-translation residency (`TLBi`), same single-tier forms as `dtlb`; applies to code pages.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `branch`                | `predictable` (in order) or `unpredictable` (at random). Forms: `"predictable"`/`"unpredictable"` (case-insensitive), `true` (= `predictable`) / `false` (= `unpredictable`), or a dict `{"prediction": ..., "mem": {"<addr>": ...}, "regs": {"<reg>": ...}}` (flat `{"<addr-or-reg>": ...}` entries are also accepted alongside those keys; a dict with only `mem`/`regs` falls back to `"prediction": "unpredictable"`). Default sweep both; a pruned sweep (no data-dependent branches) keeps the first alternative, `predictable`.                                                         |
-| `code`                  | Measured-code alignment: `[{"align": <power-of-two>}]`; `1` keeps the native layout. See [Code alignment](#code-alignment).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `stack`                 | `[{"size": "auto", "align": "auto", "mode": "random"}]`. `size`: `"auto"` (2 MiB, `0x200000`) or an integer `>= 256`. `align`: `"auto"` (16) or a power of two `>= 1`. `mode`: `random` (refresh per iteration), `zero` (refresh zeros), `fixed` (initialize once). Latency binary calls run on this stack and refresh its top window; asm snippets use the process stack, so `mode` only affects their exploration stack. Symbolic exploration seeds the same 1 KiB top window, and stack-insensitive snippets skip the stack fill entirely.                                                  |
-| `heap`                  | Harness buffers for missing leading argument registers: `[{"size": "auto", "mode": "random"}]`. `size`: `"auto"` (from explicit count/stride, default `4096`, max `65536`) or an integer `8..65536` (rounded down to a multiple of 8). `mode`: `random` (fresh 64-bit words per call), `zero`, `fixed` (initialize once, never refresh). Scalar shorthand: an integer/string sets `size` (`--config.heap=8192`). Explicit pointer args win; generated addresses are not emitted as `data.*`.                                                                                                   |
-| `func`                  | Function alignment/layout: `[{"align": <power-of-two>, "order": "as-is"\|"random"}]`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `thread`                | Thread alternatives, each a list of concurrent threads: `[[{"numa": 0, "affinity": 4, "priority": "normal"}]]`. Reports `threads` (use `cycles/operations/threads`). Keys: `numa` (node id, `MPOL_BIND`, best effort; `null`/omitted leaves placement alone), `affinity` (CPU id, list `[1,2]`, or taskset `"0,1"`; `null`/omitted pins the first allowed CPU of the PMU event groups, NUMA-aware), `priority` (nice integer or `lowest` (19)/`low` (10)/`normal` (0)/`high` (-10)/`highest` (-20)). A bare dict normalizes to `[[{...}]]`; a list of dicts sweeps one thread per alternative. |
-| `seed`                  | Deterministic sampling. Default `0`. An integer is masked to 64 bits; a string is hashed (SHA-256, first 8 bytes); `"random"` (case-insensitive) draws a fresh seed per run. Single value only — it must not be wrapped in a list.                                                                                                                                                                                                                                                                                                                                                             |
-| `samples`               | Samples per throughput series. Default `100`, integer `>= 1`, single value only (no list). Throughput takes `samples × backend.<name>.runs` whole-loop measurements and reports one minimum per sample. Latency reports one row per loop trip and ignores `samples`. A throughput row's `operations` is the trip count times `backend.loop.count`.                                                                                                                                                                                                                                             |
-| `iterations`            | Loop-trip count. Default `{"min": 100, "max": 1000000}` calibration window (automatic unless pinned). A scalar integer `>= 1` pins it; a dict `{"min": M, "max": N}` (`M <= N`, each `>= 1`) sets the window; lists under `min`/`max` sweep, e.g. `{"min": [100, 1000]}`. Single value or dict only at the top level — use `min`/`max` lists to sweep.                                                                                                                                                                                                                                         |
-| `backend`               | `"loop"`, `"unroll"`, a list of those to sweep (`--config.backend=loop,unroll`), a per-backend options dict (`{"loop": {"count": 16, ...}}`), or a config-file per-mode map `{"latency": "unroll", "throughput": "loop"}` (keys must be exactly `latency`/`throughput`, values `loop`/`unroll`). Unknown names are rejected.                                                                                                                                                                                                                                                                   |
-| `backend.<name>.probes` | Calibration runs used to size the trip count. Integer `>= 1` (default `3`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `backend.<name>.runs`   | Measurement runs. Integer `>= 1` (default `10`); every run is measured. Throughput groups `runs` whole-loop measurements per sample and reports their minimum. Timing events report their minimum, count events their mean; `unpredictable` branch runs draw fresh random inputs and report means.                                                                                                                                                                                                                                                                                             |
-| `backend.<name>.target` | Target relative standard error for calibration. Number `> 0` (default `0.01`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `backend.loop.count`    | Copies of the target measured per loop trip in throughput (default `16`, integer `>= 1`). Keeps the `dec`/`jnz` loop control from dominating sub-cycle operations; set `1` to measure one copy per trip. `operations` reports `iterations × count`. Cache/TLB tiers are established once before the loop, so throughput is steady-state; use latency to measure per-access miss cost.                                                                                                                                                                                                          |
-| `backend.unroll.count`  | Unroll factor (default `5`, integer `>= 1`); snippets use N and 2N copies, binary targets N calls against N zero-cost calls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `external.lib`          | `false` (default) leaves imports opaque and never touches shared libraries; `true` models real library code with angr. Replaces old `lib`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `external.stdout`       | `false` (default) discards target stdout; `true` passes it through to the terminal (or `--json`, which must own stdout). Program buffering is discarded too.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `external.stderr`       | As `external.stdout`, for stderr. Set either to `true` to watch a target reporting its progress.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `source`                | Source annotation backend: `{"backend": "auto"}` (default; uses debug info when available, otherwise decompiles), `"debug"`, or `"decompile"`. Add a language to the auto/decompile backends: `auto.c`, `auto.go`, `auto.rs` (or `.rust`), `decompile.c`, `decompile.go`, `decompile.rs`; a bare backend means `.c`. Used by `perf analyze -e source`.                                                                                                                                                                                                                                         |
+| Key                       | Meaning                                                                     |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `dcache`                  | Data-cache residency (`L1`/`L2`/`L3`); see [Cache/TLB keys](#cachetlb-keys) |
+| `icache`                  | Instruction-cache residency (`L1`); see [Cache/TLB keys](#cachetlb-keys)    |
+| `dtlb`                    | Data-TLB residency (`L1`); see [Cache/TLB keys](#cachetlb-keys)             |
+| `itlb`                    | Instruction-TLB residency (`L1`); see [Cache/TLB keys](#cachetlb-keys)      |
+| `branch`                  | Branch predictability; see [Branch key](#branch-key)                        |
+| `code`                    | Measured-code alignment (`[{"align": <power-of-two>}]`)                     |
+| `stack`                   | Stack size/alignment/mode; see [Stack and heap keys](#stack-and-heap-keys)  |
+| `heap`                    | Heap size/mode; see [Stack and heap keys](#stack-and-heap-keys)             |
+| `func`                    | Function alignment/layout (`[{"align": ..., "order": ...}]`)                |
+| `thread`                  | Concurrent thread alternatives; see [Thread key](#thread-key)               |
+| `seed`                    | Deterministic sampling; integer, string, or `"random"`                      |
+| `samples`                 | Throughput samples per series (default `100`)                               |
+| `iterations`              | Trip count or calibration window; see [Trip-count keys](#trip-count-keys)   |
+| `backend`                 | `loop`/`unroll`, a per-mode map, or a list to sweep                         |
+| `backend.<name>.probes`   | Probe runs (default `3`)                                                    |
+| `backend.<name>.runs`     | Measurement runs (default `10`)                                             |
+| `backend.<name>.target`   | Target relative standard error (default `0.01`)                             |
+| `backend.loop.count`      | Copies per throughput trip (default `16`)                                   |
+| `backend.unroll.count`    | Unroll factor (default `5`)                                                 |
+| `external.lib`            | Model shared libraries with angr                                            |
+| `external.stdout`         | Pass target stdout through                                                  |
+| `external.stderr`         | Pass target stderr through                                                  |
+| `source`                  | Source annotation backend for `perf analyze -e source`                      |
 
-Config files are JSON objects with the keys above; unknown keys are rejected and
-`data` must be passed separately via `--data`. `seed`/`samples`/`iterations`
-(scalar form) accept a single value only — wrapping them in a list is rejected.
-`code`/`stack`/`heap`/`func` alternatives in a config file must be concrete dicts
-(no list leaves inside one entry; sweep with several entries instead). `thread`
-alternatives sweep the cartesian product with every other key. `backend` also
-accepts the per-mode map `{"latency": "unroll", "throughput": "loop"}`.
-`perf analyze` accepts the same keys.
+##### Cache/TLB keys
+
+- `"hot"` = 100% `L1`; `"warm"` = 100% `L2`; `"cool"` = 100% `L3`;
+  `"cold"` = 0%.
+- `icache`, `dtlb`, and `itlb` treat `"warm"`/`"cool"`/`"cold"` as 0%
+  (non-resident).
+- A number `0..100` is `{"hit_rate": N}`.
+- `{"hit_rate": 50}` sets the global rate: `L1` = N, `L2`/`L3` = 0.
+- Per-level forms:
+  - `{"L1": 100}`
+  - `{"L1": {"hit_rate": 50}, "L2": ..., "L3": ...}`
+- `dcache` is the only cache key with levels (`L1`/`L2`/`L3`); `icache`,
+  `dtlb`, and `itlb` accept only `L1`.
+- Internal tier names (`L1d`, `L1i`, `TLBd`, `TLBi`) are rejected as config
+  level names; use `L1`.
+- `icache` applies to the measured code's pages. x86-64 has no user-mode `L1i`
+  flush, so only code pressure displaces it.
+- `dtlb` uses `mprotect` PTE toggles (ring-3 alternative to `invlpg`); pages
+  coalesce into one range/mapping, one syscall per cluster.
+
+##### Branch key
+
+- `predictable` / `unpredictable` (case-insensitive).
+- `true` = `predictable`; `false` = `unpredictable`.
+- Dict form:
+  `{"prediction": ..., "mem": {"<addr>": ...}, "regs": {"<reg>": ...}}`.
+- Flat `{"<addr-or-reg>": ...}` entries are accepted alongside those keys.
+- A dict with only `mem`/`regs` defaults to
+  `"prediction": "unpredictable"`.
+- `predictable` runs each discovered data state in one contiguous block, which
+  keeps branch history and BTB state per state.
+- Alternating states on every trip makes per-state latency bimodal.
+- Default sweep: both.
+- A pruned sweep (no data-dependent branches) keeps `predictable`.
+
+##### Stack and heap keys
+
+- `stack` is `[{"size": "auto", "align": "auto", "mode": "random"}]`.
+  - `size`: `"auto"` = 2 MiB (`0x200000`), or an integer `>= 256`.
+  - `align`: `"auto"` = 16, or a power of two `>= 1`.
+  - `mode`: `random` (refresh per iteration), `zero` (refresh zeros), `fixed`
+    (initialize once).
+  - Latency binary calls run on this stack and refresh a fixed 1 KiB top
+    window; the window does not depend on the trip count, so automatic
+    iteration selection cannot change the measured workload.
+  - Asm snippets use the process stack, so `mode` only affects their
+    exploration stack.
+  - Symbolic exploration seeds the same 1 KiB top window; stack-insensitive
+    snippets skip the stack fill.
+- `heap` is `[{"size": "auto", "mode": "random"}]`.
+  - `size`: `"auto"` from explicit count/stride (default `4096`, max `65536`),
+    or an integer `8..65536` rounded down to a multiple of 8.
+  - `mode`: `random` (fresh 64-bit words per call), `zero`, `fixed`
+    (initialize once, never refresh).
+  - Scalar shorthand sets `size` (`--config.heap=8192`).
+  - Explicit pointer args win; generated addresses are not emitted as
+    `data.*`.
+- `func` is `[{"align": <power-of-two>, "order": "as-is"|"random"}]`.
+- `code` sets measured-code alignment; see [Code alignment](#code-alignment).
+
+##### Thread key
+
+- Each alternative is a list of concurrent threads:
+  `[[{"numa": 0, "affinity": 4, "priority": "normal"}]]`.
+- Reports `threads`; use `cycles/operations/threads`.
+- `numa`: node id, `MPOL_BIND`, best effort; `null`/omitted leaves placement
+  alone.
+- `affinity`: CPU id, list `[1,2]`, or taskset `"0,1"`; `null`/omitted pins the
+  first allowed CPU of the PMU event groups, NUMA-aware.
+- `priority`: nice integer or `lowest` (19)/`low` (10)/`normal` (0)/`high`
+  (-10)/`highest` (-20).
+- A bare dict normalizes to `[[{...}]]`; a list of dicts sweeps one thread per
+  alternative.
+
+##### Trip-count keys
+
+- `seed`:
+  - Default `0`.
+  - An integer is masked to 64 bits.
+  - A string is hashed (SHA-256, first 8 bytes).
+  - `"random"` (case-insensitive) draws a fresh seed per run.
+  - Single value only; it must not be wrapped in a list.
+- `samples`:
+  - Default `100`; integer `>= 1`; single value only (no list).
+  - Throughput takes `samples * backend.<name>.runs` whole-loop measurements
+    and reports one minimum per sample.
+  - Latency reports one row per loop trip and ignores `samples`.
+  - A throughput row's `operations` is the trip count times
+    `backend.loop.count`.
+- `iterations`:
+  - Default `{"min": 100, "max": 16384}` calibration window (automatic unless
+    pinned).
+  - A scalar integer `>= 1` pins it.
+  - A dict `{"min": M, "max": N}` (`M <= N`, each `>= 1`) sets the window.
+  - Lists under `min`/`max` sweep, e.g. `{"min": [100, 1000]}`.
+  - Single value or dict only at the top level; use `min`/`max` lists to
+    sweep.
+  - Latency calibration budgets every discovered data state (at least 512
+    trips per state when the probe is usable) and re-measures the harness
+    overhead at the same trip count as the measured loop.
+  - Pinning a value measures the workload and overhead at that same count.
+
+##### Backend keys
+
+- `backend`:
+  - `"loop"`, `"unroll"`, or a list of those to sweep
+    (`--config.backend=loop,unroll`).
+  - A per-backend options dict (`{"loop": {"count": 16, ...}}`).
+  - A per-mode map `{"latency": "unroll", "throughput": "loop"}`; keys must be
+    exactly `latency`/`throughput`.
+  - Unknown names are rejected.
+- `backend.<name>.probes`: calibration runs used to size the trip count;
+  integer `>= 1` (default `3`).
+- `backend.<name>.runs`: measurement runs; integer `>= 1` (default `10`).
+  - Every run is measured.
+  - Throughput groups `runs` whole-loop measurements per sample and reports
+    their minimum.
+  - Timing events report their minimum; count events their mean.
+  - `unpredictable` branch runs draw fresh random inputs and report means.
+- `backend.<name>.target`: target relative standard error; number `> 0`
+  (default `0.01`).
+  - Latency sizes each data state to the median's relative standard error.
+  - Throughput sizes one whole-loop sample so fixed timer noise is below the
+    target.
+- `backend.loop.count`: copies of the target measured per loop trip in
+  throughput (default `16`, integer `>= 1`).
+  - Keeps the `dec`/`jnz` loop control from dominating sub-cycle operations.
+  - Set `1` to measure one copy per trip.
+  - `operations` reports `iterations * count`.
+  - Cache/TLB tiers are established once before the loop, so throughput is
+    steady-state; use latency to measure per-access miss cost.
+- `backend.unroll.count`: unroll factor (default `5`, integer `>= 1`).
+  - Snippets use N and 2N copies.
+  - Binary targets use N calls against N zero-cost calls.
+
+##### External and source keys
+
+- `external.lib`:
+  - `false` (default) leaves imports opaque and never touches shared
+    libraries.
+  - `true` models real library code with angr.
+- `external.stdout`:
+  - `false` (default) discards target stdout.
+  - `true` passes it through to the terminal (or `--json`, which must own
+    stdout).
+  - Program buffering is discarded too.
+- `external.stderr`: as `external.stdout`, for stderr; set either to `true` to
+  watch a target reporting its progress.
+- `source`:
+  - `{"backend": "auto"}` (default) uses debug info when available, otherwise
+    decompiles.
+  - `"debug"` or `"decompile"` forces one backend.
+  - Language suffixes: `auto.c`, `auto.go`, `auto.rs` (or `.rust`),
+    `decompile.c`, `decompile.go`, `decompile.rs`; a bare backend means `.c`.
+  - Used by `perf analyze -e source`.
+
+- Config files are JSON objects with the keys above.
+- Unknown keys are rejected.
+- `data` must be passed separately via `--data`.
+- `seed`/`samples`/`iterations` (scalar form) accept a single value only;
+  wrapping them in a list is rejected.
+- `code`/`stack`/`heap`/`func` alternatives in a config file must be concrete
+  dicts (no list leaves inside one entry; sweep with several entries instead).
+- `thread` alternatives sweep the cartesian product with every other key.
+- `backend` also accepts the per-mode map
+  `{"latency": "unroll", "throughput": "loop"}`.
+- `perf analyze` accepts the same keys.
 
 Sweeps and overrides:
 
@@ -443,7 +634,7 @@ perf benchmark foo.s:foo --config.code.align=32
 perf benchmark /usr/bin/tree:main --config.external.stdout=true
 ```
 
-Backend selection:
+#### Backend selection
 
 - A snippet's backend follows the mode, not the number of modes: `latency` uses `unroll`
   when the steered data cache/TLB tiers stay resident, `throughput` uses `loop`. `-m
@@ -470,7 +661,7 @@ Default config (`src/perf/bench.py::_DEFAULT_BENCH`):
 {
   "seed": 0,
   "samples": 100,
-  "iterations": {"min": 100, "max": 1000000},
+  "iterations": {"min": 100, "max": 16384},
   "dcache": ["hot", "warm", "cool", "cold"],
   "icache": ["hot", "cold"], "dtlb": ["hot", "cold"], "itlb": ["hot", "cold"],
   "branch": ["predictable", "unpredictable"],
@@ -718,22 +909,52 @@ perf compare --event cycles,instructions --alpha 0.01 --json -- data/
   `.perfconfig` selects `index,address,encoding,size,latency,throughput,assembly,data.*`
   plus `source` on its own line. An explicit `--event` wins over the file.
 
+##### Selection and source
+
+- Instruction columns: `index`, `assembly`, `encoding`, `size`, `latency`,
+  `throughput`.
+- Identity columns: `file`, `name`.
+- State columns: `data.rdi`, `data.0x42000000000`, or
+  `data[0x42000000000]`.
+- Joined counters: `cycles`, or any counter in `DATA`.
+- Expressions: `instructions/cycles`.
+- `*` expands; every selected name must exist.
+- Unselected columns are not shown, `index` included.
+- Comma-separated names become columns, including `source`
+  (`-e assembly,source`).
+- A repeated `-e` puts source lines on their own lines instead
+  (`-e assembly -e source`).
+- Default selection: `file,name,index,address,encoding,size,latency,throughput,assembly,data*`
+  plus all joined counters, with `index` first.
+- `source`:
+  - Holds the DWARF source line when debug info is available.
+  - Falls back to the angr `Decompiler` pseudocode (`CFGFast(normalize=True)`,
+    binary targets).
+  - Selected alone (`-e source`), it is a source-line-ordered listing.
+  - Combined with instruction columns, instructions are grouped under their
+    source lines in source-line order.
+  - `--config.source.backend=auto|debug|decompile` selects the backend.
+  - Language suffixes: `auto.c`, `auto.go`, `auto.rs`, `decompile.c`,
+    `decompile.go`, `decompile.rs`; bare `auto`/`decompile` means `.c`.
+- `--config.assembly.syntax=intel|att` selects the `assembly` flavor
+  (default `intel`).
+
 #### Options
 
-| Option                         | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CODE`                         | `FILE:SYMBOL` or `FILE:begin..end` for a binary (`a.out:func`, `a.out:hot_begin..hot_end`, `a.out:0x401000..0x401020`), `FILE:LABEL` for assembly (`a.s:label`, `a.s:foo..bar`), or a raw snippet (`perf analyze 'mov eax, 42'`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `DATA`                         | data to join, after `--` (e.g. `-- perf.data`); every `ip` that matches an instruction adds a column; PIE runtime addresses are translated back to the file, so ASLR does not break the join                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `--data ...`                   | input data for exploration, same as `perf benchmark --data`: JSON string/file plus dotted overrides (`--data.rdi=15`, `--data[0x1000]=1`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `-f FILTER`, `--filter FILTER` | pandas query over any column, e.g. `--filter 'size > 4'`; a `data.*` column is a list, so test it with `in` (``--filter '15 in `data.rdi`'``)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `-e EVENT`, `--event EVENT`    | columns to show, comma-separated or repeated: instruction columns (`index,assembly,encoding,size,latency,throughput`), identity (`file,name`), state (`data.rdi`, `data.0x42000000000` or `data[0x42000000000]`), joined counters (`cycles`), or expressions (`instructions/cycles`); `*` expands; every name must exist; unselected columns are not shown (default: `file,name,index,address,encoding,size,latency,throughput,assembly,data*` plus all joined counters, with `index` first). Commas make every name a column, including `source` (`-e assembly,source`); a repeated `-e` puts source lines on their own lines instead (`-e assembly -e source`). `source` holds the DWARF source line when debug info is available and falls back to the angr `Decompiler` pseudocode (`CFGFast(normalize=True)`, binary targets); selected alone (`-e source`) it is rendered as a source-line-ordered listing, while combined with instruction columns the instructions are grouped under their source lines in source-line order; `--config.source.backend=auto\|debug\|decompile` selects the backend, optionally with a language (`auto.c`, `auto.go`, `auto.rs`, `decompile.c`, `decompile.go`, `decompile.rs`; bare `auto`/`decompile` means `.c`); `--config.assembly.syntax=intel\|att` selects the `assembly` flavor (default `intel`) |
-| `-n NAME`, `--name NAME`       | label of the `name` column (default: symbol or snippet)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `--setup SETUP`                | setup symbol or asm snippet run before the symbol during exploration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `--teardown TEARDOWN`          | teardown symbol or asm snippet run after the symbol during exploration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--config CONFIG`              | bench config JSON file; `--config.*` overrides win (e.g. `--config.stack.size=...`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `--list`                       | list targets instead of analyzing; `a.out:foo --list` filters by regex `foo`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `--json`                       | write the JSON envelope to FILE, or to stdout without FILE, instead of the table (one record per target with `--list`, one per instruction otherwise)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `-i`, `--interactive`          | interactive IPython session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Option                         | Meaning                                                                                                                                                                                                                          |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CODE`                         | `FILE:SYMBOL` or `FILE:begin..end` for a binary (`a.out:func`, `a.out:hot_begin..hot_end`, `a.out:0x401000..0x401020`), `FILE:LABEL` for assembly (`a.s:label`, `a.s:foo..bar`), or a raw snippet (`perf analyze 'mov eax, 42'`) |
+| `DATA`                         | data to join, after `--` (e.g. `-- perf.data`); every `ip` that matches an instruction adds a column; PIE runtime addresses are translated back to the file, so ASLR does not break the join                                     |
+| `--data ...`                   | input data for exploration, same as `perf benchmark --data`: JSON string/file plus dotted overrides (`--data.rdi=15`, `--data[0x1000]=1`)                                                                                        |
+| `-f FILTER`, `--filter FILTER` | pandas query over any column, e.g. `--filter 'size > 4'`; a `data.*` column is a list, so test it with `in` (``--filter '15 in `data.rdi`'``)                                                                                    |
+| `-e EVENT`, `--event EVENT`    | columns/expressions to show; `*` expands; comma-separated names become columns, a repeated `-e` adds source lines; see [Selection and source](#selection-and-source)                                                             |
+| `-n NAME`, `--name NAME`       | label of the `name` column (default: symbol or snippet)                                                                                                                                                                          |
+| `--setup SETUP`                | setup symbol or asm snippet run before the symbol during exploration                                                                                                                                                             |
+| `--teardown TEARDOWN`          | teardown symbol or asm snippet run after the symbol during exploration                                                                                                                                                           |
+| `--config CONFIG`              | bench config JSON file; `--config.*` overrides win (e.g. `--config.stack.size=...`)                                                                                                                                              |
+| `--list`                       | list targets instead of analyzing; `a.out:foo --list` filters by regex `foo`                                                                                                                                                     |
+| `--json`                       | write the JSON envelope to FILE, or to stdout without FILE, instead of the table (one record per target with `--list`, one per instruction otherwise)                                                                            |
+| `-i`, `--interactive`          | interactive IPython session                                                                                                                                                                                                      |
 
 #### Examples
 
@@ -764,10 +985,14 @@ perf analyze a.out:func -e '*' --json
 
 ### perf optimize
 
-Rewrite a binary with measured-data-guided, semantics-preserving passes. `DATA` after
-`--` is required and must be non-empty: pass one or more benchmark/profile/analyze JSON
-files, a directory of them, `perf.data`, or a pandas `df.to_json()` table. Missing or
-unusable data is an error; `perf optimize` never silently degrades to an unmeasured run.
+- Rewrites a binary with measured-data-guided, semantics-preserving passes.
+- `DATA` after `--` is required and must be non-empty:
+  - one or more benchmark/profile/analyze JSON files;
+  - a directory of them;
+  - `perf.data`;
+  - a pandas `df.to_json()` table.
+- Missing or unusable data is an error; `perf optimize` never silently degrades
+  to an unmeasured run.
 
 - `peephole` and `branch` keep each function body the same size (shorter encodings are
   padded with optimal multi-byte NOPs), so no address outside the rewritten `.text` moves.
@@ -790,10 +1015,13 @@ unusable data is an error; `perf optimize` never silently degrades to an unmeasu
   `a.opt.out`, `tool` -> `tool.opt`); `--output` overrides it. The report lists every
   touched function and is written as JSON by `--json`.
 
-Config keys, merged over defaults: `opt` (default all passes), `layout.align` (default 16,
-power of two 1..4096), and `layout.order` (default `hot-first`, or `as-is`).
-`--config FILE` loads a JSON object, `--config.KEY=VALUE` overrides it, and `--opt` wins
-over `config.opt`.
+- Config keys are merged over defaults:
+  - `opt` (default all passes);
+  - `layout.align` (default 16, power of two 1..4096);
+  - `layout.order` (default `hot-first`, or `as-is`).
+- `--config FILE` loads a JSON object.
+- `--config.KEY=VALUE` overrides it.
+- `--opt` wins over `config.opt`.
 
 #### Passes
 
@@ -806,11 +1034,17 @@ over `config.opt`.
 | `layout`   | whole functions reordered hot-first from measured data, every reference fixed                           | permutes functions; skipped for non-PIE, falls back on hazards |
 | `align`    | extra hot-function alignment; implies `layout`                                                          | permutes functions; skipped for non-PIE                        |
 
-Data after `--` guides layout: benchmark envelopes (per-op cost), profile envelopes
-(total time), pandas `df.to_json()` tables, `perf.data` samples (per-symbol counts), and
-analyze envelopes (modeled latency) are normalized and summed. `--dry-run` prints the plan
-without writing, `--list` lists functions with hotness, and `--json` emits the report (or
-listed functions with `--list`). All of these forms require `DATA`.
+- Data after `--` guides layout:
+  - Benchmark envelopes use per-op cost.
+  - Profile envelopes use total time.
+  - Pandas `df.to_json()` tables are normalized.
+  - `perf.data` samples use per-symbol counts.
+  - Analyze envelopes use modeled latency.
+  - All inputs are normalized and summed.
+- `--dry-run` prints the plan without writing.
+- `--list` lists functions with hotness.
+- `--json` emits the report (or listed functions with `--list`).
+- All of these forms require `DATA`.
 
 #### Options
 
@@ -889,18 +1123,23 @@ perf benchmark a.out:func | perf view
   installed; else `ascii` when the ASCII backend is installed; else `agg`.
 - `--config.backend` (or `[plot] config.backend` in `.perfconfig`) selects any matplotlib
   backend, e.g. `window`, `ascii`, `sixel`, or `module://...`.
-- `-t cfg` draws a control-flow graph from analyze rows, or from a binary passed after
-  `--`. Graphical backends (`sixel`, GUI) draw a compact layered graph with a small
-  monospace font and straight edges; dark themes use black boxes with white text. The
-  ASCII backend prints a compact block-and-edge listing instead of the matplotlib
-  character drawing. Every block and its complete instruction listing is shown.
-  Analyze rows need the `address`, `size`, and
-  `assembly` columns (the default `perf analyze` selection); `-e` projections that
-  drop any of them are not valid CFG input. Binaries use a static `CFGFast` by
-  default; `--config.cfg=emulated` (also `dynamic`, `emu`, `cfgemulated`,
-  `cfg-emulated`, `cfg_emulated`) generates a dynamic `CFGEmulated(keep_state=True)`
-  graph instead. Analyze rows always use the static row-derived graph; `config.cfg`
-  applies to binaries only.
+- `-t cfg` draws a control-flow graph from analyze rows or a binary passed
+  after `--`.
+  - Analyze rows need `address`, `size`, and `assembly` (the default
+    `perf analyze` selection); `-e` projections that drop any of them are not
+    valid CFG input.
+  - Binaries use a static `CFGFast` by default.
+  - `--config.cfg=emulated` uses a dynamic `CFGEmulated(keep_state=True)`.
+  - `dynamic`, `emu`, `cfgemulated`, `cfg-emulated`, and `cfg_emulated` are
+    accepted as `emulated`.
+  - Analyze rows always use the static row-derived graph; `config.cfg` applies
+    to binaries only.
+  - Graphical backends (`sixel`, GUI) draw a compact layered graph with a small
+    monospace font and straight edges; dark themes use black boxes with white
+    text.
+  - ASCII prints a compact block-and-edge listing instead of the matplotlib
+    character drawing.
+  - Every block and its complete instruction listing is shown.
 - `-t auto` (or `[plot] type = auto`) picks the chart from the data: analyze rows
   with the required CFG columns and flow graphs use `cfg`, an explicit x-axis with
   more than one value uses `line`, and benchmark or profile samples use `ecdf`. An
@@ -912,23 +1151,23 @@ Apart from the `auto` selector and `cfg`, every chart type plots a metric column
 example `cycles` or `cycles/operations`); `-e` selects or computes it. `scatter` and
 `line` use `-x` (default `time`); the other metric charts ignore `-x`.
 
-| Type      | Kind         | Uses `-x` | Description                                                                  |
-| --------- | ------------ | --------- | ---------------------------------------------------------------------------- |
-| `auto`    | selector     | depends   | Pick `cfg` for CFG data, `line` for a multi-value x-axis, otherwise `ecdf`.  |
-| `ecdf`    | distribution | no        | Empirical cumulative distribution of the metric.                             |
-| `hist`    | distribution | no        | Step histogram of the metric.                                                |
-| `kde`     | distribution | no        | Kernel density estimate of the metric.                                       |
-| `rug`     | distribution | no        | One tick per sample; overlay it with a density chart.                        |
-| `box`     | categorical  | no        | Box-and-whisker summary per hue group.                                       |
-| `boxen`   | categorical  | no        | Letter-value summary for larger samples.                                     |
-| `violin`  | categorical  | no        | Violin (mirrored kernel density) per hue group.                              |
-| `strip`   | categorical  | no        | Jittered sample dots per hue group.                                          |
-| `swarm`   | categorical  | no        | Non-overlapping sample dots per hue group.                                   |
-| `bar`     | categorical  | no        | Mean bar with standard-deviation error bars and a mean dot.                  |
-| `point`   | categorical  | no        | Connected mean points with standard-deviation error bars.                    |
-| `scatter` | xy           | yes       | Scatter of the metric against the x-axis.                                    |
-| `line`    | xy           | yes       | Mean line with standard-deviation error bars and markers against the x-axis. |
-| `cfg`     | flow         | no        | Control-flow graph from analyze rows or an ELF binary; ignores metrics.      |
+| Type              | Kind              | Uses `-x`         | Description                                                                  |
+| ----------------- | ----------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `auto`            | selector          | depends           | Pick `cfg` for CFG data, `line` for a multi-value x-axis, otherwise `ecdf`.  |
+| `ecdf`            | distribution      | no                | Empirical cumulative distribution of the metric.                             |
+| `hist`            | distribution      | no                | Step histogram of the metric.                                                |
+| `kde`             | distribution      | no                | Kernel density estimate of the metric.                                       |
+| `rug`             | distribution      | no                | One tick per sample; overlay it with a density chart.                        |
+| `box`             | categorical       | no                | Box-and-whisker summary per hue group.                                       |
+| `boxen`           | categorical       | no                | Letter-value summary for larger samples.                                     |
+| `violin`          | categorical       | no                | Violin (mirrored kernel density) per hue group.                              |
+| `strip`           | categorical       | no                | Jittered sample dots per hue group.                                          |
+| `swarm`           | categorical       | no                | Non-overlapping sample dots per hue group.                                   |
+| `bar`             | categorical       | no                | Mean bar with standard-deviation error bars and a mean dot.                  |
+| `point`           | categorical       | no                | Connected mean points with standard-deviation error bars.                    |
+| `scatter`         | xy                | yes               | Scatter of the metric against the x-axis.                                    |
+| `line`            | xy                | yes               | Mean line with standard-deviation error bars and markers against the x-axis. |
+| `cfg`             | flow              | no                | Control-flow graph from analyze rows or an ELF binary; ignores metrics.      |
 
 Use `-t a,b` to overlay types on the same chart and repeat `-t` to start a new figure.
 `cfg` is drawn on its own: use `-t cfg -t ecdf`, not `-t cfg,ecdf`.
@@ -1107,45 +1346,67 @@ Per-command keys and defaults:
 | `[profile]`                  | `event`, `filter` (repeatable), `buffer-size`, flags `json`, `list`, `interactive`                                                                                                                                                                                                      | `event = cycles` (`duration_time` uses `rdtsc`); `buffer-size = 65536` slots (rounded up to a power of two)                                                                                                                                                            |
 | `[optimize]`                 | `opt`, `config` (file), `output`, flags `json`, `dry-run`, `list`, plus `config.*` (`config.opt`, `config.layout.align`, `config.layout.order`)                                                                                                                                         | `opt = peephole,branch,layout,align`; `config.layout.align = 16` (power of two `1..4096`); `config.layout.order = hot-first` (`hot-first`/`as-is`); `--opt` wins over `config.opt`; `align` implies `layout`                                                           |
 | `[system]` (info)            | `event`, flags `json`, `interactive`                                                                                                                                                                                                                                                    | shows all columns                                                                                                                                                                                                                                                      |
-| `[system]` (tune/`--status`) | `profile`, `profile.*` (one override per tunable setting), flags `json`, `dry-run`, `status`, `reset`, `interactive`                                                                                                                                                                    | `profile = performance`; `--status` accepts `--profile=default`, applying `tune` rejects it (use `--reset`); `--reset` rejects `profile`/`profile.*`; `--status` rejects `--dry-run`; `--status` and `--reset` are mutually exclusive                                  |
+| `[system]` (tune/`--status`) | `profile`, `profile.*` (one override per tunable setting), flags `json`, `dry-run`, `status`, `reset`, `interactive`                                                                                                                                                                    | `profile = performance`; `--reset` rejects `profile`/`profile.*`; `--status` rejects `--dry-run`; `--status` and `--reset` are mutually exclusive                                                                                                                      |
 | `[system]` (test)            | `test`, `test.{arch}`, `config.test`, `config.test.{arch}` (runner path, `{arch}` expanded), `cpu`/`config.cpu`, `iterations`/`config.iterations`, `samples`/`config.samples`, `json`                                                                                                   | runner `{arch}/perf-system-test`; `cpu` = first online CPU; `iterations = 20`, `samples = 1`; `json = false`                                                                                                                                                           |
 
-`perf system test` measurement sizes: the shipped `bin/x86_64/perf-system-test`
-uses `{"cpu": null, "iterations": 20, "samples": 1}` (`--cpu N` pins the CPU,
-integers `>= 1` for the sizes). `perf benchmark`-style `--config.iterations=N`,
-`--config.samples=N`, `--config.cpu=N` spellings are accepted (the wrapper forwards
-them; `test`/`config.test*` select the runner instead).
+`perf system test` measurement sizes:
 
-`[plot] config.*` reference: `config.backend` selects any matplotlib backend
-(`auto` = sixel/ascii by terminal capability, else `agg`; aliases `ascii`,
-`sixel`; `window`; `module://...`), `config.style` a matplotlib style,
-`config.figure.figsize` e.g. `[25, 20]`, `config.logx`/`config.logy`,
-`config.cfg` (`static` or `emulated` plus `dynamic`, `emu`, `cfgemulated`,
-`cfg-emulated`, `cfg_emulated` as `emulated`; binaries only, for `-t cfg`), and any other matplotlib
-`rcParam` (`config.axes.grid`, ...). Unknown `config.*` keys are rejected
-(`unknown plot config: ...`). Plot defaults are
-`figure.figsize (10, 5)`, `axes.spines.top/bottom False`, `grid.color gray`,
-`grid.alpha 0.5`, `grid.linestyle --`, `axes.grid True`.
+- The shipped `bin/x86_64/perf-system-test` uses
+  `{"cpu": null, "iterations": 20, "samples": 1}`.
+- `--cpu N` pins the CPU; `iterations` and `samples` are integers `>= 1`.
+- `--config.iterations=N`, `--config.samples=N`, and `--config.cpu=N` follow
+  `perf benchmark`'s `--config.KEY=VALUE` spelling.
+- `test`/`config.test*` select the runner instead.
 
-Tunable `profile.*` keys for `system tune` (31 settings; `perf system tune --status`
-shows the resolved values): `aslr` (`true`/`false` or `0`/`1`/`2`),
-`governor`/`energy_performance_preference` (text), `cpu_frequency`
-(`range`/`min`/`max`/`base` — `auto`/`default` = `range`, `low` = `min`,
-`high` = `max`, `nominal` = `base` — or kHz/unit like `2400000`, `2.4GHz`),
-`turbo`/`turbo_msr`/`boost`/`nmi_watchdog`/`watchdog`/`numa_balancing`/
-`khugepaged_defrag`/`ksm`/`timer_migration`/`sched_autogroup_enabled`/
-`irqbalance`/`irq_affinity` (booleans), `rdpmc` (`0` off / `1` restricted / `2` on;
-booleans map `true`→`2`, `false`→`0`), `smt` (boolean), `thp`
-(`always`/`madvise`/`never`), `thp_defrag`
-(`always`/`madvise`/`defer`/`defer+madvise`/`never`), `swappiness` (`0..200`),
-`stat_interval` (`1..3600`), `perf_event_max_sample_rate` (`1..1000000000`),
-`perf_event_mlock_kb` (`0..16777216`), `perf_event_paranoid` (`-1..4`),
-`kptr_restrict` (`0..2`), `sched_rt_runtime_us` (`-1..1000000`),
-`power_supply` (`ac`/`battery`/`any`), and read-only `isolcpus`/`rcu_nocbs`/
-`nohz_full` (a mismatch reports `unsupported`). Missing/unsupported controls report
-`unavailable`; read failures `denied`/`failed`. Presets: `default` (stock), plus
-`performance` (default profile), `latency`, `throughput`; a JSON profile file is
-merged over `default` and every `--profile.KEY=VALUE` wins over both.
+`[plot] config.*` reference:
+
+| Key                          | Meaning                                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `config.backend`             | Any matplotlib backend: `auto` = sixel/ascii by terminal capability, else `agg`; aliases `ascii`, `sixel`; `window`; `module://...` |
+| `config.style`               | Matplotlib style                                                                                                                    |
+| `config.figure.figsize`      | Figure size, e.g. `[25, 20]`                                                                                                        |
+| `config.logx`, `config.logy` | Log scales                                                                                                                          |
+| `config.cfg`                 | `static` or `emulated`; aliases `dynamic`, `emu`, `cfgemulated`, `cfg-emulated`, `cfg_emulated`; binaries only, for `-t cfg`        |
+| other `config.*`             | Any matplotlib `rcParam` (`config.axes.grid`, ...)                                                                                  |
+
+- Unknown `config.*` keys are rejected (`unknown plot config: ...`).
+- Plot defaults:
+  - `figure.figsize (10, 5)`
+  - `axes.spines.top/bottom False`
+  - `grid.color gray`
+  - `grid.alpha 0.5`
+  - `grid.linestyle --`
+  - `axes.grid True`
+
+Tunable `profile.*` keys for `system tune`; `perf system tune --status` shows
+the resolved values.
+
+| Key                                                                                                                                                                                        | Values                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aslr`                                                                                                                                                                                     | `true`/`false` or `0`/`1`/`2`                                                                                                                                  |
+| `governor`, `energy_performance_preference`                                                                                                                                                | Text                                                                                                                                                           |
+| `cpu_frequency`                                                                                                                                                                            | `range`/`min`/`max`/`base`; aliases `auto`/`default` = `range`, `low` = `min`, `high` = `max`, `nominal` = `base`; or kHz/unit (`2400000`, `2.4GHz`, `800MHz`) |
+| `turbo`, `turbo_msr`, `boost`, `nmi_watchdog`, `watchdog`, `numa_balancing`, `khugepaged_defrag`, `ksm`, `timer_migration`, `sched_autogroup_enabled`, `irqbalance`, `irq_affinity`, `smt` | Boolean                                                                                                                                                        |
+| `rdpmc`                                                                                                                                                                                    | `0` off / `1` restricted / `2` on; booleans map `true` -> `2`, `false` -> `0`                                                                                  |
+| `thp`                                                                                                                                                                                      | `always`/`madvise`/`never`                                                                                                                                     |
+| `thp_defrag`                                                                                                                                                                               | `always`/`madvise`/`defer`/`defer+madvise`/`never`                                                                                                             |
+| `swappiness`                                                                                                                                                                               | `0..200`                                                                                                                                                       |
+| `stat_interval`                                                                                                                                                                            | `1..3600`                                                                                                                                                      |
+| `perf_event_max_sample_rate`                                                                                                                                                               | `1..1000000000`                                                                                                                                                |
+| `perf_event_mlock_kb`                                                                                                                                                                      | `0..16777216`                                                                                                                                                  |
+| `perf_event_paranoid`                                                                                                                                                                      | `-1..4`                                                                                                                                                        |
+| `kptr_restrict`                                                                                                                                                                            | `0..2`                                                                                                                                                         |
+| `sched_rt_runtime_us`                                                                                                                                                                      | `-1..1000000`                                                                                                                                                  |
+| `power_supply`                                                                                                                                                                             | `ac`/`battery`/`any`                                                                                                                                           |
+| `isolcpus`, `rcu_nocbs`, `nohz_full`                                                                                                                                                       | Read-only; a mismatch reports `unsupported`                                                                                                                    |
+
+- There are 31 settings.
+- Missing/unsupported controls report `unavailable`; read failures report
+  `denied` or `failed`.
+- Presets: `performance` (used when no profile is given), `powersave`,
+  `latency`, and `throughput`.
+- A JSON profile file is merged over the stock settings.
+- Every `--profile.KEY=VALUE` wins over both preset and file.
 
 ```ini
 [system]

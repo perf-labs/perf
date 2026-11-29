@@ -1309,9 +1309,16 @@ def _dump_results(
     ]
     if duration_columns:
         try:
-            _freq = float(_info.cpuinfo(["freq"]).iloc[0]["freq"])
+            _tsc = _info.tsc_freq()
         except Exception:
-            _freq = 0.0
+            _tsc = None
+        if _tsc and _tsc > 0:
+            _freq = float(_tsc)
+        else:
+            try:
+                _freq = float(_info.cpuinfo(["freq"]).iloc[0]["freq"])
+            except Exception:
+                _freq = 0.0
         if _freq and _freq > 0:
             for column in duration_columns:
                 try:

@@ -23,6 +23,7 @@
 import ctypes
 import functools
 import glob
+import math
 import mmap
 import os
 import platform
@@ -680,6 +681,7 @@ def _compute_cpuinfo_rows():
                 "core": _cpu_core_id(cpu),
                 "numa": _cpu_numa_node(cpu),
                 **chip,
+                "freq": _cpu_freq(cpu),
                 "L1i": sizes.get("L1i"),
                 "L1d": sizes.get("L1d"),
                 "L2": sizes.get("L2"),
@@ -721,49 +723,119 @@ def _tsc_calibrate(delay=0.05):
         return None
 
 
-@functools.lru_cache(maxsize=1)
-def _os_cpu_freq():
+_OS_STABLE_FREQ_FILES = (
+    "scaling_max_freq",
+    "cpuinfo_max_freq",
+    "base_frequency",
+)
+_OS_CUR_FREQ_FILES = (
+    "scaling_cur_freq",
+    "cpuinfo_cur_freq",
+)
+
+
+def _resolve_cpu(cpu):
     try:
-        cpu = (_online_cpus() or [0])[0]
+        if cpu is not None:
+            return int(cpu)
+        return int((_online_cpus() or [0])[0])
     except Exception:
-        cpu = 0
-    for name in (
-        "scaling_cur_freq",
-        "cpuinfo_cur_freq",
-        "base_frequency",
-        "cpuinfo_max_freq",
-        "scaling_max_freq",
-    ):
-        txt = _read_text(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/{name}")
-        if not txt:
-            continue
-        try:
-            khz = int(txt.split()[0], 0)
-        except (TypeError, ValueError):
-            continue
-        if khz > 0:
-            return khz * 1000
+        return 0
+
+
+def _read_khz(cpu, name):
+    txt = _read_text(f"/sys/devices/system/cpu/cpu{int(cpu)}/cpufreq/{name}")
+    if not txt:
+        return None
     try:
-        with open(_PROC_CPUINFO) as fh:
-            for line in fh:
-                key, sep, value = line.partition(":")
-                if not sep or key.strip().lower() != "cpu mhz":
-                    continue
-                try:
-                    mhz = float(value.strip())
-                except ValueError:
-                    continue
-                if mhz > 0:
-                    return int(mhz * 1_000_000)
-    except OSError:
-        pass
+        khz = int(txt.split()[0], 0)
+    except (TypeError, ValueError):
+        return None
+    return khz if khz > 0 else None
+
+
+def _os_cpu_max_hz(cpu):
+    try:
+        cpu = int(cpu)
+    except Exception:
+        return None
+    for name in _OS_STABLE_FREQ_FILES:
+        try:
+            khz = _read_khz(cpu, name)
+        except Exception:
+            continue
+        if khz:
+            return khz * 1000
     return None
 
 
+def _proc_cpu_mhz(cpu):
+    try:
+        wanted = int(cpu)
+    except Exception:
+        wanted = None
+    try:
+        with open(_PROC_CPUINFO) as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    blocks = []
+    current_proc = None
+    current_mhz = None
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        k = key.strip().lower()
+        if k == "processor":
+            if current_proc is not None or current_mhz is not None:
+                blocks.append((current_proc, current_mhz))
+            try:
+                current_proc = int(value.strip(), 0)
+            except (TypeError, ValueError):
+                current_proc = None
+            current_mhz = None
+        elif k == "cpu mhz":
+            try:
+                mhz = float(value.strip())
+            except ValueError:
+                continue
+            if mhz > 0:
+                current_mhz = mhz
+    if current_proc is not None or current_mhz is not None:
+        blocks.append((current_proc, current_mhz))
+    if not blocks:
+        return None
+    if wanted is None:
+        return None
+    for proc, mhz in blocks:
+        if proc == wanted and mhz:
+            return int(mhz * 1_000_000)
+    return None
+
+
+def _os_cpu_cur_hz(cpu):
+    try:
+        cpu = int(cpu)
+    except Exception:
+        return None
+    for name in _OS_CUR_FREQ_FILES:
+        try:
+            khz = _read_khz(cpu, name)
+        except Exception:
+            continue
+        if khz:
+            return khz * 1000
+    try:
+        hz = _proc_cpu_mhz(cpu)
+    except Exception:
+        hz = None
+    return hz if hz and hz > 0 else None
+
+
 @functools.lru_cache(maxsize=1)
-def _cpu_freq():
+def _tsc_hz():
     for probe in (
-        _os_cpu_freq,
         lambda: _arch_fn().cpuid_tsc_hz(),
         _tsc_calibrate,
     ):
@@ -776,6 +848,48 @@ def _cpu_freq():
     return None
 
 
+def tsc_freq():
+    return _tsc_hz()
+
+
+@functools.lru_cache(maxsize=512)
+def _cpu_freq(cpu=None):
+    resolved = _resolve_cpu(cpu)
+    for probe in (
+        lambda: _os_cpu_max_hz(resolved),
+        _tsc_hz,
+        lambda: _os_cpu_cur_hz(resolved),
+    ):
+        try:
+            hz = probe()
+        except Exception:
+            hz = None
+        if hz and hz > 0:
+            return int(hz)
+    return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _format_bytes(n):
+    try:
+        f = float(n)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(f) or f <= 0:
+        return None
+    if f >= 1024**4:
+        return f"{f / 1024**4:g}Tb"
+    if f >= 1024**3:
+        return f"{f / 1024**3:g}Gb"
+    if f >= 1024**2:
+        return f"{f / 1024**2:g}Mb"
+    if f >= 1024:
+        return f"{f / 1024:g}Kb"
+    if float(int(f)) == f:
+        return f"{int(f)}b"
+    return f"{f:g}b"
+
+
 @functools.lru_cache(maxsize=4096)
 def _format_size(v):
     if v is None:
@@ -785,14 +899,39 @@ def _format_size(v):
         m = _SIZE_RE.fullmatch(s)
         if m:
             num, unit = m.group(1), (m.group(2) or "").lower()
+            if not unit:
+                try:
+                    f = float(num)
+                    num_s = f"{f:g}"
+                except (TypeError, ValueError):
+                    num_s = num
+                return num_s or None
+            first = unit[0]
+            if first == "b":
+                try:
+                    f = float(num)
+                    num_s = f"{f:g}"
+                except (TypeError, ValueError):
+                    num_s = num
+                return f"{num_s}b" or None
+            if first in ("k", "m", "g", "t"):
+                try:
+                    f = float(num)
+                except (TypeError, ValueError):
+                    mapping = {"k": "Kb", "m": "Mb", "g": "Gb", "t": "Tb"}
+                    return f"{num}{mapping.get(first, unit)}"
+                mult = {
+                    "k": 1024,
+                    "m": 1024**2,
+                    "g": 1024**3,
+                    "t": 1024**4,
+                }[first]
+                return _format_bytes(f * mult)
             try:
                 f = float(num)
                 num_s = f"{f:g}"
             except (TypeError, ValueError):
                 num_s = num
-            if not unit:
-                return num_s or None
-            first = unit[0] if unit else "b"
             mapping = {"k": "Kb", "m": "Mb", "g": "Gb", "t": "Tb", "b": "b"}
             return f"{num_s}{mapping.get(first, unit)}"
         try:
@@ -800,21 +939,17 @@ def _format_size(v):
         except (TypeError, ValueError):
             try:
                 v = int(float(s))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return s or None
     try:
         n = int(v)
-    except (TypeError, ValueError):
-        return None
-    if n <= 0:
-        return None
-    if n >= 1024**3:
-        return f"{n / 1024**3:g}Gb"
-    if n >= 1024**2:
-        return f"{n / 1024**2:g}Mb"
-    if n >= 1024:
-        return f"{n / 1024:g}Kb"
-    return f"{n}b"
+    except (TypeError, ValueError, OverflowError):
+        try:
+            f = float(v)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return _format_bytes(f)
+    return _format_bytes(n)
 
 
 @functools.lru_cache(maxsize=1)
@@ -957,7 +1092,6 @@ def _chip_info():
         "model": info.get("model"),
         "family": info.get("family"),
         "stepping": info.get("stepping"),
-        "freq": _cpu_freq(),
     }
 
 

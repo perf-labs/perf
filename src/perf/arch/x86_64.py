@@ -759,11 +759,12 @@ def argv_asm(frame):
     return enter, leave, load
 
 
-def stack_refresh_asm(base, size, src=None, iterations=0, zero=False):
+def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None):
     try:
         base = int(base)
         size = int(size) & ~7
         iterations = int(iterations)
+        rows = iterations if rows is None else int(rows)
     except (TypeError, ValueError):
         return ""
     if size <= 0:
@@ -779,10 +780,19 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False):
         )
     if src is None or iterations <= 0:
         return ""
-    return "\n".join(
+    if rows <= 0 or rows > iterations:
+        rows = iterations
+    elif rows < iterations and rows & (rows - 1):
+        rows = 1 << (rows.bit_length() - 1)
+    wrap = 0 < rows < iterations
+    lines = [
+        f"mov r14, {iterations:#x}",
+        "sub r14, r8",
+    ]
+    if wrap:
+        lines.append(f"and r14, {rows - 1:#x}")
+    lines.extend(
         [
-            f"mov r14, {iterations:#x}",
-            "sub r14, r8",
             f"imul r14, r14, {size:#x}",
             f"mov r15, {int(src):#x}",
             "add r14, r15",
@@ -792,6 +802,7 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False):
             "rep movsq",
         ]
     )
+    return "\n".join(lines)
 
 
 def call_seq_asm(target, fence=False):

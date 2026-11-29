@@ -179,7 +179,7 @@ execute_notebooks() {
     : >"$work/notebooks"
     while IFS= read -r -d '' notebook; do
         say "notebook $notebook"
-        if ! papermill "$notebook" "$notebook" >"$work/notebook" 2>&1; then
+        if ! python -m papermill "$notebook" "$notebook" >"$work/notebook" 2>&1; then
             die "notebook $notebook" "$work/notebook"
         fi
         printf -- '- [%s](%s/blob/main/%s): pass\n' \

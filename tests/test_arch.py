@@ -46,6 +46,18 @@ class TestStackRefreshAsm(unittest.TestCase):
         self.assertIn("rep movsq", asm)
         self.assertIn("0x7000", asm)
         self.assertIn("0x8000", asm)
+        self.assertNotIn("and r14", asm)
+
+    def test_random_refresh_wraps_a_bounded_payload(self):
+        asm = x86_64.stack_refresh_asm(0x7000, 16, src=0x8000, iterations=64, rows=4)
+        self.assertIn("and r14, 0x3", asm)
+        self.assertIn("rep movsq", asm)
+        asm = x86_64.stack_refresh_asm(0x7000, 16, src=0x8000, iterations=4, rows=4)
+        self.assertNotIn("and r14", asm)
+        asm = x86_64.stack_refresh_asm(0x7000, 16, src=0x8000, iterations=64, rows=3)
+        self.assertIn("and r14, 0x1", asm)
+        asm = x86_64.stack_refresh_asm(0x7000, 16, src=0x8000, iterations=64, rows=0)
+        self.assertNotIn("and r14", asm)
 
     def test_argv_asm_minimal_frame(self):
         enter, leave, load = x86_64.argv_asm({"save": 0x1000, "sp": 0x7000})

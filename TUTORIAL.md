@@ -539,16 +539,17 @@ perf system tune --profile=latency   # writes; may re-exec through sudo
 perf system tune --reset             # restores .perftune snapshot
 ```
 
-| Profile       | Use                                                             |
-| ------------- | --------------------------------------------------------------- |
-| `performance` | shared default: performance governor, max frequency, `rdpmc` on |
-| `latency`     | low jitter: turbo/SMT off, isolation, watchdogs/THP/NUMA off    |
-| `throughput`  | sustained: turbo/SMT on, THP always, `swappiness=10`            |
-| `default`     | stock settings; accepted by `--status`, not by an applying tune |
+| Profile       | Use                                                               |
+| ------------- | ----------------------------------------------------------------- |
+| `performance` | shared default: performance governor, max frequency, `rdpmc` on   |
+| `powersave`   | low power: powersave governor, power EPP, min frequency, no turbo |
+| `latency`     | low jitter: turbo/SMT off, isolation, watchdogs/THP/NUMA off      |
+| `throughput`  | sustained: turbo/SMT on, THP always, `swappiness=10`              |
 
 The first applying tune saves the pre-tune state to `.perftune`; later tunes
 keep the first snapshot. `--reset` removes it after a successful restore. A
-JSON profile merges over the defaults, and `--profile.KEY=VALUE` wins over both:
+JSON profile merges over the stock settings, and `--profile.KEY=VALUE` wins
+over both:
 
 ```sh
 perf system tune --profile=latency.json --profile.aslr=true --dry-run

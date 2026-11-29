@@ -42,7 +42,6 @@ from .data import loads_json
 _COLUMNS = ("setting", "path", "before", "after", "status")
 _STATUS_COLUMNS = ("setting", "path", "status")
 _STATUS_REASONS = ("unavailable", "unsupported", "denied", "failed")
-_DEFAULT_PROFILE = "default"
 _TUNE_PROFILE = "performance"
 _TUNE_LOCK = threading.RLock()
 _PERFTUNE = ".perftune"
@@ -235,40 +234,41 @@ _SETTINGS = {
         "arg": "nohz_full",
     },
 }
+_STOCK_SETTINGS = {
+    "aslr": True,
+    "governor": "powersave",
+    "energy_performance_preference": "balance_performance",
+    "cpu_frequency": "range",
+    "turbo": True,
+    "turbo_msr": True,
+    "boost": True,
+    "rdpmc": 1,
+    "smt": True,
+    "nmi_watchdog": True,
+    "watchdog": True,
+    "numa_balancing": True,
+    "thp": "madvise",
+    "thp_defrag": "madvise",
+    "khugepaged_defrag": True,
+    "ksm": False,
+    "swappiness": 60,
+    "stat_interval": 1,
+    "timer_migration": True,
+    "perf_event_max_sample_rate": 100000,
+    "perf_event_mlock_kb": 516,
+    "perf_event_paranoid": 2,
+    "kptr_restrict": 1,
+    "sched_autogroup_enabled": True,
+    "sched_rt_runtime_us": 950000,
+    "irqbalance": True,
+    "irq_affinity": False,
+    "power_supply": "ac",
+    "isolcpus": False,
+    "rcu_nocbs": False,
+    "nohz_full": False,
+}
+
 _PROFILES = {
-    "default": {
-        "aslr": True,
-        "governor": "powersave",
-        "energy_performance_preference": "balance_performance",
-        "cpu_frequency": "range",
-        "turbo": True,
-        "turbo_msr": True,
-        "boost": True,
-        "rdpmc": 1,
-        "smt": True,
-        "nmi_watchdog": True,
-        "watchdog": True,
-        "numa_balancing": True,
-        "thp": "madvise",
-        "thp_defrag": "madvise",
-        "khugepaged_defrag": True,
-        "ksm": False,
-        "swappiness": 60,
-        "stat_interval": 1,
-        "timer_migration": True,
-        "perf_event_max_sample_rate": 100000,
-        "perf_event_mlock_kb": 516,
-        "perf_event_paranoid": 2,
-        "kptr_restrict": 1,
-        "sched_autogroup_enabled": True,
-        "sched_rt_runtime_us": 950000,
-        "irqbalance": True,
-        "irq_affinity": False,
-        "power_supply": "ac",
-        "isolcpus": False,
-        "rcu_nocbs": False,
-        "nohz_full": False,
-    },
     "performance": {
         "aslr": False,
         "governor": "performance",
@@ -286,6 +286,17 @@ _PROFILES = {
         "irqbalance": False,
         "power_supply": "ac",
         "nohz_full": False,
+    },
+    "powersave": {
+        "governor": "powersave",
+        "energy_performance_preference": "power",
+        "cpu_frequency": "min",
+        "turbo": False,
+        "turbo_msr": False,
+        "boost": False,
+        "nmi_watchdog": False,
+        "watchdog": False,
+        "power_supply": "any",
     },
     "latency": {
         "aslr": False,
@@ -376,10 +387,10 @@ _SYSTEM_TEST = "{arch}/perf-system-test"
 _SYSTEM_TEST_SCRIPT = "perf-system-test"
 
 
-def resolve_profile(profile=_DEFAULT_PROFILE, overrides=None):
-    target = dict(_PROFILES[_DEFAULT_PROFILE])
-    name = str(profile).strip() if profile is not None else _DEFAULT_PROFILE
-    name = name or _DEFAULT_PROFILE
+def resolve_profile(profile=_TUNE_PROFILE, overrides=None):
+    target = dict(_STOCK_SETTINGS)
+    name = str(profile).strip() if profile is not None else _TUNE_PROFILE
+    name = name or _TUNE_PROFILE
     if name in _PROFILES:
         target.update(_PROFILES[name])
     elif name.endswith(".json") or Path(name).is_file():
@@ -1643,11 +1654,6 @@ class Tuner:
 
 
 def tune(profile=None, *, overrides=None, dry_run=False):
-    if profile == "default":
-        raise ValueError(
-            "use perf.system.reset() or `perf system tune --reset` instead of "
-            "profile='default'"
-        )
     if profile is None:
         profile = _TUNE_PROFILE
     frame = _tune(profile=profile, overrides=overrides, dry_run=dry_run)

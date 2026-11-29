@@ -1453,7 +1453,6 @@ def _decompile_info(project, label, start, insns, language="c"):
             rust = getattr(func, "is_rust_function", lambda: False)()
             short = getattr(func, "short_name", None)
             if not rust and short and not str(short).startswith("<"):
-                # C++ mangled names make angr drop return values.
                 func.name = short
         dec = project.analyses.Decompiler(func, cfg=cfg, flavor=flavor)
     finally:

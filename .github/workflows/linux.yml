@@ -107,7 +107,7 @@ jobs:
             name="${notebook#studies/}"
             name="${name//\//-}"
             name="${name%.ipynb}"
-            if ! papermill "$notebook" "/tmp/perf-notebooks/${name}.ipynb"; then
+            if ! python -m papermill "$notebook" "/tmp/perf-notebooks/${name}.ipynb"; then
               echo "FAILED: $notebook"
               failed=1
             fi

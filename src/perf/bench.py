@@ -29,6 +29,7 @@ import functools
 import hashlib
 import inspect
 import itertools
+import math
 import mmap
 import numbers
 import os
@@ -174,7 +175,9 @@ _SCALAR_KEYS = frozenset(
 _DEFAULT_ALIGN = 16
 _DEFAULT_STACK_SIZE = 0x200000
 _DEFAULT_ITER_MIN = 100
-_DEFAULT_ITER_MAX = 1_000_000
+_DEFAULT_ITER_MAX = 16_384
+_PROBE_GROUP_MIN = 64
+_MIN_GROUP_ITERATIONS = 512
 _FUNC_ORDERS = ("as-is", "random")
 _add_flat = _cfg._add_flat
 _dict_entries = _cfg._dict_entries
@@ -2127,8 +2130,13 @@ def _model_picks(models, predictable, rng, branch_cfg, iterations):
         return []
     if dist == "predictable":
         try:
-            return (np.arange(total, dtype=np.int64) % int(n)).tolist()
-        except (TypeError, ValueError):
+            base, extra = divmod(total, int(n))
+            return [
+                model
+                for model in range(int(n))
+                for _ in range(base + (1 if model < extra else 0))
+            ]
+        except (TypeError, ValueError, ZeroDivisionError):
             pass
         return [it % n for it in range(total)]
     try:
@@ -4154,6 +4162,7 @@ def _collect(
     stack_info=None,
     sample_runs=None,
     force_guard=False,
+    probe_out=None,
 ):
     events = _names(events)
     n_events = len(events)
@@ -4404,6 +4413,24 @@ def _collect(
                         f"min={dict(zip(events, np.asarray(per_min).tolist()))} "
                         f"median={dict(zip(events, np.asarray(per_med).tolist()))}"
                     )
+        randomized = (
+            isinstance(branch_cfg, dict)
+            and branch_cfg.get("prediction") == "unpredictable"
+        )
+        if probe_out is not None and mode != "throughput":
+            try:
+                _detail_slots = (
+                    _slot_columns(per_iter_buf, _meta, models, data)
+                    if _needs_slots(models, data)
+                    else None
+                )
+            except Exception:
+                _detail_slots = None
+            try:
+                _detail = _aggregate_over_runs(diffs, events, minimize=not randomized)
+                probe_out.append((np.asarray(_detail, dtype=float), _detail_slots))
+            except Exception:
+                pass
         if (
             track_sequence
             and run_sequences
@@ -4426,10 +4453,6 @@ def _collect(
                     }
                 )
             return result
-        randomized = (
-            isinstance(branch_cfg, dict)
-            and branch_cfg.get("prediction") == "unpredictable"
-        )
         if slots_out is not None and mode != "throughput" and not track_sequence:
             try:
                 if _needs_slots(models, data):
@@ -5573,13 +5596,63 @@ def _bench_measure(
             target_rel_se, min_iterations, max_iterations = _probe_plan(
                 config, _backend_name
             )
+            n_groups = _iteration_groups(models, data)
+            probe_iterations = int(min_iterations)
+            if mode == "latency" and n_groups > 1:
+                probe_iterations = max(
+                    probe_iterations,
+                    min(int(max_iterations), _PROBE_GROUP_MIN * n_groups),
+                )
+                probe_iterations = min(probe_iterations, int(max_iterations))
             probe_runs = _resolve_probe_runs(config, _backend_name, runs)
             if mode == "throughput":
                 probe_runs = max(probe_runs, min(4, runs))
+            probe_overhead = overhead
+            probe_overhead_iterations = overhead_iterations
+            if (
+                overhead_code
+                and int(probe_iterations) > 0
+                and (
+                    overhead_iterations is None
+                    or int(overhead_iterations) != int(probe_iterations)
+                )
+            ):
+                indices = core.refresh_indices(counters, events, indices)
+                probe_oh = _collect(
+                    config,
+                    probe_iterations,
+                    probe_runs,
+                    mode,
+                    overhead_code,
+                    setup,
+                    teardown,
+                    models,
+                    events,
+                    indices,
+                    0,
+                    levels,
+                    predictable,
+                    rng,
+                    arch,
+                    data=data,
+                    map_name=map_name,
+                    branch_cfg=branch_cfg,
+                    mem_levels=mem_levels,
+                    extra_addrs=extra_addrs,
+                    tlb_levels=tlb_levels,
+                    argv_frame=argv_frame,
+                    debug=debug,
+                    sample_runs=probe_runs if mode == "throughput" else None,
+                    stack_info=stack_info,
+                    force_guard=force_guard,
+                )
+                probe_overhead = _calibrated_overhead(probe_oh, mode=mode)
+                probe_overhead_iterations = probe_iterations
             indices = core.refresh_indices(counters, events, indices)
+            probe_detail = []
             probe = _collect(
                 config,
-                min_iterations,
+                probe_iterations,
                 probe_runs,
                 mode,
                 code,
@@ -5588,7 +5661,7 @@ def _bench_measure(
                 models,
                 events,
                 indices,
-                overhead,
+                probe_overhead,
                 levels,
                 predictable,
                 rng,
@@ -5601,9 +5674,10 @@ def _bench_measure(
                 tlb_levels=tlb_levels,
                 argv_frame=argv_frame,
                 debug=debug,
-                overhead_iterations=overhead_iterations,
+                overhead_iterations=probe_overhead_iterations,
                 stack_info=stack_info,
                 force_guard=force_guard,
+                probe_out=probe_detail if mode != "throughput" else None,
             )
             if probe.ndim > 1:
                 timing_index = next(
@@ -5616,10 +5690,37 @@ def _bench_measure(
                 )
                 probe_series = probe[:, timing_index]
             else:
+                timing_index = 0
                 probe_series = probe
-            iterations = _plan_iterations(
-                probe_series, target_rel_se, min_iterations, max_iterations
-            )
+            if mode == "throughput":
+                iterations = _plan_throughput_iterations(
+                    probe_series,
+                    target_rel_se,
+                    min_iterations,
+                    max_iterations,
+                    probe_iterations,
+                )
+            else:
+                group_values = None
+                if probe_detail:
+                    try:
+                        detail, detail_slots = probe_detail[-1]
+                        detail_series = (
+                            detail[:, timing_index] if detail.ndim > 1 else detail
+                        )
+                        group_values = _group_iteration_values(
+                            detail_series, detail_slots
+                        )
+                    except Exception:
+                        group_values = None
+                iterations = _plan_iterations(
+                    probe_series,
+                    target_rel_se,
+                    min_iterations,
+                    max_iterations,
+                    groups=n_groups,
+                    group_values=group_values,
+                )
         if iterations_tracker is not None:
             try:
                 iterations_tracker.append(int(iterations))
@@ -5629,7 +5730,6 @@ def _bench_measure(
         measure_runs = _measure_runs(mode, samples, runs)
         if (
             overhead_code
-            and mode == "throughput"
             and int(iterations) > 0
             and (
                 overhead_iterations is None
@@ -5662,14 +5762,11 @@ def _bench_measure(
                 argv_frame=argv_frame,
                 debug=debug,
                 sample_runs=runs if mode == "throughput" else None,
+                stack_info=stack_info,
                 force_guard=force_guard,
             )
-            arr = np.asarray(overhead_series, dtype=float)
-            if arr.ndim == 1:
-                arr = arr.reshape(-1, 1)
-            with _ignore_runtime_warnings():
-                calibrated = np.nanmin(arr, axis=0)
-            overhead = np.asarray(calibrated, dtype=float).reshape(len(events))
+            overhead = _calibrated_overhead(overhead_series, mode=mode)
+            overhead = np.asarray(overhead, dtype=float).reshape(len(events))
             overhead_iterations = iterations
             if debug:
                 _debug_log(
@@ -6776,9 +6873,19 @@ def _bench_one(**kwargs):
 
     if df.columns.size:
         try:
-            _freq = float(cpu_info.get("freq"))
+            from .info import tsc_freq as _tsc_freq_fn
+
+            _tsc = _tsc_freq_fn()
+        except Exception:
+            _tsc = None
+        try:
+            _op = float(cpu_info.get("freq"))
         except (TypeError, ValueError):
-            _freq = 0.0
+            _op = 0.0
+        if _tsc and _tsc > 0:
+            _freq = float(_tsc)
+        else:
+            _freq = _op
         if _freq and _freq > 0:
             for _column in list(df.columns):
                 try:
@@ -7016,18 +7123,171 @@ def _probe_plan(config, backend="loop"):
     return float(target), int(lo), int(hi)
 
 
-def _plan_iterations(measured, target_rel_se, min_iterations, max_iterations):
-    arr = np.asarray(measured, dtype=float)
+def _iterations_needed(values, target_rel_se):
+    try:
+        arr = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        return None
     arr = arr[np.isfinite(arr)]
     if arr.size < 4:
-        return int(min_iterations)
-    mean = float(np.mean(arr))
+        return None
     median = float(np.median(arr))
-    std = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
-    if mean <= 0 or median <= 0 or std <= 0 or not np.isfinite(mean):
-        return int(min_iterations)
-    n = (std / (target_rel_se * mean)) ** 2
-    return int(np.clip(np.ceil(n), min_iterations, max_iterations))
+    if median <= 0 or not np.isfinite(median):
+        return None
+    mad = float(np.median(np.abs(arr - median)))
+    scale = 1.4826 * mad
+    if not np.isfinite(scale):
+        return None
+    if scale <= 0:
+        return 1
+    try:
+        target = float(target_rel_se)
+    except (TypeError, ValueError):
+        return None
+    if target <= 0 or not np.isfinite(target):
+        return None
+    try:
+        n = (1.253 * scale / (target * median)) ** 2
+    except (OverflowError, ZeroDivisionError):
+        return 1 << 63
+    if not np.isfinite(n):
+        return 1 << 63
+    return max(1, int(np.ceil(n)))
+
+
+def _plan_iterations(
+    measured,
+    target_rel_se,
+    min_iterations,
+    max_iterations,
+    *,
+    groups=1,
+    group_values=None,
+):
+    try:
+        groups = max(1, int(groups))
+    except (TypeError, ValueError):
+        groups = 1
+    min_total = max(1, int(min_iterations))
+    max_total = max(min_total, int(max_iterations))
+    required = None
+    if group_values:
+        groups = max(groups, len(group_values))
+        per_group = []
+        for values in group_values:
+            need = _iterations_needed(values, target_rel_se)
+            if need is not None:
+                per_group.append(need)
+        if per_group:
+            required = max(per_group)
+    if required is None:
+        required = _iterations_needed(measured, target_rel_se)
+        if required is None:
+            return int(min_total)
+    per_group = max(int(required), _MIN_GROUP_ITERATIONS)
+    total = per_group * groups
+    return int(np.clip(total, min_total, max_total))
+
+
+def _plan_throughput_iterations(
+    measured,
+    target_rel_se,
+    min_iterations,
+    max_iterations,
+    probe_iterations,
+):
+    min_total = max(1, int(min_iterations))
+    max_total = max(min_total, int(max_iterations))
+    try:
+        arr = np.asarray(measured, dtype=float)
+    except (TypeError, ValueError):
+        return int(min_total)
+    arr = arr[np.isfinite(arr)]
+    if arr.size < 2:
+        return int(min_total)
+    try:
+        probe_iterations = max(1, int(probe_iterations))
+        target = float(target_rel_se)
+    except (TypeError, ValueError):
+        return int(min_total)
+    if target <= 0 or not np.isfinite(target):
+        return int(min_total)
+    mean = float(np.mean(arr))
+    if mean <= 0 or not np.isfinite(mean):
+        return int(min_total)
+    median = float(np.median(arr))
+    mad = float(np.median(np.abs(arr - median)))
+    noise = 1.4826 * mad
+    if not np.isfinite(noise) or noise <= 0:
+        std = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
+        noise = std if np.isfinite(std) else 0.0
+    if noise <= 0:
+        return int(min_total)
+    per_trip = mean / probe_iterations
+    if per_trip <= 0 or not np.isfinite(per_trip):
+        return int(min_total)
+    try:
+        need = noise / (target * per_trip)
+    except (OverflowError, ZeroDivisionError):
+        need = float("inf")
+    if not np.isfinite(need):
+        return int(max_total) if need > 0 else int(min_total)
+    if need <= min_total:
+        return int(min_total)
+    if need >= max_total:
+        return int(max_total)
+    return int(np.ceil(need))
+
+
+def _iteration_groups(models, data):
+    groups = 1
+    try:
+        groups = max(1, len(models or ()))
+    except Exception:
+        groups = 1
+    try:
+        lengths = [
+            len(value)
+            for value in data_param_columns(data).values()
+            if isinstance(value, (list, tuple)) and len(value) > 1
+        ]
+    except Exception:
+        lengths = []
+    if lengths:
+        try:
+            total = max(1, groups)
+            for length in lengths:
+                total = math.lcm(total, int(length))
+                if total > 4096:
+                    total = 4096
+                    break
+            groups = max(1, total)
+        except (TypeError, ValueError):
+            pass
+    return groups
+
+
+def _group_iteration_values(measured, slots):
+    if not slots:
+        return None
+    try:
+        names = sorted(slots)
+        columns = [list(slots[name]) for name in names]
+        if not columns:
+            return None
+        count = len(measured)
+        for column in columns:
+            count = min(count, len(column))
+        if count <= 0:
+            return None
+        arr = np.asarray(measured, dtype=float)
+        buckets = {}
+        for index in range(count):
+            key = tuple(column[index] for column in columns)
+            buckets.setdefault(key, []).append(arr[index])
+    except Exception:
+        return None
+    return [np.asarray(values, dtype=float) for values in buckets.values() if values]
 
 
 def _timed_regs_avoid(code, setup, teardown, data, arch):
@@ -7204,6 +7464,7 @@ def _build_loop_asm(
                 src=stack_info.get("src"),
                 iterations=iterations,
                 zero=_stack_mode == "zero",
+                rows=stack_info.get("rows"),
             )
         _frame = stack_info.get("frame")
         if _frame and not argv_frame:
@@ -7481,30 +7742,37 @@ def _prepare_stack_info(info, iterations, mode, rng, arch):
         stack_base = int(base)
         stack_size = int(size)
         window = min(stack_size, _STACK_REFRESH_WINDOW)
-        if iterations > 0:
-            window = min(window, max(8, _STACK_REFRESH_BYTES_MAX // int(iterations)))
         window_base = max(stack_base + 16, sp - window)
         window = sp - window_base
     except (TypeError, ValueError):
         return None
     if window <= 0:
         return None
+    window &= ~7
+    if window <= 0:
+        return None
     out["base"] = window_base
-    out["size"] = window & ~7
+    out["size"] = window
     out["iterations"] = int(iterations)
+    max_rows = max(1, _STACK_REFRESH_BYTES_MAX // max(window, 1))
+    if iterations <= max_rows:
+        rows = max(1, int(iterations))
+    else:
+        rows = 1 << (max_rows.bit_length() - 1)
+    out["rows"] = rows
     if stack_mode == "random":
         try:
-            payload = rng.randbytes(int(iterations) * int(out["size"]))
+            payload = rng.randbytes(int(rows) * int(out["size"]))
             buffer = (
                 np.frombuffer(payload, dtype=np.uint8)
-                .reshape(int(iterations), int(out["size"]))
+                .reshape(int(rows), int(out["size"]))
                 .copy()
             )
         except Exception:
             buffer = np.asarray(
                 [
                     [rng.getrandbits(8) for _ in range(int(out["size"]))]
-                    for _ in range(int(iterations))
+                    for _ in range(int(rows))
                 ],
                 dtype=np.uint8,
             )

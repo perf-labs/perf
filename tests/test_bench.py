@@ -24,7 +24,6 @@
 import copy
 import inspect
 import json
-import math
 import os
 import random
 import shutil
@@ -81,7 +80,13 @@ loop:
 
 
 def _ticks_to_ns(df, ticks):
-    freq = df.attrs["info"]["cpu"]["freq"]
+    try:
+        from perf.info import tsc_freq
+
+        tsc = tsc_freq()
+    except Exception:
+        tsc = None
+    freq = tsc if tsc and tsc > 0 else df.attrs["info"]["cpu"]["freq"]
     return [t * 1e9 / freq for t in ticks]
 
 
@@ -395,7 +400,7 @@ class TestBenchCodePath(unittest.TestCase):
             spec["external"],
             {"lib": False, "stdout": False, "stderr": False},
         )
-        self.assertEqual(spec["iterations"], {"min": 100, "max": 1_000_000})
+        self.assertEqual(spec["iterations"], {"min": 100, "max": 16_384})
         self.assertNotIn("data", spec)
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
@@ -1118,10 +1123,10 @@ class TestSolverDataModels(unittest.TestCase):
         buf, meta = _per_iter_data(models, 6, None, True, random.Random(1))
         k = int(meta["k"])
         self.assertEqual(
-            [int(buf[0, k - 1 - i]) for i in range(6)], [15, 3, 15, 3, 15, 3]
+            [int(buf[0, k - 1 - i]) for i in range(6)], [15, 15, 15, 3, 3, 3]
         )
         self.assertEqual(
-            [int(buf[1, k - 1 - i]) for i in range(6)], [3, 15, 3, 15, 3, 15]
+            [int(buf[1, k - 1 - i]) for i in range(6)], [3, 3, 3, 15, 15, 15]
         )
 
     def test_per_iter_unpredictable_varies(self):
@@ -1304,7 +1309,7 @@ class TestStatisticalIterations(unittest.TestCase):
     def test_plan_iterations_scales_with_noise(self):
         import numpy as np
 
-        from perf.bench import _plan_iterations
+        from perf.bench import _MIN_GROUP_ITERATIONS, _plan_iterations
 
         rng = np.random.default_rng(0)
         noisy = rng.exponential(100, 200)
@@ -1314,7 +1319,8 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertGreater(n_noisy, n_loose)
 
         self.assertEqual(
-            _plan_iterations(np.full(200, 50.0), 0.005, 128, 5_000_000), 128
+            _plan_iterations(np.full(200, 50.0), 0.005, 128, 5_000_000),
+            _MIN_GROUP_ITERATIONS,
         )
 
         self.assertEqual(_plan_iterations([1, 2], 0.005, 128, 5_000_000), 128)
@@ -1327,7 +1333,7 @@ class TestStatisticalIterations(unittest.TestCase):
         target, lo, hi = _probe_plan({})
         self.assertEqual(target, 0.01)
         self.assertEqual(lo, 100)
-        self.assertEqual(hi, 1_000_000)
+        self.assertEqual(hi, 16_384)
 
         target, lo, hi = _probe_plan(
             {
@@ -1344,6 +1350,134 @@ class TestStatisticalIterations(unittest.TestCase):
             "unroll",
         )
         self.assertEqual((target, lo, hi), (0.5, 64, 9999))
+
+    def test_plan_iterations_budgets_every_group(self):
+        from perf.bench import (
+            _MIN_GROUP_ITERATIONS,
+            _iterations_needed,
+            _plan_iterations,
+        )
+
+        quiet = np.full(100, 10.0)
+        noisy = np.array([10.0, 11.0] * 50)
+        need = _iterations_needed(noisy, 0.01)
+        self.assertIsNotNone(need)
+        total = _plan_iterations(
+            noisy,
+            0.01,
+            1,
+            1_000_000,
+            groups=3,
+            group_values=[quiet, noisy],
+        )
+        self.assertEqual(total, max(need, _MIN_GROUP_ITERATIONS) * 3)
+
+    def test_plan_iterations_uses_observed_group_count_when_larger(self):
+        from perf.bench import (
+            _MIN_GROUP_ITERATIONS,
+            _iterations_needed,
+            _plan_iterations,
+        )
+
+        values = np.array([10.0, 11.0] * 50)
+        need = _iterations_needed(values, 0.01)
+        group_values = [np.array([10.0, 11.0]) for _ in range(5)]
+        total = _plan_iterations(
+            values,
+            0.01,
+            1,
+            1_000_000,
+            groups=2,
+            group_values=group_values,
+        )
+        self.assertEqual(total, max(need, _MIN_GROUP_ITERATIONS) * 5)
+
+    def test_plan_iterations_caps_an_unrepresentable_requirement(self):
+        from perf.bench import _iterations_needed, _plan_iterations
+
+        values = np.array([10.0, 11.0] * 50)
+        self.assertIsNotNone(_iterations_needed(values, 5e-324))
+        self.assertEqual(
+            _plan_iterations(values, 5e-324, 100, 10_000),
+            10_000,
+        )
+        self.assertIsNone(_iterations_needed(["bad"], 0.01))
+        self.assertEqual(_plan_iterations(["bad"], 0.01, 100, 10_000), 100)
+
+    def test_plan_iterations_scales_the_mixed_series_by_groups(self):
+        from perf.bench import (
+            _MIN_GROUP_ITERATIONS,
+            _iterations_needed,
+            _plan_iterations,
+        )
+
+        values = np.array([10.0, 11.0] * 50)
+        need = _iterations_needed(values, 0.01)
+        total = _plan_iterations(values, 0.01, 1, 1_000_000, groups=4)
+        self.assertEqual(total, max(need, _MIN_GROUP_ITERATIONS) * 4)
+
+    def test_plan_iterations_ignores_unusable_group_statistics(self):
+        from perf.bench import _plan_iterations
+
+        values = np.array([10.0, 11.0] * 50)
+        total = _plan_iterations(
+            values,
+            0.01,
+            100,
+            1_000_000,
+            groups=2,
+            group_values=[[0.0, 0.0], [10.0, 11.0]],
+        )
+        self.assertGreaterEqual(total, 100)
+
+    def test_plan_throughput_iterations_sizes_the_sample(self):
+        from perf.bench import _plan_throughput_iterations
+
+        self.assertEqual(
+            _plan_throughput_iterations([100.0] * 4, 0.01, 100, 100_000, 100),
+            100,
+        )
+        scaled = _plan_throughput_iterations(
+            [100.0, 102.0, 98.0, 101.0], 0.01, 100, 100_000, 100
+        )
+        self.assertGreater(scaled, 100)
+        self.assertEqual(
+            _plan_throughput_iterations([1.0, 1000.0], 1e-9, 100, 5_000, 100),
+            5_000,
+        )
+        self.assertEqual(
+            _plan_throughput_iterations([1.0, 1000.0], 5e-324, 100, 5_000, 100),
+            5_000,
+        )
+        self.assertEqual(
+            _plan_throughput_iterations(["bad"], 0.01, 100, 5_000, 100), 100
+        )
+        self.assertEqual(_plan_throughput_iterations([], 0.01, 100, 5_000, 100), 100)
+
+    def test_group_iteration_values_splits_by_slot(self):
+        from perf.bench import _group_iteration_values
+
+        groups = _group_iteration_values(
+            [10.0, 11.0, 20.0, 21.0],
+            {"data.rdi": [1, 1, 2, 2]},
+        )
+        self.assertEqual(
+            [values.tolist() for values in groups], [[10.0, 11.0], [20.0, 21.0]]
+        )
+        self.assertIsNone(_group_iteration_values([1.0], None))
+        self.assertIsNone(_group_iteration_values([1.0], {"data.rdi": []}))
+
+    def test_iteration_groups_combines_models_and_data_sweeps(self):
+        from perf.bench import _iteration_groups
+
+        self.assertEqual(_iteration_groups([{}, {}], None), 2)
+        self.assertEqual(
+            _iteration_groups(
+                [{}, {}],
+                {"regs": {"rdi": [1, 2, 3], "rsi": [1, 2, 3, 4]}},
+            ),
+            12,
+        )
 
 
 class TestBenchFilePath(unittest.TestCase):
@@ -2722,7 +2856,7 @@ class TestModelPicks(unittest.TestCase):
             {"regs": {"rdi": 2}, "reads": [], "writes": []},
         ]
         picks = _model_picks(models, True, random.Random(0), None, 6)
-        self.assertEqual(picks, [0, 1] * 3)
+        self.assertEqual(picks, [0, 0, 0, 1, 1, 1])
 
     def test_predictable_without_overrides_pins_first(self):
         from perf.bench import _model_picks
@@ -4897,10 +5031,10 @@ class TestSlotColumns(unittest.TestCase):
 
         buf, meta, models, data = self._buffer()
         slots = _slot_columns(buf, meta, models, data, indices=range(5))
-        self.assertEqual(slots["data.rdi"], [15, 3, 15, 3, 15])
-        self.assertEqual(slots["data.rcx"], [3, 15, 3, 15, 3])
+        self.assertEqual(slots["data.rdi"], [15, 15, 15, 15, 15])
+        self.assertEqual(slots["data.rcx"], [3, 3, 3, 3, 3])
         self.assertEqual(slots["data.rsi"], [5, 6, 5, 6, 5])
-        self.assertEqual(slots["data.0x41000000000"], [42, 7, 42, 7, 42])
+        self.assertEqual(slots["data.0x41000000000"], [42, 42, 42, 42, 42])
         self.assertEqual(slots["data.0x42000000000"], [1, 2, 1, 2, 1])
 
     def test_indices_are_filtered_to_the_available_range(self):
@@ -4908,7 +5042,7 @@ class TestSlotColumns(unittest.TestCase):
 
         buf, meta, models, data = self._buffer()
         slots = _slot_columns(buf, meta, models, data, indices=[0, 1, 99, -1])
-        self.assertEqual(slots["data.rdi"], [15, 3])
+        self.assertEqual(slots["data.rdi"], [15, 15])
         self.assertIsNone(_slot_columns(buf, meta, models, data, indices=[99, 98]))
 
     def test_trailing_colons_are_accepted_for_memory_keys(self):
@@ -5383,6 +5517,161 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
         self.assertEqual(collect.call_args_list[0].args[2], 2)
         self.assertEqual(collect.call_args_list[1].args[2], 10)
         self.assertNotIn("target_rel_se", collect.call_args_list[1].kwargs)
+
+    def test_latency_auto_calibration_budgets_each_data_state(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import _bench_measure, _iterations_needed
+
+        probe = np.array(
+            [[10.0], [12.0], [10.0], [12.0], [20.0], [22.0], [20.0], [22.0]]
+        )
+        expected = _iterations_needed([10.0, 12.0, 10.0, 12.0], 0.005) * 2
+
+        def fake_collect(_config, _iterations, _runs, _mode, _code, *a, **kw):
+            out = kw.get("probe_out")
+            if out is not None:
+                out.append((probe, {"data.rdi": [1, 1, 1, 1, 2, 2, 2, 2]}))
+            return probe
+
+        config = {
+            "seed": 1,
+            "backend": {"loop": {"probes": 2, "runs": 10, "target": 0.005}},
+            "iterations": {"min": 2, "max": 100_000},
+        }
+        with patch("perf.bench._collect", side_effect=fake_collect) as collect:
+            _df, iterations = _bench_measure(
+                config,
+                "latency",
+                "mov eax, 42;",
+                "",
+                "",
+                [],
+                0.0,
+                ["duration_time"],
+                {"regs": {"rdi": [1, 2]}},
+                get_arch(),
+                "m",
+                [],
+                set(),
+                None,
+                False,
+                lambda: None,
+                lambda: None,
+                "loop",
+                [],
+                1,
+                10,
+                [None],
+                None,
+            )
+        self.assertEqual(collect.call_args_list[0].args[1], 128)
+        self.assertEqual(iterations, expected)
+
+    def test_latency_calibrates_overhead_at_each_probe_and_measure_length(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import _bench_measure
+
+        probe = np.array(
+            [[10.0], [12.0], [10.0], [12.0], [20.0], [22.0], [20.0], [22.0]]
+        )
+
+        def fake_collect(_config, iterations, _runs, _mode, code, *a, **kw):
+            out = kw.get("probe_out")
+            if out is not None:
+                out.append((probe, {"data.rdi": [1, 1, 1, 1, 2, 2, 2, 2]}))
+            if code == "nop;":
+                return np.full((iterations, 1), 200.0)
+            return probe
+
+        config = {
+            "seed": 1,
+            "backend": {"loop": {"probes": 2, "runs": 10, "target": 0.005}},
+            "iterations": {"min": 2, "max": 100_000},
+        }
+        with patch("perf.bench._collect", side_effect=fake_collect) as collect:
+            _df, iterations = _bench_measure(
+                config,
+                "latency",
+                "mov eax, 42;",
+                "",
+                "",
+                [],
+                118.0,
+                ["duration_time"],
+                {"regs": {"rdi": [1, 2]}},
+                get_arch(),
+                "m",
+                [],
+                set(),
+                None,
+                False,
+                lambda: None,
+                lambda: None,
+                "loop",
+                [],
+                1,
+                10,
+                [None],
+                None,
+                overhead_iterations=10,
+                overhead_code="nop;",
+            )
+        self.assertEqual(collect.call_count, 4)
+        self.assertEqual(collect.call_args_list[0].args[4], "nop;")
+        self.assertEqual(
+            collect.call_args_list[1].kwargs["probe_out"] is not None, True
+        )
+        self.assertEqual(
+            float(np.asarray(collect.call_args_list[1].args[10])[0]), 200.0
+        )
+        self.assertEqual(collect.call_args_list[2].args[1], iterations)
+        self.assertEqual(
+            float(np.asarray(collect.call_args_list[3].args[10])[0]), 200.0
+        )
+
+    def test_throughput_auto_calibration_sizes_the_sample(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import _bench_measure, _plan_throughput_iterations
+
+        probe = np.array([[1000.0], [1100.0], [900.0], [1050.0]])
+        expected = _plan_throughput_iterations(probe[:, 0], 0.005, 10, 100_000, 10)
+
+        def fake_collect(*_a, **_kw):
+            return probe
+
+        config = {
+            "seed": 1,
+            "backend": {"loop": {"probes": 4, "runs": 10, "target": 0.005}},
+            "iterations": {"min": 10, "max": 100_000},
+        }
+        with patch("perf.bench._collect", side_effect=fake_collect):
+            _df, iterations = _bench_measure(
+                config,
+                "throughput",
+                "mov eax, 42;",
+                "",
+                "",
+                [],
+                0.0,
+                ["duration_time"],
+                None,
+                get_arch(),
+                "m",
+                [],
+                set(),
+                None,
+                False,
+                lambda: None,
+                lambda: None,
+                "loop",
+                [],
+                1,
+                10,
+                [None],
+                None,
+            )
+        self.assertEqual(iterations, expected)
+        self.assertGreater(iterations, 10)
 
     def test_collect_measures_every_run(self):
         from perf.arch import arch as get_arch
@@ -6300,7 +6589,13 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(n_copies, 3)
         self.assertEqual(codes[1].count("call rax"), 3)
         self.assertNotEqual(codes[0], codes[1])
-        freq = result.attrs["info"]["cpu"]["freq"]
+        try:
+            from perf.info import tsc_freq as _tsc_fn
+
+            _tsc = _tsc_fn()
+        except Exception:
+            _tsc = None
+        freq = _tsc if _tsc and _tsc > 0 else result.attrs["info"]["cpu"]["freq"]
         self.assertAlmostEqual(
             result["duration_time"].tolist()[0], (50 / 3) * 1e9 / freq
         )
@@ -7083,15 +7378,26 @@ class TestHarnessHelperEdges(unittest.TestCase):
 
 class TestIterationPlan(unittest.TestCase):
     def test_exact_relative_standard_error_formula(self):
+        from perf.bench import (
+            _MIN_GROUP_ITERATIONS,
+            _iterations_needed,
+            _plan_iterations,
+        )
+
         values = [95.0, 105.0, 97.0, 103.0, 100.0, 99.0, 101.0]
-        mean = float(np.mean(values))
-        std = float(np.std(values, ddof=1))
-        expected = int(math.ceil((std / (0.005 * mean)) ** 2))
-        self.assertEqual(_plan_iterations(values, 0.005, 2, 1000000), expected)
+        self.assertEqual(_iterations_needed(values, 0.005), 125)
+        self.assertEqual(
+            _plan_iterations(values, 0.005, 2, 1000000), _MIN_GROUP_ITERATIONS
+        )
 
     def test_degenerate_inputs_return_the_minimum(self):
+        from perf.bench import _MIN_GROUP_ITERATIONS
+
         self.assertEqual(_plan_iterations([0, 0, 0, 0], 0.005, 100, 1000), 100)
-        self.assertEqual(_plan_iterations([5, 5, 5, 5], 0.005, 100, 1000), 100)
+        self.assertEqual(
+            _plan_iterations([5, 5, 5, 5], 0.005, 100, 1000),
+            _MIN_GROUP_ITERATIONS,
+        )
         self.assertEqual(_plan_iterations([1, 2], 0.005, 100, 1000), 100)
         self.assertEqual(
             _plan_iterations([0, 0, 0, 0, 0, 0, 1, 1], 0.005, 100, 1000), 100
@@ -7639,7 +7945,7 @@ class TestBranchSetup(unittest.TestCase):
             {"regs": {"rdi": 3}, "reads": [], "writes": []},
         ]
         for prediction, expected in (
-            ("predictable", [15, 3, 15, 3]),
+            ("predictable", [15, 15, 3, 3]),
             ("unpredictable", None),
         ):
             cfg = _branch_config({"branch": prediction})
@@ -8517,6 +8823,53 @@ class TestStackConfig(unittest.TestCase):
             _prepare_stack_info(info, 10, "throughput", random.Random(1), arch)
         )
 
+    def test_prepare_stack_info_window_does_not_depend_on_iterations(self):
+        import random
+
+        from perf.bench import _prepare_stack_info, get_arch
+
+        arch = get_arch()
+        info = {
+            "base": 0x700000,
+            "top": 0x800000,
+            "size": 0x10000,
+            "mode": "random",
+            "frame": {"save": 0x700000, "sp": 0x800000},
+        }
+        small = _prepare_stack_info(info, 100, "latency", random.Random(1), arch)
+        from unittest.mock import patch
+
+        with patch("perf.bench._STACK_REFRESH_BYTES_MAX", 4096):
+            large = _prepare_stack_info(
+                info, 1_000_000, "latency", random.Random(1), arch
+            )
+        self.assertEqual(small["size"], large["size"])
+        self.assertEqual(small["size"], 1024)
+        self.assertEqual(small["rows"], 100)
+        self.assertLess(large["rows"], 1_000_000)
+        self.assertEqual(large["rows"] & (large["rows"] - 1), 0)
+        self.assertEqual(large["_buffer"].shape, (large["rows"], large["size"]))
+
+    def test_prepare_stack_info_wraps_the_payload_buffer(self):
+        import random
+        from unittest.mock import patch
+
+        from perf.bench import _prepare_stack_info, get_arch
+
+        arch = get_arch()
+        info = {
+            "base": 0x700000,
+            "top": 0x800000,
+            "size": 0x10000,
+            "mode": "random",
+            "frame": {"save": 0x700000, "sp": 0x800000},
+        }
+        with patch("perf.bench._STACK_REFRESH_BYTES_MAX", 4096):
+            out = _prepare_stack_info(info, 1000, "latency", random.Random(1), arch)
+        self.assertEqual(out["size"], 1024)
+        self.assertEqual(out["rows"], 4)
+        self.assertEqual(out["_buffer"].shape, (4, 1024))
+
     def test_heap_settings_accepts_singleton_list_and_rejects_sweep(self):
         from perf.bench import _heap_settings
 
@@ -8587,7 +8940,7 @@ class TestDefaultBench(unittest.TestCase):
         )
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "as-is"}])
         self.assertEqual(_DEFAULT_BENCH["samples"], 100)
-        self.assertEqual(_DEFAULT_BENCH["iterations"], {"min": 100, "max": 1_000_000})
+        self.assertEqual(_DEFAULT_BENCH["iterations"], {"min": 100, "max": 16_384})
         self.assertEqual(
             _DEFAULT_BENCH["backend"],
             {
@@ -9604,7 +9957,7 @@ class TestBranchModelsAndPerIter(unittest.TestCase):
             models[i]["regs"]["rdi"]
             for i in _model_picks(models, False, random.Random(0), cfg, 4)
         ]
-        self.assertEqual(picked, [1, 2, 1, 2])
+        self.assertEqual(picked, [1, 1, 2, 2])
 
     def test_models_new_distributions_stay_in_set(self):
         from perf.bench import _model_picks

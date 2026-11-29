@@ -44,11 +44,12 @@ flowchart TD
     tune --> cfg
 ```
 
-`bench.py` owns the benchmark defaults, validation, config expansion, thread and
-external configuration, data/branch synthesis, harness and measurement code;
-`cfg.py` owns the `.perfconfig` reader, generic option injection and config
-normalization helpers; `mca.py` owns symbolic exploration, solving and
-disassembly; `core.py` owns the event, paging, JIT and process primitives.
+| Module     | Owns                                                         |
+| ---------- | ------------------------------------------------------------ |
+| `bench.py` | defaults, validation, config expansion, harness, measurement |
+| `cfg.py`   | `.perfconfig`, option injection, config normalization        |
+| `mca.py`   | symbolic exploration, solving, disassembly                   |
+| `core.py`  | events, paging, JIT, process primitives                      |
 
 ### `benchmark` pipeline
 
@@ -68,16 +69,16 @@ consume the DataFrame the other commands produce.
 
 ### Command responsibilities
 
-| Command                           | Python entry point                  | Responsibility                                                         |
-| --------------------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
-| [`benchmark`](#command-benchmark) | `perf.benchmark`                    | Explore, synthesize inputs, JIT the harness, measure                   |
-| [`analyze`](#command-analyze)     | `perf.analyze`                      | Explore and disassemble; modelled cost, no counters                    |
-| [`optimize`](#command-optimize)   | `perf.optimize`                     | Hotness-guided ELF rewrites                                            |
-| [`profile`](#command-profile)     | `perf.profile`                      | Live `ptrace` + `rdpmc` detours, no harness                            |
-| [`compare`](#command-compare)     | `perf.compare`                      | CLT z-tests on mean and geometric mean                                 |
-| [`plot`](#command-view-plot)      | `perf.plot`                         | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
-| [`view`](#command-view-plot)      | CLI only                            | Reshape and aggregate a DataFrame                                      |
-| [`system`](#command-system)       | `perf.system.*`                     | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
+| Command                           | Python entry point | Responsibility                                                         |
+| --------------------------------- | ------------------ | ---------------------------------------------------------------------- |
+| [`benchmark`](#command-benchmark) | `perf.benchmark`   | Explore, synthesize inputs, JIT the harness, measure                   |
+| [`analyze`](#command-analyze)     | `perf.analyze`     | Explore and disassemble; modelled cost, no counters                    |
+| [`optimize`](#command-optimize)   | `perf.optimize`    | Hotness-guided ELF rewrites                                            |
+| [`profile`](#command-profile)     | `perf.profile`     | Live `ptrace` + `rdpmc` detours, no harness                            |
+| [`compare`](#command-compare)     | `perf.compare`     | CLT z-tests on mean and geometric mean                                 |
+| [`plot`](#command-view-plot)      | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
+| [`view`](#command-view-plot)      | CLI only           | Reshape and aggregate a DataFrame                                      |
+| [`system`](#command-system)       | `perf.system.*`    | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
 
 ### Per-command notes
 
@@ -112,24 +113,23 @@ consume the DataFrame the other commands produce.
   `source` on its own line, so the CLI defaults to that selection.
 - `event=` selects a different set; `"*"` selects all; an unknown name errors.
 - `args=` joins a benchmark or profile frame; `filter=` queries the result.
-- The `event` name `source` adds a column when selected alone, for example
-  `event=["source"]`. `config={"source": {"backend": "auto"}}` uses DWARF
-  debug info when available and falls back to the angr decompiler
-  (`CFGFast(normalize=True)` + `Decompiler`); `debug` and `decompile` force one
-  backend. A language suffix selects the decompiler output language:
-  `decompile.c`, `decompile.go`, `decompile.rs` (also `.rust`), and the same
-  under `auto` (`auto.c`, `auto.go`, `auto.rs`); a bare `auto` or `decompile`
-  means `.c`. The requested language is in `df.attrs["decompile_language"]`.
-  The latest mapped source line is used, closing braces are skipped
-  when a better line is available, and each source line is shown once.
-  Selected alone, the source is rendered as a listing in source-line order,
-  including lines between mapped ones that produced no instruction, so
-  compiler reordering cannot scramble the displayed function.
-  Combined with other selectors, for example `event=["assembly,source"]` or
-  `event=["assembly", "source"]`, the instructions are grouped under their
-  source lines in source-line order instead of repeating the same source line
-  in a column, so each instruction stays with the line that produced it. The
-  full pseudocode is also in `df.attrs["decompile"]`.
+- The `event` name `source` adds a source column when selected:
+  - `event=["source"]` renders a source-line-ordered listing.
+  - `event=["assembly,source"]` or `event=["assembly", "source"]` groups
+    instructions under their source lines instead of repeating the same line
+    in a column, so each instruction stays with the line that produced it.
+  - `config={"source": {"backend": "auto"}}` uses DWARF debug info when
+    available and falls back to the angr decompiler (`CFGFast(normalize=True)`
+    + `Decompiler`); `debug` and `decompile` force one backend.
+  - A language suffix selects the decompiler output language: `decompile.c`,
+    `decompile.go`, `decompile.rs` (also `.rust`), and the same under `auto`
+    (`auto.c`, `auto.go`, `auto.rs`); a bare `auto` or `decompile` means `.c`.
+  - The requested language is in `df.attrs["decompile_language"]`.
+  - The latest mapped source line is used, closing braces are skipped when a
+    better line is available, and each source line is shown once.
+  - The listing includes lines between mapped ones that produced no
+    instruction, so compiler reordering cannot scramble the function.
+  - The full pseudocode is also in `df.attrs["decompile"]`.
 - The listing covers every instruction the target disassembles to. Exploration
   only supplies state columns, so an unfollowed call cannot truncate it.
 
@@ -184,18 +184,20 @@ consume the DataFrame the other commands produce.
   macOS) so an interactive window is shown.
 - A malformed split/table JSON payload (length mismatch) yields an empty frame.
 - `data.*` alias resolution covers register, canonical, and `argN` spellings.
-- `type=["cfg"]` draws a CFG from analyze instruction rows; a binary path uses
-  `CFGFast(normalize=True)`, or `CFGEmulated(keep_state=True)` with
-  `config={"cfg": "emulated"}` (`dynamic`, `emu`, `cfgemulated`, `cfg-emulated`,
-  `cfg_emulated` are accepted as `emulated`). Analyze rows must provide
-  `address`, `size`, and an assembly column (`assembly`, `.intel_syntax`,
-  `.att_syntax`, `disassembly`, or `text`); rows without all three are not
-  rendered as a CFG. Graphical backends (sixel, GUI) draw a compact layered graph
-  with a small monospace font, straight edges, and dark-theme black boxes with
-  white text; image files keep the Graphviz DOT-rendered output and `.dot`/`.gv`
-  files keep the source. ASCII output is a compact block-and-edge listing.
-  `df.attrs["flow_graph"]` supplies a ready graph.
-  `config.cfg` applies to binaries only; row-derived graphs are always static.
+- `type=["cfg"]` draws a control-flow graph:
+  - Analyze rows must provide `address`, `size`, and an assembly column
+    (`assembly`, `.intel_syntax`, `.att_syntax`, `disassembly`, or `text`);
+    rows without all three are not rendered as a CFG.
+  - A binary path uses `CFGFast(normalize=True)`.
+  - `config={"cfg": "emulated"}` uses `CFGEmulated(keep_state=True)`;
+    `dynamic`, `emu`, `cfgemulated`, `cfg-emulated`, and `cfg_emulated` are
+    accepted as `emulated`.
+  - `config.cfg` applies to binaries only; row-derived graphs are always static.
+  - Graphical backends (sixel, GUI) draw a compact layered graph with a small
+    monospace font, straight edges, and dark-theme black boxes with white text.
+  - Image files keep the Graphviz DOT-rendered output; `.dot`/`.gv` files keep
+    the source. ASCII output is a compact block-and-edge listing.
+  - `df.attrs["flow_graph"]` supplies a ready graph.
 - `type=["auto"]` is the default (also settable as `[plot] type = auto` in
   `.perfconfig`) and picks the chart from the data: analyze/disassembly
   rows with the required CFG columns and flow graphs use `cfg`, an explicit
@@ -231,17 +233,22 @@ consume the DataFrame the other commands produce.
   (`performance` by default) without writing anything. It returns
   `setting,path,status`; `status` is the value `tune` would set, not a
   `tuned`/`untuned` verdict. Missing/unsupported controls and read failures
-  report `unavailable`/`unsupported`/`denied`/`failed`. It accepts
-  `--profile=default` to report stock settings.
+  report `unavailable`/`unsupported`/`denied`/`failed`.
 - `system tune` applies `performance` by default. Before writing, it saves the
   pre-tune configuration to `.perftune`; later tunes keep the first snapshot.
 - `system tune --reset` restores the values captured in `.perftune` and removes
   the snapshot after a successful restore. A failed restore keeps it for a
   retry. Without a snapshot the command reports that `perf system tune` must run
   first.
-- Presets: `performance` (shared subset), `latency` (low jitter), `throughput`
-  (sustained), plus `default` (stock, `--status` only). JSON profiles merge over
-  `default`; `--profile.KEY=VALUE` overrides any leaf.
+- Presets:
+  | Profile       | Intent                                                       |
+  | ------------- | ------------------------------------------------------------ |
+  | `performance` | Shared performance subset used by latency/throughput         |
+  | `latency`     | Low jitter                                                   |
+  | `throughput`  | Sustained throughput                                         |
+  | `powersave`   | Powersave governor, `power` EPP, minimum frequency, no turbo |
+  JSON profiles merge over the stock settings; `--profile.KEY=VALUE` overrides
+  any leaf.
 - Covered settings: governor, EPP, CPU frequency, turbo/boost, user-space
   `rdpmc`, SMT, ASLR, NMI/watchdog, NUMA balancing, THP/defrag, KSM,
   swappiness, stat interval, timer migration, perf limits,
@@ -276,23 +283,24 @@ perf.compare(pd.concat([old, new]), baseline="old")
 perf.plot(new, type=["ecdf"], event=["cycles"])
 ```
 
-| API                                  | Purpose                                                       |
-| ------------------------------------ | ------------------------------------------------------------- |
-| [`perf.benchmark`](#perf-benchmark)  | Measure a snippet, function, or region with hardware counters |
-| [`perf.analyze`](#perf-analyze)      | Disassemble and model per-instruction cost; join measurements |
-| [`perf.profile`](#perf-profile)      | Trace labels and functions in a live process                  |
-| [`perf.compare`](#perf-compare)      | Test whether result sets differ significantly                 |
-| [`perf.optimize`](#perf-optimize)    | Rewrite an ELF using measured hotness                         |
-| [`perf.plot`](#perf-plot)            | Plot result frames and control-flow graphs                    |
-| [`perf.system`](#perf-system)        | Inspect, tune, and validate the host                          |
-| [`perf.info`](#perf-info)            | Read ELF metadata and CPU information                         |
-| [`perf.data`](#perf-data)            | Read and query `perf.data`                                    |
+| API                                 | Purpose                                                       |
+| ----------------------------------- | ------------------------------------------------------------- |
+| [`perf.benchmark`](#perf-benchmark) | Measure a snippet, function, or region with hardware counters |
+| [`perf.analyze`](#perf-analyze)     | Disassemble and model per-instruction cost; join measurements |
+| [`perf.profile`](#perf-profile)     | Trace labels and functions in a live process                  |
+| [`perf.compare`](#perf-compare)     | Test whether result sets differ significantly                 |
+| [`perf.optimize`](#perf-optimize)   | Rewrite an ELF using measured hotness                         |
+| [`perf.plot`](#perf-plot)           | Plot result frames and control-flow graphs                    |
+| [`perf.system`](#perf-system)       | Inspect, tune, and validate the host                          |
+| [`perf.info`](#perf-info)           | Read ELF metadata and CPU information                         |
+| [`perf.data`](#perf-data)           | Read and query `perf.data`                                    |
 
-`perf.benchmark` frames are indexed by `file`, `name`, and `mode`; the other
-frames use a row index. Frames carry their inputs and metadata in `df.attrs`
-(for example `config`, `data`, `info`, `payload`, `debug`, and `decompile`).
-`perf.benchmark` frames also provide `df.to_json()` for the complete JSON
-envelope.
+- `perf.benchmark` frames are indexed by `file`, `name`, and `mode`.
+- Other frames use a row index.
+- Frames carry their inputs and metadata in `df.attrs` (for example `config`,
+  `data`, `info`, `payload`, `debug`, and `decompile`).
+- `perf.benchmark` frames also provide `df.to_json()` for the complete JSON
+  envelope.
 
 ## Shared arguments
 
@@ -353,33 +361,34 @@ event = "topdown-*"  # wildcard expansion
 
 ### `config`
 
-`config` is the same object as the CLI's `--config`: a dict merged over the
-defaults. A list expands to every combination (the Cartesian product); a single
-value runs once. See the [CLI reference](../bin/README.md#config) for every
-nested form.
+- `config` is the same object as the CLI's `--config`.
+- A dict is merged over the defaults.
+- A list expands to every combination (the Cartesian product).
+- A single value runs once.
+- See the [CLI reference](../bin/README.md#config) for every nested form.
 
-| Key                        | Values                                                                  |
-| -------------------------- | ----------------------------------------------------------------------- |
-| `seed`                     | Integer or string; `"random"` for a fresh seed per run                  |
-| `samples`                  | Throughput samples per series (default `100`)                           |
-| `iterations`               | Scalar trip count, or `{"min": ..., "max": ...}` for auto-calibration   |
-| `backend`                  | `"loop"`, `"unroll"`, a per-mode map, or a list to sweep                |
-| `backend.<name>.probes`    | Calibration runs (default `3`)                                          |
-| `backend.<name>.runs`      | Measurement runs (default `10`)                                         |
-| `backend.<name>.target`    | Target relative standard error (default `0.01`)                         |
-| `backend.loop.count`       | Target copies per throughput trip (default `16`)                        |
-| `backend.unroll.count`     | Unroll differential factor (default `5`)                                |
-| `branch`                   | `predictable` / `unpredictable`, bool, dict, or list                   |
-| `dcache`                   | `hot` / `warm` / `cool` / `cold`, hit rate, level map, or override      |
-| `icache`, `dtlb`, `itlb`   | Single-tier forms of the same cache/TLB selectors                       |
-| `code`                     | `[{"align": <power-of-two>}]`                                           |
-| `stack`                    | `size`, `align`, and `mode` (`random`, `zero`, `fixed`)                 |
-| `heap`                     | `size` and `mode`                                                       |
-| `func`                     | `align` and `order` (`as-is` or `random`)                               |
-| `thread`                   | `numa`, `affinity`, and `priority` alternatives                         |
-| `external`                 | `lib`, `stdout`, and `stderr`; booleans or lists to sweep               |
-| `source.backend`           | `auto`, `debug`, or `decompile` for `perf.analyze(event=["source"])`    |
-| `assembly.syntax`          | `intel` (default) or `att` for the `assembly` column                    |
+| Key                      | Values                                                                |
+| ------------------------ | --------------------------------------------------------------------- |
+| `seed`                   | Integer or string; `"random"` for a fresh seed per run                |
+| `samples`                | Throughput samples per series (default `100`)                         |
+| `iterations`             | Scalar trip count, or `{"min": ..., "max": ...}` for auto-calibration |
+| `backend`                | `"loop"`, `"unroll"`, a per-mode map, or a list to sweep              |
+| `backend.<name>.probes`  | Calibration runs (default `3`)                                        |
+| `backend.<name>.runs`    | Measurement runs (default `10`)                                       |
+| `backend.<name>.target`  | Target relative standard error (default `0.01`)                       |
+| `backend.loop.count`     | Target copies per throughput trip (default `16`)                      |
+| `backend.unroll.count`   | Unroll differential factor (default `5`)                              |
+| `branch`                 | `predictable` / `unpredictable`, bool, dict, or list                  |
+| `dcache`                 | `hot` / `warm` / `cool` / `cold`, hit rate, level map, or override    |
+| `icache`, `dtlb`, `itlb` | Single-tier forms of the same cache/TLB selectors                     |
+| `code`                   | `[{"align": <power-of-two>}]`                                         |
+| `stack`                  | `size`, `align`, and `mode` (`random`, `zero`, `fixed`)               |
+| `heap`                   | `size` and `mode`                                                     |
+| `func`                   | `align` and `order` (`as-is` or `random`)                             |
+| `thread`                 | `numa`, `affinity`, and `priority` alternatives                       |
+| `external`               | `lib`, `stdout`, and `stderr`; booleans or lists to sweep             |
+| `source.backend`         | `auto`, `debug`, or `decompile` for `perf.analyze(event=["source"])`  |
+| `assembly.syntax`        | `intel` (default) or `att` for the `assembly` column                  |
 
 Cache/TLB shortcuts:
 
@@ -392,7 +401,7 @@ Cache/TLB shortcuts:
 config = {
     "seed": 123,
     "samples": 100,
-    "iterations": {"min": 100, "max": 1_000_000},
+    "iterations": {"min": 100, "max": 16_384},
     "backend": {"latency": "unroll", "throughput": "loop"},
     "branch": ["predictable", "unpredictable"],
     "dcache": ["hot", "cold"],
@@ -424,24 +433,30 @@ perf.benchmark(
 ) -> pd.DataFrame
 ```
 
-Measure a target with hardware performance counters. The target is explored
-symbolically first so branches and input-dependent paths are covered, then a
-harness loop is JIT-compiled around it.
-
-`mode` is `["latency"]`, `["throughput"]`, or both (default). Latency reports
-one row per loop trip; throughput reports one row per sample. `backend` is
-usually left unset: `"loop"` calls the target once per trip, while `"unroll"`
-measures a differential of N versus 2N copies for very short snippets.
-`auto_backend=True` applies the CLI's cache-aware choice automatically.
-
-`setup` and `teardown` run once before and after the measurement loop, as
-`FILE:SYMBOL` or a snippet. `argv` is the target's full argument list,
-including `argv[0]`; `env` is a list of `KEY=VALUE` strings. Supplying `argv`
-sets `rdi`, `rsi`, and `rdx`, so do not also set them in `data`. `debug=True`
-prints the resolved config, states, synthesized data, and runs to stderr.
-
-Returns the measured rows with `file`, `name`, `mode`, `operations`, `data.*`,
-`config.*`, and counter columns. A `name` labels the run.
+- The target is explored symbolically first, so branches and input-dependent
+  paths are covered.
+- A harness loop is JIT-compiled around it.
+- `mode`:
+  - `["latency"]` reports one row per loop trip.
+  - `["throughput"]` reports one row per sample.
+  - Both is the default.
+- `backend`:
+  - Usually leave it unset.
+  - `"loop"` calls the target once per trip.
+  - `"unroll"` measures a differential of N versus 2N copies for very short
+    snippets.
+  - `auto_backend=True` applies the CLI's cache-aware choice automatically.
+- `setup` and `teardown`:
+  - Run once before and after the measurement loop.
+  - Accept `FILE:SYMBOL` or a snippet.
+- `argv`:
+  - Full argument list, including `argv[0]`.
+  - Sets `rdi`, `rsi`, and `rdx`; do not also set them in `data`.
+- `env` is a list of `KEY=VALUE` strings.
+- `debug=True` prints the resolved config, states, synthesized data, and runs
+  to stderr.
+- Returns rows with `file`, `name`, `mode`, `operations`, `data.*`, `config.*`,
+  and counter columns; `name` labels the run.
 
 ### Example
 
@@ -503,26 +518,26 @@ perf.analyze(
 ) -> pd.DataFrame
 ```
 
-Disassemble the target and add modelled latency and throughput from OSACA. The
-result has one row per instruction; no harness is run.
-
-`event` selects the output columns. The default includes `file`, `name`,
-`index`, `address`, `encoding`, `size`, `latency`, `throughput`, `assembly`, and
-all `data.*` columns. `"*"` selects everything, and expressions such as
-`instructions/cycles` are evaluated. `config={"assembly": {"syntax": "att"}}`
-renders AT&T syntax instead of the default Intel syntax.
-
-`event=["source"]` adds a DWARF or decompiled source column; combining
-`assembly` and `source` interleaves source lines between instructions. Select
-the backend with `config={"source": {"backend": "debug"}}` (or `"decompile"` /
-`"auto"`), optionally with a language suffix such as `decompile.go`.
-
-`args` joins a benchmark, profile, or `perf.data` frame on instruction address.
-`filter` is a pandas query applied after the join; `data.*` cells are lists, so
-test membership with `in`.
-
-Returns the instruction frame. Source listings are also available in
-`df.attrs["decompile"]`.
+- Disassembles the target and adds modelled latency and throughput from OSACA.
+- Returns one row per instruction; no harness is run.
+- `event` selects the output columns:
+  - The default includes `file`, `name`, `index`, `address`, `encoding`,
+    `size`, `latency`, `throughput`, `assembly`, and all `data.*` columns.
+  - `"*"` selects everything.
+  - Expressions such as `instructions/cycles` are evaluated.
+  - `config={"assembly": {"syntax": "att"}}` renders AT&T syntax instead of the
+    default Intel syntax.
+- `event=["source"]` adds a DWARF or decompiled source column:
+  - Combining `assembly` and `source` interleaves source lines between
+    instructions.
+  - Select the backend with `config={"source": {"backend": "debug"}}`,
+    `"decompile"`, or `"auto"`, optionally with a language suffix such as
+    `decompile.go`.
+- `args` joins a benchmark, profile, or `perf.data` frame on instruction
+  address.
+- `filter` is a pandas query applied after the join; `data.*` cells are lists,
+  so test membership with `in`.
+- Source listings are also available in `df.attrs["decompile"]`.
 
 ### Example
 
@@ -567,17 +582,17 @@ perf.profile(
 ) -> pd.DataFrame
 ```
 
-Run a command under `ptrace` and patch the tracked addresses with counter
-detours. No recompilation or harness is needed.
-
-`cmd` is a command list or a shell string. `filter` is a label, function name,
-hex address, `(begin, end)` pair, `"begin..end"` string, or
-`perf.data.region(...)`; it defaults to `main`. `event` defaults to `cycles`.
-`buffer_size` is the size of the shared hit ring.
-
-Returns one row per tracked hit or region pair with `name`, `iteration`,
-`operations`, the requested counters, and `file`/`mode` columns. The complete
-JSON envelope is in `df.attrs["payload"]`.
+- Runs a command under `ptrace` and patches tracked addresses with counter
+  detours.
+- No recompilation or harness is needed.
+- `cmd` is a command list or a shell string.
+- `filter` is a label, function name, hex address, `(begin, end)` pair,
+  `"begin..end"` string, or `perf.data.region(...)`; it defaults to `main`.
+- `event` defaults to `cycles`.
+- `buffer_size` is the size of the shared hit ring.
+- Returns one row per tracked hit or region pair with `name`, `iteration`,
+  `operations`, the requested counters, and `file`/`mode` columns.
+- The complete JSON envelope is in `df.attrs["payload"]`.
 
 ### Example
 
@@ -619,21 +634,20 @@ perf.compare(
 ) -> pd.DataFrame
 ```
 
-Compare variants with a CLT z-test on the mean and geometric mean. Each side
-needs at least 30 usable samples. `baseline` defaults to the first variant in
-sort order; pass it explicitly. `variant` is detected from `name`, `file`, or
-the data source unless given. `on` selects grouping columns and defaults to
-`mode` plus every `data.*` value, so runs match on the same benchmark
-conditions rather than on binary or name.
-
-With no `event`, every per-operation metric is compared. `filter` narrows the
-input before grouping.
-
-Returns one row per event and group with `event`, `baseline`, `challenger`,
-`mode`, `diff`, `ci_low`, `ci_high`, `p_value`, `alpha`, and `significant`.
-`diff` is a signed percentage; negative means the challenger is faster. Rows
-that cannot be tested (too few samples, disjoint modes, failed test) are kept
-as `inconclusive` with `NaN` statistics.
+- Compares variants with a CLT z-test on the mean and geometric mean.
+- Each side needs at least 30 usable samples.
+- `baseline` defaults to the first variant in sort order; pass it explicitly.
+- `variant` is detected from `name`, `file`, or the data source unless given.
+- `on` selects grouping columns and defaults to `mode` plus every `data.*`
+  value, so runs match on the same benchmark conditions rather than on binary
+  or name.
+- With no `event`, every per-operation metric is compared.
+- `filter` narrows the input before grouping.
+- Returns one row per event and group with `event`, `baseline`, `challenger`,
+  `mode`, `diff`, `ci_low`, `ci_high`, `p_value`, `alpha`, and `significant`.
+- `diff` is a signed percentage; negative means the challenger is faster.
+- Rows that cannot be tested (too few samples, disjoint modes, failed test) are
+  kept as `inconclusive` with `NaN` statistics.
 
 ### Example
 
@@ -676,23 +690,23 @@ perf.optimize(
 ) -> pd.DataFrame
 ```
 
-Rewrite an ELF with measured-data-guided passes. `data` is required and must
-be non-empty: pass a benchmark, profile, or analyze frame, a JSON file, a
-directory of results, or a `perf.data` file. Missing or unusable data raises
-`ValueError`.
-
-`opt` selects passes from `peephole`, `branch`, `layout`, and `align`; it
-defaults to all of them. `config` accepts `{"layout": {"align": 16,
-"order": "hot-first" | "as-is"}}`. `output` defaults to `EXEC.opt<EXT>`.
-`dry_run=True` computes the plan without writing.
-
-Returns one row per function with `name`, `address`, `new_address`, `size`,
-`new_size`, `hotness`, and `moved`. Pass statistics and fixup counts are in
-`df.attrs`.
-
-Layout and alignment need a PIE binary. Non-PIE binaries, binaries with
-exception tables, or functions that cannot be moved safely keep their original
-layout; the reason is in `df.attrs["layout_skipped"]`.
+- Rewrites an ELF with measured-data-guided passes.
+- `data` is required and must be non-empty: pass a benchmark, profile, or
+  analyze frame, a JSON file, a directory of results, or a `perf.data` file.
+  Missing or unusable data raises `ValueError`.
+- `opt` selects passes from `peephole`, `branch`, `layout`, and `align`; it
+  defaults to all of them.
+- `config` accepts `{"layout": {"align": 16, "order": "hot-first" | "as-is"}}`.
+- `output` defaults to `EXEC.opt<EXT>`.
+- `dry_run=True` computes the plan without writing.
+- Returns one row per function with `name`, `address`, `new_address`, `size`,
+  `new_size`, `hotness`, and `moved`.
+- Pass statistics and fixup counts are in `df.attrs`.
+- Layout and alignment need a PIE binary:
+  - Non-PIE binaries keep their original layout.
+  - Binaries with exception tables keep their original layout.
+  - Functions that cannot be moved safely keep their original layout.
+  - The reason is in `df.attrs["layout_skipped"]`.
 
 ### Example
 
@@ -735,23 +749,22 @@ perf.plot(
 ) -> list[str]
 ```
 
-Plot a result frame or a control-flow graph. `type` is a chart name or list:
-`auto`, `ecdf`, `point`, `scatter`, `line`, `hist`, `bar`, `box`, `boxen`,
-`rug`, `kde`, `violin`, `strip`, `swarm`, or `cfg`. The default `auto` uses
-`cfg` for disassembly/analyze rows, `line` when `xaxis` is set, and `ecdf`
-otherwise.
-
-With no `event`, `duration_time` is charted when present, otherwise every
-measured event is charted. `groupby` defaults to the frame identity. `filter`
-is applied before plotting.
-
-With `output=`, the chart is written to a file or directory and the written
-paths are returned. Without `output=`, it is shown using the terminal or an
-interactive backend.
-
-`config` accepts matplotlib rcParams plus `style`, `backend`, `logx`, `logy`,
-and `cfg` (`static` or `emulated`). Set a global default with
-`perf.plot.config = {...}`.
+- Plots a result frame or a control-flow graph.
+- `type` is a chart name or list: `auto`, `ecdf`, `point`, `scatter`, `line`,
+  `hist`, `bar`, `box`, `boxen`, `rug`, `kde`, `violin`, `strip`, `swarm`, or
+  `cfg`.
+- The default `auto` uses `cfg` for disassembly/analyze rows, `line` when
+  `xaxis` is set, and `ecdf` otherwise.
+- With no `event`, `duration_time` is charted when present; otherwise every
+  measured event is charted.
+- `groupby` defaults to the frame identity.
+- `filter` is applied before plotting.
+- With `output=`, the chart is written to a file or directory and the written
+  paths are returned.
+- Without `output=`, it is shown using the terminal or an interactive backend.
+- `config` accepts matplotlib rcParams plus `style`, `backend`, `logx`, `logy`,
+  and `cfg` (`static` or `emulated`); set a global default with
+  `perf.plot.config = {...}`.
 
 ### Example
 
@@ -778,9 +791,10 @@ perf.plot.config = {"style": "dark_background", "figure.figsize": [12, 6]}
 perf.system.info(fields=None) -> pd.DataFrame
 ```
 
-Report CPU topology, frequency, and cache sizes. `fields` selects columns from
-`cpu`, `core`, `numa`, `arch`, `platform`, `vendor`, `model`, `family`,
-`stepping`, `freq`, `L1i`, `L1d`, `L2`, and `L3`.
+- Reports CPU topology, frequency, and cache sizes.
+- `fields` selects columns from `cpu`, `core`, `numa`, `arch`, `platform`,
+  `vendor`, `model`, `family`, `stepping`, `freq`, `L1i`, `L1d`, `L2`, and
+  `L3`.
 
 ```py
 info = perf.system.info(fields=["cpu", "freq", "L1d", "L2", "L3"])
@@ -795,11 +809,12 @@ print(perf.info.format_hz(info["freq"].iloc[0]))
 perf.system.status(profile=None, *, overrides=None) -> pd.DataFrame
 ```
 
-Report what tuning would set without writing anything. `profile` defaults to
-`performance`; `default` reports stock settings. `overrides` is a dict or a
-list of `"key=value"` strings. Returns `setting`, `path`, and `status`, where
-`status` is the value `tune` would apply (or
-`unavailable`/`unsupported`/`denied`/`failed`).
+- Reports what tuning would set without writing anything.
+- `profile` defaults to `performance`; `powersave` reports the low-power
+  profile.
+- `overrides` is a dict or a list of `"key=value"` strings.
+- Returns `setting`, `path`, and `status`, where `status` is the value `tune`
+  would apply (or `unavailable`/`unsupported`/`denied`/`failed`).
 
 ```py
 perf.system.status("latency")
@@ -814,10 +829,13 @@ perf.system.status(overrides={"swappiness": 0})
 perf.system.tune(profile=None, *, overrides=None, dry_run=False) -> pd.DataFrame
 ```
 
-Apply a tuning profile. `profile` defaults to `performance`; `overrides` is a
-dict or a list of `"key=value"` strings. `dry_run=True` shows the plan without
-writing. Before the first write, the current configuration is saved to
-`.perftune`. Returns `setting`, `path`, `before`, and `after`.
+- Applies a tuning profile; `profile` defaults to `performance`.
+- Profiles: `performance`, `powersave`, `latency`, `throughput`, or a JSON
+  profile file.
+- `overrides` is a dict or a list of `"key=value"` strings.
+- `dry_run=True` shows the plan without writing.
+- Before the first write, the current configuration is saved to `.perftune`.
+- Returns `setting`, `path`, `before`, and `after`.
 
 ```py
 perf.system.tune(dry_run=True)
@@ -833,9 +851,10 @@ perf.system.tune(overrides=["governor=performance", "aslr=false"])
 perf.system.reset(*, dry_run=False) -> pd.DataFrame
 ```
 
-Restore the `.perftune` snapshot and remove it after a successful restore.
-`dry_run=True` previews the restore. Returns `setting`, `path`, `before`, and
-`after`.
+- Restores the `.perftune` snapshot.
+- Removes the snapshot after a successful restore.
+- `dry_run=True` previews the restore.
+- Returns `setting`, `path`, `before`, and `after`.
 
 ```py
 perf.system.reset(dry_run=True)
@@ -850,10 +869,11 @@ perf.system.reset()
 perf.system.test(cpu=None, iterations=20, samples=1) -> pd.DataFrame
 ```
 
-Run the architecture-specific known-answer checks. `cpu` defaults to the first
-online CPU. Returns one row per check with `property`, `measured`,
-`documented`, `unit`, `delta`, `status`, `detail`, and `source`;
-`df.attrs["ok"]` is true only when every check passes.
+- Runs the architecture-specific known-answer checks.
+- `cpu` defaults to the first online CPU.
+- Returns one row per check with `property`, `measured`, `documented`, `unit`,
+  `delta`, `status`, `detail`, and `source`.
+- `df.attrs["ok"]` is true only when every check passes.
 
 ```py
 checks = perf.system.test(cpu=0, iterations=20)
@@ -864,13 +884,13 @@ assert checks.attrs["ok"]
 
 ## `perf.info`
 
-| Function                          | Returns                                              |
-| --------------------------------- | ---------------------------------------------------- |
-| `perf.info.metadata(file)`        | `kind`, `begin`, `end`, `size`, `name` per label/function |
-| `perf.info.asm_labels(file)`      | `(name, offset, size)` tuples for an asm source      |
-| `perf.info.cpuinfo(fields=None)`  | The CPU table used by `perf.system.info`             |
-| `perf.info.format_hz(hz)`         | Short frequency string such as `2.7Ghz`              |
-| `perf.info.hostname()`            | Host name                                            |
+| Function                         | Returns                                                   |
+| -------------------------------- | --------------------------------------------------------- |
+| `perf.info.metadata(file)`       | `kind`, `begin`, `end`, `size`, `name` per label/function |
+| `perf.info.asm_labels(file)`     | `(name, offset, size)` tuples for an asm source           |
+| `perf.info.cpuinfo(fields=None)` | The CPU table used by `perf.system.info`                  |
+| `perf.info.format_hz(hz)`        | Short frequency string such as `2.7Ghz`                   |
+| `perf.info.hostname()`           | Host name                                                 |
 
 ```py
 meta = perf.info.metadata("a.out")
@@ -883,13 +903,13 @@ perf.info.format_hz(2_700_000_000)
 
 ## `perf.data`
 
-| Function                                     | Returns                                              |
-| -------------------------------------------- | ---------------------------------------------------- |
+| Function                                        | Returns                                             |
+| ----------------------------------------------- | --------------------------------------------------- |
 | `perf.data.samples(path, bin=None, fields=...)` | Long `perf script` rows                             |
-| `perf.data.parse(paths, bin=None)`           | Wide event table from one or more `perf.data` files  |
-| `perf.data.metrics(df, events=None)`         | Pivot long samples into one column per event         |
-| `perf.data.query(df, expression)`            | Pandas query with list-aware `data.*` support        |
-| `perf.data.region(begin, end=None)`          | Normalized `(begin, end)` region tuple               |
+| `perf.data.parse(paths, bin=None)`              | Wide event table from one or more `perf.data` files |
+| `perf.data.metrics(df, events=None)`            | Pivot long samples into one column per event        |
+| `perf.data.query(df, expression)`               | Pandas query with list-aware `data.*` support       |
+| `perf.data.region(begin, end=None)`             | Normalized `(begin, end)` region tuple              |
 
 ```py
 raw = perf.data.samples("perf.data")
@@ -908,12 +928,18 @@ given.
 
 ## 1. A harness around the target
 
-`perf benchmark` JITs a loop around the measured snippet. `latency` times one
-call per iteration; `throughput` times the whole loop. `r8` is the trip count,
-`r10` is the output cursor, and `{t0}`/`{t1}` are the counter reads. `rdi` is
-zeroed before `{setup}`. Per-iteration data registers are reloaded from the
-per-iteration buffer after `{t0}`. The prologue keeps `rsp` 16-byte aligned so
-the `call` into the target is ABI-correct (`src/perf/arch/x86_64.py: _BENCH`):
+- `perf benchmark` JITs a loop around the measured snippet.
+- `latency` times one call per iteration.
+- `throughput` times the whole loop.
+- Registers:
+  - `r8` is the trip count.
+  - `r10` is the output cursor.
+  - `{t0}`/`{t1}` are the counter reads.
+  - `rdi` is zeroed before `{setup}`.
+  - Per-iteration data registers are reloaded from the per-iteration buffer
+    after `{t0}`.
+- The prologue keeps `rsp` 16-byte aligned so the `call` into the target is
+  ABI-correct (`src/perf/arch/x86_64.py: _BENCH`):
 
 ```asm
 ; latency: per-iteration sample
@@ -939,15 +965,15 @@ mov r8, [rdi]                 ; iterations
     ; {t1}
 ```
 
-Only the target's own instructions are reported. Harness timing, steering,
-register priming, value writes, and the call sequence are subtracted by the
-differential rather than attributed to the target. Throughput repeats the target
-`backend.loop.count` times per loop trip so loop control does not dominate
-sub-cycle operations; one row's `operations` is the trip count times that repeat
-count.
-
-For `unroll`, labels are renamed per copy (`<label>__unroll<N>`), including
-inline labels written after `;`, so labeled snippets assemble.
+- Only the target's own instructions are reported.
+- Harness timing, steering, register priming, value writes, and the call
+  sequence are subtracted by the differential rather than attributed to the
+  target.
+- Throughput repeats the target `backend.loop.count` times per loop trip so
+  loop control does not dominate sub-cycle operations.
+- One row's `operations` is the trip count times that repeat count.
+- For `unroll`, labels are renamed per copy (`<label>__unroll<N>`), including
+  inline labels written after `;`, so labeled snippets assemble.
 
 ## 2. Counters without syscalls
 
@@ -976,37 +1002,79 @@ add r10, 8
 pop rcx
 ```
 
-Overhead is subtracted differentially: `loop` measures an empty snippet, and
-for a binary target a call to a zero-cost `ret` stub, then subtracts its median
-in latency or its minimum in throughput. When a repeatable snippet's loop
-latency is at or below timer resolution, `loop` re-measures it with the unroll
-differential. `unroll` measures N vs 2N snippet copies, or N calls to the `ret`
-stub vs N calls to the target, and divides by N (`backend.unroll.count`, default
-`5`). Zero deltas are kept; negative timer noise is clamped to zero. The
-raw-count fallback is only used when a counter could not be read.
+- Overhead is subtracted differentially:
+  - `loop` measures an empty snippet, or for a binary target a call to a
+    zero-cost `ret` stub.
+  - It subtracts the median in latency or the minimum in throughput.
+  - When a repeatable snippet's loop latency is at or below timer resolution,
+    `loop` re-measures it with the unroll differential.
+  - `unroll` measures N vs 2N snippet copies, or N calls to the `ret` stub vs N
+    calls to the target, and divides by N (`backend.unroll.count`, default `5`).
+  - Zero deltas are kept; negative timer noise is clamped to zero.
+  - The raw-count fallback is only used when a counter could not be read.
+- Timing events report their minimum and count events their mean.
+- `unpredictable` branch runs draw a fresh random input sequence for every run,
+  so the predictor cannot learn a sequence replayed across runs.
+- The resolved backend and its options are written back into `backend`, keyed
+  by backend name, so the output rows carry them.
 
-Timing events report their minimum and count events their mean.
-`unpredictable` branch runs draw a fresh random input sequence for every run, so
-the predictor cannot learn a sequence replayed across runs. The resolved backend
-and its options are written back into `backend`, keyed by backend name, so the
-output rows carry them.
+`iterations` is the loop-trip count. A scalar pins it; otherwise
+`iterations.min/max` is a calibration window.
 
-Trip count auto-calibrates (`iterations.min/max`, default `100/1000000`) to a
-target relative standard error (`backend.<name>.target`, default `0.01`) unless
-`iterations` is pinned.
+| Setting                 | Default      | Effect                                                                 |
+| ----------------------- | ------------ | ---------------------------------------------------------------------- |
+| `iterations`            | `100..16384` | Scalar pins the trip count; `{"min": ..., "max": ...}` sets the window |
+| `samples`               | `100`        | Throughput only; latency ignores it                                    |
+| `backend.<name>.probes` | `3`          | Runs used by the sizing probe                                          |
+| `backend.<name>.runs`   | `10`         | Measurement runs                                                       |
+| `backend.<name>.target` | `0.01`       | Target relative standard error                                         |
+| `backend.loop.count`    | `16`         | Copies per throughput trip                                             |
+
+- Throughput rows:
+  - The harness takes `samples * backend.<name>.runs` whole-loop runs.
+  - It reports one row per sample: the minimum over that sample's `runs` runs.
+  - One row covers `iterations * backend.loop.count` operations.
+- Latency rows:
+  - It ignores `samples`.
+  - It reports one row per trip, measured over `backend.<name>.runs` runs.
+- Probe sizing:
+  - The probe runs at `min` trips.
+  - Latency raises it to `64` trips per discovered state, capped at `max`.
+  - Harness overhead is re-measured at the probe trip count.
+  - The probe timing series is collected with that overhead subtracted.
+- Throughput planning:
+  - Grow the trip count until robust timer noise (MAD, falling back to
+    standard deviation) is a `target` fraction of one whole-loop sample.
+  - Adding trips lengthens the sample; it does not shrink proportional jitter.
+- Latency planning:
+  - It plans per data state, using the median's relative standard error from
+    MAD: `(1.253 * 1.4826 * MAD / (target * median))^2`.
+  - A state needs at least four finite samples.
+  - The worst state wins; a usable plan keeps at least `512` trips per state.
+  - The total is states times per-state trips, clipped to `[min, max]`.
+  - States are the discovered models, or the least common multiple of
+    list-valued `data` lengths, split per trip from the `data.*` slots.
+  - If the probe has too few finite samples, the plan falls back to
+    `iterations.min`.
+- Final measurement:
+  - Overhead is re-measured at the chosen trip count, so the subtracted harness
+    cost always matches the measured loop length.
+  - Pinning `iterations` measures workload and overhead at that same count.
 
 ## 3. Inputs are discovered, not guessed
 
-`explore` lifts the target to VEX IR and explores with `angr`. Functions use
-`call_state` so the ABI prototype is honored; regions and snippets use
-`blank_state` plus a mapped stack. Registers start symbolic (`claripy.BVS`);
-explicit `--data` scalar registers are constrained, list values stay symbolic,
-explicit pages are mapped, and memory reads/writes are recorded with
-`mem_read`/`mem_write` breakpoints. Exploration runs
-`simgr.explore(find=ret_addrs)` so one run covers every code path.
-
-Raw asm is assembled at `_SETUP_BASE`, unknown registers are pinned to scratch
-pages so pointer derefs do not fault, and `find` is the end of the snippet.
+- `explore` lifts the target to VEX IR and explores with `angr`.
+  - Functions use `call_state` so the ABI prototype is honored.
+  - Regions and snippets use `blank_state` plus a mapped stack.
+  - Registers start symbolic (`claripy.BVS`).
+  - Explicit `--data` scalar registers are constrained; list values stay
+    symbolic.
+  - Explicit pages are mapped.
+  - Memory reads/writes are recorded with `mem_read`/`mem_write` breakpoints.
+  - Exploration runs `simgr.explore(find=ret_addrs)` so one run covers every
+    code path.
+- Raw asm is assembled at `_SETUP_BASE`; unknown registers are pinned to scratch
+  pages so pointer derefs do not fault, and `find` is the end of the snippet.
 
 ```asm
 cmp edi, 0
@@ -1018,34 +1086,40 @@ mov eax, 2
 ret
 ```
 
-Exploration finds both `ret`s, so one benchmark run covers both branches. Each
-found state is solved with the SMT solver; registers and recorded memory are
-`eval`'d to concrete models. A symbolic return value (`If`-tree over `BVV`
-leaves) forks the state once per leaf. For `branch.*.mem = predictable`
-addresses the solver records `branch_deps`, so predictable runs can pin exactly
-those inputs.
+- Exploration finds both `ret`s, so one benchmark run covers both branches.
+- Each found state is solved with the SMT solver:
+  - Registers and recorded memory are `eval`'d to concrete models.
+  - A symbolic return value (`If`-tree over `BVV` leaves) forks the state once
+    per leaf.
+  - For `branch.*.mem = predictable` addresses, the solver records
+    `branch_deps`, so predictable runs can pin exactly those inputs.
 
-Data synthesis (`_per_iter_data`) builds a per-iteration table: one row per
-register, plus one value row per address, indexed backwards as
-`r8 = iterations - it`. Each iteration picks one model: round-robin when
-`predictable`, random when `unpredictable`.
-Explicit `--data` wins. With no `--data`, sampling cycles through all
-paths/values. Each explored state is replayed once before measuring; a state
-whose data does not come back is dropped rather than hanging the harness.
+Data synthesis (`_per_iter_data`) builds a per-iteration table:
 
-`perf analyze` reports the same states: `data.<reg>` is the solved value of each
-register a state pins, and `data.<addr>` is the value a state has at an address
-it read or wrote. Every `data.*` cell is a list, so a value is never mistaken for
-a scalar. `--filter` takes a pandas query; `in` tests a list:
-``--filter '15 in `data.rdi`'``.
+- One row per register, plus one value row per address.
+- Indices run backwards as `r8 = iterations - it`.
+- Each iteration picks one model: contiguous blocks of each model when
+  `predictable`, random when `unpredictable`.
+- Explicit `--data` wins. With no `--data`, sampling cycles through all
+  paths/values.
+- Each explored state is replayed once before measuring; a state whose data
+  does not come back is dropped rather than hanging the harness.
+
+- `perf analyze` reports the same states:
+  - `data.<reg>` is the solved value of each register a state pins.
+  - `data.<addr>` is the value a state has at an address it read or wrote.
+  - Every `data.*` cell is a list, so a value is never mistaken for a scalar.
+  - `--filter` takes a pandas query; `in` tests a list:
+    ``--filter '15 in `data.rdi`'``.
 
 ## 4. Cache, TLB, and branch state
 
-`evict()` assigns every address a tier per iteration: `L1d`, `L2`, `L3`, `DRAM`,
-plus `L1i` and `TLBd`/`TLBi`. `hot` keeps everything in `L1`; `cold` flushes to
-`DRAM`; per-tier hit rates or per-address levels split addresses across tiers.
-This per-trip steering belongs to `latency`; `throughput` establishes it once
-before the loop, so its rows describe steady state.
+- `evict()` assigns every address a tier per iteration: `L1d`, `L2`, `L3`,
+  `DRAM`, plus `L1i` and `TLBd`/`TLBi`.
+- `hot` keeps everything in `L1`; `cold` flushes to `DRAM`.
+- Per-tier hit rates or per-address levels split addresses across tiers.
+- Per-trip steering belongs to `latency`; `throughput` establishes it once
+  before the loop, so its rows describe steady state.
 
 ```asm
 mov rax, [0x...]             ; L1d: touch + fence (stays resident)
@@ -1063,29 +1137,33 @@ clflushopt [r12]
 mfence
 ```
 
-The `TLBd`/`TLBi` tiers are orthogonal to the cache tier of the same address, so
-an address can be `L1d` hot and `TLBd` cold at the same time and gets both the
-cache op and a ring-3 `mprotect` protection toggle. Both ends of the pair must
-change the PTE or the kernel makes `mprotect` a no-op; the two protections
-differ in exactly one bit. Pages within 64 pages of each other (up to 512 pages
-per call) coalesce into one range, and a range never covers a page the harness
-does not own.
-
-`dtlb` applies to addresses the target loads/stores; `itlb` and `icache` apply
-to the pages its code lives at. Both take a global rate and per-address or
-per-register overrides. A numeric value is a `hit_rate` shorthand.
-
-`branch` selects predictability globally or per `regs`/`mem` entry and takes
-exactly two values. `predictable` replays models/values in order and pins branch
-dependencies; `unpredictable` samples an index at random. Dict leaves may be
-lists to sweep.
+- The `TLBd`/`TLBi` tiers are orthogonal to the cache tier of the same address:
+  an address can be `L1d` hot and `TLBd` cold at the same time and gets both
+  the cache op and a ring-3 `mprotect` protection toggle.
+- Both ends of the pair must change the PTE or the kernel makes `mprotect` a
+  no-op; the two protections differ in exactly one bit.
+- Pages within 64 pages of each other (up to 512 pages per call) coalesce into
+  one range, and a range never covers a page the harness does not own.
+- `dtlb` applies to addresses the target loads/stores.
+- `itlb` and `icache` apply to the pages its code lives at.
+- Both take a global rate and per-address or per-register overrides; a numeric
+  value is a `hit_rate` shorthand.
+- `branch` selects predictability globally or per `regs`/`mem` entry and takes
+  exactly two values:
+  - `predictable` replays each model/value in contiguous blocks and pins
+    branch dependencies.
+  - `unpredictable` samples an index at random.
+  - Dict leaves may be lists to sweep.
 
 ## 5. Live profiling without a harness
 
-`perf profile` patches each tracked address with a 5-byte direct jump to a
-trampoline that claims a slot in a shared per-process ring buffer and records
-the counter deltas. Every trampoline reserves the 128-byte red zone first, so
-pushes never overwrite live leaf stack data. A label detour looks like this:
+- `perf profile` patches each tracked address with a 5-byte direct jump to a
+  trampoline.
+- The trampoline claims a slot in a shared per-process ring buffer and records
+  the counter deltas.
+- Every trampoline reserves the 128-byte red zone first, so pushes never
+  overwrite live leaf stack data.
+- A label detour looks like this:
 
 ```asm
 sub rsp, 128                    ; reserve the red zone
@@ -1120,8 +1198,11 @@ add rsp, 128
 jmp  <resume address>
 ```
 
-The overwritten instructions are disassembled, relocated (RIP-relative operands
-fixed up, short branches expanded to rel32), and emitted between the recording
-block and the jump back. Function entry patches additionally push the real
-return address onto a per-thread shadow stack indexed by the TLS thread id and
-rewrite the saved slot with the trampoline's exit stub; the original file on disk is untouched.
+- The overwritten instructions are disassembled, relocated, and emitted between
+  the recording block and the jump back:
+  - RIP-relative operands are fixed up.
+  - Short branches are expanded to rel32.
+- Function entry patches push the real return address onto a per-thread shadow
+  stack indexed by the TLS thread id.
+- The saved slot is rewritten with the trampoline's exit stub; the original file
+  on disk is untouched.

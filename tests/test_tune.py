@@ -44,7 +44,7 @@ class TestProfiles(unittest.TestCase):
     def test_predefined_profiles(self):
         self.assertEqual(
             tuple(tune_mod._PROFILES),
-            ("default", "performance", "latency", "throughput"),
+            ("performance", "powersave", "latency", "throughput"),
         )
 
     def test_performance_profile_only_has_common_settings(self):
@@ -87,12 +87,11 @@ class TestProfiles(unittest.TestCase):
         self.assertFalse(profile["irqbalance"])
         self.assertEqual(profile["rdpmc"], 2)
 
-    def test_default_profile_covers_every_setting(self):
-        profile = tune_mod.resolve_profile()
-        self.assertEqual(tuple(profile), tune_mod._TUNABLE)
-        self.assertTrue(profile["aslr"])
-        self.assertEqual(profile["swappiness"], 60)
-        self.assertEqual(profile["rdpmc"], 1)
+    def test_resolve_profile_defaults_to_performance(self):
+        self.assertEqual(
+            tune_mod.resolve_profile(), tune_mod.resolve_profile("performance")
+        )
+        self.assertEqual(tuple(tune_mod.resolve_profile()), tune_mod._TUNABLE)
 
     def test_latency_profile(self):
         profile = tune_mod.resolve_profile("latency")
@@ -107,6 +106,20 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(profile["perf_event_max_sample_rate"], 1)
         self.assertEqual(profile["perf_event_mlock_kb"], 65536)
         self.assertEqual(profile["rdpmc"], 2)
+
+    def test_powersave_profile(self):
+        profile = tune_mod.resolve_profile("powersave")
+        self.assertTrue(profile["aslr"])
+        self.assertEqual(profile["governor"], "powersave")
+        self.assertEqual(profile["energy_performance_preference"], "power")
+        self.assertEqual(profile["cpu_frequency"], "min")
+        self.assertFalse(profile["turbo"])
+        self.assertFalse(profile["turbo_msr"])
+        self.assertFalse(profile["boost"])
+        self.assertFalse(profile["nmi_watchdog"])
+        self.assertFalse(profile["watchdog"])
+        self.assertEqual(profile["power_supply"], "any")
+        self.assertEqual(profile["rdpmc"], 1)
 
     def test_throughput_profile(self):
         profile = tune_mod.resolve_profile("throughput")
@@ -191,7 +204,7 @@ class TestTuneDefaults(unittest.TestCase):
         run.assert_called_once_with(profile="performance", overrides=None, dry_run=True)
         self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
 
-    def test_explicit_performance_profile_matches_the_default(self):
+    def test_explicit_performance_profile(self):
         with patch.object(tune_mod, "_tune", return_value=self.frame()) as run:
             tune_mod.tune(profile="performance")
         run.assert_called_once_with(
@@ -210,10 +223,10 @@ class TestTuneDefaults(unittest.TestCase):
         run.assert_called_once_with(dry_run=True)
         self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
 
-    def test_default_profile_must_use_reset(self):
+    def test_default_profile_is_unknown(self):
         with self.assertRaises(ValueError) as ex:
             tune_mod.tune(profile="default")
-        self.assertIn("perf.system.reset()", str(ex.exception))
+        self.assertIn("unknown profile 'default'", str(ex.exception))
 
     def test_turbo_unreadable_returns_false(self):
         tuner = tune_mod.Tuner(root="/tmp")
@@ -285,13 +298,10 @@ class TestStatus(unittest.TestCase):
         run.assert_called_once_with(profile="performance", overrides=None)
         self.assertEqual(list(out.columns), list(tune_mod._STATUS_COLUMNS))
 
-    def test_status_accepts_the_default_profile(self):
-        frame = tune_mod.pd.DataFrame(
-            {"setting": ["aslr"], "path": ["p"], "status": ["off"]}
-        )
-        with patch.object(tune_mod, "_status", return_value=frame) as run:
-            tune_mod.status(profile="default", overrides={"aslr": False})
-        run.assert_called_once_with(profile="default", overrides={"aslr": False})
+    def test_status_rejects_the_default_profile(self):
+        with self.assertRaises(ValueError) as ex:
+            tune_mod.status(profile="default")
+        self.assertIn("unknown profile 'default'", str(ex.exception))
 
     def test_status_row_reports_values_or_reasons(self):
         tuner = tune_mod.Tuner(self.root)
@@ -336,7 +346,7 @@ class TestProfileFiles(unittest.TestCase):
         path.write_text(json.dumps(data) if not isinstance(data, str) else data)
         return str(path)
 
-    def test_json_merges_over_default(self):
+    def test_json_merges_over_stock_settings(self):
         path = self.write({"aslr": False, "swappiness": 0})
         profile = tune_mod.resolve_profile(path)
         self.assertFalse(profile["aslr"])
@@ -383,11 +393,11 @@ class TestOverrides(unittest.TestCase):
         self.assertFalse(profile["aslr"])
 
     def test_prefixed_override(self):
-        profile = tune_mod.resolve_profile("default", {"profile.aslr": False})
+        profile = tune_mod.resolve_profile("performance", {"profile.aslr": False})
         self.assertFalse(profile["aslr"])
 
     def test_key_value_override(self):
-        profile = tune_mod.resolve_profile("default", ["swappiness=10"])
+        profile = tune_mod.resolve_profile("performance", ["swappiness=10"])
         self.assertEqual(profile["swappiness"], 10)
 
     def test_override_beats_profile_file(self):
@@ -399,38 +409,38 @@ class TestOverrides(unittest.TestCase):
 
     def test_unknown_override(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"nope": True})
+            tune_mod.resolve_profile("performance", {"nope": True})
         self.assertIn("unknown profile key 'nope'", str(ex.exception))
 
     def test_invalid_override_shape(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", 3)
+            tune_mod.resolve_profile("performance", 3)
         self.assertIn("profile overrides must be a dict", str(ex.exception))
 
     def test_invalid_key_value_override(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", ["aslr"])
+            tune_mod.resolve_profile("performance", ["aslr"])
         self.assertIn("expected key=value", str(ex.exception))
 
     def test_boolean_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"aslr": "sometimes"})
+            tune_mod.resolve_profile("performance", {"aslr": "sometimes"})
         self.assertIn("needs a boolean", str(ex.exception))
 
     def test_aslr_accepts_levels(self):
         self.assertEqual(
-            tune_mod.resolve_profile("default", {"aslr": 1})["aslr"],
+            tune_mod.resolve_profile("performance", {"aslr": 1})["aslr"],
             1,
         )
 
     def test_thp_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"thp": "sometimes"})
+            tune_mod.resolve_profile("performance", {"thp": "sometimes"})
         self.assertIn("profile thp must be one of", str(ex.exception))
 
     def test_thp_defrag_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"thp_defrag": "sometimes"})
+            tune_mod.resolve_profile("performance", {"thp_defrag": "sometimes"})
         self.assertIn("profile thp_defrag must be one of", str(ex.exception))
 
     def test_cpu_frequency_aliases(self):
@@ -441,36 +451,36 @@ class TestOverrides(unittest.TestCase):
             ("low", "min"),
             ("nominal", "base"),
         ):
-            profile = tune_mod.resolve_profile("default", {"cpu_frequency": alias})
+            profile = tune_mod.resolve_profile("performance", {"cpu_frequency": alias})
             self.assertEqual(profile["cpu_frequency"], expected)
 
     def test_cpu_frequency_accepts_khz(self):
-        profile = tune_mod.resolve_profile("default", {"cpu_frequency": 2400000})
+        profile = tune_mod.resolve_profile("performance", {"cpu_frequency": 2400000})
         self.assertEqual(profile["cpu_frequency"], 2400000)
 
     def test_cpu_frequency_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"cpu_frequency": 0})
+            tune_mod.resolve_profile("performance", {"cpu_frequency": 0})
         self.assertIn("positive frequency in kHz", str(ex.exception))
 
     def test_smt_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"smt": "sometimes"})
+            tune_mod.resolve_profile("performance", {"smt": "sometimes"})
         self.assertIn("needs a boolean", str(ex.exception))
 
     def test_perf_event_max_sample_rate_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"perf_event_max_sample_rate": 0})
+            tune_mod.resolve_profile("performance", {"perf_event_max_sample_rate": 0})
         self.assertIn("integer in [1, 1000000000]", str(ex.exception))
 
     def test_integer_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"swappiness": -1})
+            tune_mod.resolve_profile("performance", {"swappiness": -1})
         self.assertIn("integer in [0, 200]", str(ex.exception))
 
     def test_text_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"governor": ""})
+            tune_mod.resolve_profile("performance", {"governor": ""})
         self.assertIn("must not be empty", str(ex.exception))
 
 
@@ -539,7 +549,7 @@ class TestTuner(unittest.TestCase):
             "schedutil\n",
         )
         df = tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"governor": "performance"},
             root=self.root,
         )
@@ -558,7 +568,7 @@ class TestTuner(unittest.TestCase):
             "sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors",
             "performance schedutil\n",
         )
-        df = tune_mod._tune(profile="default", root=self.root)
+        df = tune_mod._tune(profile="powersave", root=self.root)
         self.assertEqual(path.read_text().strip(), "performance")
         row = self.row(df, "governor")
         self.assertEqual(row["after"], "powersave")
@@ -579,7 +589,7 @@ class TestTuner(unittest.TestCase):
             "0\n",
         )
         df = tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"turbo": False},
             root=self.root,
         )
@@ -621,7 +631,7 @@ class TestTuner(unittest.TestCase):
     def test_aslr_level_is_displayed(self):
         self.write("proc/sys/kernel/randomize_va_space", "2\n")
         df = tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"aslr": 1},
             root=self.root,
             dry_run=True,
@@ -676,7 +686,11 @@ class TestTuner(unittest.TestCase):
 
     def test_cpu_frequency_range_restores_the_limits(self):
         minimum, maximum = self.frequency(low=3600000, high=3600000)
-        df = tune_mod._tune(profile="default", root=self.root)
+        df = tune_mod._tune(
+            profile="performance",
+            overrides={"cpu_frequency": "range"},
+            root=self.root,
+        )
         self.assertEqual(minimum.read_text(), "800000")
         self.assertEqual(maximum.read_text(), "3600000")
         self.assertEqual(self.row(df, "cpu_frequency")["status"], "tuned")
@@ -684,7 +698,7 @@ class TestTuner(unittest.TestCase):
     def test_cpu_frequency_base(self):
         minimum, maximum = self.frequency()
         tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"cpu_frequency": "base"},
             root=self.root,
         )
@@ -694,7 +708,7 @@ class TestTuner(unittest.TestCase):
     def test_cpu_frequency_khz_target(self):
         minimum, maximum = self.frequency()
         df = tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"cpu_frequency": 2000000},
             root=self.root,
         )
@@ -705,7 +719,7 @@ class TestTuner(unittest.TestCase):
     def test_cpu_frequency_lowering_writes_minimum_first(self):
         minimum, maximum = self.frequency(low=2000000, high=3600000)
         tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"cpu_frequency": 1000000},
             root=self.root,
         )
@@ -744,7 +758,7 @@ class TestTuner(unittest.TestCase):
             "0\n",
         )
         df = tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"boost": True},
             root=self.root,
         )
@@ -834,7 +848,7 @@ class TestTuner(unittest.TestCase):
     def test_power_supply_row(self):
         self.write("sys/class/power_supply/AC/type", "Mains\n")
         self.write("sys/class/power_supply/AC/online", "1\n")
-        df = tune_mod._tune(profile="default", root=self.root, dry_run=True)
+        df = tune_mod._tune(profile="performance", root=self.root, dry_run=True)
         row = self.row(df, "power_supply")
         self.assertEqual(row["before"], "ac")
         self.assertEqual(row["after"], "ac")
@@ -885,7 +899,7 @@ class TestTuner(unittest.TestCase):
         )
 
     def test_columns(self):
-        df = tune_mod._tune(profile="default", root=self.root, dry_run=True)
+        df = tune_mod._tune(profile="performance", root=self.root, dry_run=True)
         self.assertEqual(list(df.columns), list(tune_mod._COLUMNS))
         self.assertEqual(len(df), len(tune_mod._TUNABLE))
 
@@ -905,7 +919,7 @@ class TestNewKnobs(unittest.TestCase):
         return df[df["setting"] == setting].iloc[0]
 
     def test_new_profiles_cover_every_setting(self):
-        for profile in ("default", "latency", "throughput"):
+        for profile in ("performance", "powersave", "latency", "throughput"):
             resolved = tune_mod.resolve_profile(profile)
             self.assertEqual(tuple(resolved), tune_mod._TUNABLE)
         latency = tune_mod.resolve_profile("latency")
@@ -923,12 +937,12 @@ class TestNewKnobs(unittest.TestCase):
 
     def test_kptr_restrict_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"kptr_restrict": 5})
+            tune_mod.resolve_profile("performance", {"kptr_restrict": 5})
         self.assertIn("integer in [0, 2]", str(ex.exception))
 
     def test_paranoid_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"perf_event_paranoid": 5})
+            tune_mod.resolve_profile("performance", {"perf_event_paranoid": 5})
         self.assertIn("integer in [-1, 4]", str(ex.exception))
 
     def test_watchdog_applies(self):
@@ -954,9 +968,9 @@ class TestNewKnobs(unittest.TestCase):
         self.assertEqual(row["after"], "on")
         self.assertEqual(row["status"], "tuned")
 
-    def test_rdpmc_reset_restores_restricted(self):
+    def test_rdpmc_stock_level_restores_restricted(self):
         path = self.write("sys/devices/cpu_core/rdpmc", "2\n")
-        df = tune_mod._tune(profile="default", root=self.root)
+        df = tune_mod._tune(profile="powersave", root=self.root)
         self.assertEqual(path.read_text(), "1")
         self.assertEqual(self.row(df, "rdpmc")["status"], "tuned")
 
@@ -987,12 +1001,12 @@ class TestNewKnobs(unittest.TestCase):
 
     def test_power_validation(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"power_supply": "sometimes"})
+            tune_mod.resolve_profile("performance", {"power_supply": "sometimes"})
         self.assertIn("must be one of", str(ex.exception))
 
     def test_power_any_missing_is_unavailable(self):
         df = tune_mod._tune(
-            profile="default",
+            profile="performance",
             overrides={"power_supply": "any"},
             root=self.root,
             dry_run=True,
@@ -1000,14 +1014,14 @@ class TestNewKnobs(unittest.TestCase):
         self.assertEqual(self.row(df, "power_supply")["status"], "unavailable")
 
     def test_freq_ghz_suffix(self):
-        profile = tune_mod.resolve_profile("default", {"cpu_frequency": "2.4GHz"})
+        profile = tune_mod.resolve_profile("performance", {"cpu_frequency": "2.4GHz"})
         self.assertEqual(profile["cpu_frequency"], 2400000)
-        profile = tune_mod.resolve_profile("default", {"cpu_frequency": "800MHz"})
+        profile = tune_mod.resolve_profile("performance", {"cpu_frequency": "800MHz"})
         self.assertEqual(profile["cpu_frequency"], 800000)
 
     def test_freq_validation_mentions_units(self):
         with self.assertRaises(ValueError) as ex:
-            tune_mod.resolve_profile("default", {"cpu_frequency": "fast"})
+            tune_mod.resolve_profile("performance", {"cpu_frequency": "fast"})
         self.assertIn("2.4GHz", str(ex.exception))
 
     def test_comma_affinity_mask(self):
@@ -1037,14 +1051,14 @@ class TestNewKnobs(unittest.TestCase):
     def test_irq_affinity_false_shows_actual_but_unchanged(self):
         self.write("proc/cmdline", "isolcpus=1\n")
         self.write("proc/irq/default_smp_affinity", "1\n")
-        df = tune_mod._tune(profile="default", root=self.root, dry_run=True)
+        df = tune_mod._tune(profile="performance", root=self.root, dry_run=True)
         row = self.row(df, "irq_affinity")
         self.assertEqual(row["before"], "on")
         self.assertEqual(row["status"], "unchanged")
 
     def test_nohz_null_is_off(self):
         self.write("sys/devices/system/cpu/nohz_full", " (null)\n")
-        df = tune_mod._tune(profile="default", root=self.root, dry_run=True)
+        df = tune_mod._tune(profile="performance", root=self.root, dry_run=True)
         self.assertEqual(self.row(df, "nohz_full")["status"], "unchanged")
 
     def test_dry_run_reports_unchanged_when_matching(self):
