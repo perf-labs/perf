@@ -69,20 +69,18 @@ consume the DataFrame the other commands produce.
 
 ### Command responsibilities
 
-| Command                           | Python entry point | Responsibility                                                         |
-| --------------------------------- | ------------------ | ---------------------------------------------------------------------- |
-| [`benchmark`](#command-benchmark) | `perf.benchmark`   | Explore, synthesize inputs, JIT the harness, measure                   |
-| [`analyze`](#command-analyze)     | `perf.analyze`     | Explore and disassemble; modelled cost, no counters                    |
-| [`optimize`](#command-optimize)   | `perf.optimize`    | Hotness-guided ELF rewrites                                            |
-| [`profile`](#command-profile)     | `perf.profile`     | Live `ptrace` + `rdpmc` detours, no harness                            |
-| [`compare`](#command-compare)     | `perf.compare`     | Welch t-tests, bootstrap intervals, permutation tests                  |
-| [`plot`](#command-view-plot)      | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
-| [`view`](#command-view-plot)      | CLI only           | Reshape and aggregate a DataFrame                                      |
-| [`system`](#command-system)       | `perf.system.*`    | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
+| Command                   | Python entry point | Responsibility                                                         |
+| ------------------------- | ------------------ | ---------------------------------------------------------------------- |
+| [`benchmark`](#benchmark) | `perf.benchmark`   | Explore, synthesize inputs, JIT the harness, measure                   |
+| [`analyze`](#analyze)     | `perf.analyze`     | Explore and disassemble; modelled cost, no counters                    |
+| [`optimize`](#optimize)   | `perf.optimize`    | Hotness-guided ELF rewrites                                            |
+| [`profile`](#profile)     | `perf.profile`     | Live `ptrace` + `rdpmc` detours, no harness                            |
+| [`compare`](#compare)     | `perf.compare`     | Welch t-tests, bootstrap intervals, permutation tests                  |
+| [`plot`](#view--plot)     | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
+| [`view`](#view--plot)     | CLI only           | Reshape and aggregate a DataFrame                                      |
+| [`system`](#system)       | `perf.system.*`    | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
 
 ### Per-command notes
-
-<a id="command-benchmark"></a>
 
 #### `benchmark`
 
@@ -99,8 +97,6 @@ consume the DataFrame the other commands produce.
 - Non-PIE executables are typically linked at `0x400000`, where the measuring
   process already lives; mapping them is refused instead of overwriting the
   process.
-
-<a id="command-analyze"></a>
 
 #### `analyze`
 
@@ -133,8 +129,6 @@ consume the DataFrame the other commands produce.
 - The listing covers every instruction the target disassembles to. Exploration
   only supplies state columns, so an unfollowed call cannot truncate it.
 
-<a id="command-optimize"></a>
-
 #### `optimize`
 
 - Applies measured-data-guided passes to an ELF: `peephole`, `branch`, `layout`,
@@ -158,8 +152,6 @@ consume the DataFrame the other commands produce.
 - Result columns: `name,address,new_address,size,new_size,hotness,moved`; pass
   stats and fixup counts are in `attrs`.
 
-<a id="command-profile"></a>
-
 #### `profile`
 
 - Starts the program under `ptrace`, patches an `int3` at the entry, and
@@ -172,8 +164,6 @@ consume the DataFrame the other commands produce.
   instruction.
 - `buffer_size=` mirrors `--buffer-size`. The result frame carries the JSON
   envelope in `attrs["payload"]`; the CLI writes it for `--json [FILE]`.
-
-<a id="command-view-plot"></a>
 
 #### `view` / `plot`
 
@@ -204,8 +194,6 @@ consume the DataFrame the other commands produce.
   multi-value `xaxis` uses `line`, and benchmark or profile samples use `ecdf`.
   An explicit `-t`/`type=` overrides the automatic choice.
 
-<a id="command-compare"></a>
-
 #### `compare`
 
 - Two-sided Welch t-tests on the arithmetic mean and on the log scale
@@ -234,8 +222,6 @@ consume the DataFrame the other commands produce.
   instead of being dropped; a group with no challenger still shows its baseline.
 - `diff` is `-` when not significant, else a signed percentage (`-` faster,
   `+` slower). A shown value therefore implies significance.
-
-<a id="command-system"></a>
 
 #### `system`
 
@@ -273,8 +259,6 @@ consume the DataFrame the other commands produce.
 - `perf benchmark FILE --list` (also `perf analyze FILE --list` and
   `perf profile --list -- FILE`) lists `.perf.label` sections and functions.
 
-<a id="api"></a>
-
 # API
 
 `import perf` is the public Python API. Measurement functions return a pandas
@@ -293,17 +277,17 @@ perf.compare(pd.concat([old, new]), baseline="old")
 perf.plot(new, type=["ecdf"], event=["cycles"])
 ```
 
-| API                                 | Purpose                                                       |
-| ----------------------------------- | ------------------------------------------------------------- |
-| [`perf.benchmark`](#perf-benchmark) | Measure a snippet, function, or region with hardware counters |
-| [`perf.analyze`](#perf-analyze)     | Disassemble and model per-instruction cost; join measurements |
-| [`perf.profile`](#perf-profile)     | Trace labels and functions in a live process                  |
-| [`perf.compare`](#perf-compare)     | Test whether result sets differ significantly                 |
-| [`perf.optimize`](#perf-optimize)   | Rewrite an ELF using measured hotness                         |
-| [`perf.plot`](#perf-plot)           | Plot result frames and control-flow graphs                    |
-| [`perf.system`](#perf-system)       | Inspect, tune, and validate the host                          |
-| [`perf.info`](#perf-info)           | Read ELF metadata and CPU information                         |
-| [`perf.data`](#perf-data)           | Read and query `perf.data`                                    |
+| API                                | Purpose                                                       |
+| ---------------------------------- | ------------------------------------------------------------- |
+| [`perf.benchmark`](#perfbenchmark) | Measure a snippet, function, or region with hardware counters |
+| [`perf.analyze`](#perfanalyze)     | Disassemble and model per-instruction cost; join measurements |
+| [`perf.profile`](#perfprofile)     | Trace labels and functions in a live process                  |
+| [`perf.compare`](#perfcompare)     | Test whether result sets differ significantly                 |
+| [`perf.optimize`](#perfoptimize)   | Rewrite an ELF using measured hotness                         |
+| [`perf.plot`](#perfplot)           | Plot result frames and control-flow graphs                    |
+| [`perf.system`](#perfsystem)       | Inspect, tune, and validate the host                          |
+| [`perf.info`](#perfinfo)           | Read ELF metadata and CPU information                         |
+| [`perf.data`](#perfdata)           | Read and query `perf.data`                                    |
 
 - `perf.benchmark` frames are indexed by `file`, `name`, and `mode`.
 - Other frames use a row index.
@@ -418,8 +402,6 @@ config = {
 }
 ```
 
-<a id="perf-benchmark"></a>
-
 ## `perf.benchmark`
 
 ### Synopsis
@@ -507,8 +489,6 @@ bench = perf.benchmark(
 )
 ```
 
-<a id="perf-analyze"></a>
-
 ## `perf.analyze`
 
 ### Synopsis
@@ -577,8 +557,6 @@ disasm = perf.analyze(
 )
 ```
 
-<a id="perf-profile"></a>
-
 ## `perf.profile`
 
 ### Synopsis
@@ -625,8 +603,6 @@ trace = perf.profile(
     filter=["main", "work_begin..work_end", "0x401000"],
 )
 ```
-
-<a id="perf-compare"></a>
 
 ## `perf.compare`
 
@@ -691,8 +667,6 @@ result = perf.compare(
 )
 ```
 
-<a id="perf-optimize"></a>
-
 ## `perf.optimize`
 
 ### Synopsis
@@ -747,8 +721,6 @@ optimized = perf.optimize(
 )
 ```
 
-<a id="perf-plot"></a>
-
 ## `perf.plot`
 
 ### Synopsis
@@ -797,11 +769,7 @@ perf.plot(bench, type=["ecdf"], output="charts/")
 perf.plot.config = {"style": "dark_background", "figure.figsize": [12, 6]}
 ```
 
-<a id="perf-system"></a>
-
 ## `perf.system`
-
-<a id="perf-system-info"></a>
 
 ### `perf.system.info`
 
@@ -818,8 +786,6 @@ perf.system.info(fields=None) -> pd.DataFrame
 info = perf.system.info(fields=["cpu", "freq", "L1d", "L2", "L3"])
 print(perf.info.format_hz(info["freq"].iloc[0]))
 ```
-
-<a id="perf-system-status"></a>
 
 ### `perf.system.status`
 
@@ -840,8 +806,6 @@ perf.system.status("latency")
 perf.system.status(overrides={"swappiness": 0})
 ```
 
-<a id="perf-system-tune"></a>
-
 ### `perf.system.tune`
 
 ```py
@@ -861,8 +825,6 @@ perf.system.tune("latency", overrides={"swappiness": 0})
 perf.system.tune(overrides=["governor=performance", "aslr=false"])
 ```
 
-<a id="perf-system-test"></a>
-
 ### `perf.system.test`
 
 ```py
@@ -880,8 +842,6 @@ checks = perf.system.test(cpu=0, iterations=20)
 assert checks.attrs["ok"]
 ```
 
-<a id="perf-info"></a>
-
 ## `perf.info`
 
 | Function                         | Returns                                                   |
@@ -898,8 +858,6 @@ functions = meta[meta["kind"] == "func"]
 labels = perf.info.asm_labels("snippet.s")
 perf.info.format_hz(2_700_000_000)
 ```
-
-<a id="perf-data"></a>
 
 ## `perf.data`
 
@@ -922,7 +880,60 @@ region = perf.data.region("hot_begin", "hot_end")
 different one. `perf.data.parse` adds a `file` column when several files are
 given.
 
-<a id="how-it-works"></a>
+## Examples
+
+```py
+import perf
+
+# info
+print(perf.system.info())
+
+# tune
+perf.system.tune()
+print(perf.system.status())
+
+# validate
+print(perf.system.test())
+
+# profile
+df = perf.profile(["./a.out"], event=["cycles"], filter=["hot_begin..hot_end"])
+
+# benchmark
+df = perf.benchmark("rdtsc")
+df = perf.benchmark("imul eax, 0", event=["cycles"])
+df = perf.benchmark("snippet.s:label", mode=["latency"])
+df = perf.benchmark("a.out:func", event=["cycles", "instructions"])
+df = perf.benchmark("a.out:func", event=["L1-dcache-load-misses"])
+df = perf.benchmark("a.out:func", event=["topdown-*"])
+df = perf.benchmark("a.out:0x401000..0x401020")
+df = perf.benchmark("a.out:hot_begin..hot_end")
+df = perf.benchmark("mov rax, [rdi]", data={"rdi": 0x42000000000, "0x42000000000": 123})
+df = perf.benchmark("/usr/bin/tree:main", mode=["latency"])
+df = perf.benchmark("/usr/lib/llvm-20/lib/libc++.so:std::__1::to_string(int)")
+
+# compare
+v1 = perf.benchmark("clang.out:func_v1")
+v2 = perf.benchmark("gcc.out:func_v2")
+print(perf.compare(pd.concat([v1, v2]), baseline="func_v1"))
+
+# analyze
+df = perf.analyze("a.out:func")
+df = perf.analyze("a.out:func", event=["assembly"])
+df = perf.analyze("a.out:func", event=["index", "assembly", "data*"])
+df = perf.analyze("a.out:func", filter="latency > 4")
+df = perf.analyze("a.out:func", filter="15 in `data.rdi`")
+df = perf.analyze("a.out:func", data=[perf.data.parse(["perf.data"])])
+
+# optimize
+df = perf.optimize("a.out", data=["data/"])
+df = perf.optimize("a.out", data=["data/"], opt=["peephole", "branch"])
+
+# view/plot
+df = perf.benchmark("a.out:func", event=["cycles", "instructions"])
+print((df["instructions"] / df["cycles"])
+perf.plot(perf.benchmark("a.out:func"))
+perf.plot(perf.analyze("a.out:func"))
+```
 
 # How it works
 

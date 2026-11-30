@@ -208,7 +208,7 @@ A target that is not found prints the same table before it exits (see
 | `--cpu N`                   | `test`            | CPU to pin the checks to (default: the first online CPU)                                                                            |
 | `--config.KEY=VALUE`        | `test`            | `test` config: `cpu`, `iterations`, `samples`, or `test` runner path                                                                |
 | `-e EVENT`, `--event EVENT` | `info`            | columns to show, comma-separated or repeated; `*` expands (`-e cpu,core,L1d`, `-e 'L*'`; default: all)                              |
-| `--json`                    | all               | write JSON to FILE, or to stdout without FILE, instead of the table                                                                |
+| `--json`                    | all               | write JSON to FILE, or to stdout without FILE, instead of the table                                                                 |
 | `-i`, `--interactive`       | all               | interactive IPython session with `df`                                                                                               |
 
 #### Examples
@@ -222,6 +222,7 @@ perf system status --profile=latency
 perf system status --profile=latency --profile.aslr=true
 perf system status --json current.json
 perf system status --profile=latency --json latency.json
+perf system tune
 perf system tune --dry-run
 perf system tune --profile=powersave
 perf system tune --dry-run --profile=powersave
@@ -271,6 +272,7 @@ perf profile --list -- ./a.out
 perf profile -f foo --list -- ./a.out
 perf profile -f hot -f cold -e cycles,branch-misses --json profile.json -- ./a.out
 perf profile -f func -- ./a.out
+perf profile -f hot_begin..hot_end -e cycles -- ./a.out
 perf profile -f work_begin..work_end -- ./a.out
 perf profile -f hot -e 'topdown-*' -- ./a.out
 ```
@@ -795,11 +797,22 @@ keeps the definition, and the harness calls it directly.
 #### Examples
 
 ```sh
+perf benchmark rdtsc
 perf benchmark a.out:func --event cycles,instructions
 perf benchmark a.out:func --event cycles --event instructions
+perf benchmark a.out:func -m throughput -e cycles,instructions
+perf benchmark a.out:func -e L1-dcache-load-misses,LLC-load-misses,dTLB-load-misses
 perf benchmark a.out:hot_begin..hot_end
+perf benchmark a.out:0x401000..0x401020
 perf benchmark a.out:func --event 'topdown-*'
+perf benchmark a.out:func -e 'topdown-*'
+perf benchmark 'imul eax, 0' -e cycles
 perf benchmark 'imul eax, 0' --mode latency
+perf benchmark 'mov rax, [rdi]' --data.rdi=0x42000000000 '--data[0x42000000000]=123'
+perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder
+perf benchmark /usr/lib/llvm-20/lib/libc++.so:"std::__1::to_string(int)"
+perf benchmark $(echo 'int fn(int n){ return n; }' | g++ -xc++ -c -o cc.o - && echo cc.o):fn
+perf benchmark snippet.s:label -m latency
 perf benchmark a.out:func --mode throughput
 perf benchmark a.out:func --mode latency,throughput
 perf benchmark foo.s:foo
@@ -864,6 +877,9 @@ perf benchmark a.out:func --data.arg0='[1,3,5]'
 #### Examples
 
 ```sh
+perf benchmark clang.out:func_v1 --json func_v1.json
+perf benchmark gcc.out:func_v2 --json func_v2.json
+perf compare --baseline func_v1 -- func_v1.json func_v2.json
 perf compare --baseline base -- data/
 perf compare --event cycles,instructions --alpha 0.01 --json -- data/
 ```
@@ -974,8 +990,11 @@ perf analyze a.out:func --filter 'latency > 4'
 perf analyze a.out:func --filter '15 in `data.rdi`'
 perf analyze a.out:func --data.rdi=15 '--data[0x42000000000]=123'
 perf analyze a.out:func --setup a.out:start --teardown a.out:stop
+perf analyze a.out:func -- perf.data profile.json
 perf analyze a.out:func -- perf.data func.json profile.json
+perf analyze a.out:func -e 'index,assembly,data*'
 perf analyze a.out:func -e 'assembly,data*'
+perf analyze a.out:func -e assembly | llvm-mca
 perf analyze a.out:func -e assembly | llvm-mca -mcpu=alderlake
 perf analyze a.out:func -e instructions/cycles -- perf.data
 perf analyze a.out:func -e '*' --json
@@ -1061,6 +1080,9 @@ perf analyze a.out:func -e '*' --json
 
 ```sh
 perf optimize a.out -- data/                  # writes a.opt.out
+perf optimize a.out -o b.out -- data/
+perf optimize a.out -o b.out --opt peephole,branch -- data/
+perf optimize a.out -o b.out --opt layout --config.layout.align=64 -- data/
 perf optimize a.out --output b.out -- data/
 perf optimize a.out --output b.out --opt peephole,branch -- data/
 perf optimize a.out --output b.out --opt layout --config.layout.align=64 -- data/
@@ -1106,6 +1128,7 @@ perf view --stat p50,p99 --event cycles/instructions -- bench.json
 perf view --event 'file,name,duration_time/operations' -- bench.json
 perf view --event 'data*' --stat '' -- bench.json
 perf benchmark a.out:func | perf view
+perf benchmark a.out:func -e cycles,instructions | perf view -e instructions/cycles
 ```
 
 > A directory after `--` reads every envelope inside it. Pass a file to `--json`
@@ -1196,6 +1219,7 @@ perf plot --type ecdf --type bar --event cycles --event instructions -- bench.js
 perf benchmark a.out:func | perf plot
 perf benchmark a.out:func -e cycles | perf plot
 perf analyze a.out:func | perf plot
+perf plot -e instructions/cycles -- perf.data
 perf plot --config.logy=true -- run.txt   # a result table, as printed by `perf benchmark`
 perf analyze a.out:func | perf plot -t cfg
 perf plot -t auto -- bench.json
@@ -1344,8 +1368,8 @@ Per-command keys and defaults:
 | `[profile]`                  | `event`, `filter` (repeatable), `buffer-size`, flags `json`, `list`, `interactive`                                                                                                                                                                                                      | `event = cycles` (`duration_time` uses `rdtsc`); `buffer-size = 65536` slots (rounded up to a power of two)                                                                                                                                                            |
 | `[optimize]`                 | `opt`, `config` (file), `output`, flags `json`, `dry-run`, `list`, plus `config.*` (`config.opt`, `config.layout.align`, `config.layout.order`)                                                                                                                                         | `opt = peephole,branch,layout,align`; `config.layout.align = 16` (power of two `1..4096`); `config.layout.order = hot-first` (`hot-first`/`as-is`); `--opt` wins over `config.opt`; `align` implies `layout`                                                           |
 | `[system]` (info)            | `event`, flags `json`, `interactive`                                                                                                                                                                                                                                                    | shows all columns                                                                                                                                                                                                                                                      |
-| `[system]` (status)          | `profile`, `profile.*` (one override per tunable setting), flags `json`, `interactive`                                                                                                                                                                                                 | `profile = performance`; `--json` captures the current values unless `--profile` is given                                                                                                             |
-| `[system]` (tune)            | `profile`, `profile.*` (one override per tunable setting), flags `json`, `dry-run`, `interactive`                                                                                                                                                                                      | `profile = performance`                                                                                                                                                                               |
+| `[system]` (status)          | `profile`, `profile.*` (one override per tunable setting), flags `json`, `interactive`                                                                                                                                                                                                  | `profile = performance`; `--json` captures the current values unless `--profile` is given                                                                                                                                                                              |
+| `[system]` (tune)            | `profile`, `profile.*` (one override per tunable setting), flags `json`, `dry-run`, `interactive`                                                                                                                                                                                       | `profile = performance`                                                                                                                                                                                                                                                |
 | `[system]` (test)            | `test`, `test.{arch}`, `config.test`, `config.test.{arch}` (runner path, `{arch}` expanded), `cpu`/`config.cpu`, `iterations`/`config.iterations`, `samples`/`config.samples`, `json`                                                                                                   | runner `{arch}/perf-system-test`; `cpu` = first online CPU; `iterations = 20`, `samples = 1`; `json = false`                                                                                                                                                           |
 
 `perf system test` measurement sizes:

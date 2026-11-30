@@ -274,7 +274,15 @@ def clt_test(a, b, alpha=_DEFAULT_ALPHA):
             ci_low, ci_high = _bootstrap_ci(xa, xb, alpha=alpha, log=False)
         except Exception:
             ci_low, ci_high = float("nan"), float("nan")
-        fallback = (m.get("ci_low"), m.get("ci_high"))
+        mean_a = _as_float(m.get("mean_a"))
+        try:
+            scale = 100.0 / mean_a if mean_a else float("nan")
+        except ZeroDivisionError:
+            scale = float("nan")
+        fallback = (
+            _as_float(m.get("ci_low")) * scale,
+            _as_float(m.get("ci_high")) * scale,
+        )
         n_required = m.get("n_required")
     if not (math.isfinite(_as_float(ci_low)) and math.isfinite(_as_float(ci_high))):
         ci_low, ci_high = fallback

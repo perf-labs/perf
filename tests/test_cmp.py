@@ -1513,6 +1513,31 @@ class TestCompStatGuards(unittest.TestCase):
         self.assertLessEqual(r["ci_low"], 0.0)
         self.assertGreaterEqual(r["ci_high"], 0.0)
 
+    def test_clt_mean_fallback_uses_percentage_units(self):
+        mean = self._mean_stats()
+        mean.update(
+            mean_a=200.0,
+            mean_b=202.0,
+            diff=2.0,
+            diff_pct=1.0,
+            ci_low=-2.0,
+            ci_high=6.0,
+        )
+        geo = self._geo_stats()
+        geo["diff_pct"] = "bad"
+        with (
+            patch("perf.cmp.ztest", return_value=mean),
+            patch("perf.cmp.gmean_ztest", return_value=geo),
+            patch("perf.cmp._permutation_p", return_value=float("nan")),
+            patch(
+                "perf.cmp._bootstrap_ci",
+                return_value=(float("nan"), float("nan")),
+            ),
+        ):
+            r = clt_test([1.0] * 30, [2.0] * 30)
+        self.assertEqual(r["diff"], 1.0)
+        self.assertEqual((r["ci_low"], r["ci_high"]), (-1.0, 3.0))
+
     def test_clt_clamps_bootstrap_interval_to_point(self):
         a = np.linspace(1.0, 2.0, 30)
         b = np.linspace(2.0, 3.0, 30)

@@ -145,8 +145,9 @@ preflight() {
         say "dry-run: keeping the commit and tag local (no push or GitHub release)"
     fi
 
-    if [ -n "$(git status --porcelain -- pyproject.toml studies)" ]; then
-        die "pyproject.toml or studies has uncommitted changes; commit or stash them first"
+    if [ -n "$(git status --porcelain)" ]; then
+        git status --short >&2
+        die "working tree is not clean; commit or stash changes first"
     fi
 
     if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
@@ -204,7 +205,7 @@ write_report() {
             "$blob" "${coverage_summary:-n/a}"
         printf -- '- [lit](%s/tests/x86_64): pass\n\n' "$tree"
         printf '### examples\n\n'
-        printf -- '- [verify.sh](%s/.github/workflows/verify.sh): pass\n\n' \
+        printf -- '- [verify](%s/.github/workflows/verify.sh): pass\n\n' \
             "$blob"
         printf '### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
@@ -274,6 +275,7 @@ github_release() {
     blob="$repo/blob/v$version"
     {
         printf '### docs\n\n'
+        printf '```sh\npip install perf-labs\n```\n\n'
         printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [SKILL](%s/SKILL.md) · [References](%s/REFERENCES.md)\n\n' \
             "$tree" "$tree" "$blob" "$tree" "$blob" "$blob" "$blob"
         printf '### changes\n\n'
@@ -314,7 +316,7 @@ run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90
 run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
 
-run "verify.sh" smoke env \
+run "verify" smoke env \
     PERF_SYSTEM_INFO_LOG="$work/system-info" \
     PERF_SYSTEM_STATUS_LOG="$work/system-status" \
     PERF_SYSTEM_TUNE_LOG="$work/system-tune" \
@@ -325,6 +327,7 @@ say "notebooks"
 execute_notebooks
 write_report
 commit_release
+run "publish --dry-run" publish-dry-run "$script_dir/publish.sh" --dry-run
 
 if [ "$dry_run" -eq 1 ]; then
     released=1

@@ -95,7 +95,7 @@ preflight() {
     say "preflight"
     branch=$(git symbolic-ref --short -q HEAD || true)
     branch=${branch:-detached HEAD}
-    if [ "$branch" != main ] && [ "$branch" != "detached HEAD" ]; then
+    if [ "$dry_run" -eq 0 ] && [ "$branch" != main ] && [ "$branch" != "detached HEAD" ]; then
         die "must be on main (currently on $branch)"
     fi
 
@@ -104,26 +104,30 @@ preflight() {
         die "working tree is not clean"
     fi
 
-    git fetch --quiet origin main || die "git fetch origin main"
     head=$(git rev-parse HEAD) || die "git rev-parse HEAD"
-    remote_main=$(git rev-parse origin/main) || die "cannot resolve origin/main"
-    [ "$head" = "$remote_main" ] ||
-        die "HEAD ($head) is not origin/main ($remote_main); push or pull first"
-
     git rev-parse -q --verify "refs/tags/v$version" >/dev/null ||
         die "tag v$version does not exist"
     tag_commit=$(git rev-parse "v$version^{commit}") || die "invalid tag v$version"
     [ "$tag_commit" = "$head" ] ||
         die "tag v$version points to $tag_commit, not HEAD ($head)"
 
-    remote_tag=$(git ls-remote origin "refs/tags/v$version^{}" | awk 'NR == 1 { print $1 }') ||
-        die "git ls-remote origin"
-    if [ -z "$remote_tag" ]; then
-        remote_tag=$(git ls-remote origin "refs/tags/v$version" | awk 'NR == 1 { print $1 }') ||
+    if [ "$dry_run" -eq 1 ]; then
+        say "dry-run: skipping remote main/tag checks"
+    else
+        git fetch --quiet origin main || die "git fetch origin main"
+        remote_main=$(git rev-parse origin/main) || die "cannot resolve origin/main"
+        [ "$head" = "$remote_main" ] ||
+            die "HEAD ($head) is not origin/main ($remote_main); push or pull first"
+
+        remote_tag=$(git ls-remote origin "refs/tags/v$version^{}" | awk 'NR == 1 { print $1 }') ||
             die "git ls-remote origin"
+        if [ -z "$remote_tag" ]; then
+            remote_tag=$(git ls-remote origin "refs/tags/v$version" | awk 'NR == 1 { print $1 }') ||
+                die "git ls-remote origin"
+        fi
+        [ "$remote_tag" = "$head" ] ||
+            die "origin tag v$version does not point to HEAD ($head)"
     fi
-    [ "$remote_tag" = "$head" ] ||
-        die "origin tag v$version does not point to HEAD ($head)"
 
     say "releasing $name $version @ $(git rev-parse --short HEAD) on $branch"
 }
