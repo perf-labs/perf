@@ -182,28 +182,30 @@ execute_notebooks() {
         if ! python -m papermill "$notebook" "$notebook" >"$work/notebook" 2>&1; then
             die "notebook $notebook" "$work/notebook"
         fi
-        printf -- '- [%s](%s/blob/main/%s): pass\n' \
-            "$notebook" "$(repo_url)" "$notebook" >>"$work/notebooks"
+        printf -- '- [%s](%s/blob/v%s/%s): pass\n' \
+            "$notebook" "$(repo_url)" "$version" "$notebook" >>"$work/notebooks"
     done < <(find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | sort -z)
 }
 
 write_report() {
-    local pytest_summary coverage_summary repo
+    local pytest_summary coverage_summary repo tree blob
 
     pytest_summary=$(tail -n 1 "$work/pytest" 2>/dev/null || true)
     coverage_summary=$(awk '/^TOTAL/ { print $NF; exit }' "$work/coverage" 2>/dev/null || true)
     repo=$(repo_url)
+    tree="$repo/tree/v$version"
+    blob="$repo/blob/v$version"
 
     {
-        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n\n'
-        printf '### tests\n\n- [pytest](%s/tree/main/tests): %s\n' \
-            "$repo" "${pytest_summary:-n/a}"
-        printf -- '- [coverage](%s/blob/main/tests/README.md): %s\n' \
-            "$repo" "${coverage_summary:-n/a}"
-        printf -- '- [lit](%s/tree/main/tests/x86_64): pass\n\n' "$repo"
+        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- dependencies: pass\n\n'
+        printf '### tests\n\n- [pytest](%s/tests): %s\n' \
+            "$tree" "${pytest_summary:-n/a}"
+        printf -- '- [coverage](%s/tests/README.md): %s\n' \
+            "$blob" "${coverage_summary:-n/a}"
+        printf -- '- [lit](%s/tests/x86_64): pass\n\n' "$tree"
         printf '### examples\n\n'
-        printf -- '- [perf.sh](%s/blob/main/.github/workflows/perf.sh): pass\n\n' \
-            "$repo"
+        printf -- '- [verify.sh](%s/.github/workflows/verify.sh): pass\n\n' \
+            "$blob"
         printf '### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
             cat "$work/notebooks"
@@ -213,7 +215,7 @@ write_report() {
         printf '\n---\n'
         printf '\n### perf system info\n\n```\n'
         cat "$work/system-info" 2>/dev/null || true
-        printf '```\n\n### perf system tune --status\n\n```\n'
+        printf '```\n\n### perf system status\n\n```\n'
         cat "$work/system-status" 2>/dev/null || true
         printf '```\n\n### perf system test\n\n```\n'
         cat "$work/system-test" 2>/dev/null || true
@@ -264,8 +266,16 @@ push_release() {
 }
 
 github_release() {
+    local repo tree blob
+
     say "github release v$version"
+    repo=$(repo_url)
+    tree="$repo/tree/v$version"
+    blob="$repo/blob/v$version"
     {
+        printf '### docs\n\n'
+        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [SKILL](%s/SKILL.md) · [References](%s/REFERENCES.md)\n\n' \
+            "$tree" "$tree" "$blob" "$tree" "$blob" "$blob" "$blob"
         printf '### changes\n\n'
         if [ -s "$work/changelog" ]; then
             cat "$work/changelog"
@@ -304,12 +314,12 @@ run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90
 run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
 
-run "perf.sh" smoke env \
+run "verify.sh" smoke env \
     PERF_SYSTEM_INFO_LOG="$work/system-info" \
     PERF_SYSTEM_STATUS_LOG="$work/system-status" \
     PERF_SYSTEM_TUNE_LOG="$work/system-tune" \
     PERF_SYSTEM_TEST_LOG="$work/system-test" \
-    "$script_dir/perf.sh"
+    "$script_dir/verify.sh"
 
 say "notebooks"
 execute_notebooks

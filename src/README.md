@@ -11,7 +11,7 @@ flowchart TD
     api --> mca["mca.py<br/>analyze / angr explore / solve / disassemble"]
     api --> opt["opt.py<br/>hotness / ELF rewrite"]
     api --> prof["prof.py<br/>ptrace + rdpmc detours"]
-    api --> cmp["cmp.py<br/>CLT z-tests"]
+    api --> cmp["cmp.py<br/>Welch t / bootstrap / perm"]
     api --> plot["plot.py<br/>sixel / matplotlib"]
     api --> data["data.py<br/>perf.data io + regions"]
     api --> cfg["cfg.py<br/>config parsing + generic helpers"]
@@ -75,7 +75,7 @@ consume the DataFrame the other commands produce.
 | [`analyze`](#command-analyze)     | `perf.analyze`     | Explore and disassemble; modelled cost, no counters                    |
 | [`optimize`](#command-optimize)   | `perf.optimize`    | Hotness-guided ELF rewrites                                            |
 | [`profile`](#command-profile)     | `perf.profile`     | Live `ptrace` + `rdpmc` detours, no harness                            |
-| [`compare`](#command-compare)     | `perf.compare`     | CLT z-tests on mean and geometric mean                                 |
+| [`compare`](#command-compare)     | `perf.compare`     | Welch t-tests, bootstrap intervals, permutation tests                  |
 | [`plot`](#command-view-plot)      | `perf.plot`        | Sixel/ASCII terminal plots, matplotlib charts, or Graphviz CFGs        |
 | [`view`](#command-view-plot)      | CLI only           | Reshape and aggregate a DataFrame                                      |
 | [`system`](#command-system)       | `perf.system.*`    | CPU info, tuning status, tuning, snapshot restore, known-answer checks |
@@ -208,19 +208,30 @@ consume the DataFrame the other commands produce.
 
 #### `compare`
 
-- CLT z-test on the mean and on the geometric mean. When both p-values are
-  finite, both must reject; the verdict is significant only if the combined
-  `p = max(p_mean, p_gmean) < alpha`. If the log test is undefined, the finite
-  test alone decides.
+- Two-sided Welch t-tests on the arithmetic mean and on the log scale
+  (geometric mean), plus distribution-free permutation tests of both. The
+  verdict is an intersection-union test: every finite p-value must reject, so
+  the reported `p_value = max(p_mean, p_gmean, p_perm_mean, p_perm_gmean)`.
+  Welch tests use the t distribution and do not assume equal variances; the
+  permutation tests do not rely on the central limit theorem.
+- `ci_low`/`ci_high` are BCa bootstrap intervals of the percentage effect, not
+  normal-approximation intervals. They remain usable for noisy, skewed
+  benchmark samples.
+- `n_a`, `n_b`, and `n_required` report usable samples and the per-side sample
+  count needed for 80% power to detect the observed effect. A fixed 30-sample
+  rule is no longer used; small samples yield wide intervals and a permutation
+  p-value floor rather than a significance claim.
+- `p_value` is the raw combined p-value; `p_adjusted` applies the requested
+  multiple-comparison correction (`holm` by default, `bh` for FDR, or `none`).
+  `significant` means `p_adjusted < alpha`.
 - Runs match on `mode` and every `data.*` value, not on benchmark name or
   binary. Different builds and names can be compared.
 - Benchmark names carry a `-<8hex>` run-id suffix. Matching strips it only when
   it is exactly 8 hex characters: `func-1a2b3c4d` matches `func`;
   `func-zzzzzzzz` does not.
-- Needs at least 30 usable samples per side. Comparisons that cannot be
-  evaluated (too few samples, disjoint modes, failed test) are shown as
-  `inconclusive` rows with `NaN` statistics instead of being dropped; a group
-  with no challenger still shows its baseline.
+- Comparisons that cannot be evaluated (fewer than two usable samples, disjoint
+  modes, failed test) are shown as `inconclusive` rows with `NaN` statistics
+  instead of being dropped; a group with no challenger still shows its baseline.
 - `diff` is `-` when not significant, else a signed percentage (`-` faster,
   `+` slower). A shown value therefore implies significance.
 
@@ -229,17 +240,16 @@ consume the DataFrame the other commands produce.
 #### `system`
 
 - `system info` reports CPU topology from sysfs.
-- `system tune --status` reports the tuning values for a profile
+- `system status` reports the tuning values for a profile
   (`performance` by default) without writing anything. It returns
   `setting,path,status`; `status` is the value `tune` would set, not a
   `tuned`/`untuned` verdict. Missing/unsupported controls and read failures
   report `unavailable`/`unsupported`/`denied`/`failed`.
-- `system tune` applies `performance` by default. Before writing, it saves the
-  pre-tune configuration to `.perftune`; later tunes keep the first snapshot.
-- `system tune --reset` restores the values captured in `.perftune` and removes
-  the snapshot after a successful restore. A failed restore keeps it for a
-  retry. Without a snapshot the command reports that `perf system tune` must run
-  first.
+- `system status --json FILE` writes a JSON tuning profile. Without `--profile`
+  it captures the current values, so `system tune --profile=FILE` restores them;
+  with `--profile` it writes that resolved profile.
+- `system tune` applies `performance` by default. It has no hidden snapshot
+  state; keep a profile file when you need to roll back.
 - Presets:
   | Profile       | Intent                                                       |
   | ------------- | ------------------------------------------------------------ |
@@ -631,11 +641,14 @@ perf.compare(
     on=None,
     variant=None,
     filter=None,
+    correction="holm",
 ) -> pd.DataFrame
 ```
 
-- Compares variants with a CLT z-test on the mean and geometric mean.
-- Each side needs at least 30 usable samples.
+- Compares variants with Welch t-tests, permutation tests, and BCa bootstrap
+  intervals on the mean and geometric mean.
+- At least two usable samples per side are needed to estimate variance; there is
+  no fixed 30-sample threshold.
 - `baseline` defaults to the first variant in sort order; pass it explicitly.
 - `variant` is detected from `name`, `file`, or the data source unless given.
 - `on` selects grouping columns and defaults to `mode` plus every `data.*`
@@ -643,9 +656,14 @@ perf.compare(
   or name.
 - With no `event`, every per-operation metric is compared.
 - `filter` narrows the input before grouping.
+- `correction` adjusts p-values across all rows: `holm` (default), `bh`, or
+  `none`.
 - Returns one row per event and group with `event`, `baseline`, `challenger`,
-  `mode`, `diff`, `ci_low`, `ci_high`, `p_value`, `alpha`, and `significant`.
+  `mode`, `diff`, `ci_low`, `ci_high`, `p_value`, `p_adjusted`, `alpha`,
+  `significant`, `n_a`, `n_b`, and `n_required`.
 - `diff` is a signed percentage; negative means the challenger is faster.
+- `n_required` is the per-side sample count needed for 80% power against the
+  observed effect.
 - Rows that cannot be tested (too few samples, disjoint modes, failed test) are
   kept as `inconclusive` with `NaN` statistics.
 
@@ -815,6 +833,7 @@ perf.system.status(profile=None, *, overrides=None) -> pd.DataFrame
 - `overrides` is a dict or a list of `"key=value"` strings.
 - Returns `setting`, `path`, and `status`, where `status` is the value `tune`
   would apply (or `unavailable`/`unsupported`/`denied`/`failed`).
+- `df.attrs["profile"]` holds the current values as a JSON-ready tuning profile.
 
 ```py
 perf.system.status("latency")
@@ -834,31 +853,12 @@ perf.system.tune(profile=None, *, overrides=None, dry_run=False) -> pd.DataFrame
   profile file.
 - `overrides` is a dict or a list of `"key=value"` strings.
 - `dry_run=True` shows the plan without writing.
-- Before the first write, the current configuration is saved to `.perftune`.
 - Returns `setting`, `path`, `before`, and `after`.
 
 ```py
 perf.system.tune(dry_run=True)
 perf.system.tune("latency", overrides={"swappiness": 0})
 perf.system.tune(overrides=["governor=performance", "aslr=false"])
-```
-
-<a id="perf-system-reset"></a>
-
-### `perf.system.reset`
-
-```py
-perf.system.reset(*, dry_run=False) -> pd.DataFrame
-```
-
-- Restores the `.perftune` snapshot.
-- Removes the snapshot after a successful restore.
-- `dry_run=True` previews the restore.
-- Returns `setting`, `path`, `before`, and `after`.
-
-```py
-perf.system.reset(dry_run=True)
-perf.system.reset()
 ```
 
 <a id="perf-system-test"></a>

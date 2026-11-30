@@ -20,7 +20,7 @@ python -m pytest --cov -q
 lit -v -j2 --timeout 600 tests/x86_64
 ruff check src tests bin
 ruff format --check src tests bin
-.github/workflows/perf.sh
+.github/workflows/verify.sh
 ```
 
 ## Rules

@@ -1,23 +1,21 @@
 # Tutorial
 
 A hands-on tour of `perf-labs/perf` on x86-64 Linux. Every command below is
-copy-paste ready. Output blocks were captured on one host; addresses, run ids,
-and timings will differ on yours. The method and the fields are the point.
+copy-paste ready. Output blocks were captured on one host; addresses, run ids, and timings will differ on yours.
 
-- Host: `12th Gen Intel(R) Core(TM) i7-12650H`, Linux `7.2.0`
-- Toolchain: GCC 12, Clang 21, Rust 1.99, Zig 0.13, `llvm-mca` 21
-- Build: `-O3` (`-C opt-level=3` for Rust, `-O ReleaseFast` for Zig).
-- Python: 3.12, `perf-labs` 0.1.1
+- Host: `x86-64`, `Linux`
+- Toolchain: `GCC`, `Clang`, `Rust`, `Zig`, `LLVM-MCA`, `Python`
+- Build: `-O3`, `-C opt-level=3`, `-O ReleaseFast`
 
-| I want to…                   | Read                                   |
-| ---------------------------- | -------------------------------------- |
-| Use the CLI                  | [CLI reference](bin/README.md)         |
-| Script it from Python        | [Python API](src/README.md#api)        |
-| Mark regions in my code      | [Code markers](lib/README.md)          |
-| Follow the full method       | [SKILL.md](SKILL.md)                   |
-| Reproduce the smoke tests    | [`perf.sh`](.github/workflows/perf.sh) |
-| Study real microarchitecture | [Studies](studies/README.md)           |
-| Find papers and manuals      | [REFERENCES.md](REFERENCES.md)         |
+| I want to…                   | Read                                       |
+| ---------------------------- | ------------------------------------------ |
+| Use the CLI                  | [CLI reference](bin/README.md)             |
+| Script it from Python        | [Python API](src/README.md#api)            |
+| Mark regions in my code      | [Code markers](lib/README.md)              |
+| Follow the full method       | [SKILL.md](SKILL.md)                       |
+| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh) |
+| Study real microarchitecture | [Studies](studies/README.md)               |
+| Find papers and manuals      | [REFERENCES.md](REFERENCES.md)             |
 
 ---
 
@@ -71,7 +69,7 @@ File `fizz_c.c` — C free function with zero-instruction markers:
 ```c
 #include "perf/perf.h"
 
-int fizz_buzz(int n) {
+auto fizz_buzz(int n) -> int {
     PERF_LABEL(fizz_begin);
     int r = 0;
     if (n % 15 == 0) r = 3;
@@ -443,10 +441,6 @@ auto main(int argc, char **argv) -> int {
 Build everything with `-O3`:
 
 ```sh
-cp /path/to/perf/lib/perf/perf.rs .
-cp /path/to/perf/lib/perf/perf.zig .
-mkdir -p perf && cp /path/to/perf/lib/perf/perf.h perf/perf.h
-
 gcc -O3 -I . -c -o fizz_c.o fizz_c.c
 g++ -O3 -I . -c -o fizz_cpp.o fizz_cpp.cpp
 g++ -O3 -I . -c -o sort_cpp.o sort_cpp.cpp
@@ -500,22 +494,23 @@ perf.system.info(fields=["cpu", "core", "L1d", "L2", "L3"])
 
 ### 1.2 Tune, then validate
 
-`--status` is read-only; it prints the value the profile would set, not a
-“tuned/untuned” verdict. `--dry-run` shows the plan without `sudo` or writes.
+`perf system status` is read-only; it prints the value the profile would set,
+not a “tuned/untuned” verdict. `--dry-run` shows the plan without `sudo` or
+writes.
 
 ```sh
-perf system tune --status --profile=latency
+perf system status --profile=latency
 ```
 
 ```text
-setting                        path                                                                status
-aslr                           /proc/sys/kernel/randomize_va_space                                 off
-governor                       /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor               performance
-energy_performance_preference  /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference  performance
-cpu_frequency                  /sys/devices/system/cpu/cpu*/cpufreq/scaling_{min,max}_freq         4.6GHz..4.6GHz;4.7GHz..4.7GHz;3.5GHz..3.5GHz
-turbo                          /sys/devices/system/cpu/intel_pstate/no_turbo                       off
-rdpmc                          /sys/devices/*/rdpmc                                                on
-smt                            /sys/devices/system/cpu/smt/control                                 off
+setting             path                                                                status
+aslr                /proc/sys/kernel/randomize_va_space                                 off
+governor            /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor               performance
+energy_performance  /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference  performance
+cpu_frequency       /sys/devices/system/cpu/cpu*/cpufreq/scaling_{min,max}_freq         4.6GHz..4.6GHz;4.7GHz..4.7GHz;3.5GHz..3.5GHz
+turbo               /sys/devices/system/cpu/intel_pstate/no_turbo                       off
+rdpmc               /sys/devices/*/rdpmc                                                on
+smt                 /sys/devices/system/cpu/smt/control                                 off
 ...
 ```
 
@@ -524,32 +519,33 @@ perf system tune --profile=latency --profile.aslr=true --dry-run
 ```
 
 ```text
-setting                        path                                                                before                                        after
-aslr                           /proc/sys/kernel/randomize_va_space                                 off                                           on
-governor                       /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor               performance                                   performance
-turbo                          /sys/devices/system/cpu/intel_pstate/no_turbo                       on                                            off
-smt                            /sys/devices/system/cpu/smt/control                                 on                                            off
+setting    path                                                    before        after
+aslr       /proc/sys/kernel/randomize_va_space                     off           on
+governor   /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor   performance   performance
+turbo      /sys/devices/system/cpu/intel_pstate/no_turbo           on            off
+smt        /sys/devices/system/cpu/smt/control                     on            off
 ...
 ```
 
-Apply and restore:
+Capture the current values, then apply and restore:
 
 ```sh
-perf system tune --profile=latency   # writes; may re-exec through sudo
-perf system tune --reset             # restores .perftune snapshot
+perf system status --json current.json  # snapshot before tuning
+perf system tune --profile=latency      # writes; may re-exec through sudo
+perf system tune --profile=current.json # restore the snapshot
 ```
 
 | Profile       | Use                                                               |
 | ------------- | ----------------------------------------------------------------- |
 | `performance` | shared default: performance governor, max frequency, `rdpmc` on   |
-| `powersave`   | low power: powersave governor, power EPP, min frequency, no turbo |
 | `latency`     | low jitter: turbo/SMT off, isolation, watchdogs/THP/NUMA off      |
 | `throughput`  | sustained: turbo/SMT on, THP always, `swappiness=10`              |
+| `powersave`   | low power: powersave governor, power EPP, min frequency, no turbo |
 
-The first applying tune saves the pre-tune state to `.perftune`; later tunes
-keep the first snapshot. `--reset` removes it after a successful restore. A
-JSON profile merges over the stock settings, and `--profile.KEY=VALUE` wins
-over both:
+There is no hidden rollback state: `status --json current.json` writes the
+current values as a profile, and `tune --profile=current.json` applies them
+later. A JSON profile merges over the stock settings, and
+`--profile.KEY=VALUE` wins over both:
 
 ```sh
 perf system tune --profile=latency.json --profile.aslr=true --dry-run
@@ -559,15 +555,14 @@ See [profiles and settings](bin/README.md#profiles). Every system command takes
 `--json [FILE]`; `perf system info -e 'L*'` selects columns by wildcard.
 
 > [!WARNING]
-> Tuning changes the machine. Record the profile once, use it for baseline and
-> candidate, and reset it afterwards. Never change governor, frequency, SMT,
-> THP, affinity, or kernel between A and B.
+> Tuning changes the machine. Save the current profile once, use one profile for
+> baseline and candidate, and restore your snapshot afterwards. Never change
+> governor, frequency, SMT, THP, affinity, or kernel between A and B.
 
 ```py
 perf.system.status(profile="latency")
 perf.system.tune(profile="latency", dry_run=True)
 # perf.system.tune(profile="latency")  # writes; may sudo
-# perf.system.reset()
 ```
 
 ### 1.3 Known-answer validation
@@ -582,10 +577,10 @@ perf system test --config.iterations=20 --config.samples=1
 ```text
 property                      measured  documented  unit                 delta   status  detail                                   source
 Clock                           3.2762         4.6  GHz                  -28.78  ok      within the documented range              cpufreq
-Decode width                    6.3974         6.0  µops/cycle              6.62  ok      within 2.10                              llvm-mca
+Decode width                    6.3974         6.0  µops/cycle             6.62  ok      within 2.10                              llvm-mca
 Reorder buffer                   448.0              entries                      ok      not detected                             asm
-Integer ALU throughput          4.1634         5.0  ops/cycle           -16.73  ok      within 1.25                              llvm-mca
-Floating-point throughput        1.992         2.0  ops/cycle             -0.4  ok      within 0.50                              llvm-mca
+Integer ALU throughput          4.1634         5.0  ops/cycle           -16.73   ok      within 1.25                              llvm-mca
+Floating-point throughput        1.992         2.0  ops/cycle             -0.4   ok      within 0.50                              llvm-mca
 Branch prediction accuracy     90.6933              %                            ok      predictable misses 9.3%                  counter
 Branch misprediction penalty   11.1738              cycles                       ok      within the expected misprediction range  counter
 BTB entries                     4096.0              entries                      ok      not detected                             asm
@@ -701,8 +696,7 @@ reads. A latency loop times one call per trip; a throughput loop times the whole
 loop with `backend.loop.count` copies per trip. `rdpmc` reads the counters
 without a syscall; `duration_time` uses `rdtsc`. Harness overhead is subtracted
 differentially: the empty loop for snippets, a zero-cost `ret` stub for binary
-calls. `null` counters are unread, never zero. See
-[How it works](src/README.md#how-it-works).
+calls. `null` counters are unread, never zero. See [How it works](src/README.md#how-it-works).
 
 ### 2.3 Save, reopen, aggregate
 
@@ -1100,9 +1094,9 @@ perf compare --baseline cpp-sort -- sort_cpp.json sort_rust.json
 ```
 
 ```text
-          baseline         challenger       mode                   event data.rsi  ci_low  ci_high  p_value alpha    diff
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput       cycles/operations       16 -66.20% -63.40% 0.00e+00  0.05 -64.80%
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput instructions/operations       16 -49.10% -48.80% 0.00e+00  0.05 -48.90%
+          baseline         challenger       mode                   event data.rsi  ci_low  ci_high  p_value alpha   diff
+cpp-sort-2705f1ec rust-sort-b8aa4818 throughput       cycles/operations        16 -66.20% -63.40% 0.00e+00  0.05 -64.80%
+cpp-sort-2705f1ec rust-sort-b8aa4818 throughput instructions/operations        16 -49.10% -48.80% 0.00e+00  0.05 -48.90%
 ```
 
 ```py
@@ -1618,8 +1612,10 @@ with_source = perf.analyze(
 
 ## 7. Compare: is the delta real?
 
-`perf compare` is the verdict tool: two-sided CLT z-tests on the arithmetic mean
-and geometric mean. It needs at least 30 usable samples per side. Runs are
+`perf compare` is the verdict tool: two-sided Welch t-tests on the arithmetic
+mean and log scale, distribution-free permutation tests, and BCa bootstrap
+intervals. There is no fixed 30-sample rule; `n_required` reports the per-side
+sample count needed for 80% power against the observed effect. Runs are
 matched on `mode` and every `data.*` value, not on name or binary.
 
 ### 7.1 Three compiled languages plus Zig on identical FizzBuzz
@@ -1670,9 +1666,9 @@ perf compare --baseline cpp-sort -- sort_cpp.json sort_rust.json
 ```
 
 ```text
-         baseline         challenger       mode                   event data.rsi ci_low  ci_high  p_value alpha   diff
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput       cycles/operations     16 -66.10% -63.20% 0.00e+00  0.05 -64.70%
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput instructions/operations     16 -49.20% -48.70% 0.00e+00  0.05 -48.90%
+         baseline         challenger       mode                   event data.rsi ci_low  ci_high  p_value alpha    diff
+cpp-sort-2705f1ec rust-sort-b8aa4818 throughput       cycles/operations       16 -66.10% -63.20% 0.00e+00  0.05 -64.70%
+cpp-sort-2705f1ec rust-sort-b8aa4818 throughput instructions/operations       16 -49.20% -48.70% 0.00e+00  0.05 -48.90%
 ```
 
 Because the algorithm is identical, this delta is codegen and inlining, not a
@@ -1745,21 +1741,26 @@ perf compare --baseline cpp --json verdict.json -- cmp_cpp.json cmp_rust.json
 perf view -- verdict.json
 ```
 
-| Field         | Meaning                                                       |
-| ------------- | ------------------------------------------------------------- |
-| `baseline`    | variant used as H0 reference                                  |
-| `challenger`  | variant tested against it                                     |
-| `ci_low/high` | confidence interval of the percentage difference              |
-| `p_value`     | combined p-value; `max(p_mean, p_gmean)` when both are finite |
-| `alpha`       | decision threshold, default `0.05`                            |
-| `significant` | `p_value < alpha`                                             |
-| `diff`        | signed percentage when significant, `-` otherwise             |
+| Field         | Meaning                                                        |
+| ------------- | -------------------------------------------------------------- |
+| `baseline`    | variant used as H0 reference                                   |
+| `challenger`  | variant tested against it                                      |
+| `ci_low/high` | BCa bootstrap interval of the percentage difference            |
+| `p_value`     | raw combined p-value (`max` of Welch and permutation p-values) |
+| `p_adjusted`  | p-value after Holm/BH multiple-comparison correction           |
+| `alpha`       | decision threshold, default `0.05`                             |
+| `significant` | `p_adjusted < alpha`                                           |
+| `n_a/n_b`     | usable samples on each side                                    |
+| `n_required`  | per-side samples for 80% power against the observed effect     |
+| `diff`        | signed percentage when significant, `-` otherwise              |
 
 > [!IMPORTANT]
 > Two tables side by side are not a result. A significant delta plus a
 > mechanism (top-down slot, counter, instruction property) is a result; a
-> delta alone is a coincidence candidate. If `p_value` is null or there are
-> fewer than 30 samples, the verdict is inconclusive, not “no difference”.
+> delta alone is a coincidence candidate. If `p_value`/`p_adjusted` is null or
+> there are fewer than two usable samples per side, the verdict is inconclusive,
+> not “no difference”. When `n_a`/`n_b` are below `n_required`, collect more
+> samples before calling a non-significant result final.
 
 See [`perf compare`](bin/README.md#perf-compare).
 
@@ -2043,22 +2044,19 @@ COLUMNS=80 LINES=25 perf plot --config.backend=ascii \
 ```text
 
     300 ┌
-        │
+        │          cold
     250 │  ┌───────── ────────┐
-        │  │!!!!!!!!!!!!!!!!!!│
-  c     │  │!!!!!!!!!!!!!!!!!!│
-  y 200 │  │!!!!!!!!!!!!!!!!!!│
-  c     │  │!!!!!!!!!!!!!!!!!!│
-  l 150 │  │!!!!!!!!!!!!!!!!!!│
-  e     │  │!!!!!!!!!!!!!!!!!!│
-  s 100 │  │!!!!!!!!!!!!!!!!!!│
-        │  │!!!!!!!!!!!!!!!!!!│
-     50 │  │!!!!!!!!!!!!!!!!!!│
-        │  │!!!!!!!!!!!!!!!!!!│
-      0 └──────────────────────────────────── ───────────┘
-
- ! cold
- " hot
+        │  │                  │
+  c     │  │                  │
+  y 200 │  │                  │
+  c     │  │                  │
+  l 150 │  │                  │
+  e     │  │                  │
+  s 100 │  │                  │
+        │  │                  │
+     50 │  │                  │             hot
+        │  │                  │    ┌───────── ────────┐
+      0 └────────────────────────────────────────────────┘
 ```
 
 The hot bar is below the visible scale because the cold cost is ~250 cycles and
@@ -2507,9 +2505,9 @@ Stop rules: stop when the goal is met, hypotheses for the dominant bound are
 exhausted, or the counters needed to discriminate the next hypothesis do not
 exist. Budget about six experiments per bottleneck. Two consecutive
 `inconclusive` results mean the state or measurement is incomplete, not that the
-code cannot be optimized. Restore affinity, priority, NUMA binding, and the
-pre-tune snapshot (`perf system tune --reset`) if you tuned. Remove scratch
-binaries.
+code cannot be optimized. Restore affinity, priority, NUMA binding, and a profile
+saved before tuning (`perf system tune --profile=FILE`) if you tuned. Remove
+scratch binaries.
 
 `perf benchmark --debug` prints the resolved config, found solutions,
 synthesized data, full harness assembly, and per-run results to stderr. Every

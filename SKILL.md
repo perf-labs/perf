@@ -53,7 +53,7 @@ Evidence hierarchy; never promote a weaker item to a stronger one:
    `cycles/operations`, `ns/operation`, `IPC`, `p50`/`p99` — and the file the
    number came from. A bare `cycles` total is never evidence.
 5. **No conclusion without `perf compare`.** Two tables side by side are not a
-   result. The shipped CLT z-test decides significance.
+   result. The shipped Welch/permutation/bootstrap analysis decides significance.
 6. **No accepted change without a mechanism.** A significant delta plus a
    top-down/per-instruction explanation is a result; a delta alone is a
    coincidence candidate.
@@ -68,12 +68,14 @@ Evidence hierarchy; never promote a weaker item to a stronger one:
 
 ```sh
 uname -r                                      # 6.x+ expected
-perf system info --json env.json            # topology, current CPU frequency, caches
-perf system tune --status                     # read-only: values tune would set
-perf system tune --status --profile=latency   # a specific profile
+perf system info --json env.json              # topology, current CPU frequency, caches
+perf system status                            # read-only: values tune would set
+perf system status --profile=latency          # a specific profile
+perf system status --json current.json        # capture current values for rollback
 perf system tune --dry-run                    # plan; does not write
 perf system tune --dry-run --profile=latency
 perf system tune --profile=latency            # apply (may re-exec through sudo)
+perf system tune --profile=current.json       # restore a captured profile
 perf system test                              # known-answer checks
 for f in /sys/devices/{cpu,cpu_core,cpu_atom}/rdpmc; do
   [ -e "$f" ] && cat "$f"
@@ -84,7 +86,7 @@ done
 | ------------------ | ---------------------------------------------------------------------------------------- |
 | `perf system test` | Host clock, decode width, ROB/BTB/TLB, instruction and memory hierarchy, branch accuracy |
 | `rdpmc` contents   | `1`/`2` enable user-space counter reads; `0` means hardware events will fail             |
-| `--status`         | Read-only target values; `unavailable`/`unsupported`/`denied`/`failed` explain gaps      |
+| `system status`    | Read-only target values; `unavailable`/`unsupported`/`denied`/`failed` explain gaps      |
 | `--dry-run`        | Exact `before`/`after` plan without writing or `sudo`                                    |
 
 Run `perf system test` once per host/session. A failing check is an environment
@@ -93,7 +95,7 @@ the whole experiment; never change governor, frequency, SMT, THP, affinity, or
 kernel between baseline and candidate.
 
 `duration_time` uses `rdtsc` and works without `rdpmc`; every other event needs
-`rdpmc`. `.github/workflows/perf.sh` is the authoritative smoke suite for exact
+`rdpmc`. `.github/workflows/verify.sh` is the authoritative smoke suite for exact
 flags; `perf <command> -h` (or `perf-<command> --help`) and `bin/README.md` are
 the reference.
 
@@ -109,7 +111,7 @@ artifacts and keep each artifact next to its command line.
 | target, mode, operations | benchmark envelope (`file`, `name`, `mode`, `operations`)            |
 | binary identity          | `file` label (`a.out@b04f8237`); also hash the ELF yourself          |
 | inputs and controls      | `config.*` and `data.*` in the benchmark envelope                    |
-| environment              | `info.cpu`, `info.hostname`, `perf system info/tune --status` output |
+| environment              | `info.cpu`, `info.hostname`, `perf system info/status` output        |
 | top-down                 | `perf benchmark -e 'topdown-*'` columns                              |
 | disassembly              | `perf analyze --json` records                                        |
 | hotness                  | `perf optimize --list --json` records                                |
@@ -160,7 +162,7 @@ PIN=(--config.backend=loop --config.backend.loop.runs=10
      --config.thread.affinity=0)
 
 perf system info --json "$EXP/env.json"
-perf system tune --status --json "$EXP/status.json"
+perf system status --json "$EXP/status.json"
 perf system test --json "$EXP/selftest.json"
 
 perf benchmark a.old:fizz_buzz -n old -m latency -e cycles,instructions \
@@ -175,30 +177,40 @@ whitelisted axis in `PIN`. For a code experiment, keep `PIN` identical and chang
 only the binary. When loop-trip count affects the workload, pin
 `--config.iterations` as well.
 
-### 2.4 Evaluate with the shipped CLT test
+### 2.4 Evaluate with the shipped statistical test
 
-`perf compare` is the only significance test. Do not substitute a t-test,
-bootstrap, or a diff of medians. Fix `--alpha` before the run.
+`perf compare` is the only significance test. Do not substitute an external
+t-test, bootstrap, or a diff of medians. Fix `--alpha` and `--correction`
+before the run.
 
-| Compare result                                            | Verdict                                           |
-| --------------------------------------------------------- | ------------------------------------------------- |
-| `significant: true`, desired direction, mechanism moved   | candidate for `accept`                            |
-| `significant: false` or `diff: "-"`                       | `inconclusive`; report "no measurable difference" |
-| `significant: true`, opposite direction                   | `reject`                                          |
-| `p_value` null/NaN, fewer than 30 usable samples per side | `inconclusive`; collect more data                 |
-| environment or binary changed                             | invalid; re-baseline and record `inconclusive`    |
+| Compare result                                             | Verdict                                           |
+| ---------------------------------------------------------- | ------------------------------------------------- |
+| `significant: true`, desired direction, mechanism moved    | candidate for `accept`                            |
+| `significant: false` or `diff: "-"`                        | `inconclusive`; report "no measurable difference" |
+| `significant: true`, opposite direction                    | `reject`                                          |
+| `p_value`/`p_adjusted` null/NaN, fewer than 2 usable sides | `inconclusive`; collect more data                 |
+| `n_a`/`n_b` below `n_required`, non-significant            | `inconclusive`; collect `n_required` samples/side |
+| environment or binary changed                              | invalid; re-baseline and record `inconclusive`    |
 
-The test uses two-sided z-tests on the arithmetic mean and geometric mean. When
-both p-values are finite, `p = max(p_mean, p_gmean)` must be below `--alpha`
-(default `0.05`). If the log test is undefined, the finite test alone decides.
-A comparison with too few samples or no shared mode is an `inconclusive` row,
-not a rejection.
+The test uses two-sided Welch t-tests on the arithmetic mean and log scale
+(geometric mean) plus distribution-free permutation tests of both. Every finite
+p-value must reject, so `p_value = max(p_mean, p_gmean, p_perm_mean,
+p_perm_gmean)` must be below `--alpha` (default `0.05`). Welch tests use the t
+distribution and allow unequal variances; permutation tests and BCa bootstrap
+intervals do not rely on the central limit theorem.
+
+`p_adjusted` applies the requested multiple-comparison correction (`holm` by
+default, `bh` for FDR, `none` to disable), and `significant` means
+`p_adjusted < alpha`. `n_a`/`n_b` are usable samples; `n_required` is the
+per-side count needed for 80% power against the observed effect. A comparison
+with fewer than two usable samples per side or no shared mode is an
+`inconclusive` row, not a rejection.
 
 `diff` is the signed percentage change reported by the test; negative is faster
 for cycles/duration, positive is faster for IPC/throughput. `ci_low` and
 `ci_high` are in the same percentage units. Use `significant` for the decision,
-not the interval alone. Latency rows are per call, so a latency A/B needs at
-least 30 loop trips per side; throughput needs at least 30 samples.
+not the interval alone. Latency rows are per call, so a latency A/B needs enough
+loop trips to reach `n_required`; throughput needs enough samples per side.
 
 ### 2.5 Memory ledger
 
@@ -287,8 +299,8 @@ If you cannot fill a line, you are not ready to run the experiment.
   be optimized.
 - Report a PMU capability gap and the experiment that would answer it; do not
   invent an event.
-- Restore affinity, priority, NUMA binding, and the pre-tune snapshot
-  (`perf system tune --reset`) if you tuned. Remove scratch binaries.
+- Restore affinity, priority, NUMA binding, and a profile saved before tuning
+  (`perf system tune --profile=FILE`) if you tuned. Remove scratch binaries.
 
 ## 3. Attribute with top-down and per-instruction evidence
 
@@ -367,7 +379,7 @@ Re-measure on the current host; do not copy notebook numbers.
 | Which instructions?                       | `perf analyze a.out:fizz_buzz -- perf.data`                                           |
 | Which state do they run with?             | `perf analyze a.out:fizz_buzz` (`data.*`) and `--filter`                              |
 | Can the binary improve without a rebuild? | `perf optimize a.out --list -- bench.json`, then `perf optimize a.out -- bench.json`  |
-| Is the host stable?                       | `perf system tune --status --profile=latency`, `--dry-run`, `perf system test`        |
+| Is the host stable?                       | `perf system status --profile=latency`, `--dry-run`, `perf system test`               |
 | Is a change faster?                       | `perf compare -b old -- old.json new.json`                                            |
 | What is the noise floor?                  | `perf view -s min,median,p10,p50,p90,p99 -- bench.json`                               |
 | Re-open a result                          | `perf view -- bench.json` or `perf plot -- bench.json`                                |
@@ -500,24 +512,24 @@ with the available counters, say so and name the experiment that would answer it
 
 ## 8. Repository map
 
-| Path                        | Contents                                                                             |
-| --------------------------- | ------------------------------------------------------------------------------------ |
-| `src/perf/core.py`          | Events, `perf_event_open`, RDPMC, affinity/NUMA, paging, JIT and process primitives  |
-| `src/perf/bench.py`         | Benchmark pipeline, config expansion, data/branch synthesis, harness and measurement |
-| `src/perf/mca.py`           | Symbolic exploration/solving, disassembly, `perf analyze`                            |
-| `src/perf/exec.py`          | ELF loading, relocations, perf map                                                   |
-| `src/perf/opt.py`           | Hotness aggregation, ELF rewrite, fixups                                             |
-| `src/perf/arch/x86_64.py`   | Harness templates, counters, TSC/CPUID, eviction/priming, optimizer primitives       |
-| `src/perf/prof.py`          | ptrace detours, ring buffer, shadow stack                                            |
-| `src/perf/tune.py`          | Profiles, sysfs/procfs/dev reads and writes, snapshots                               |
-| `src/perf/info.py`          | CPU topology, labels, functions, metadata, formatting                                |
-| `src/perf/data.py`          | Frames, `perf.data` samples, queries, JSON output                                    |
-| `src/perf/cfg.py`           | `.perfconfig` parsing/injection, generic config helpers                              |
-| `src/perf/cmp.py`           | CLT z-tests                                                                          |
-| `src/perf/plot.py`          | Charts and the sixel backend                                                         |
-| `bin/perf-*`                | One parser per command; `perf <command>` dispatches to it                            |
-| `tests/README.md`           | Test and coverage commands                                                           |
-| `.github/workflows/perf.sh` | End-to-end smoke suite                                                               |
+| Path                          | Contents                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `src/perf/core.py`            | Events, `perf_event_open`, RDPMC, affinity/NUMA, paging, JIT and process primitives  |
+| `src/perf/bench.py`           | Benchmark pipeline, config expansion, data/branch synthesis, harness and measurement |
+| `src/perf/mca.py`             | Symbolic exploration/solving, disassembly, `perf analyze`                            |
+| `src/perf/exec.py`            | ELF loading, relocations, perf map                                                   |
+| `src/perf/opt.py`             | Hotness aggregation, ELF rewrite, fixups                                             |
+| `src/perf/arch/x86_64.py`     | Harness templates, counters, TSC/CPUID, eviction/priming, optimizer primitives       |
+| `src/perf/prof.py`            | ptrace detours, ring buffer, shadow stack                                            |
+| `src/perf/tune.py`            | Profiles, sysfs/procfs/dev reads and writes, snapshots                               |
+| `src/perf/info.py`            | CPU topology, labels, functions, metadata, formatting                                |
+| `src/perf/data.py`            | Frames, `perf.data` samples, queries, JSON output                                    |
+| `src/perf/cfg.py`             | `.perfconfig` parsing/injection, generic config helpers                              |
+| `src/perf/cmp.py`             | Welch t-tests, BCa bootstrap, permutation tests, p-value correction                  |
+| `src/perf/plot.py`            | Charts and the sixel backend                                                         |
+| `bin/perf-*`                  | One parser per command; `perf <command>` dispatches to it                            |
+| `tests/README.md`             | Test and coverage commands                                                           |
+| `.github/workflows/verify.sh` | End-to-end smoke suite                                                               |
 
 Development loop: `pytest --cov`, `lit -v -j2 --timeout 600 tests/x86_64`,
 `ruff check src tests bin`, `ruff format --check src tests bin`, and papermill

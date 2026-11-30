@@ -52,7 +52,7 @@ from perf.data import (
     split_after_dashes,
     split_spec,
 )
-from perf.tune import _system_test_script
+from perf.tune import _system_test_script, resolve_profile
 
 _COMMAND = "system"
 _DOTTED_KEYS = ("profile.",)
@@ -67,18 +67,8 @@ def apply_perfconfig(parser, argv, config_path=None):
     if sub is None:
         return list(argv)
 
-    def skip(key, _value, _command, given):
-        if key in ("status", "reset"):
-            return True
-        if key.startswith("profile.") and command != "tune":
-            return True
-        if (
-            command == "tune"
-            and "reset" in given
-            and (key == "profile" or key.startswith("profile."))
-        ):
-            return True
-        return command == "tune" and "status" in given and key == "dry-run"
+    def skip(key, _value, _command, _given):
+        return key.startswith("profile.") and command not in ("tune", "status")
 
     return _data_apply(
         parser,
@@ -230,6 +220,9 @@ def main(args):
     if cmd == "info":
         _info(args)
         return
+    if cmd == "status":
+        _status(args)
+        return
     if cmd == "tune":
         _tune(args)
         return
@@ -238,7 +231,7 @@ def main(args):
         return
     raise SystemExit(
         "expected `perf system info` (e.g. `perf system info -e arch`), "
-        "`perf system tune`, or `perf system test`"
+        "`perf system status`, `perf system tune`, or `perf system test`"
     )
 
 
@@ -284,20 +277,20 @@ def _status(args):
     overrides = getattr(args, "profile_overrides", None)
     try:
         df = perf.system.status(profile=profile, overrides=overrides)
+        payload = None
+        if getattr(args, "json", False):
+            if profile is not None or overrides:
+                payload = resolve_profile(profile, overrides)
+            else:
+                payload = df.attrs.get("profile")
     except SystemExit:
         raise
     except (ValueError, OSError) as ex:
         raise SystemExit(str(ex).splitlines()[0] or "cannot read the tuning status")
-    _emit_tune_frame(args, df)
+    _emit_tune_frame(args, df, payload)
 
 
 def _tune(args):
-    if bool(getattr(args, "status", False)):
-        _status(args)
-        return
-    if bool(getattr(args, "reset", False)):
-        _reset(args)
-        return
     profile = getattr(args, "profile", None)
     overrides = getattr(args, "profile_overrides", None)
     dry_run = bool(getattr(args, "dry_run", False))
@@ -307,17 +300,6 @@ def _tune(args):
         raise
     except (ValueError, OSError) as ex:
         raise SystemExit(str(ex).splitlines()[0] or "cannot tune the system")
-    _emit_tune_frame(args, df)
-
-
-def _reset(args):
-    dry_run = bool(getattr(args, "dry_run", False))
-    try:
-        df = perf.system.reset(dry_run=dry_run)
-    except SystemExit:
-        raise
-    except (ValueError, OSError) as ex:
-        raise SystemExit(str(ex).splitlines()[0] or "cannot reset the system")
     _emit_tune_frame(args, df)
 
 
@@ -363,9 +345,9 @@ def _test(args):
     _run_test(list(getattr(args, "test_argv", []) or []))
 
 
-def _emit_tune_frame(args, df):
+def _emit_tune_frame(args, df, payload=None):
     if getattr(args, "json", False):
-        emit_json(_json_records(df), args.json)
+        emit_json(_json_records(df) if payload is None else payload, args.json)
     else:
         print(format_trace_table(df))
     try:
@@ -378,29 +360,13 @@ def _emit_tune_frame(args, df):
         embed({"perf": perf, "df": df})
 
 
-def require_tune_scope(parser, args):
-    if (getattr(args, "command", None) or "").strip() != "tune":
-        return
-    status = bool(getattr(args, "status", False))
-    reset = bool(getattr(args, "reset", False))
-    if status and reset:
-        parser.error("--status and --reset are mutually exclusive")
-    if reset:
-        if getattr(args, "profile", None) is not None:
-            parser.error("--reset does not accept --profile")
-        if getattr(args, "profile_overrides", None):
-            parser.error("--reset does not accept --profile.KEY=VALUE")
-    if status and bool(getattr(args, "dry_run", False)):
-        parser.error("--status does not accept --dry-run")
-
-
 def _build_parser():
     parser = argparse.ArgumentParser(
         prog="perf system",
-        description="show system info, tune it (including status and restore), or "
+        description="show system info or tuning status, tune the system, or "
         "run known-answer measurement checks",
     )
-    sub = parser.add_subparsers(dest="command", metavar="info|tune|test")
+    sub = parser.add_subparsers(dest="command", metavar="info|status|tune|test")
     info = sub.add_parser(
         "info",
         help="show CPU topology, frequency, and cache sizes",
@@ -426,40 +392,51 @@ def _build_parser():
         "the table",
     )
     info.add_argument("-i", "--interactive", action="store_true")
+    status = sub.add_parser(
+        "status",
+        help="show the tuning values for a profile (read-only)",
+        description="show the tuning values for a profile, or write the current "
+        "values as a JSON tuning profile",
+    )
+    status.add_argument(
+        "--profile",
+        dest="profile",
+        default=None,
+        metavar="NAME|FILE",
+        help="tuning profile to check: a predefined profile (performance, "
+        "powersave, latency, throughput) or a JSON file; the default is "
+        "performance",
+    )
+    status.add_argument(
+        "--json",
+        dest="json",
+        nargs="?",
+        const=True,
+        default=None,
+        metavar="FILE",
+        help="write the current values as a JSON tuning profile to FILE, or to "
+        "stdout without FILE; with --profile, write that resolved profile",
+    )
+    status.add_argument("-i", "--interactive", action="store_true")
     tune = sub.add_parser(
         "tune",
         help="apply a system tuning profile (default: performance)",
-        description="apply a system tuning profile, show the current status, or "
-        "restore the configuration saved before the last tune",
+        description="apply a system tuning profile",
     )
     tune.add_argument(
         "--profile",
         dest="profile",
         default=None,
         metavar="NAME|FILE",
-        help="tuning profile for `perf system tune` (and `--status`): a "
-        "predefined profile (performance, powersave, latency, throughput) or "
-        "a JSON file (e.g. latency.json); the default is performance",
-    )
-    tune.add_argument(
-        "--status",
-        dest="status",
-        action="store_true",
-        help="show the tuning values for `--profile` instead of applying them "
-        "(read-only)",
-    )
-    tune.add_argument(
-        "--reset",
-        dest="reset",
-        action="store_true",
-        help="restore the configuration saved in .perftune before the last tune",
+        help="tuning profile for `perf system tune`: a predefined profile "
+        "(performance, powersave, latency, throughput) or a JSON file "
+        "(e.g. latency.json); the default is performance",
     )
     tune.add_argument(
         "--dry-run",
         dest="dry_run",
         action="store_true",
-        help="show what `perf system tune` or `--reset` would change without "
-        "writing anything",
+        help="show what `perf system tune` would change without writing anything",
     )
     tune.add_argument(
         "--json",
@@ -488,18 +465,15 @@ if __name__ == "__main__":
     _parser = _build_parser()
     _options, _paths = split_after_dashes(sys.argv[1:])
     _args, _unknown = _parser.parse_known_args(apply_perfconfig(_parser, _options))
-    if (getattr(_args, "command", None) or "").strip() == "tune":
+    if (getattr(_args, "command", None) or "").strip() in ("status", "tune"):
         _overrides, _unknown = profile_overrides(_parser, _unknown)
     else:
         _overrides = None
     if _unknown or _paths:
         _parser.error(f"unknown argument: {(_unknown or _paths)[0]}")
     _args.profile_overrides = _overrides
-    require_tune_scope(_parser, _args)
     _cmd = (getattr(_args, "command", None) or "").strip()
-    _read_only = bool(
-        getattr(_args, "status", False) or getattr(_args, "dry_run", False)
-    )
+    _read_only = bool(getattr(_args, "dry_run", False))
     if _cmd == "tune" and not _read_only:
         _command = sudo_command(sys.argv[1:])
         if _command is not None:

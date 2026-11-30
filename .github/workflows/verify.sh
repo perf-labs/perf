@@ -31,7 +31,7 @@ perf system info -e cpu,core,L1d
 perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=max --dry-run | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
 perf system tune --profile=throughput --dry-run | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
 perf system tune | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
-perf system tune --status | tee "${PERF_SYSTEM_STATUS_LOG:-/dev/null}"
+perf system status | tee "${PERF_SYSTEM_STATUS_LOG:-/dev/null}"
 perf system test | tee "${PERF_SYSTEM_TEST_LOG:-/dev/null}"
 
 # benchmark

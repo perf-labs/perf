@@ -32,34 +32,26 @@ import perf
 from perf.cmp import _DEFAULT_ALPHA, _detect_variant, compare
 from perf.data import (
     _SOURCE_COL,
+    _aliases as _data_aliases,
+    _known as _data_known,
     apply_filter,
+    apply_perfconfig as _data_apply,
     derived_metrics,
     emit_json,
     eval_events,
     format_duration,
     format_number,
     is_duration_col,
+    load as _data_load,
     metric_columns,
     parse,
     perfconfig_entries,
     split_after_dashes,
     split_spec,
     stdin_is_pipe,
+    table_to_df as table_to_df,
     to_float,
 )
-from perf.data import (
-    _aliases as _data_aliases,
-)
-from perf.data import (
-    _known as _data_known,
-)
-from perf.data import (
-    apply_perfconfig as _data_apply,
-)
-from perf.data import (
-    load as _data_load,
-)
-from perf.data import table_to_df as table_to_df
 
 _COMMAND = "compare"
 _DOTTED_KEYS = ()
@@ -151,6 +143,7 @@ def main(args):
             baseline=getattr(args, "baseline", None),
             alpha=alpha,
             variant=_compare_variant(df),
+            correction=getattr(args, "correction", "holm"),
         )
     except ValueError as ex:
         raise SystemExit(str(ex))
@@ -235,7 +228,7 @@ def _format_cmp_table(df):
         if str(c).startswith("data."):
             out[c] = [_format_data_value(v) for v in out[c]]
             continue
-        if c == "p_value":
+        if c == "p_value" or c == "p_adjusted":
             out[c] = [_format_p_value(v) for v in out[c]]
         elif c == "diff":
             vals = out[c].tolist()
@@ -256,6 +249,8 @@ def _format_cmp_table(df):
             out[c] = [
                 f"{float(v):+.2f}%" if is_finite_number(v) else "" for v in out[c]
             ]
+        elif c in ("n_a", "n_b", "n_required"):
+            out[c] = [str(int(float(v))) if is_finite_number(v) else "" for v in out[c]]
         elif is_duration_col(c):
             out[c] = [format_duration(v) for v in out[c]]
         else:
@@ -300,8 +295,8 @@ def _per_operation(df):
 def _build_parser():
     parser = argparse.ArgumentParser(
         prog="perf compare",
-        description="compare benchmark names via a CLT null-hypothesis test "
-        "(stdin or -- data paths)",
+        description="compare benchmark names via Welch t-tests, permutation "
+        "tests, and bootstrap intervals (stdin or -- data paths)",
     )
     parser.add_argument(
         "-e",
@@ -333,6 +328,14 @@ def _build_parser():
         type=float,
         default=_DEFAULT_ALPHA,
         help=f"significance level for H0 rejection (default: {_DEFAULT_ALPHA})",
+    )
+    parser.add_argument(
+        "--correction",
+        dest="correction",
+        default="holm",
+        choices=("holm", "bh", "none"),
+        help="multiple-comparison correction for p-values (default: holm; "
+        "bh is Benjamini-Hochberg FDR)",
     )
     parser.add_argument(
         "--json",

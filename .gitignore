@@ -8,4 +8,5 @@
 .pytest_cache/
 __pycache__/
 .perf/
-.perftune
+build/
+dist/

@@ -14,20 +14,21 @@
 # RUN: %FileCheck %s --check-prefix=THROUGHPUT < %t.throughput.out
 # RUN: perf system tune --dry-run --profile=powersave --json %t.powersave.out 2> %t.powersave.err
 # RUN: %FileCheck %s --check-prefix=POWERSAVE < %t.powersave.out
-# RUN: mkdir -p %t.state
-# RUN: echo '{"version": 1, "settings": {}}' > %t.state/.perftune
-# RUN: sh -c 'cd %t.state && perf system tune --reset --dry-run --json %t.reset.out' 2> %t.reset.err
-# RUN: %FileCheck %s --check-prefix=RESET < %t.reset.out
-# RUN: perf system tune --status > %t.status.out 2> %t.status.err
+# RUN: perf system status > %t.status.out 2> %t.status.err
 # RUN: %FileCheck %s --check-prefix=STATUS < %t.status.out
-# RUN: perf system tune --status --profile=latency --json %t.status_latency.out 2> %t.status_latency.err
+# RUN: perf system status --profile=latency --json %t.status_latency.out 2> %t.status_latency.err
 # RUN: %FileCheck %s --check-prefix=STATUS-JSON < %t.status_latency.out
-# RUN: perf system tune --status --profile=latency --profile.aslr=true --json %t.status_override.out 2> %t.status_override.err
+# RUN: perf system status --profile=latency --profile.aslr=true --json %t.status_override.out 2> %t.status_override.err
 # RUN: %FileCheck %s --check-prefix=STATUS-OVERRIDE < %t.status_override.out
-# RUN: not perf system tune --status --profile=nope > %t.status_nope.out 2> %t.status_nope.err
-# RUN: not perf system tune --status --dry-run > %t.status_dry.out 2> %t.status_dry.err
+# RUN: perf system status --json %t.current.json 2> %t.current.err
+# RUN: %FileCheck %s --check-prefix=CURRENT-JSON < %t.current.json
+# RUN: perf system tune --dry-run --profile=%t.current.json --json %t.current_tune.out 2> %t.current_tune.err
+# RUN: %FileCheck %s --check-prefix=CURRENT-TUNE < %t.current_tune.out
+# RUN: not perf system status --profile=nope > %t.status_nope.out 2> %t.status_nope.err
+# RUN: not perf system tune --status > %t.status_flag.out 2> %t.status_flag.err
+# RUN: not perf system tune --reset > %t.reset_flag.out 2> %t.reset_flag.err
 # RUN: not perf system tune --dry-run --profile=nope > %t.nope.out 2> %t.nope.err
-# RUN: cat %t.performance.err %t.performance_json.err %t.latency.err %t.override.err %t.file.err %t.throughput.err %t.powersave.err %t.nope.err %t.status.err %t.status_latency.err %t.status_override.err %t.status_nope.err %t.status_dry.err | %FileCheck %s --check-prefix=ERR
+# RUN: cat %t.performance.err %t.performance_json.err %t.latency.err %t.override.err %t.file.err %t.throughput.err %t.powersave.err %t.nope.err %t.status.err %t.status_latency.err %t.status_override.err %t.current.err %t.current_tune.err %t.status_nope.err %t.status_flag.err %t.reset_flag.err | %FileCheck %s --check-prefix=ERR
 # PERFORMANCE: setting
 # PERFORMANCE: path
 # PERFORMANCE: before
@@ -77,7 +78,6 @@
 # POWERSAVE: "after": "min"
 # POWERSAVE: "setting": "turbo"
 # POWERSAVE: "after": "off"
-# RESET: []
 # STATUS: setting
 # STATUS: path
 # STATUS: status
@@ -85,18 +85,20 @@
 # STATUS-NOT: after
 # STATUS-NOT: tuned
 # STATUS: aslr {{.*}} off
-# STATUS-JSON: "setting": "aslr",
-# STATUS-JSON-NOT: "before":
-# STATUS-JSON-NOT: "after":
-# STATUS-JSON: "status": "off"
-# STATUS-OVERRIDE: "setting": "aslr",
-# STATUS-OVERRIDE-NOT: "before":
-# STATUS-OVERRIDE-NOT: "after":
-# STATUS-OVERRIDE: "status": "on"
+# STATUS-JSON: "aslr": false
+# STATUS-JSON: "governor": "performance"
+# STATUS-JSON-NOT: "setting"
+# STATUS-JSON-NOT: "before"
+# STATUS-JSON-NOT: "after"
+# STATUS-OVERRIDE: "aslr": true
+# CURRENT-JSON: "aslr":
+# CURRENT-TUNE: "setting": "aslr"
 # ERR-NOT: Traceback
 # ERR: unknown profile 'nope'
 # ERR-NOT: Traceback
 # ERR: unknown profile 'nope'
 # ERR-NOT: Traceback
-# ERR: --status does not accept --dry-run
+# ERR: unknown argument: --status
+# ERR-NOT: Traceback
+# ERR: unknown argument: --reset
 # ERR-NOT: Traceback

@@ -57,6 +57,7 @@ coverage json --fail-under=90
 lit -v -j2 --timeout 600 tests/x86_64
 ruff check src tests bin
 ruff format --check src tests bin
+deptry src
 ```
 
 Release also runs the notebook sweep and the end-to-end smoke suite
@@ -64,7 +65,7 @@ Release also runs the notebook sweep and the end-to-end smoke suite
 
 ```sh
 find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | xargs -0 -I{} papermill {} /dev/null
-.github/workflows/perf.sh  # authoritative CLI smoke suite
+.github/workflows/verify.sh  # authoritative CLI smoke suite
 ```
 
 When hardware counters are available, CI also reruns every notebook:

@@ -49,6 +49,7 @@ Documentation = "https://github.com/perf-labs/perf/blob/main/README.md"
 [project.optional-dependencies]
 test = [
     "coverage==7.17.5",
+    "deptry==0.25.1",
     "ipykernel==7.4.0",
     "lit==23.1.6",
     "papermill==2.7.0",
@@ -75,6 +76,20 @@ script-files = [
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["perf*"]
+
+[tool.deptry]
+optional_dependencies_dev_groups = ["test"]
+known_first_party = ["perf"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = [
+    "bitstring",
+    "ipython",
+    "jinja2",
+    "matplotlib-backend-sixel",
+    "pycparser",
+    "seaborn",
+]
 
 [tool.ruff]
 line-length = 88

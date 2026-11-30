@@ -22,6 +22,7 @@
 
 import functools
 import math
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -44,9 +45,15 @@ _METRIC_COLUMNS_CACHE_MAX = _data_metric_columns_cache_max
 _DEFAULT_ON = ["mode"]
 _SOURCE_COL = "__source__"
 _DEFAULT_ALPHA = 0.05
+_DEFAULT_POWER = 0.8
+_DEFAULT_RESAMPLES = 2000
+_DEFAULT_PERMUTATIONS = 2000
+_EXACT_PERMUTATION_LIMIT = 20000
+_RESAMPLE_SEED = 0
 _DATA_PREFIX = "data."
 _MISSING_SENTINEL = "\x00__perf_missing__\x00"
-_MIN_Z_N = 30
+_MIN_SAMPLES = 2
+_CORRECTIONS = ("holm", "bh", "none")
 
 
 @functools.cache
@@ -57,36 +64,54 @@ def z_critical(alpha=_DEFAULT_ALPHA):
     return _ndtri(1.0 - alpha / 2.0)
 
 
-def ztest(a, b, alpha=_DEFAULT_ALPHA):
+@functools.lru_cache(maxsize=512)
+def t_critical(alpha=_DEFAULT_ALPHA, df=float("inf")):
+    alpha = float(alpha)
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
+    try:
+        df = float(df)
+    except (TypeError, ValueError):
+        df = float("inf")
+    if not math.isfinite(df) or df <= 1.0:
+        if not math.isfinite(df):
+            return z_critical(alpha)
+        df = 1.0
+    target = 1.0 - alpha / 2.0
+    lo, hi = 0.0, 1.0
+    for _ in range(64):
+        if _t_cdf(hi, df) >= target:
+            break
+        hi *= 2.0
+    for _ in range(128):
+        mid = (lo + hi) / 2.0
+        if _t_cdf(mid, df) < target:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo <= 1e-12 * max(1.0, hi):
+            break
+    return (lo + hi) / 2.0
+
+
+def welch_ttest(a, b, alpha=_DEFAULT_ALPHA):
     sa, sb = _summarize(a), _summarize(b)
-    if sa["n"] < _MIN_Z_N or sb["n"] < _MIN_Z_N:
-        try:
-            diff_pct = (
-                (sb["mean"] - sa["mean"]) / sa["mean"] * 100.0
-                if sa["mean"]
-                else float("nan")
-            )
-        except Exception:
-            diff_pct = float("nan")
-        return {
-            "n_a": sa["n"],
-            "n_b": sb["n"],
-            "mean_a": sa["mean"],
-            "mean_b": sb["mean"],
-            "std_a": sa["std"],
-            "std_b": sb["std"],
-            "se_a": sa["se"],
-            "se_b": sb["se"],
-            "diff": float("nan"),
-            "diff_pct": diff_pct,
-            "se_diff": float("nan"),
-            "z": float("nan"),
-            "p_value": float("nan"),
-            "significant": False,
-            "ci_low": float("nan"),
-            "ci_high": float("nan"),
-        }
-    r = _ztest_from_stats(sa["mean"], sa["se"], sb["mean"], sb["se"])
+    empty = _empty_mean_result(sa["n"], sb["n"], sa, sb)
+    if sa["n"] < _MIN_SAMPLES or sb["n"] < _MIN_SAMPLES:
+        return empty
+    r = _welch_from_stats(
+        sa["mean"],
+        sa["se"],
+        sa["n"],
+        sb["mean"],
+        sb["se"],
+        sb["n"],
+        alpha,
+    )
+    if not math.isfinite(_as_float(r.get("p_value"))):
+        out = dict(empty)
+        out.update(r)
+        return out
     try:
         diff_pct = r["diff"] / sa["mean"] * 100.0 if sa["mean"] else float("nan")
     except (TypeError, ZeroDivisionError):
@@ -95,7 +120,9 @@ def ztest(a, b, alpha=_DEFAULT_ALPHA):
         significant = bool(r["p_value"] < float(alpha))
     except (TypeError, ValueError):
         significant = False
-    ci_low, ci_high = _diff_ci(r["diff"], r["se_diff"], alpha)
+    n_required = _required_n_from_stats(
+        sa["std"], sb["std"], abs(r["diff"]), alpha=alpha
+    )
     return {
         "n_a": sa["n"],
         "n_b": sb["n"],
@@ -108,132 +135,177 @@ def ztest(a, b, alpha=_DEFAULT_ALPHA):
         "diff": r["diff"],
         "diff_pct": diff_pct,
         "se_diff": r["se_diff"],
-        "z": r["z"],
+        "t": r["t"],
+        "z": r["t"],
+        "df": r["df"],
         "p_value": r["p_value"],
         "significant": significant,
-        "ci_low": ci_low,
-        "ci_high": ci_high,
+        "ci_low": r["ci_low"],
+        "ci_high": r["ci_high"],
+        "n_required": n_required,
     }
 
 
-def gmean_ztest(a, b, alpha=_DEFAULT_ALPHA):
+def gmean_welch_ttest(a, b, alpha=_DEFAULT_ALPHA):
     xa, xb = _clean(a), _clean(b)
-    if xa.size < _MIN_Z_N or xb.size < _MIN_Z_N:
-        return {
-            "n_a": int(xa.size),
-            "n_b": int(xb.size),
-            "gmean_a": float("nan"),
-            "gmean_b": float("nan"),
-            "diff_pct": float("nan"),
-            "z": float("nan"),
-            "p_value": float("nan"),
-            "significant": False,
-            "ci_low": float("nan"),
-            "ci_high": float("nan"),
-        }
+    empty = _empty_ratio_result(xa.size, xb.size)
+    if xa.size < _MIN_SAMPLES or xb.size < _MIN_SAMPLES:
+        return empty
     if np.any(xa <= 0) or np.any(xb <= 0):
-        return {
-            "n_a": int(xa.size),
-            "n_b": int(xb.size),
-            "gmean_a": float("nan"),
-            "gmean_b": float("nan"),
-            "diff_pct": float("nan"),
-            "z": float("nan"),
-            "p_value": float("nan"),
-            "significant": False,
-            "ci_low": float("nan"),
-            "ci_high": float("nan"),
-        }
+        return empty
     la, lb = np.log(xa), np.log(xb)
     sa, sb = _summarize(la), _summarize(lb)
-    r = _ztest_from_stats(sa["mean"], sa["se"], sb["mean"], sb["se"])
+    r = _welch_from_stats(
+        sa["mean"],
+        sa["se"],
+        sa["n"],
+        sb["mean"],
+        sb["se"],
+        sb["n"],
+        alpha,
+    )
     try:
         gmean_a = float(math.exp(sa["mean"]))
         gmean_b = float(math.exp(sb["mean"]))
         diff_pct = (gmean_b / gmean_a - 1.0) * 100.0 if gmean_a else float("nan")
+        ci_low, ci_high = _pct_ci_from_log_t(r["diff"], r["se_diff"], r["df"], alpha)
     except (TypeError, ValueError, ZeroDivisionError, OverflowError):
         gmean_a, gmean_b, diff_pct = float("nan"), float("nan"), float("nan")
+        ci_low, ci_high = float("nan"), float("nan")
     try:
         significant = bool(r["p_value"] < float(alpha))
     except (TypeError, ValueError):
         significant = False
-    ci_low, ci_high = _pct_ci_from_log(r["diff"], r["se_diff"], alpha)
+    n_required = _required_n_from_stats(
+        sa["std"], sb["std"], abs(r["diff"]), alpha=alpha
+    )
     return {
         "n_a": sa["n"],
         "n_b": sb["n"],
         "gmean_a": gmean_a,
         "gmean_b": gmean_b,
         "diff_pct": diff_pct,
-        "z": r["z"],
+        "t": r["t"],
+        "z": r["t"],
+        "df": r["df"],
         "p_value": r["p_value"],
         "significant": significant,
         "ci_low": ci_low,
         "ci_high": ci_high,
+        "n_required": n_required,
     }
 
 
+def permutation_test(a, b, permutations=_DEFAULT_PERMUTATIONS):
+    xa, xb = _clean(a), _clean(b)
+    if xa.size < 1 or xb.size < 1:
+        return float("nan")
+    p = _permutation_p(xa, xb, permutations)
+    try:
+        return p if math.isfinite(float(p)) else float("nan")
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def bootstrap_ci(a, b, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES):
+    xa, xb = _clean(a), _clean(b)
+    return _bootstrap_ci(xa, xb, alpha=alpha, resamples=resamples, log=False)
+
+
+def gmean_bootstrap_ci(a, b, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES):
+    xa, xb = _clean(a), _clean(b)
+    return _bootstrap_ci(xa, xb, alpha=alpha, resamples=resamples, log=True)
+
+
+def ztest(a, b, alpha=_DEFAULT_ALPHA):
+    return welch_ttest(a, b, alpha=alpha)
+
+
+def gmean_ztest(a, b, alpha=_DEFAULT_ALPHA):
+    return gmean_welch_ttest(a, b, alpha=alpha)
+
+
 def clt_test(a, b, alpha=_DEFAULT_ALPHA):
-    m = ztest(a, b, alpha=alpha)
-    g = gmean_ztest(a, b, alpha=alpha)
-    p_mean, p_geo = m["p_value"], g["p_value"]
+    xa, xb = _clean(a), _clean(b)
+    alpha = _safe_alpha(alpha)
+    m = ztest(xa, xb, alpha=alpha)
+    g = gmean_ztest(xa, xb, alpha=alpha)
+    positive = xa.size >= _MIN_SAMPLES and xb.size >= _MIN_SAMPLES
     try:
-        if math.isfinite(p_mean) and math.isfinite(p_geo):
-            p = max(float(p_mean), float(p_geo))
-        elif math.isfinite(p_mean):
-            p = float(p_mean)
-        elif math.isfinite(p_geo):
-            p = float(p_geo)
-        else:
-            p = float("nan")
-    except (TypeError, ValueError):
-        p = m["p_value"]
-    try:
-        diff = g["diff_pct"] if math.isfinite(g["diff_pct"]) else m["diff_pct"]
-    except (TypeError, ValueError):
-        diff = m["diff_pct"]
-    try:
-        mean_low, mean_high = _diff_ci(m["diff"], m["se_diff"], alpha)
-        mean_a = m.get("mean_a", float("nan"))
-        if mean_a and math.isfinite(mean_low) and math.isfinite(mean_high):
-            mean_low, mean_high = (
-                mean_low / mean_a * 100.0,
-                mean_high / mean_a * 100.0,
-            )
-            if mean_low > mean_high:
-                mean_low, mean_high = mean_high, mean_low
-        else:
-            mean_low = mean_high = float("nan")
-    except (TypeError, ValueError, ZeroDivisionError):
-        mean_low = mean_high = float("nan")
-    try:
-        geo_low, geo_high = float(g.get("ci_low")), float(g.get("ci_high"))
-    except (TypeError, ValueError):
-        geo_low = geo_high = float("nan")
-    intervals = [
-        (lo, hi)
-        for lo, hi in ((mean_low, mean_high), (geo_low, geo_high))
-        if math.isfinite(lo) and math.isfinite(hi)
+        positive = bool(positive and np.all(xa > 0) and np.all(xb > 0))
+    except Exception:
+        positive = False
+    p_perm_mean = (
+        _permutation_p(xa, xb, _DEFAULT_PERMUTATIONS)
+        if xa.size >= _MIN_SAMPLES and xb.size >= _MIN_SAMPLES
+        else float("nan")
+    )
+    p_perm_gmean = (
+        _permutation_p(np.log(xa), np.log(xb), _DEFAULT_PERMUTATIONS)
+        if positive
+        else float("nan")
+    )
+    candidates = [
+        m.get("p_value"),
+        g.get("p_value"),
+        p_perm_mean,
+        p_perm_gmean,
     ]
-    if intervals:
-        ci_low = min(lo for lo, _ in intervals)
-        ci_high = max(hi for _, hi in intervals)
-        if ci_low > ci_high:
-            ci_low, ci_high = ci_high, ci_low
+    finite = []
+    for value in candidates:
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value):
+            finite.append(value)
+    p = max(finite) if finite else float("nan")
+    if positive and math.isfinite(_as_float(g.get("diff_pct"))):
+        diff = g["diff_pct"]
+        try:
+            ci_low, ci_high = _bootstrap_ci(xa, xb, alpha=alpha, log=True)
+        except Exception:
+            ci_low, ci_high = float("nan"), float("nan")
+        fallback = (g.get("ci_low"), g.get("ci_high"))
+        n_required = g.get("n_required")
     else:
+        diff = m.get("diff_pct")
+        try:
+            ci_low, ci_high = _bootstrap_ci(xa, xb, alpha=alpha, log=False)
+        except Exception:
+            ci_low, ci_high = float("nan"), float("nan")
+        fallback = (m.get("ci_low"), m.get("ci_high"))
+        n_required = m.get("n_required")
+    if not (math.isfinite(_as_float(ci_low)) and math.isfinite(_as_float(ci_high))):
+        ci_low, ci_high = fallback
+    try:
+        if (
+            math.isfinite(_as_float(ci_low))
+            and math.isfinite(_as_float(ci_high))
+            and math.isfinite(_as_float(diff))
+        ):
+            ci_low = min(float(ci_low), float(diff))
+            ci_high = max(float(ci_high), float(diff))
+    except (TypeError, ValueError):
         ci_low, ci_high = float("nan"), float("nan")
     try:
-        significant = bool(p < float(alpha))
+        significant = bool(p < alpha and math.isfinite(float(diff)))
     except (TypeError, ValueError):
         significant = False
     out = dict(m)
     out["diff_pct"] = diff
     out["diff"] = diff
     out["p_value"] = p
-    out["p_mean"] = p_mean
-    out["p_gmean"] = p_geo
+    out["p_mean"] = m.get("p_value")
+    out["p_gmean"] = g.get("p_value")
+    out["p_perm_mean"] = p_perm_mean
+    out["p_perm_gmean"] = p_perm_gmean
     out["significant"] = significant
     out["ci_low"] = ci_low
     out["ci_high"] = ci_high
+    out["n_required"] = n_required
+    out["n_a"] = int(xa.size)
+    out["n_b"] = int(xb.size)
     return out
 
 
@@ -245,6 +317,7 @@ def compare(
     on=None,
     variant=None,
     filter=None,
+    correction="holm",
 ):
     if not isinstance(df, pd.DataFrame):
         raise ValueError("compare expects a pandas DataFrame")
@@ -253,6 +326,11 @@ def compare(
     alpha = float(alpha)
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
+    correction = str(correction or "none").lower()
+    if correction not in _CORRECTIONS:
+        raise ValueError(
+            f"correction must be one of {', '.join(_CORRECTIONS)}, got {correction!r}"
+        )
     rec = df
     if "name" not in rec.columns and "sym" in rec.columns:
         rec = rec.copy()
@@ -341,8 +419,12 @@ def compare(
                 "ci_low": float("nan"),
                 "ci_high": float("nan"),
                 "p_value": float("nan"),
+                "p_adjusted": float("nan"),
                 "alpha": alpha,
                 "significant": False,
+                "n_a": float("nan"),
+                "n_b": float("nan"),
+                "n_required": float("nan"),
                 "diff": float("nan"),
             }
         )
@@ -490,8 +572,12 @@ def compare(
                             "ci_low": r["ci_low"],
                             "ci_high": r["ci_high"],
                             "p_value": r["p_value"],
+                            "p_adjusted": float("nan"),
                             "alpha": alpha,
                             "significant": bool(r["significant"]),
+                            "n_a": r.get("n_a", float("nan")),
+                            "n_b": r.get("n_b", float("nan")),
+                            "n_required": r.get("n_required", float("nan")),
                             "diff": r["diff"],
                         }
                     )
@@ -539,8 +625,12 @@ def compare(
                                 "ci_low": rd["ci_low"],
                                 "ci_high": rd["ci_high"],
                                 "p_value": rd["p_value"],
+                                "p_adjusted": float("nan"),
                                 "alpha": alpha,
                                 "significant": bool(rd["significant"]),
+                                "n_a": rd.get("n_a", float("nan")),
+                                "n_b": rd.get("n_b", float("nan")),
+                                "n_required": rd.get("n_required", float("nan")),
                                 "diff": rd["diff"],
                             }
                         )
@@ -594,8 +684,12 @@ def compare(
             "ci_low",
             "ci_high",
             "p_value",
+            "p_adjusted",
             "alpha",
             "significant",
+            "n_a",
+            "n_b",
+            "n_required",
             *effective_strata,
         }
         cand = []
@@ -650,14 +744,27 @@ def compare(
         "ci_low",
         "ci_high",
         "p_value",
+        "p_adjusted",
         "alpha",
         "significant",
+        "n_a",
+        "n_b",
+        "n_required",
         "diff",
     ]
     out = pd.DataFrame(rows, columns=cols)
+    try:
+        out["p_adjusted"] = _adjust_pvalues(out["p_value"].tolist(), correction)
+        out["significant"] = [
+            bool(float(p) < alpha) if math.isfinite(_as_float(p)) else False
+            for p in out["p_adjusted"].tolist()
+        ]
+    except Exception:
+        pass
     out.attrs["alpha"] = alpha
     out.attrs["on"] = keys
     out.attrs["variant"] = variant
+    out.attrs["correction"] = correction
     return out
 
 
@@ -849,90 +956,501 @@ def _summarize(values):
     return {"n": n, "mean": mean, "std": std, "se": se}
 
 
-def _ztest_from_stats(mean_a, se_a, mean_b, se_b):
+def _as_float(value):
     try:
-        diff = float(mean_b - mean_a)
+        return float(value)
     except (TypeError, ValueError):
-        diff = float("nan")
+        return float("nan")
+
+
+def _safe_alpha(alpha):
     try:
-        se_diff = math.sqrt(se_a**2 + se_b**2)
+        alpha = float(alpha)
     except (TypeError, ValueError):
-        se_diff = float("nan")
-    if se_diff != se_diff:
-        se_diff = float("nan")
-    if se_diff == 0.0:
-        if diff != diff:
-            return {
-                "diff": diff,
-                "se_diff": 0.0,
-                "z": float("nan"),
-                "p_value": float("nan"),
-            }
-        if diff == 0.0:
-            return {"diff": diff, "se_diff": 0.0, "z": 0.0, "p_value": 1.0}
-        return {
-            "diff": diff,
-            "se_diff": 0.0,
-            "z": math.inf if diff > 0 else -math.inf,
-            "p_value": 0.0,
-        }
-    if not math.isfinite(se_diff) or diff != diff:
-        return {
-            "diff": diff,
-            "se_diff": se_diff,
-            "z": float("nan"),
-            "p_value": float("nan"),
-        }
-    z = diff / se_diff
+        return _DEFAULT_ALPHA
+    return alpha if 0.0 < alpha < 1.0 else _DEFAULT_ALPHA
+
+
+@functools.lru_cache(maxsize=64)
+def _min_n_for_alpha(alpha=_DEFAULT_ALPHA):
+    alpha = _safe_alpha(alpha)
+    n = _MIN_SAMPLES
+    while n <= 10000:
+        try:
+            floor = 2.0 / math.comb(2 * n, n)
+        except (ValueError, OverflowError):
+            break
+        if floor <= alpha:
+            break
+        n += 1
+    return n
+
+
+def _empty_mean_result(n_a, n_b, sa=None, sb=None):
+    sa = sa or {}
+    sb = sb or {}
+    mean_a = _as_float(sa.get("mean", float("nan")))
+    mean_b = _as_float(sb.get("mean", float("nan")))
     try:
-        p = math.erfc(abs(z) / math.sqrt(2.0))
-    except (TypeError, ValueError, OverflowError):
-        p = float("nan")
+        diff_pct = (mean_b - mean_a) / mean_a * 100.0 if mean_a else float("nan")
+    except (TypeError, ZeroDivisionError):
+        diff_pct = float("nan")
     return {
-        "diff": diff,
-        "se_diff": se_diff,
-        "z": z,
-        "p_value": min(max(p, 0.0), 1.0),
+        "n_a": int(n_a),
+        "n_b": int(n_b),
+        "mean_a": mean_a,
+        "mean_b": mean_b,
+        "std_a": _as_float(sa.get("std", float("nan"))),
+        "std_b": _as_float(sb.get("std", float("nan"))),
+        "se_a": _as_float(sa.get("se", float("nan"))),
+        "se_b": _as_float(sb.get("se", float("nan"))),
+        "diff": float("nan"),
+        "diff_pct": diff_pct,
+        "se_diff": float("nan"),
+        "t": float("nan"),
+        "z": float("nan"),
+        "df": float("nan"),
+        "p_value": float("nan"),
+        "significant": False,
+        "ci_low": float("nan"),
+        "ci_high": float("nan"),
+        "n_required": float("nan"),
     }
 
 
-def _diff_ci(diff, se_diff, alpha=_DEFAULT_ALPHA):
+def _empty_ratio_result(n_a, n_b):
+    return {
+        "n_a": int(n_a),
+        "n_b": int(n_b),
+        "gmean_a": float("nan"),
+        "gmean_b": float("nan"),
+        "diff_pct": float("nan"),
+        "t": float("nan"),
+        "z": float("nan"),
+        "df": float("nan"),
+        "p_value": float("nan"),
+        "significant": False,
+        "ci_low": float("nan"),
+        "ci_high": float("nan"),
+        "n_required": float("nan"),
+    }
+
+
+def _betacf(a, b, x):
+    max_iter, eps, fpmin = 200, 3.0e-14, 1.0e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, max_iter + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _betainc(a, b, x):
     try:
-        d = float(diff)
-        se = float(se_diff)
-        z = z_critical(alpha)
+        a, b, x = float(a), float(b), float(x)
     except (TypeError, ValueError):
-        return float("nan"), float("nan")
-    if d != d or se != se or not math.isfinite(se) or se < 0.0:
-        return float("nan"), float("nan")
-    if se == 0.0:
-        return d, d
+        return float("nan")
+    if not (a > 0.0 and b > 0.0) or not math.isfinite(x):
+        return float("nan")
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
     try:
-        return d - z * se, d + z * se
+        log_bt = (
+            math.lgamma(a + b)
+            - math.lgamma(a)
+            - math.lgamma(b)
+            + a * math.log(x)
+            + b * math.log1p(-x)
+        )
+        bt = math.exp(log_bt)
+        if x < (a + 1.0) / (a + b + 2.0):
+            return bt * _betacf(a, b, x) / a
+        return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
     except (TypeError, ValueError, OverflowError):
-        return float("nan"), float("nan")
+        return float("nan")
 
 
-def _pct_ci_from_log(diff_log, se_log, alpha=_DEFAULT_ALPHA):
+def _norm_cdf(value):
+    try:
+        return 0.5 * math.erfc(-float(value) / math.sqrt(2.0))
+    except (TypeError, ValueError, OverflowError):
+        return float("nan")
+
+
+def _t_cdf(value, df):
+    try:
+        value, df = float(value), float(df)
+    except (TypeError, ValueError):
+        return float("nan")
+    if math.isnan(value):
+        return float("nan")
+    if not math.isfinite(value):
+        return 0.0 if value < 0 else 1.0
+    if not math.isfinite(df) or df > 1.0e7:
+        return _norm_cdf(value)
+    if df <= 0.0:
+        return float("nan")
+    tail = 0.5 * _betainc(df / 2.0, 0.5, df / (df + value * value))
+    return 1.0 - tail if value >= 0.0 else tail
+
+
+def _t_two_sided_p(value, df):
+    try:
+        value, df = float(value), float(df)
+    except (TypeError, ValueError):
+        return float("nan")
+    if not math.isfinite(value):
+        return 0.0 if value == value else float("nan")
+    if not math.isfinite(df) or df > 1.0e7:
+        try:
+            return min(max(math.erfc(abs(value) / math.sqrt(2.0)), 0.0), 1.0)
+        except (TypeError, ValueError, OverflowError):
+            return float("nan")
+    if df <= 0.0:
+        return float("nan")
+    p = _betainc(df / 2.0, 0.5, df / (df + value * value))
+    try:
+        return min(max(float(p), 0.0), 1.0)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def _welch_from_stats(mean_a, se_a, n_a, mean_b, se_b, n_b, alpha=_DEFAULT_ALPHA):
+    alpha = _safe_alpha(alpha)
+    try:
+        diff = float(mean_b) - float(mean_a)
+        var_a = float(se_a) ** 2
+        var_b = float(se_b) ** 2
+        n_a, n_b = int(n_a), int(n_b)
+    except (TypeError, ValueError, OverflowError):
+        return {
+            "diff": float("nan"),
+            "se_diff": float("nan"),
+            "t": float("nan"),
+            "df": float("nan"),
+            "p_value": float("nan"),
+            "ci_low": float("nan"),
+            "ci_high": float("nan"),
+        }
+    if not (math.isfinite(diff) and math.isfinite(var_a) and math.isfinite(var_b)):
+        return {
+            "diff": diff,
+            "se_diff": float("nan"),
+            "t": float("nan"),
+            "df": float("nan"),
+            "p_value": float("nan"),
+            "ci_low": float("nan"),
+            "ci_high": float("nan"),
+        }
+    se_diff = math.sqrt(var_a + var_b)
+    if se_diff == 0.0:
+        if diff == 0.0:
+            return {
+                "diff": diff,
+                "se_diff": 0.0,
+                "t": 0.0,
+                "df": float("inf"),
+                "p_value": 1.0,
+                "ci_low": diff,
+                "ci_high": diff,
+            }
+        return {
+            "diff": diff,
+            "se_diff": 0.0,
+            "t": math.inf if diff > 0.0 else -math.inf,
+            "df": float("inf"),
+            "p_value": 0.0,
+            "ci_low": diff,
+            "ci_high": diff,
+        }
+    numerator = (var_a + var_b) ** 2
+    denominator = 0.0
+    if n_a > 1:
+        denominator += var_a**2 / (n_a - 1)
+    if n_b > 1:
+        denominator += var_b**2 / (n_b - 1)
+    df = numerator / denominator if denominator > 0.0 else float("inf")
+    t = diff / se_diff
+    p = _t_two_sided_p(t, df)
+    try:
+        critical = t_critical(alpha, df)
+        ci_low = diff - critical * se_diff
+        ci_high = diff + critical * se_diff
+    except (TypeError, ValueError, OverflowError):
+        ci_low = ci_high = float("nan")
+    return {
+        "diff": diff,
+        "se_diff": se_diff,
+        "t": t,
+        "df": df,
+        "p_value": p,
+        "ci_low": ci_low,
+        "ci_high": ci_high,
+    }
+
+
+def _pct_ci_from_log_t(diff_log, se_log, df, alpha=_DEFAULT_ALPHA):
     try:
         d = float(diff_log)
         se = float(se_log)
-        z = z_critical(alpha)
+        critical = t_critical(alpha, df)
     except (TypeError, ValueError):
         return float("nan"), float("nan")
-    if d != d or se != se or not math.isfinite(se) or se < 0.0:
+    if not (math.isfinite(d) and math.isfinite(se) and se >= 0.0):
         return float("nan"), float("nan")
-    try:
-        if se == 0.0:
+    if se == 0.0:
+        try:
             pct = (math.exp(d) - 1.0) * 100.0
-            return pct, pct
-        lo = (math.exp(d - z * se) - 1.0) * 100.0
-        hi = (math.exp(d + z * se) - 1.0) * 100.0
+        except (OverflowError, ValueError):
+            return float("nan"), float("nan")
+        if not math.isfinite(pct):
+            return float("nan"), float("nan")
+        return pct, pct
+    try:
+        lo = (math.exp(d - critical * se) - 1.0) * 100.0
+        hi = (math.exp(d + critical * se) - 1.0) * 100.0
     except (TypeError, ValueError, OverflowError):
         return float("nan"), float("nan")
-    if lo != lo or hi != hi:
+    if not (math.isfinite(lo) and math.isfinite(hi)):
         return float("nan"), float("nan")
     return (lo, hi) if lo <= hi else (hi, lo)
+
+
+def _required_n_from_stats(
+    std_a, std_b, effect, alpha=_DEFAULT_ALPHA, power=_DEFAULT_POWER
+):
+    alpha = _safe_alpha(alpha)
+    try:
+        std_a, std_b, effect, power = (
+            float(std_a),
+            float(std_b),
+            abs(float(effect)),
+            float(power),
+        )
+    except (TypeError, ValueError):
+        return float("nan")
+    if not (math.isfinite(std_a) and math.isfinite(std_b)):
+        return float("nan")
+    if not math.isfinite(effect) or effect <= 0.0:
+        return float("nan")
+    try:
+        n = (
+            ((z_critical(alpha) + _ndtri(power)) ** 2)
+            * (std_a**2 + std_b**2)
+            / (effect**2)
+        )
+    except (TypeError, ValueError, OverflowError):
+        return float("nan")
+    if not math.isfinite(n):
+        return float("nan")
+    return max(_MIN_SAMPLES, _min_n_for_alpha(alpha), int(math.ceil(n)))
+
+
+def _permutation_p(xa, xb, permutations=_DEFAULT_PERMUTATIONS):
+    xa, xb = _clean(xa), _clean(xb)
+    n_a, n_b = int(xa.size), int(xb.size)
+    if n_a < 1 or n_b < 1:
+        return float("nan")
+    total = n_a + n_b
+    pool = np.concatenate([xa, xb])
+    observed = float(xb.mean() - xa.mean())
+    tolerance = 1e-12 * max(1.0, abs(observed))
+    try:
+        combos = math.comb(total, n_a)
+    except (ValueError, OverflowError):
+        combos = math.inf
+    if total <= 40 and combos <= _EXACT_PERMUTATION_LIMIT:
+        indices = np.array(list(combinations(range(total), n_a)), dtype=np.intp)
+        selected = pool[indices]
+        perm_means = selected.mean(axis=1)
+        rest = (pool.sum() - selected.sum(axis=1)) / (total - n_a)
+        stats = rest - perm_means
+        count = int(np.count_nonzero(np.abs(stats) >= abs(observed) - tolerance))
+        return count / float(combos)
+    try:
+        draws = max(100, int(permutations))
+    except (TypeError, ValueError):
+        draws = _DEFAULT_PERMUTATIONS
+    rng = np.random.default_rng(_RESAMPLE_SEED)
+    count = 0
+    for _ in range(draws):
+        perm = rng.permutation(pool)
+        stats = perm[n_a:].mean() - perm[:n_a].mean()
+        if abs(stats) >= abs(observed) - tolerance:
+            count += 1
+    return (count + 1.0) / (draws + 1.0)
+
+
+def _jackknife(xa, xb, log=False):
+    n_a, n_b = int(xa.size), int(xb.size)
+    if n_a < 2 or n_b < 2:
+        return np.asarray([], dtype=float)
+    if log:
+        la, lb = np.log(xa), np.log(xb)
+        mean_a, mean_b = la.mean(), lb.mean()
+        sum_a, sum_b = la.sum(), lb.sum()
+        left = mean_b - (sum_a - la) / (n_a - 1)
+        right = (sum_b - lb) / (n_b - 1) - mean_a
+        return np.concatenate([left, right])
+    mean_a, mean_b = xa.mean(), xb.mean()
+    sum_a, sum_b = xa.sum(), xb.sum()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        left_mean = (sum_a - xa) / (n_a - 1)
+        right_mean = (sum_b - xb) / (n_b - 1)
+        left = (mean_b - left_mean) / left_mean
+        right = (right_mean - mean_a) / mean_a
+    return np.concatenate([left, right])
+
+
+def _bootstrap_ci(
+    xa, xb, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES, log=False
+):
+    xa, xb = _clean(xa), _clean(xb)
+    n_a, n_b = int(xa.size), int(xb.size)
+    if n_a < 2 or n_b < 2:
+        return float("nan"), float("nan")
+    if log and (np.any(xa <= 0) or np.any(xb <= 0)):
+        return float("nan"), float("nan")
+    alpha = _safe_alpha(alpha)
+    la = np.log(xa) if log else xa
+    lb = np.log(xb) if log else xb
+    mean_a, mean_b = float(la.mean()), float(lb.mean())
+    if log:
+        point = mean_b - mean_a
+    else:
+        if mean_a == 0.0:
+            return float("nan"), float("nan")
+        point = (mean_b - mean_a) / mean_a
+    if not math.isfinite(point):
+        return float("nan"), float("nan")
+    try:
+        draws = max(100, int(resamples))
+    except (TypeError, ValueError):
+        draws = _DEFAULT_RESAMPLES
+    rng = np.random.default_rng(_RESAMPLE_SEED)
+    stats = np.empty(draws, dtype=float)
+    chunk = max(1, 2_000_000 // max(n_a, n_b, 1))
+    for start in range(0, draws, chunk):
+        size = min(chunk, draws - start)
+        idx_a = rng.integers(0, n_a, size=(size, n_a))
+        idx_b = rng.integers(0, n_b, size=(size, n_b))
+        if log:
+            stats[start : start + size] = lb[idx_b].mean(axis=1) - la[idx_a].mean(
+                axis=1
+            )
+        else:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                boot_a = la[idx_a].mean(axis=1)
+                boot_b = lb[idx_b].mean(axis=1)
+                stats[start : start + size] = (boot_b - boot_a) / boot_a
+    stats = stats[np.isfinite(stats)]
+    if stats.size < 10:
+        return float("nan"), float("nan")
+    count = stats.size
+    try:
+        less = np.count_nonzero(stats < point)
+        equal = np.count_nonzero(stats == point)
+        proportion = (less + 0.5 * equal) / count
+        proportion = min(
+            max(proportion, 1.0 / (2.0 * count)), 1.0 - 1.0 / (2.0 * count)
+        )
+        bias = _ndtri(proportion)
+        jack = _jackknife(xa, xb, log=log)
+        jack = jack[np.isfinite(jack)]
+        if jack.size >= 2:
+            deltas = jack.mean() - jack
+            denom = float(np.sum(deltas**2))
+            acceleration = (
+                float(np.sum(deltas**3)) / (6.0 * denom**1.5) if denom > 0.0 else 0.0
+            )
+        else:
+            acceleration = 0.0
+        z_low = _ndtri(alpha / 2.0)
+        z_high = _ndtri(1.0 - alpha / 2.0)
+
+        def _level(z):
+            adjusted = bias + (bias + z) / (1.0 - acceleration * (bias + z))
+            return _norm_cdf(adjusted)
+
+        low_level, high_level = _level(z_low), _level(z_high)
+        if not (0.0 < low_level < high_level < 1.0):
+            low_level, high_level = alpha / 2.0, 1.0 - alpha / 2.0
+        low, high = np.quantile(stats, [low_level, high_level])
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+        low, high = np.quantile(stats, [alpha / 2.0, 1.0 - alpha / 2.0])
+    try:
+        if log:
+            point_pct = (math.exp(point) - 1.0) * 100.0
+            low_pct = (math.exp(float(low)) - 1.0) * 100.0
+            high_pct = (math.exp(float(high)) - 1.0) * 100.0
+        else:
+            point_pct = point * 100.0
+            low_pct = float(low) * 100.0
+            high_pct = float(high) * 100.0
+    except (TypeError, ValueError, OverflowError):
+        return float("nan"), float("nan")
+    if not all(math.isfinite(v) for v in (point_pct, low_pct, high_pct)):
+        return float("nan"), float("nan")
+    low_pct = min(low_pct, point_pct)
+    high_pct = max(high_pct, point_pct)
+    return (low_pct, high_pct) if low_pct <= high_pct else (high_pct, low_pct)
+
+
+def _adjust_pvalues(values, method="holm"):
+    method = str(method or "none").lower()
+    try:
+        array = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        return list(values)
+    adjusted = np.full(array.shape, np.nan, dtype=float)
+    finite = np.flatnonzero(np.isfinite(array))
+    if finite.size == 0 or method == "none":
+        adjusted[finite] = array[finite]
+        return adjusted.tolist()
+    order = finite[np.argsort(array[finite], kind="stable")]
+    count = order.size
+    if method == "bh":
+        running = 1.0
+        for position in range(count - 1, -1, -1):
+            index = order[position]
+            value = min(1.0, float(array[index]) * count / (position + 1.0))
+            running = min(running, value)
+            adjusted[index] = running
+    else:
+        running = 0.0
+        for position, index in enumerate(order):
+            value = min(1.0, float(array[index]) * (count - position))
+            running = max(running, value)
+            adjusted[index] = running
+    return adjusted.tolist()
 
 
 def _resolve_on(df, on=None):
@@ -967,7 +1485,7 @@ def _resolve_baseline(variants, baseline=None):
 
 def _can_compare(a, b):
     try:
-        return _clean(a).size >= _MIN_Z_N and _clean(b).size >= _MIN_Z_N
+        return _clean(a).size >= _MIN_SAMPLES and _clean(b).size >= _MIN_SAMPLES
     except Exception:
         return False
 
@@ -1018,7 +1536,7 @@ def _hashable_data_value(value):
         return str(value)
 
 
-def _stratified_groups(base_df, frame_df, data_cols, min_n=_MIN_Z_N):
+def _stratified_groups(base_df, frame_df, data_cols, min_n=_MIN_SAMPLES):
     if not data_cols:
         return []
     try:

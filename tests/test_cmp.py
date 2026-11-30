@@ -36,7 +36,16 @@ import numpy as np
 import pandas as pd
 
 import perf.cmp as comp
-from perf.cmp import clt_test, compare, gmean_ztest, z_critical, ztest
+from perf.cmp import (
+    bootstrap_ci,
+    clt_test,
+    compare,
+    gmean_bootstrap_ci,
+    gmean_ztest,
+    permutation_test,
+    z_critical,
+    ztest,
+)
 
 
 def _cli():
@@ -106,22 +115,22 @@ class TestZTest(unittest.TestCase):
 
     def test_identical_constants(self):
         r = ztest([5.0, 5.0, 5.0], [5.0, 5.0, 5.0])
-        self.assertTrue(math.isnan(r["diff"]))
-        self.assertTrue(math.isnan(r["p_value"]))
-        self.assertTrue(math.isnan(r["ci_low"]) and math.isnan(r["ci_high"]))
+        self.assertEqual(r["diff"], 0.0)
+        self.assertEqual(r["p_value"], 1.0)
+        self.assertEqual((r["ci_low"], r["ci_high"]), (0.0, 0.0))
         self.assertFalse(r["significant"])
 
-    def test_different_constants_not_significant_below_min_n(self):
-        r = ztest([5.0, 5.0, 5.0], [6.0, 6.0, 6.0])
-        self.assertTrue(math.isnan(r["p_value"]))
-        self.assertTrue(math.isnan(r["ci_low"]) and math.isnan(r["ci_high"]))
+    def test_different_constants_not_significant_below_permutation_floor(self):
+        r = clt_test([5.0, 5.0, 5.0], [6.0, 6.0, 6.0])
+        self.assertGreaterEqual(r["p_value"], 0.05)
         self.assertFalse(r["significant"])
         self.assertAlmostEqual(r["diff_pct"], 20.0)
 
-    def test_different_constants_significant_at_min_n(self):
+    def test_different_constants_significant_with_enough_samples(self):
         r = ztest([5.0] * 30, [6.0] * 30)
-        self.assertEqual(r["p_value"], 0.0)
+        self.assertLess(r["p_value"], 0.05)
         self.assertTrue(r["significant"])
+        self.assertEqual(r["df"], float("inf"))
 
     def test_nan_guarded(self):
         r = ztest([], [])
@@ -291,44 +300,40 @@ class TestStatEdgeCases(unittest.TestCase):
         self.assertEqual(r["n_b"], 1)
         self.assertEqual(r["diff_pct"], 100.0)
 
-    def test_two_samples_per_side_still_test(self):
+    def test_two_samples_per_side_cannot_reject(self):
         r = clt_test([1.0, 1.1], [1.4, 1.5])
-        self.assertTrue(math.isnan(r["p_value"]))
+        self.assertFalse(math.isnan(r["p_value"]))
+        self.assertGreater(r["p_value"], 0.05)
         self.assertFalse(r["significant"])
 
-    def test_ztest_from_stats_bad_inputs(self):
-        from perf.cmp import _ztest_from_stats
+    def test_welch_from_stats_bad_inputs(self):
+        from perf.cmp import _welch_from_stats
 
-        r = _ztest_from_stats("a", 1.0, "b", 1.0)
+        r = _welch_from_stats("a", 1.0, 5, "b", 1.0, 5)
         self.assertTrue(math.isnan(r["diff"]))
-        r = _ztest_from_stats(0.0, "x", 0.0, "y")
+        r = _welch_from_stats(0.0, "x", 5, 0.0, "y", 5)
         self.assertTrue(math.isnan(r["se_diff"]))
 
-    def test_diff_ci_bad_alpha(self):
-        from perf.cmp import _diff_ci
+    def test_t_critical_bad_alpha(self):
+        from perf.cmp import t_critical
 
-        lo, hi = _diff_ci(1.0, 0.5, alpha="bad")
+        with self.assertRaises(ValueError):
+            t_critical("bad", 10)
+        with self.assertRaises(ValueError):
+            t_critical(0.0, 10)
+
+    def test_pct_ci_from_log_t_edges(self):
+        from perf.cmp import _pct_ci_from_log_t
+
+        lo, hi = _pct_ci_from_log_t("a", "b", 10)
+        self.assertTrue(math.isnan(lo))
+        lo, hi = _pct_ci_from_log_t(float("nan"), 0.5, 10)
+        self.assertTrue(math.isnan(lo))
+        self.assertEqual(_pct_ci_from_log_t(0.0, 0.0, 10), (0.0, 0.0))
+        lo, hi = _pct_ci_from_log_t(1000.0, 0.0, 10)
         self.assertTrue(math.isnan(lo) and math.isnan(hi))
-
-    def test_diff_ci_overflow_guarded(self):
-        from perf.cmp import _diff_ci
-
-        with patch("perf.cmp.z_critical", return_value="x"):
-            lo, hi = _diff_ci(1.0, 0.5)
-        self.assertTrue(math.isnan(lo) and math.isnan(hi))
-
-    def test_pct_ci_edges(self):
-        from perf.cmp import _pct_ci_from_log
-
-        lo, hi = _pct_ci_from_log("a", "b")
-        self.assertTrue(math.isnan(lo))
-        lo, hi = _pct_ci_from_log(float("nan"), 0.5)
-        self.assertTrue(math.isnan(lo))
-        self.assertEqual(_pct_ci_from_log(0.0, 0.0), (0.0, 0.0))
-        lo, hi = _pct_ci_from_log(1000.0, 1e-10)
-        self.assertTrue(math.isnan(lo))
-        with patch("perf.cmp.z_critical", return_value=float("nan")):
-            lo, hi = _pct_ci_from_log(0.5, 0.5)
+        with patch("perf.cmp.t_critical", return_value=float("nan")):
+            lo, hi = _pct_ci_from_log_t(0.5, 0.5, 10)
         self.assertTrue(math.isnan(lo) and math.isnan(hi))
 
     def test_ztest_bad_alpha(self):
@@ -344,7 +349,7 @@ class TestStatEdgeCases(unittest.TestCase):
 
     def test_clt_partial_and_empty(self):
         r = clt_test([1.0, 2.0, 3.0], [0.0, 3.0])
-        self.assertTrue(math.isnan(r["p_mean"]))
+        self.assertTrue(math.isfinite(r["p_mean"]))
         self.assertTrue(math.isnan(r["p_gmean"]))
         self.assertFalse(r["significant"])
         r = clt_test([], [])
@@ -520,8 +525,9 @@ class TestCompare(unittest.TestCase):
             pd.concat([base.assign(name="base"), cand.assign(name="cand")]),
             baseline="base",
         )
-        self.assertTrue(out["p_value"].isna().all())
         self.assertFalse(bool(out["significant"].any()))
+        self.assertGreater(float(out["p_value"].iloc[0]), 0.05)
+        self.assertEqual(int(out["n_a"].iloc[0]), 2)
 
     def test_mode_variant_compares_modes(self):
         rng = np.random.default_rng(3)
@@ -697,8 +703,12 @@ class TestCompare(unittest.TestCase):
                 "ci_low",
                 "ci_high",
                 "p_value",
+                "p_adjusted",
                 "alpha",
                 "significant",
+                "n_a",
+                "n_b",
+                "n_required",
                 "diff",
             ],
         )
@@ -712,11 +722,12 @@ class TestCompare(unittest.TestCase):
             else:
                 self.assertRegex(str(r["diff"]), r"^[+-]\d+\.\d\d%$")
 
-    def test_significant_matches_p_value_vs_alpha(self):
+    def test_significant_matches_adjusted_p_value_vs_alpha(self):
         out = compare(_df(), event=["cycles"], baseline="base")
         for _, r in out.iterrows():
             self.assertEqual(
-                bool(r["significant"]), bool(float(r["p_value"]) < float(r["alpha"]))
+                bool(r["significant"]),
+                bool(float(r["p_adjusted"]) < float(r["alpha"])),
             )
             self.assertAlmostEqual(float(r["alpha"]), 0.05)
 
@@ -1277,14 +1288,33 @@ class TestMetricColumnsCache(unittest.TestCase):
         self.assertLessEqual(len(_METRIC_COLUMNS_CACHE), _METRIC_COLUMNS_CACHE_MAX)
 
 
-class TestZTestNanEdge(unittest.TestCase):
-    def test_ztest_nan_with_zero_se_is_nan_not_significant(self):
-        from perf.cmp import _ztest_from_stats
+class TestWelchNanEdge(unittest.TestCase):
+    def test_welch_nan_with_zero_se_is_nan_not_significant(self):
+        from perf.cmp import _welch_from_stats
 
-        r = _ztest_from_stats(float("nan"), 0.0, 1.0, 0.0)
-        self.assertTrue(r["p_value"] != r["p_value"])
-        r2 = _ztest_from_stats(0.0, 0.0, 0.0, 0.0)
+        r = _welch_from_stats(float("nan"), 0.0, 5, 1.0, 0.0, 5)
+        self.assertTrue(math.isnan(r["p_value"]))
+        r2 = _welch_from_stats(0.0, 0.0, 5, 0.0, 0.0, 5)
         self.assertEqual(r2["p_value"], 1.0)
+        r3 = _welch_from_stats(0.0, 0.0, 5, 1.0, 0.0, 5)
+        self.assertEqual(r3["p_value"], 0.0)
+        self.assertEqual(r3["t"], math.inf)
+
+    def test_t_distribution_helpers(self):
+        from perf.cmp import _norm_cdf, _t_cdf, _t_two_sided_p, t_critical
+
+        self.assertAlmostEqual(t_critical(0.05, 10), 2.228, places=3)
+        self.assertAlmostEqual(t_critical(0.05, 30), 2.042, places=3)
+        self.assertAlmostEqual(t_critical(0.05, float("inf")), 1.96, places=2)
+        self.assertAlmostEqual(_t_two_sided_p(2.228, 10), 0.05, places=3)
+        self.assertAlmostEqual(_t_cdf(0.0, 10), 0.5)
+        self.assertAlmostEqual(_t_cdf(1.0e6, 10), 1.0)
+        self.assertAlmostEqual(_t_cdf(-1.0e6, 10), 0.0)
+        self.assertAlmostEqual(_norm_cdf(0.0), 0.5)
+        self.assertTrue(math.isnan(_t_cdf(float("nan"), 10)))
+        self.assertTrue(math.isnan(_t_cdf(1.0, 0)))
+        self.assertTrue(math.isnan(_t_two_sided_p(1.0, 0)))
+        self.assertTrue(math.isfinite(_t_two_sided_p(1.0, float("nan"))))
 
 
 class TestCompStatGuards(unittest.TestCase):
@@ -1305,12 +1335,15 @@ class TestCompStatGuards(unittest.TestCase):
                 side_effect=[self._summary(mean="bad"), self._summary()],
             ),
             patch(
-                "perf.cmp._ztest_from_stats",
+                "perf.cmp._welch_from_stats",
                 return_value={
                     "diff": 1.0,
                     "se_diff": 0.0,
-                    "z": math.inf,
+                    "t": math.inf,
+                    "df": math.inf,
                     "p_value": 0.0,
+                    "ci_low": 1.0,
+                    "ci_high": 1.0,
                 },
             ),
         ):
@@ -1323,12 +1356,15 @@ class TestCompStatGuards(unittest.TestCase):
                 "perf.cmp._summarize", side_effect=[self._summary(), self._summary()]
             ),
             patch(
-                "perf.cmp._ztest_from_stats",
+                "perf.cmp._welch_from_stats",
                 return_value={
                     "diff": 1.0,
                     "se_diff": 0.0,
-                    "z": 1.0,
+                    "t": 1.0,
+                    "df": 10.0,
                     "p_value": "not-a-number",
+                    "ci_low": 0.0,
+                    "ci_high": 2.0,
                 },
             ),
         ):
@@ -1356,15 +1392,15 @@ class TestCompStatGuards(unittest.TestCase):
     def test_clt_uses_finite_half_and_falls_back_for_ci(self):
         a = np.linspace(1.0, 2.0, 30)
         b = np.zeros(30)
-        r = clt_test(a, b)
+        with patch("perf.cmp._permutation_p", return_value=float("nan")):
+            r = clt_test(a, b)
         self.assertEqual(r["p_value"], r["p_mean"])
         self.assertFalse(math.isnan(r["p_value"]))
         self.assertLessEqual(r["ci_low"], r["ci_high"])
 
         zeros = clt_test(np.zeros(30), np.ones(30))
-        self.assertEqual(zeros["p_value"], zeros["p_mean"])
-        self.assertTrue(math.isnan(zeros["ci_low"]))
-        self.assertTrue(math.isnan(zeros["ci_high"]))
+        self.assertTrue(math.isnan(zeros["diff"]))
+        self.assertFalse(zeros["significant"])
 
     def test_clt_uses_gmean_when_mean_test_is_missing(self):
         fake_mean = {
@@ -1400,19 +1436,24 @@ class TestCompStatGuards(unittest.TestCase):
         with (
             patch("perf.cmp.ztest", return_value=fake_mean),
             patch("perf.cmp.gmean_ztest", return_value=fake_geo),
+            patch("perf.cmp._permutation_p", return_value=float("nan")),
+            patch(
+                "perf.cmp._bootstrap_ci",
+                return_value=(float("nan"), float("nan")),
+            ),
         ):
-            r = clt_test([1.0], [2.0])
+            r = clt_test([1.0] * 30, [2.0] * 30)
         self.assertEqual(r["p_value"], 0.01)
         self.assertEqual(r["diff"], 100.0)
         self.assertEqual((r["ci_low"], r["ci_high"]), (50.0, 150.0))
         self.assertTrue(r["significant"])
 
-    def test_ztest_from_stats_erfc_overflow(self):
-        from perf.cmp import _ztest_from_stats
+    def test_t_two_sided_p_erfc_overflow(self):
+        from perf.cmp import _t_two_sided_p
 
         with patch("perf.cmp.math.erfc", side_effect=OverflowError("boom")):
-            r = _ztest_from_stats(1.0, 1.0, 2.0, 1.0)
-        self.assertTrue(math.isnan(r["p_value"]))
+            r = _t_two_sided_p(1.0, float("inf"))
+        self.assertTrue(math.isnan(r))
 
     @staticmethod
     def _mean_stats():
@@ -1460,36 +1501,25 @@ class TestCompStatGuards(unittest.TestCase):
         with (
             patch("perf.cmp.ztest", return_value=mean),
             patch("perf.cmp.gmean_ztest", return_value=geo),
+            patch("perf.cmp._permutation_p", return_value=float("nan")),
+            patch(
+                "perf.cmp._bootstrap_ci",
+                return_value=(float("nan"), float("nan")),
+            ),
         ):
-            r = clt_test([1.0], [2.0])
+            r = clt_test([1.0] * 30, [2.0] * 30)
         self.assertEqual(r["p_value"], 0.09)
         self.assertEqual(r["diff_pct"], 1.0)
         self.assertLessEqual(r["ci_low"], 0.0)
         self.assertGreaterEqual(r["ci_high"], 0.0)
 
-    def test_clt_swaps_a_reversed_mean_interval(self):
-        mean = self._mean_stats()
-        geo = self._geo_stats()
-        with (
-            patch("perf.cmp.ztest", return_value=mean),
-            patch("perf.cmp.gmean_ztest", return_value=geo),
-            patch("perf.cmp._diff_ci", return_value=(5.0, 1.0)),
-        ):
-            r = clt_test([1.0], [2.0])
-        self.assertEqual((r["ci_low"], r["ci_high"]), (0.1, 5.0))
-
-    def test_clt_swaps_a_reversed_geo_interval(self):
-        mean = self._mean_stats()
-        mean["mean_a"] = 0.0
-        geo = self._geo_stats()
-        geo["ci_low"] = 5.0
-        geo["ci_high"] = 1.0
-        with (
-            patch("perf.cmp.ztest", return_value=mean),
-            patch("perf.cmp.gmean_ztest", return_value=geo),
-        ):
-            r = clt_test([1.0], [2.0])
-        self.assertEqual((r["ci_low"], r["ci_high"]), (1.0, 5.0))
+    def test_clt_clamps_bootstrap_interval_to_point(self):
+        a = np.linspace(1.0, 2.0, 30)
+        b = np.linspace(2.0, 3.0, 30)
+        with patch("perf.cmp._bootstrap_ci", return_value=(5.0, 1.0)):
+            r = clt_test(a, b)
+        self.assertLessEqual(r["ci_low"], r["diff"])
+        self.assertLessEqual(r["diff"], r["ci_high"])
 
     def test_clt_guards_a_failing_ci_calculation(self):
         mean = self._mean_stats()
@@ -1497,10 +1527,108 @@ class TestCompStatGuards(unittest.TestCase):
         with (
             patch("perf.cmp.ztest", return_value=mean),
             patch("perf.cmp.gmean_ztest", return_value=geo),
-            patch("perf.cmp._diff_ci", side_effect=ValueError("bad")),
+            patch("perf.cmp._permutation_p", return_value=float("nan")),
+            patch("perf.cmp._bootstrap_ci", side_effect=ValueError("bad")),
         ):
-            r = clt_test([1.0], [2.0])
+            r = clt_test([1.0] * 30, [2.0] * 30)
         self.assertEqual((r["ci_low"], r["ci_high"]), (0.1, 5.0))
+
+
+class TestResampling(unittest.TestCase):
+    def test_permutation_exact_small_and_shift(self):
+        p = permutation_test([1.0, 2.0, 3.0, 4.0], [10.0, 11.0, 12.0, 13.0])
+        self.assertAlmostEqual(p, 2.0 / 70.0)
+        self.assertGreater(permutation_test([1.0, 2.0, 3.0], [10.0, 11.0, 12.0]), 0.05)
+
+    def test_permutation_same_empty_and_random_path(self):
+        self.assertEqual(permutation_test([1.0, 2.0, 3.0], [1.0, 2.0, 3.0]), 1.0)
+        self.assertTrue(math.isnan(permutation_test([], [])))
+        p = permutation_test(np.arange(30.0), np.arange(30.0) + 10.0, permutations=300)
+        self.assertLess(p, 0.05)
+
+    def test_bootstrap_ci_shift_and_determinism(self):
+        rng = np.random.default_rng(21)
+        a = rng.normal(100.0, 5.0, 100)
+        b = rng.normal(80.0, 5.0, 100)
+        first = bootstrap_ci(a, b)
+        second = bootstrap_ci(a, b)
+        self.assertEqual(first, second)
+        low, high = first
+        self.assertLess(high, 0.0)
+        self.assertLess(low, high)
+        low, high = gmean_bootstrap_ci(a, b)
+        self.assertLess(high, 0.0)
+
+    def test_bootstrap_ci_edges(self):
+        self.assertTrue(math.isnan(bootstrap_ci([1.0], [2.0])[0]))
+        self.assertTrue(math.isnan(gmean_bootstrap_ci([0.0, 1.0], [1.0, 2.0])[0]))
+        self.assertTrue(math.isnan(bootstrap_ci([0.0, 0.0], [1.0, 2.0])[0]))
+
+    def test_bootstrap_ci_bca_fallback(self):
+        from perf.cmp import _bootstrap_ci
+
+        rng = np.random.default_rng(22)
+        a = rng.normal(100.0, 5.0, 50)
+        b = rng.normal(90.0, 5.0, 50)
+        with patch("perf.cmp._ndtri", side_effect=ValueError("boom")):
+            low, high = _bootstrap_ci(a, b, resamples=200)
+        self.assertTrue(math.isfinite(low) and math.isfinite(high))
+        self.assertLess(low, high)
+
+    def test_bootstrap_ci_log_jackknife_matches_point_estimate(self):
+        from perf.cmp import _jackknife
+
+        xa = np.array([2.0, 3.0, 4.5, 6.0, 8.0])
+        xb = np.array([2.5, 3.6, 4.2, 7.0, 9.5])
+        la, lb = np.log(xa), np.log(xb)
+        expected = np.concatenate(
+            [
+                lb.mean() - (la.sum() - la) / (la.size - 1),
+                (lb.sum() - lb) / (lb.size - 1) - la.mean(),
+            ]
+        )
+        jack = _jackknife(xa, xb, log=True)
+        self.assertTrue(np.allclose(jack, expected))
+        self.assertAlmostEqual(
+            float(jack.mean()), float(lb.mean() - la.mean()), places=12
+        )
+
+    def test_required_n_and_power(self):
+        from perf.cmp import _required_n_from_stats
+
+        self.assertEqual(_required_n_from_stats(1.0, 1.0, 1.0), 16)
+        self.assertEqual(_required_n_from_stats(1.0, 1.0, 0.5), 63)
+        self.assertEqual(_required_n_from_stats(1.0, 1.0, 1.0e9), 4)
+        self.assertTrue(math.isnan(_required_n_from_stats(1.0, 1.0, 0.0)))
+        self.assertTrue(math.isnan(_required_n_from_stats("x", 1.0, 1.0)))
+        self.assertTrue(math.isnan(_required_n_from_stats(1.0, 1.0, 1.0, power="x")))
+
+    def test_adjust_pvalues(self):
+        from perf.cmp import _adjust_pvalues
+
+        self.assertEqual(
+            _adjust_pvalues([0.01, 0.04, 0.03], "holm"), [0.03, 0.06, 0.06]
+        )
+        self.assertEqual(_adjust_pvalues([0.01, 0.04, 0.03], "bh"), [0.03, 0.04, 0.04])
+        self.assertEqual(_adjust_pvalues([0.01, 0.04], "none"), [0.01, 0.04])
+        adjusted = _adjust_pvalues([float("nan"), 0.2], "holm")
+        self.assertTrue(math.isnan(adjusted[0]))
+        self.assertEqual(adjusted[1], 0.2)
+        self.assertEqual(_adjust_pvalues([0.1], "unknown"), [0.1])
+
+    def test_compare_correction_modes(self):
+        out = compare(_df(), event=["cycles"], baseline="base", correction="none")
+        self.assertTrue((out["p_adjusted"] == out["p_value"]).all())
+        out = compare(_df(), event=["cycles"], baseline="base", correction="bh")
+        self.assertEqual(out.attrs["correction"], "bh")
+        with self.assertRaises(ValueError):
+            compare(_df(), event=["cycles"], correction="bogus")
+
+    def test_compare_reports_sample_requirements(self):
+        out = compare(_df(), event=["cycles"], baseline="base")
+        self.assertTrue((out["n_a"] > 0).all())
+        self.assertTrue((out["n_b"] > 0).all())
+        self.assertTrue(out["n_required"].notna().all())
 
 
 class TestCompMetricCaching(unittest.TestCase):

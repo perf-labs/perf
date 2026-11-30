@@ -8,7 +8,7 @@
 - Profile binaries without recompilation, interrupts, or syscalls.
 - Benchmark assembly, functions, and code regions using hardware performance counters.
 - Discover symbolic inputs, configure CPU/OS state, and control benchmark conditions.
-- Compare results using the Central Limit Theorem and null-hypothesis testing.
+- Compare results with Welch t-tests, BCa bootstrap intervals, permutation tests, and multiple-comparison correction.
 - Analyze, disassemble, and decompile machine code alongside measured data.
 - Optimize binaries through measurement-guided passes.
 - Visualize results in the terminal, interactive mode, or Jupyter notebooks.
@@ -46,7 +46,8 @@ See [Development](tests/README.md).
 perf system info
 
 # tune
-perf system tune  # --status --reset
+perf system tune  # --dry-run
+perf system status
 
 # validate
 perf system test  # measured vs documented
@@ -105,6 +106,7 @@ print(perf.system.info())
 
 # tune
 perf.system.tune()
+print(perf.system.status())
 
 # validate
 print(perf.system.test())

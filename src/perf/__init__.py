@@ -33,15 +33,12 @@ from .mca import analyze  # noqa: E402
 from .opt import optimize  # noqa: E402
 from .prof import profile  # noqa: E402
 from .tune import (  # noqa: E402
-    reset as _reset,
     status as _status,
     test as _test,
     tune as _tune,
 )
 
-system = _SimpleNamespace(
-    info=_cpuinfo, status=_status, tune=_tune, reset=_reset, test=_test
-)
+system = _SimpleNamespace(info=_cpuinfo, status=_status, tune=_tune, test=_test)
 __all__ = [
     "system",
     "benchmark",

@@ -31,6 +31,9 @@ jobs:
       - name: install
         run: pip install -e .[test]
 
+      - name: deptry
+        run: deptry src
+
       - name: pytest
         run: python -m pytest --cov -q
 

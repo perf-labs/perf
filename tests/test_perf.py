@@ -393,8 +393,8 @@ class TestJsonFlag(unittest.TestCase):
             (cli.bm, "bm", []),
             (cli.a, "a", []),
             (cli.s, "s:info", ["info"]),
+            (cli.s, "s:status", ["status"]),
             (cli.s, "s:tune", ["tune"]),
-            (cli.s, "s:tune-status", ["tune", "--status"]),
             (cli.c2, "c2", []),
             (cli.v, "v", []),
             (cli.p, "p", []),
@@ -2862,7 +2862,7 @@ class TestOptionHelpers(unittest.TestCase):
             self, "[system]\nprofile.aslr = true\nprofile.turbo = false\n"
         )
         info = cli.s.apply_perfconfig(parser, ["info"], config_path=path)
-        status = cli.s.apply_perfconfig(parser, ["tune", "--status"], config_path=path)
+        status = cli.s.apply_perfconfig(parser, ["status"], config_path=path)
         tune = cli.s.apply_perfconfig(parser, ["tune", "--dry-run"], config_path=path)
         self.assertNotIn("--profile.aslr=true", info)
         self.assertIn("--profile.aslr=true", status)
@@ -2955,8 +2955,6 @@ class TestSystemTune(unittest.TestCase):
             "command": "tune",
             "profile": None,
             "profile_overrides": None,
-            "status": False,
-            "reset": False,
             "dry_run": True,
             "json": False,
             "interactive": False,
@@ -2966,6 +2964,20 @@ class TestSystemTune(unittest.TestCase):
         values.update(kwargs)
         return SimpleNamespace(**values)
 
+    def status_df(self, profile=None, **kwargs):
+        df = pd.DataFrame(
+            {
+                "setting": ["governor"],
+                "path": ["/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"],
+                "status": ["performance"],
+            }
+        )
+        if profile is not None:
+            df.attrs["profile"] = profile
+        for key, value in kwargs.items():
+            df.attrs[key] = value
+        return df
+
     def test_parser_accepts_profile_and_dry_run(self):
         parser = cli.s._build_parser()
         args = parser.parse_args(["tune", "--profile=latency", "--dry-run", "--json"])
@@ -2974,25 +2986,34 @@ class TestSystemTune(unittest.TestCase):
         self.assertTrue(args.dry_run)
         self.assertTrue(args.json)
 
-    def test_status_flag_accepts_profile_without_applying(self):
+    def test_status_command_accepts_profile_without_applying(self):
         parser = cli.s._build_parser()
-        args = parser.parse_args(["tune", "--status", "--profile=latency", "--json"])
-        self.assertEqual(args.command, "tune")
-        self.assertTrue(args.status)
-        self.assertFalse(args.reset)
+        args = parser.parse_args(["status", "--profile=latency", "--json"])
+        self.assertEqual(args.command, "status")
         self.assertEqual(args.profile, "latency")
         self.assertTrue(args.json)
+        self.assertFalse(hasattr(args, "dry_run"))
+        self.assertFalse(hasattr(args, "reset"))
 
-    def test_status_flag_validation(self):
+    def test_status_rejects_apply_options(self):
         parser = cli.s._build_parser()
-        args = parser.parse_args(["tune", "--status", "--dry-run"])
-        with patch("sys.stderr", new=io.StringIO()):
-            with self.assertRaises(SystemExit):
-                cli.s.require_tune_scope(parser, args)
-        args = parser.parse_args(["tune", "--status", "--reset"])
-        with patch("sys.stderr", new=io.StringIO()):
-            with self.assertRaises(SystemExit):
-                cli.s.require_tune_scope(parser, args)
+        for argv in (
+            ["status", "--dry-run"],
+            ["status", "--reset"],
+            ["status", "--status"],
+        ):
+            with self.subTest(argv=argv):
+                with patch("sys.stderr", new=io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parser.parse_args(argv)
+
+    def test_tune_rejects_status_options(self):
+        parser = cli.s._build_parser()
+        for argv in (["tune", "--status"], ["tune", "--reset"]):
+            with self.subTest(argv=argv):
+                with patch("sys.stderr", new=io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parser.parse_args(argv)
 
     def test_info_rejects_tune_options(self):
         parser = cli.s._build_parser()
@@ -3027,6 +3048,11 @@ class TestSystemTune(unittest.TestCase):
             for action in cli.s._subparser(parser, "info")._actions
             for o in action.option_strings
         }
+        status_opts = {
+            o
+            for action in cli.s._subparser(parser, "status")._actions
+            for o in action.option_strings
+        }
         tune_opts = {
             o
             for action in cli.s._subparser(parser, "tune")._actions
@@ -3038,17 +3064,20 @@ class TestSystemTune(unittest.TestCase):
         self.assertNotIn("--dry-run", info_opts)
         self.assertNotIn("--reset", info_opts)
         self.assertNotIn("--status", info_opts)
+        self.assertIn("--profile", status_opts)
+        self.assertIn("--json", status_opts)
+        self.assertIn("-i", status_opts)
+        self.assertNotIn("--dry-run", status_opts)
+        self.assertNotIn("--reset", status_opts)
+        self.assertNotIn("--status", status_opts)
         self.assertIn("--profile", tune_opts)
         self.assertIn("--dry-run", tune_opts)
-        self.assertIn("--reset", tune_opts)
-        self.assertIn("--status", tune_opts)
+        self.assertIn("--json", tune_opts)
+        self.assertNotIn("--reset", tune_opts)
+        self.assertNotIn("--status", tune_opts)
         self.assertNotIn("--cpu", tune_opts)
         self.assertNotIn("--event", tune_opts)
-        self.assertIn("--json", info_opts)
-        self.assertIn("--json", tune_opts)
-        self.assertNotIn("--output", info_opts)
-        self.assertNotIn("--output", tune_opts)
-        self.assertIsNone(cli.s._subparser(parser, "status"))
+        self.assertIsNotNone(cli.s._subparser(parser, "status"))
         self.assertIsNone(cli.s._subparser(parser, "reset"))
 
     def test_perfconfig_options_are_scoped_per_subcommand(self):
@@ -3071,7 +3100,7 @@ class TestSystemTune(unittest.TestCase):
         self.assertIn("--json", tune)
         self.assertNotIn("--event=cpu", tune)
         self.assertNotIn("--cpu", tune)
-        status = cli.s.apply_perfconfig(parser, ["tune", "--status"], config_path=path)
+        status = cli.s.apply_perfconfig(parser, ["status"], config_path=path)
         self.assertIn("--profile=latency", status)
         self.assertIn("--profile.aslr=true", status)
         self.assertIn("--json", status)
@@ -3081,15 +3110,21 @@ class TestSystemTune(unittest.TestCase):
 
     def test_bare_tune_is_allowed(self):
         parser = cli.s._build_parser()
-        cli.s.require_tune_scope(parser, parser.parse_args(["tune"]))
         for argv in (
+            ["tune"],
             ["tune", "--profile=latency"],
             ["tune", "--dry-run"],
-            ["tune", "--status"],
-            ["tune", "--reset"],
-            ["tune", "--reset", "--dry-run"],
         ):
-            cli.s.require_tune_scope(parser, parser.parse_args(argv))
+            self.assertEqual(parser.parse_args(argv).command, "tune")
+
+    def test_bare_status_is_allowed(self):
+        parser = cli.s._build_parser()
+        for argv in (
+            ["status"],
+            ["status", "--profile=latency"],
+            ["status", "--json"],
+        ):
+            self.assertEqual(parser.parse_args(argv).command, "status")
 
     def test_profile_default_is_unknown(self):
         with self.assertRaises(ValueError) as ex:
@@ -3098,59 +3133,6 @@ class TestSystemTune(unittest.TestCase):
         with self.assertRaises(ValueError) as ex:
             cli.perf.system.status(profile="default")
         self.assertIn("unknown profile 'default'", str(ex.exception))
-
-    def test_reset_is_a_tune_flag(self):
-        parser = cli.s._build_parser()
-        args = parser.parse_args(["tune", "--reset", "--dry-run"])
-        self.assertEqual(args.command, "tune")
-        self.assertTrue(args.reset)
-        self.assertTrue(args.dry_run)
-        cli.s.require_tune_scope(parser, args)
-        for argv in (
-            ["tune", "--reset", "--profile=latency"],
-            ["tune", "--reset", "--profile.aslr=true"],
-        ):
-            with self.subTest(argv=argv):
-                args, unknown = parser.parse_known_args(argv)
-                overrides, unknown = cli.s.profile_overrides(parser, unknown)
-                args.profile_overrides = overrides
-                with patch("sys.stderr", new=io.StringIO()):
-                    with self.assertRaises(SystemExit):
-                        cli.s.require_tune_scope(parser, args)
-
-    def test_reset_restores_the_perftune_snapshot(self):
-        df = pd.DataFrame(
-            {
-                "setting": ["governor"],
-                "path": ["sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"],
-                "before": ["performance"],
-                "after": ["powersave"],
-                "status": ["restored"],
-            }
-        )
-        with patch.object(cli.perf.system, "reset", return_value=df) as reset:
-            buf = io.StringIO()
-            with patch("sys.stdout", buf):
-                cli.s.main(self.args(reset=True, dry_run=True))
-        reset.assert_called_once_with(dry_run=True)
-        self.assertIn("governor", buf.getvalue())
-
-    def test_reset_emits_json(self):
-        df = pd.DataFrame(
-            {
-                "setting": ["aslr"],
-                "path": ["/proc/sys/kernel/randomize_va_space"],
-                "before": ["off"],
-                "after": ["on"],
-                "status": ["restored"],
-            }
-        )
-        with patch.object(cli.perf.system, "reset", return_value=df):
-            buf = io.StringIO()
-            with patch("sys.stdout", buf):
-                cli.s.main(self.args(reset=True, json=True, dry_run=True))
-        self.assertIn('"setting": "aslr"', buf.getvalue())
-        self.assertIn('"after": "on"', buf.getvalue())
 
     def test_bare_tune_applies_the_performance_profile(self):
         df = pd.DataFrame(
@@ -3186,15 +3168,6 @@ class TestSystemTune(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cli.s.profile_overrides(parser, ["--profile.aslr"])
 
-    def status_df(self):
-        return pd.DataFrame(
-            {
-                "setting": ["governor"],
-                "path": ["/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"],
-                "status": ["performance"],
-            }
-        )
-
     def test_status_prints_a_table(self):
         with patch.object(
             cli.perf.system, "status", return_value=self.status_df()
@@ -3203,7 +3176,7 @@ class TestSystemTune(unittest.TestCase):
             with patch("sys.stdout", buf):
                 cli.s.main(
                     self.args(
-                        status=True,
+                        command="status",
                         profile="latency",
                         profile_overrides={"aslr": False},
                     )
@@ -3220,15 +3193,67 @@ class TestSystemTune(unittest.TestCase):
         self.assertNotIn("before", out)
         self.assertNotIn("after", out)
 
-    def test_status_emits_json(self):
+    def test_status_emits_the_current_profile(self):
+        profile = {"aslr": 0, "governor": "performance"}
+        with patch.object(
+            cli.perf.system,
+            "status",
+            return_value=self.status_df(profile=profile),
+        ):
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.s.main(self.args(command="status", json=True))
+        out = buf.getvalue()
+        self.assertIn('"aslr": 0', out)
+        self.assertIn('"governor": "performance"', out)
+        self.assertNotIn('"setting"', out)
+
+    def test_status_emits_the_resolved_profile_when_requested(self):
+        with (
+            patch.object(
+                cli.perf.system,
+                "status",
+                return_value=self.status_df(profile={"aslr": 0}),
+            ),
+            patch.object(
+                cli.s,
+                "resolve_profile",
+                return_value={"aslr": True},
+            ) as resolve,
+        ):
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.s.main(
+                    self.args(
+                        command="status",
+                        profile="latency",
+                        profile_overrides={"aslr": True},
+                        json=True,
+                    )
+                )
+        resolve.assert_called_once_with("latency", {"aslr": True})
+        self.assertIn('"aslr": true', buf.getvalue())
+
+    def test_status_writes_the_json_profile_to_a_file(self):
+        profile = {"aslr": 0, "governor": "performance"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "current.json"
+            with patch.object(
+                cli.perf.system,
+                "status",
+                return_value=self.status_df(profile=profile),
+            ):
+                with patch("sys.stdout", new=io.StringIO()):
+                    cli.s.main(self.args(command="status", json=str(path)))
+            self.assertEqual(json.loads(path.read_text()), profile)
+
+    def test_status_json_falls_back_to_records_without_a_profile(self):
         with patch.object(cli.perf.system, "status", return_value=self.status_df()):
             buf = io.StringIO()
             with patch("sys.stdout", buf):
-                cli.s.main(self.args(status=True, json=True))
+                cli.s.main(self.args(command="status", json=True))
         self.assertIn('"setting": "governor"', buf.getvalue())
         self.assertIn('"status": "performance"', buf.getvalue())
-        self.assertNotIn('"before"', buf.getvalue())
-        self.assertNotIn('"after"', buf.getvalue())
 
     def test_status_reports_unknown_profile(self):
         with patch.object(
@@ -3237,7 +3262,7 @@ class TestSystemTune(unittest.TestCase):
             side_effect=ValueError("unknown profile 'nope'"),
         ):
             with self.assertRaises(SystemExit) as ex:
-                cli.s.main(self.args(status=True, profile="nope"))
+                cli.s.main(self.args(command="status", profile="nope"))
         self.assertEqual(str(ex.exception), "unknown profile 'nope'")
 
     def test_bare_status_checks_the_performance_profile(self):
@@ -3365,20 +3390,9 @@ class TestSystemTune(unittest.TestCase):
             cli.perf.system.tune(profile="default")
         self.assertIn("unknown profile 'default'", str(ex.exception))
 
-    def test_system_reset_restores_the_snapshot(self):
-        df = pd.DataFrame(
-            {
-                "setting": ["aslr"],
-                "path": ["p1"],
-                "before": ["off"],
-                "after": ["off"],
-                "status": ["restored"],
-            }
-        )
-        with patch.object(tune_mod, "_reset", return_value=df) as reset:
-            out = cli.perf.system.reset(dry_run=True)
-        reset.assert_called_once_with(dry_run=True)
-        self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
+    def test_system_status_is_exported(self):
+        self.assertTrue(callable(cli.perf.system.status))
+        self.assertFalse(hasattr(cli.perf.system, "reset"))
 
     def test_dry_run_without_profile_plans_the_performance_profile(self):
         df = pd.DataFrame(
