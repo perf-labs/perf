@@ -34,7 +34,7 @@
 ## Install
 
 ```sh
-pip install git+https://github.com/perf-labs/perf.git
+pip install perf-labs
 ```
 
 See [Development](tests/README.md).

@@ -26,29 +26,20 @@ set -euo pipefail
 
 usage() {
     cat <<EOF
-usage: $0 [--dry-run] [--test-only | --prod-only] [--yes]
+usage: $0 [--dry-run]
 
-Build, validate and publish this package.
+Build, validate and publish this package to PyPI.
 
   --dry-run    build and validate, but do not upload
-  --test-only  upload to TestPyPI only (default: TestPyPI, then PyPI)
-  --prod-only  skip TestPyPI and upload to PyPI only
-  --yes, -y    do not ask for confirmation before the PyPI upload
   -h, --help   show this help
 EOF
 }
 
 dry_run=0
-test_only=0
-prod_only=0
-assume_yes=0
 
 for arg in "$@"; do
     case $arg in
         --dry-run) dry_run=1 ;;
-        --test-only) test_only=1 ;;
-        --prod-only) prod_only=1 ;;
-        --yes | -y) assume_yes=1 ;;
         -h | --help)
             usage
             exit 0
@@ -60,11 +51,6 @@ for arg in "$@"; do
             ;;
     esac
 done
-
-if [ "$test_only" -eq 1 ] && [ "$prod_only" -eq 1 ]; then
-    echo "--test-only and --prod-only are mutually exclusive" >&2
-    exit 1
-fi
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$script_dir/../.."
@@ -143,46 +129,31 @@ preflight() {
 }
 
 check_registries() {
-    local targets=()
-
-    if [ "$prod_only" -eq 0 ]; then
-        targets+=("TestPyPI|https://test.pypi.org")
-    fi
-    if [ "$test_only" -eq 0 ]; then
-        targets+=("PyPI|https://pypi.org")
-    fi
-    [ "${#targets[@]}" -gt 0 ] || die "no registry target selected"
-
     say "registry preflight"
-    python - "$name" "$version" "${targets[@]}" <<'PY'
+    python - "$name" "$version" <<'PY'
 import json
 import sys
 import urllib.error
 import urllib.request
 
-name, version, *targets = sys.argv[1:]
-for target in targets:
-    label, base = target.split("|", 1)
-    url = f"{base}/pypi/{name}/json"
-    try:
-        with urllib.request.urlopen(url, timeout=15) as response:
-            data = json.load(response)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            print(f"{label}: {name} is not registered yet")
-            continue
-        raise SystemExit(f"error: {label} lookup failed: HTTP {exc.code}")
-    except OSError as exc:
-        raise SystemExit(f"error: {label} lookup failed: {exc}")
+name, version = sys.argv[1:]
+url = f"https://pypi.org/pypi/{name}/json"
+try:
+    with urllib.request.urlopen(url, timeout=15) as response:
+        data = json.load(response)
+except urllib.error.HTTPError as exc:
+    if exc.code == 404:
+        print(f"PyPI: {name} is not registered yet")
+        sys.exit(0)
+    raise SystemExit(f"error: PyPI lookup failed: HTTP {exc.code}")
+except OSError as exc:
+    raise SystemExit(f"error: PyPI lookup failed: {exc}")
 
-    if version in data.get("releases", {}):
-        hint = (
-            "use --prod-only if the TestPyPI upload already succeeded"
-            if label == "TestPyPI"
-            else "bump the version before publishing"
-        )
-        raise SystemExit(f"error: {label} already has {name} {version}; {hint}")
-    print(f"{label}: {name} {version} is available")
+if version in data.get("releases", {}):
+    raise SystemExit(
+        f"error: PyPI already has {name} {version}; bump the version before publishing"
+    )
+print(f"PyPI: {name} {version} is available")
 PY
 }
 
@@ -358,18 +329,6 @@ else:
 PY
 }
 
-confirm_prod() {
-    [ "$assume_yes" -eq 1 ] && return 0
-    [ -t 0 ] || die "refusing to publish to PyPI without --yes (stdin is not a terminal)"
-
-    printf 'Publish %s %s to PyPI? This cannot be undone. [y/N] ' "$name" "$version"
-    read -r answer || die "aborted"
-    case $answer in
-        [yY] | [yY][eE][sS]) ;;
-        *) die "aborted" ;;
-    esac
-}
-
 preflight
 check_registries
 build_packages
@@ -380,17 +339,6 @@ if [ "$dry_run" -eq 1 ]; then
     exit 0
 fi
 
-if [ "$prod_only" -eq 0 ]; then
-    say "upload TestPyPI"
-    twine_upload testpypi || die "twine upload (TestPyPI)"
-    verify_index TestPyPI https://test.pypi.org
-    if [ "$test_only" -eq 1 ]; then
-        say "test-only complete"
-        exit 0
-    fi
-fi
-
-confirm_prod
 say "upload PyPI"
 twine_upload pypi || die "twine upload (PyPI)"
 verify_index PyPI https://pypi.org

@@ -56,7 +56,7 @@ Lab rules used everywhere in this tutorial:
 
 ```sh
 mkdir -p perf-lab && cd perf-lab
-pip install git+https://github.com/perf-labs/perf.git
+pip install perf-labs
 perf system info
 ```
 

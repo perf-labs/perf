@@ -3,6 +3,7 @@
 ## Setup
 
 ```sh
+# pip install git+https://github.com/perf-labs/perf.git
 git clone https://github.com/perf-labs/perf.git && cd perf
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[test]' # installs the perf-* commands and test tools
