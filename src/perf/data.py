@@ -533,6 +533,8 @@ def format_number(value):
 
 
 def _format_char(value):
+    if isinstance(value, str):
+        return value
     if isinstance(value, (list, tuple, set)):
         return "".join(_format_char(item) for item in value)
     try:

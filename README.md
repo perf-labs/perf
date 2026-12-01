@@ -18,10 +18,17 @@
 - [Linux 6.x+](https://kernel.org) with [perf events](https://perfwiki.github.io) support.
 - [Python 3.12+](https://www.python.org).
 
-## Quick start
+## Installation
 
 ```sh
 pip install perf-labs
+```
+
+See [Development](tests/README.md).
+
+## Quick start
+
+```sh
 perf benchmark a.out:func | perf plot
 ```
 
@@ -36,16 +43,16 @@ See [Python API](src/README.md#api).
 
 ## Documentation
 
-- [Tutorial](TUTORIAL.md) - End-to-end performance engineering workflow.
-- [CLI reference](bin/README.md) - Commands, options, and configuration.
-- [Python API](src/README.md#api) - Programmatic interface and architecture.
+- [Architecutre](src/README.md) - Design and Architecture.
 - [Code markers](lib/README.md) - Zero-instruction code markers for C, C++, Rust, and Zig.
+- [How it works](src/README.md#how-it-works) - Internals, instrumentation, and measurement methodology.
+- [Tutorial](TUTORIAL.md) - End-to-end performance engineering workflow.
 - [Studies](studies/README.md) - Top-down microarchitecture analysis studies.
 - [Skills](SKILL.md) - Human–agent performance engineering workflow.
-- [How it works](src/README.md#how-it-works) - Internals, instrumentation, and measurement methodology.
 - [Development](tests/README.md) - Development and testing.
 - [References](REFERENCES.md) - Specifications, papers, and supporting material.
+- [Acknowledgments](ACKNOWLEDGMENTS.md) - Acknowledgments.
 
 ## License
 
-- [MIT](LICENSE)
+See [MIT](LICENSE.md).

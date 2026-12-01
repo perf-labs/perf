@@ -1,0 +1,14 @@
+# REQUIRES: x86_64, system-libstdcxx
+# RUN: perf analyze %libstdcxx:'std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::size() const' -e index,assembly,latency 2>&1 | %FileCheck %s --check-prefix=ANALYZE
+# RUN: perf benchmark %libstdcxx --list -e kind,name 2>&1 | %FileCheck %s --check-prefix=LIST
+# ANALYZE-NOT: Traceback
+# ANALYZE-NOT: ERROR
+# ANALYZE: index assembly latency
+# ANALYZE-NEXT: endbr64
+# ANALYZE: mov rax, qword ptr [rdi + {{0x8|8}}]
+# ANALYZE: ret 0.00
+# ANALYZE-NOT: Traceback
+# LIST-NOT: Traceback
+# LIST: kind name
+# LIST: func {{.*}}size() const
+# LIST-NOT: Traceback

@@ -3428,6 +3428,25 @@ class TestUnknownMemoryBounds(unittest.TestCase):
         _bound_unknown(state, 0x4100010000, claripy.BVS("narrow", 32))
         self.assertTrue(state.solver.constraints)
 
+    def test_wide_reads_allow_any_printable_byte_not_just_letters(self):
+        import angr
+        from angr import claripy
+
+        from perf.mca import _bound_unknown
+
+        project = angr.load_shellcode(b"\x90", arch="x86_64", load_address=0x1000)
+        for text in (
+            b"Z9!~" + b"\0" * 28,
+            b"\0" * 32,
+            b"abcdefghijklmnopqrstuvwxyz012345",
+        ):
+            state = project.factory.blank_state(addr=0x1000)
+            expr = claripy.BVS("wide", 256)
+            _bound_unknown(state, 0x4100010000, expr)
+            value = int.from_bytes(text, "little")
+            state.solver.add(expr == claripy.BVV(value, 256))
+            self.assertTrue(state.solver.satisfiable())
+
 
 class TestDebugSources(unittest.TestCase):
     def test_missing_source_files_are_unavailable(self):

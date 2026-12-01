@@ -1456,72 +1456,143 @@ def _char_range_addrs(addr_str, value):
     return tuple(base + index for index in range(len(data)))
 
 
-_SAFE_LIB_INPUTS = {
-    "calloc": (0, 0),
-    "dlsym": (0, "p"),
-    "fopen": ("p", "p"),
-    "free": (0,),
-    "getenv": ("p",),
-    "pthread_mutex_lock": ("p",),
-    "snprintf": ("p", 0, "p"),
-    "strchr": ("p", 0),
-    "strncat": ("p", "p", 0),
-    "strtok_r": ("p", "p", "p"),
-}
-
-_SAFE_LIB_EXTRA = {
-    # PTHREAD_MUTEX_RECURSIVE_NP: repeated calls in the harness do not deadlock.
-    "pthread_mutex_lock": {16: 1},
-}
+_LIBRARY_INPUTS = {}
+_LIBRARY_INPUTS_MAX = 64
+_LIBRARY_INPUTS_LOCK = threading.RLock()
+_LIBRARY_MUTEX_KIND = 16
+_LIBRARY_MUTEX_RECURSIVE = 1
 
 
-def _safe_library_inputs(label, arch=None):
+def _library_arg_regs(arch=None):
     if arch is None:
         arch = get_arch()
-    name = str(label or "").split("..")[0].split("@")[0].strip().lower()
-    name = name.split("(")[0].strip()
-    spec = _SAFE_LIB_INPUTS.get(name)
-    if not spec:
-        return None
+    try:
+        names = list(getattr(arch, "_ARG_REGS", ()) or ())
+    except Exception:
+        names = ["rdi", "rsi", "rdx", "rcx"]
+    try:
+        harness = set(getattr(arch, "_HARNESS_REGS", ()) or ())
+    except Exception:
+        harness = set()
+    canonical = getattr(arch, "canonical_data_reg", None)
+    if canonical is None:
+        try:
+            canonical = get_arch().canonical_data_reg
+        except Exception:
+            canonical = None
+    out = []
+    for name in names:
+        try:
+            if canonical is not None:
+                canon = canonical(name)
+            else:
+                canon = _canonical_data_reg_key(name)
+        except Exception:
+            canon = str(name).strip().lower()
+        if canon in harness:
+            continue
+        out.append(canon)
+    return out
+
+
+def _library_page(index):
     try:
         page_size = int(mmap.PAGESIZE)
     except (TypeError, ValueError):  # pragma: no cover
         page_size = 4096
+    base = (_FALLBACK_DATA_BASE + index * _FALLBACK_DATA_STRIDE) & ~(page_size - 1)
     try:
-        arg_regs = list(getattr(arch, "_ARG_REGS", ()) or ())
+        _map_data_pages({"mem": {f"0x{base:x}": 0}}, strict=True)
+        ctypes.memset(base, 0, page_size)
     except Exception:
-        arg_regs = ["rdi", "rsi", "rdx", "rcx"]
-    regs = {}
-    mem = {}
-    for index, kind in enumerate(spec):
-        if index >= len(arg_regs):
-            break
-        reg = arg_regs[index]
-        if kind != "p":
-            regs[reg] = 0
-            continue
-        base = _FALLBACK_DATA_BASE + index * _FALLBACK_DATA_STRIDE
-        base &= ~(page_size - 1)
+        return None
+    return base
+
+
+def _safe_library_candidates(arch=None):
+    regs = _library_arg_regs(arch)
+    bases = []
+    for index, reg in enumerate(regs):
+        base = _library_page(index)
+        bases.append((reg, base))
+    out = []
+    live = [(reg, base) for reg, base in bases if base is not None]
+    for mask in range(1 << len(live)):
+        values = {}
+        mem = {}
+        for reg, _base in bases:
+            values[reg] = 0
+        for index, (reg, base) in enumerate(live):
+            if mask & (1 << index):
+                values[reg] = base
+                mem[f"0x{base:x}"] = 0
+                mem[f"0x{base + _LIBRARY_MUTEX_KIND:x}"] = _LIBRARY_MUTEX_RECURSIVE
+        out.append({"regs": values, "mem": mem})
+    return out
+
+
+def _trial_library_inputs(target, data, arch=None, config=None):
+    if target is None:
+        return False
+    if arch is None:
+        arch = get_arch()
+    try:
+        body = arch.call_seq_asm(int(target))
+        encoding = _model_probe_asm(
+            arch, {"regs": dict((data or {}).get("regs") or {})}, body
+        )
+        if not encoding:
+            return False
+        page = _jit_page(encoding, in_use=True)
         try:
-            _map_data_pages({"mem": {f"0x{base:x}": 0}}, strict=True)
-            ctypes.memset(base, 0, page_size)
-        except Exception:
-            return None
-        regs[reg] = base
-        mem[f"0x{base:x}"] = 0
-    extras = _SAFE_LIB_EXTRA.get(name) or {}
-    first_pointer = next(
-        (
-            int(regs[reg])
-            for reg in arg_regs
-            if isinstance(regs.get(reg), int) and regs[reg] > 0xFF
-        ),
-        None,
-    )
-    if first_pointer is not None:
-        for offset, value in extras.items():
-            mem[f"0x{first_pointer + int(offset):x}"] = int(value)
-    return {"regs": regs, "mem": mem}
+            fn = ctypes.CFUNCTYPE(None)(
+                ctypes.addressof(ctypes.c_char.from_buffer(page))
+            )
+            writes = []
+            for key, value in ((data or {}).get("mem") or {}).items():
+                try:
+                    address = int(str(key), 0)
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(value, (list, tuple)):
+                    value = value[0] if value else 0
+                try:
+                    value = int(value, 0) if isinstance(value, str) else int(value)
+                except (TypeError, ValueError):
+                    continue
+                writes.append((address, 8, value & 0xFFFFFFFFFFFFFFFF))
+            return _run_once(fn, writes, config)
+        finally:
+            _jit_release(page)
+    except Exception:
+        return False
+
+
+def _safe_library_inputs(target, arch=None, config=None):
+    if arch is None:
+        arch = get_arch()
+    try:
+        key = (
+            int(target),
+            str(getattr(arch, "_ANGR_ARCH_NAME", "") or type(arch).__name__),
+        )
+    except Exception:
+        key = None
+    if key is not None:
+        with _LIBRARY_INPUTS_LOCK:
+            hit = _LIBRARY_INPUTS.get(key)
+        if hit is not None:
+            return copy.deepcopy(hit)
+    for candidate in _safe_library_candidates(arch):
+        if not _trial_library_inputs(target, candidate, arch, config):
+            continue
+        if key is not None:
+            with _LIBRARY_INPUTS_LOCK:
+                if len(_LIBRARY_INPUTS) >= _LIBRARY_INPUTS_MAX:
+                    _LIBRARY_INPUTS.clear()
+                _LIBRARY_INPUTS[key] = copy.deepcopy(candidate)
+        return copy.deepcopy(candidate)
+    return None
 
 
 def _host_target(config, file, target_label, *target_names):
@@ -3791,9 +3862,8 @@ def mark_model_chars(data, models, label):
     widths = {}
     for group in models or ():
         for model in group or ():
-            for addr, length, _value in (
-                list((model or {}).get("reads") or ())
-                + list((model or {}).get("writes") or ())
+            for addr, length, _value in list((model or {}).get("reads") or ()) + list(
+                (model or {}).get("writes") or ()
             ):
                 try:
                     address = int(addr)
@@ -6816,20 +6886,18 @@ def _bench_one(**kwargs):
             rec_name = name
             if int(end) <= int(start):
                 raise ValueError(f"empty region {target_label!r}: end <= start")
-            safe_library = False
-            if not (data and (data.get("regs") or data.get("mem"))):
+            host_names = []
+            for label, (name_start, name_end) in (funcs or {}).items():
                 try:
-                    if is_shared_library(file):
-                        safe_data = _safe_library_inputs(target_label, arch)
-                        if safe_data is not None:
-                            data = safe_data
-                            safe_library = True
-                            if debug:
-                                _debug_log(
-                                    f"using safe inputs for {target_label}"
-                                )
-                except Exception:  # pragma: no cover
-                    safe_library = False
+                    if int(name_start) == int(start) and int(name_end) == int(end):
+                        host_names.append(label)
+                except (TypeError, ValueError):
+                    continue
+            host_target = _host_target(
+                config, file, target_label, target_name, *host_names
+            )
+            explicit_data = bool(data and (data.get("regs") or data.get("mem")))
+            safe_library = False
             data = _entry_data(target_label, src_file, data, argv, env)
             data = _apply_heap_data(data, config, debug)
             proto = _func_prototype(prototypes.get(target_label), data)
@@ -6838,60 +6906,80 @@ def _bench_one(**kwargs):
             explore_start, explore_end = start, end
             explore_funcs = funcs
             solutions = []
-            if not safe_library:
-                try:
-                    if target_label in (getattr(obj, "ifuncs", None) or {}):
-                        resolved = _mca._ifunc_impl_cached(
-                            project,
-                            cache_id,
-                            target_label,
-                            start,
-                            end,
-                            funcs,
-                            {"regs": {}, "mem": {}},
-                            proto,
-                            _stack_size,
-                            _stack_align,
-                            _stack_mode,
-                            _config_seed_int(config),
-                        )
-                        if resolved is not None:
-                            explore_start, explore_end = resolved
-                            explore_funcs = dict(funcs)
-                            explore_funcs[target_label] = (
-                                explore_start,
-                                explore_end,
-                            )
-                            if debug:
-                                _debug_log(
-                                    f"resolved indirect function {target_label} "
-                                    f"to 0x{explore_start:x}"
-                                )
-                except Exception as ex:  # pragma: no cover
-                    if debug:
-                        _debug_log(
-                            f"cannot resolve indirect function {target_label!r}: "
-                            f"{ex!r}"
-                        )
-                try:
-                    solutions = _mca._explore_target_cached(
+            try:
+                if target_label in (getattr(obj, "ifuncs", None) or {}):
+                    resolved = _mca._ifunc_impl_cached(
                         project,
                         cache_id,
-                        explore_label,
-                        explore_start,
-                        explore_end,
-                        ang_setup,
-                        explore_funcs,
-                        data,
+                        target_label,
+                        start,
+                        end,
+                        funcs,
+                        {"regs": {}, "mem": {}},
                         proto,
                         _stack_size,
                         _stack_align,
                         _stack_mode,
                         _config_seed_int(config),
                     )
-                except Exception as ex:  # pragma: no cover
-                    _mca._warn_exploration(target_label, ex)
-                    solutions = []
+                    if resolved is not None:
+                        explore_start, explore_end = resolved
+                        explore_funcs = dict(funcs)
+                        explore_funcs[target_label] = (
+                            explore_start,
+                            explore_end,
+                        )
+                        if debug:
+                            _debug_log(
+                                f"resolved indirect function {target_label} "
+                                f"to 0x{explore_start:x}"
+                            )
+            except Exception as ex:  # pragma: no cover
+                if debug:
+                    _debug_log(
+                        f"cannot resolve indirect function {target_label!r}: {ex!r}"
+                    )
+            try:
+                solutions = _mca._explore_target_cached(
+                    project,
+                    cache_id,
+                    explore_label,
+                    explore_start,
+                    explore_end,
+                    ang_setup,
+                    explore_funcs,
+                    data,
+                    proto,
+                    _stack_size,
+                    _stack_align,
+                    _stack_mode,
+                    _config_seed_int(config),
+                )
+            except Exception as ex:  # pragma: no cover
+                _mca._warn_exploration(target_label, ex)
+                solutions = []
+
+            if (
+                host_target is not None
+                and not explicit_data
+                and is_shared_library(file)
+                and (
+                    not solutions
+                    or any(solution.get("writes") for solution in solutions)
+                )
+            ):
+                try:
+                    safe_data = _safe_library_inputs(host_target, arch, config)
+                    if safe_data is not None:
+                        data = safe_data
+                        data = _entry_data(target_label, src_file, data, argv, env)
+                        data = _apply_heap_data(data, config, debug)
+                        solutions = []
+                        safe_library = True
+                        if debug:
+                            _debug_log(f"using safe inputs for {target_label}")
+                except Exception:  # pragma: no cover
+                    pass
 
             _all_solutions = solutions or []
             data = _mca._merge_code_pages(data, solutions)
@@ -6923,16 +7011,6 @@ def _bench_one(**kwargs):
             except ValueError:
                 pass
             target = symbol if symbol is not None else start + addr_offset
-            host_names = []
-            for label, (name_start, name_end) in (funcs or {}).items():
-                try:
-                    if int(name_start) == int(start) and int(name_end) == int(end):
-                        host_names.append(label)
-                except (TypeError, ValueError):
-                    continue
-            host_target = _host_target(
-                config, file, target_label, target_name, *host_names
-            )
             if host_target is not None:
                 target = host_target
                 if debug:
@@ -7897,9 +7975,7 @@ def _model_world(model):
             world[key] = model[key]
     pages = _access_pages(world["reads"] + world["writes"])
     if pages:
-        _map_data_pages(
-            {"mem": {f"0x{page:x}": 0 for page in pages}}, strict=False
-        )
+        _map_data_pages({"mem": {f"0x{page:x}": 0 for page in pages}}, strict=False)
     _map_scratch_reg_pages([world])
     _drop_unmappable_models([world])
     return world
@@ -8026,7 +8102,6 @@ def _runtable_models(
                 break
     if not keep:
         keep = [_model_world(m) for m in candidates]
-    # Keep the per-iteration table bounded; every kept world has been replayed.
     keep = keep[:_RUNTABLE_MODELS_MAX]
     if len(_RUNTABLE_MODELS) >= _mca._SOLVE_CACHE_MAX:
         _RUNTABLE_MODELS.clear()

@@ -1,0 +1,25 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf benchmark %libc:strlen -m latency -e duration_time --data.rdi=0x4200000000 '--data[0x4200000000:]=x1234' --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=DIGITS
+# RUN: perf benchmark %libc:strlen -m latency -e duration_time --data.rdi=0x4200000000 '--data[0x4200000000:]=Z9!~' --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=SYMBOLS
+# RUN: perf benchmark %libc:strlen -m latency -e duration_time --data.rdi=0x4200000000 '--data[0x4200000000:]=abcdefghijklmnopqrstuvwxyz0123456789ABCD' --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=LONG
+# RUN: perf benchmark %libc:strlen -m latency -e duration_time --data.rdi=0x4200000000 '--data[0x4200000000]=0' --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=EMPTY
+# DIGITS-NOT: Traceback
+# DIGITS-NOT: faulted
+# DIGITS: x 1 2 3 4
+# DIGITS-NOT: Traceback
+# DIGITS-NOT: faulted
+# SYMBOLS-NOT: Traceback
+# SYMBOLS-NOT: faulted
+# SYMBOLS: Z 9 ! ~
+# SYMBOLS-NOT: Traceback
+# SYMBOLS-NOT: faulted
+# LONG-NOT: Traceback
+# LONG-NOT: faulted
+# LONG: a b c {{.*}} 8 9 A B C D
+# LONG-NOT: Traceback
+# LONG-NOT: faulted
+# EMPTY-NOT: Traceback
+# EMPTY-NOT: faulted
+# EMPTY: strlen latency
+# EMPTY-NOT: Traceback
+# EMPTY-NOT: faulted

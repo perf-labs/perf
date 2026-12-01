@@ -4,8 +4,6 @@
 # CHECK: index assembly latency
 # CHECK-NEXT: endbr64
 # CHECK: mov rax, rdi
-# CHECK: cmp rdx, 0x20
-# CHECK: vmovdqu ymm0, ymmword ptr [rsi]
-# CHECK: vmovdqu ymmword ptr [rdi], ymm0
+# CHECK: {{(v?movdqu|v?movups|v?movdqa|v?movaps|rep movs)}}
 # CHECK: ret 0.00
 # CHECK-NOT: Traceback

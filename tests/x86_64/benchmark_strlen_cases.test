@@ -1,0 +1,7 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf benchmark %libc:strlen -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true --json %t.json > %t.log 2>&1
+# RUN: python3 -c "import json; rows = json.load(open('%t.json'))['output']; cases = {json.dumps(row.get('data') or {}, sort_keys=True) for row in rows}; assert len(cases) > 1, cases; print(len(cases), 'CASES')" 2>&1 | %FileCheck %s
+# RUN: cat %t.log | %FileCheck %s --allow-empty --check-prefix=LOG
+# CHECK: {{[1-9][0-9]*}} CASES
+# LOG-NOT: Traceback
+# LOG-NOT: faulted

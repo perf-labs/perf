@@ -1,0 +1,17 @@
+# REQUIRES: x86_64, system-libstdcxx
+# RUN: perf benchmark %libstdcxx:'std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::size() const' -m latency -e duration_time --data.rdi=0x4200000000 '--data[0x4200000000]=0' '--data[0x4200000008]=3' --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=DATA
+# RUN: perf benchmark %libstdcxx:'std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::size() const' -m latency -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=SAFE
+# DATA-NOT: Traceback
+# DATA-NOT: faulted
+# DATA: config.branch
+# DATA: data.rdi
+# DATA: 3.00
+# DATA: size() const latency
+# DATA-NOT: Traceback
+# DATA-NOT: faulted
+# SAFE-NOT: Traceback
+# SAFE-NOT: faulted
+# SAFE: data.rdi
+# SAFE: size() const latency
+# SAFE-NOT: Traceback
+# SAFE-NOT: faulted

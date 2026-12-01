@@ -1202,6 +1202,16 @@ class TestFormattingHelpers(unittest.TestCase):
         df.attrs["data"] = {"chars": [0x2000]}
         self.assertEqual(pr.format_table(df)["data.0x2000"].iloc[0], "A")
 
+    def test_format_table_does_not_reformat_character_text(self):
+        df = pd.DataFrame(
+            {"data.0x1000": ["1"], "data.0x1001": ["x"], "data.0x1002": ["\\0"]}
+        )
+        df.attrs["data_chars"] = [0x1000, 0x1001, 0x1002]
+        out = pr.format_table(df)
+        self.assertEqual(list(out["data.0x1000"]), ["1"])
+        self.assertEqual(list(out["data.0x1001"]), ["x"])
+        self.assertEqual(list(out["data.0x1002"]), ["\\0"])
+
     def test_as_records_keeps_data_attrs(self):
         df = pd.DataFrame(
             {"data.0x2000": [65]},

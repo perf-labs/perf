@@ -1516,9 +1516,7 @@ def _decompile_info(project, label, start, insns, language="c"):
     ends = []
     for insn in insns or ():
         try:
-            ends.append(
-                int(getattr(insn, "address")) + int(getattr(insn, "size") or 1)
-            )
+            ends.append(int(getattr(insn, "address")) + int(getattr(insn, "size") or 1))
         except (AttributeError, TypeError, ValueError):
             continue
     if ends:
@@ -3021,9 +3019,7 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
         try:
             if is_shared_library(resolve_exec(file)):
                 if debug:
-                    _debug_log(
-                        "config pruning skipped for a shared library target"
-                    )
+                    _debug_log("config pruning skipped for a shared library target")
                 return combos
         except Exception:
             pass
@@ -3502,18 +3498,18 @@ def _bound_unknown(state, addr, expr):
     try:
         bits = expr.size()
         if bits > 64:
-            # Vector/string loads: keep byte-level choices instead of
-            # collapsing the whole load to a single small scalar. Allow only
-            # NUL or a printable sentinel so string paths get readable inputs.
-            parts = [
-                claripy.Or(
-                    claripy.Extract(index * 8 + 7, index * 8, expr)
-                    == claripy.BVV(0, 8),
-                    claripy.Extract(index * 8 + 7, index * 8, expr)
-                    == claripy.BVV(0x41, 8),
+            parts = []
+            for index in range(bits // 8):
+                byte = claripy.Extract(index * 8 + 7, index * 8, expr)
+                parts.append(
+                    claripy.Or(
+                        byte == claripy.BVV(0, 8),
+                        claripy.And(
+                            claripy.UGE(byte, claripy.BVV(0x20, 8)),
+                            claripy.ULE(byte, claripy.BVV(0x7E, 8)),
+                        ),
+                    )
                 )
-                for index in range(bits // 8)
-            ]
             if parts:
                 state.solver.add(claripy.And(*parts))
             return

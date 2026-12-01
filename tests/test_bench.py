@@ -10273,20 +10273,106 @@ class TestAutoModelData(unittest.TestCase):
         for reg in ("rsi", "rdx", "rcx"):
             self.assertNotIn(reg, world["regs"])
 
-    def test_safe_library_inputs_map_pointers_and_zero_scalars(self):
+    def test_safe_library_candidates_cover_scalar_and_pointer_arguments(self):
         import ctypes
 
-        from perf.bench import _safe_library_inputs
+        from perf.bench import _safe_library_candidates
 
-        data = _safe_library_inputs("strtok_r")
+        candidates = _safe_library_candidates()
+        self.assertGreaterEqual(len(candidates), 2)
+        scalar = candidates[0]
+        self.assertEqual(set(scalar["regs"].values()), {0})
+        self.assertFalse(scalar["mem"])
+        pointer = max(
+            candidates,
+            key=lambda item: sum(1 for value in item["regs"].values() if value),
+        )
+        self.assertEqual(sum(1 for value in pointer["regs"].values() if value), 4)
+        for value in pointer["regs"].values():
+            self.assertGreater(int(value), 0xFF)
+            self.assertEqual(int(value) & 0xFFF, 0)
+            self.assertEqual(ctypes.c_uint8.from_address(int(value)).value, 0)
+
+    def test_safe_library_inputs_are_selected_by_a_trial_call(self):
+        import os
+
+        from perf.bench import _safe_library_inputs
+        from perf.exec import host_symbol
+
+        libc = next(
+            (
+                path
+                for path in ("/lib/x86_64-linux-gnu/libc.so.6", "/lib64/libc.so.6")
+                if os.path.exists(path)
+            ),
+            None,
+        )
+        if libc is None:
+            self.skipTest("no libc.so.6")
+        target = host_symbol(libc, "strlen")
+        self.assertIsNotNone(target)
+        data = _safe_library_inputs(target)
         self.assertIsNotNone(data)
-        for reg in ("rdi", "rsi", "rdx"):
-            base = int(data["regs"][reg])
-            self.assertEqual(base & 0xFFF, 0)
-            self.assertEqual(ctypes.c_uint8.from_address(base).value, 0)
-        scalar = _safe_library_inputs("snprintf")
-        self.assertEqual(scalar["regs"]["rsi"], 0)
-        self.assertIsNone(_safe_library_inputs("strlen"))
+        self.assertGreater(int(data["regs"]["rdi"]), 0xFF)
+
+    def test_safe_library_inputs_cache_is_arch_insensitive_and_copied(self):
+        import copy
+        import os
+
+        from perf import bench
+        from perf.exec import host_symbol
+
+        libc = next(
+            (
+                path
+                for path in ("/lib/x86_64-linux-gnu/libc.so.6", "/lib64/libc.so.6")
+                if os.path.exists(path)
+            ),
+            None,
+        )
+        if libc is None:
+            self.skipTest("no libc.so.6")
+        target = host_symbol(libc, "strlen")
+        self.assertIsNotNone(target)
+        with bench._LIBRARY_INPUTS_LOCK:
+            bench._LIBRARY_INPUTS.clear()
+        try:
+            first = bench._safe_library_inputs(target, None)
+            self.assertIsNotNone(first)
+            second = bench._safe_library_inputs(target, bench.get_arch())
+            self.assertIsNotNone(second)
+            self.assertEqual(first, second)
+            # Returned mappings are copies; mutating one must not poison the cache.
+            mutated = copy.deepcopy(first)
+            mutated["regs"]["rdi"] = 1234
+            third = bench._safe_library_inputs(target)
+            self.assertNotEqual(int(third["regs"]["rdi"]), 1234)
+            self.assertEqual(third, first)
+        finally:
+            with bench._LIBRARY_INPUTS_LOCK:
+                bench._LIBRARY_INPUTS.clear()
+
+    def test_safe_library_candidates_keep_all_regs_when_a_page_fails(self):
+        from unittest import mock
+
+        from perf import bench
+
+        regs = bench._library_arg_regs()
+        self.assertGreaterEqual(len(regs), 2)
+        real_page = bench._library_page
+        calls = {"n": 0}
+
+        def flaky(index):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                return None
+            return real_page(index)
+
+        with mock.patch.object(bench, "_library_page", side_effect=flaky):
+            candidates = bench._safe_library_candidates()
+        self.assertTrue(candidates)
+        for candidate in candidates:
+            self.assertEqual(set(candidate["regs"]), set(regs))
 
     def test_access_pages_covers_reads_that_cross_a_page(self):
         from perf.bench import _access_pages

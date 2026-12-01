@@ -231,7 +231,13 @@ with zipfile.ZipFile(wheel_path) as archive:
 
     if "perf/__init__.py" not in names:
         raise SystemExit("error: wheel does not contain perf/__init__.py")
-    if not any(entry.endswith("/LICENSE") or entry == "LICENSE" for entry in names):
+    if not any(
+        entry.endswith("/LICENSE")
+        or entry.endswith("/LICENSE.md")
+        or entry == "LICENSE"
+        or entry == "LICENSE.md"
+        for entry in names
+    ):
         raise SystemExit("error: wheel does not contain the license file")
 
     unexpected = [
