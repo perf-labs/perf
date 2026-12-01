@@ -1,0 +1,18 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf benchmark %libc:strncat -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true > %t.log 2>&1
+# RUN: perf benchmark %libc:strtok_r -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true >> %t.log 2>&1
+# RUN: perf benchmark %libc:free -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true >> %t.log 2>&1
+# RUN: perf benchmark %libc:snprintf -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true >> %t.log 2>&1
+# RUN: perf benchmark %libc:pthread_mutex_lock -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true >> %t.log 2>&1
+# RUN: perf benchmark %libc:calloc -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true >> %t.log 2>&1
+# RUN: cat %t.log | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted
+# CHECK: strncat latency
+# CHECK: strtok_r latency
+# CHECK: free latency
+# CHECK: snprintf latency
+# CHECK: pthread_mutex_lock latency
+# CHECK: calloc latency
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted

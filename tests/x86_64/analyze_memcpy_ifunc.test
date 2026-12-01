@@ -3,7 +3,9 @@
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
 # CHECK-NEXT: endbr64
-# CHECK: mov {{r[a-z0-9]+}}, qword ptr [rip
-# CHECK: lea {{r[a-z0-9]+}}, [rip
+# CHECK: mov rax, rdi
+# CHECK: cmp rdx, 0x20
+# CHECK: vmovdqu ymm0, ymmword ptr [rsi]
+# CHECK: vmovdqu ymmword ptr [rdi], ymm0
 # CHECK: ret 0.00
 # CHECK-NOT: Traceback

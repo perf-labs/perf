@@ -398,7 +398,7 @@ class TestBenchCodePath(unittest.TestCase):
         self.assertEqual(spec["itlb"], ["hot", "cold"])
         self.assertEqual(
             spec["external"],
-            {"lib": False, "stdout": False, "stderr": False},
+            {"lib": True, "stdout": False, "stderr": False},
         )
         self.assertEqual(spec["iterations"], {"min": 100, "max": 16_384})
         self.assertNotIn("data", spec)
@@ -830,7 +830,7 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
         self.assertEqual(
             _DEFAULT_BENCH["external"],
-            {"lib": False, "stdout": False, "stderr": False},
+            {"lib": True, "stdout": False, "stderr": False},
         )
         self.assertEqual(
             data_cache_levels({"dcache": "hot"}), dict(_MEMORY_SHORTCUTS["hot"])
@@ -8936,7 +8936,7 @@ class TestDefaultBench(unittest.TestCase):
         )
         self.assertEqual(
             _DEFAULT_BENCH["external"],
-            {"lib": False, "stdout": False, "stderr": False},
+            {"lib": True, "stdout": False, "stderr": False},
         )
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "as-is"}])
         self.assertEqual(_DEFAULT_BENCH["samples"], 100)
@@ -10262,6 +10262,94 @@ class TestExplicitBoundFallback(unittest.TestCase):
             },
         )
         self.assertEqual(set(df["data.rdi"].astype(int)), {_FALLBACK_DATA_BASE})
+
+
+class TestAutoModelData(unittest.TestCase):
+    def test_model_world_keeps_explicit_argument_registers_only(self):
+        from perf.bench import _model_world
+
+        world = _model_world({"regs": {"rdi": 0x1000}, "reads": [], "writes": []})
+        self.assertEqual(world["regs"]["rdi"], 0x1000)
+        for reg in ("rsi", "rdx", "rcx"):
+            self.assertNotIn(reg, world["regs"])
+
+    def test_safe_library_inputs_map_pointers_and_zero_scalars(self):
+        import ctypes
+
+        from perf.bench import _safe_library_inputs
+
+        data = _safe_library_inputs("strtok_r")
+        self.assertIsNotNone(data)
+        for reg in ("rdi", "rsi", "rdx"):
+            base = int(data["regs"][reg])
+            self.assertEqual(base & 0xFFF, 0)
+            self.assertEqual(ctypes.c_uint8.from_address(base).value, 0)
+        scalar = _safe_library_inputs("snprintf")
+        self.assertEqual(scalar["regs"]["rsi"], 0)
+        self.assertIsNone(_safe_library_inputs("strlen"))
+
+    def test_access_pages_covers_reads_that_cross_a_page(self):
+        from perf.bench import _access_pages
+
+        pages = _access_pages([(0x1FFF, 32, 0)])
+        self.assertIn(0x1000, pages)
+        self.assertIn(0x2000, pages)
+        self.assertIn(0x2000, _access_pages([(0x2FFF, 0, 0)]))
+
+
+class TestCharData(unittest.TestCase):
+    def test_string_byte_range_marks_char_addresses(self):
+        from perf.bench import _config_data, _merge_data
+
+        out = _config_data({"data": {"0x1000:": "hi"}})
+        self.assertEqual(out["chars"], [0x1000, 0x1001])
+        merged = _merge_data(None, {"mem": {"0x2000:": "ab"}})
+        self.assertEqual(merged["chars"], [0x2000, 0x2001])
+        both = _merge_data(out, {"mem": {"0x3000:": "z"}})
+        self.assertEqual(both["chars"], [0x1000, 0x1001, 0x3000])
+
+    def test_non_string_ranges_stay_numeric(self):
+        from perf.bench import _config_data
+
+        self.assertNotIn("chars", _config_data({"data": {"0x1000:": [1, 2]}}))
+        self.assertNotIn("chars", _config_data({"data": {"0x1000": 1}}))
+
+    def test_char_columns_are_converted_for_plots_and_groups(self):
+        import pandas as pd
+
+        from perf.bench import format_char_columns
+
+        df = pd.DataFrame({"data.0x1000": [104], "data.rdi": [0x1000]})
+        out = format_char_columns(df, {"chars": [0x1000]})
+        self.assertEqual(out["data.0x1000"].iloc[0], "h")
+        self.assertEqual(out["data.rdi"].iloc[0], 0x1000)
+
+    def test_benchmark_returns_char_metadata(self):
+        from perf.bench import benchmark
+        from perf.data import format_table
+
+        df = benchmark(
+            target={"asm": "mov rax, [rdi]; ret"},
+            mode=["latency"],
+            event=["duration_time"],
+            data={"rdi": 0x4200000000, "0x4200000000:": "hi"},
+            config={
+                "samples": 1,
+                "iterations": 2,
+                "branch": "predictable",
+                "dcache": "hot",
+                "icache": "hot",
+                "dtlb": "hot",
+                "itlb": "hot",
+                "code": {"align": 16},
+            },
+        )
+        self.assertEqual(df.attrs.get("data_chars"), [0x4200000000, 0x4200000001])
+        raw = df.reset_index()
+        raw.attrs.update(df.attrs)
+        framed = format_table(raw)
+        self.assertEqual(framed["data.0x4200000000"].iloc[0], "h")
+        self.assertEqual(framed["data.0x4200000001"].iloc[0], "i")
 
 
 class TestAddParamColumns(unittest.TestCase):

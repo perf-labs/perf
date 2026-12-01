@@ -134,6 +134,7 @@ from .data import (
     _ASM_LABEL,
     _IDENTITY_COLUMNS,
     _as_records,
+    _format_char,
     _order_bench_columns,
     parse_code,
     region,
@@ -141,6 +142,7 @@ from .data import (
 from .exec import (
     _MIN_STACK_SIZE,
     host_symbol,
+    is_shared_library,
     resolve_exec,
     retire_exit_hooks,
     write_perf_map,
@@ -228,7 +230,7 @@ _DEFAULT_BENCH = {
         },
     },
     "external": {
-        "lib": False,
+        "lib": True,
         "stdout": False,
         "stderr": False,
     },
@@ -304,6 +306,7 @@ _HEAP_SEED_SALT = 0x9E3779B97F4A7C15
 _ASM_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*|#[^\n]*", re.S)
 _MEASURE_BARRIER_TIMEOUT = 30
 _MEASURE_JOIN_TIMEOUT = 3600
+_RUNTABLE_MODELS_MAX = 16
 _MEASURE_ACTIVE = {}
 _MEASURE_ACTIVE_LOCK = threading.RLock()
 _RUNTABLE_MODELS = {}
@@ -1441,6 +1444,86 @@ def _mem_entries(addr_str, val):
         yield f"0x{base:x}", _to_u64(val)
 
 
+def _char_range_addrs(addr_str, value):
+    base_str, is_range = _parse_addr_key(addr_str)
+    if not is_range or not isinstance(value, str):
+        return ()
+    try:
+        base = int(base_str, 0)
+    except (TypeError, ValueError):
+        return ()
+    data = value.encode()
+    return tuple(base + index for index in range(len(data)))
+
+
+_SAFE_LIB_INPUTS = {
+    "calloc": (0, 0),
+    "dlsym": (0, "p"),
+    "fopen": ("p", "p"),
+    "free": (0,),
+    "getenv": ("p",),
+    "pthread_mutex_lock": ("p",),
+    "snprintf": ("p", 0, "p"),
+    "strchr": ("p", 0),
+    "strncat": ("p", "p", 0),
+    "strtok_r": ("p", "p", "p"),
+}
+
+_SAFE_LIB_EXTRA = {
+    # PTHREAD_MUTEX_RECURSIVE_NP: repeated calls in the harness do not deadlock.
+    "pthread_mutex_lock": {16: 1},
+}
+
+
+def _safe_library_inputs(label, arch=None):
+    if arch is None:
+        arch = get_arch()
+    name = str(label or "").split("..")[0].split("@")[0].strip().lower()
+    name = name.split("(")[0].strip()
+    spec = _SAFE_LIB_INPUTS.get(name)
+    if not spec:
+        return None
+    try:
+        page_size = int(mmap.PAGESIZE)
+    except (TypeError, ValueError):  # pragma: no cover
+        page_size = 4096
+    try:
+        arg_regs = list(getattr(arch, "_ARG_REGS", ()) or ())
+    except Exception:
+        arg_regs = ["rdi", "rsi", "rdx", "rcx"]
+    regs = {}
+    mem = {}
+    for index, kind in enumerate(spec):
+        if index >= len(arg_regs):
+            break
+        reg = arg_regs[index]
+        if kind != "p":
+            regs[reg] = 0
+            continue
+        base = _FALLBACK_DATA_BASE + index * _FALLBACK_DATA_STRIDE
+        base &= ~(page_size - 1)
+        try:
+            _map_data_pages({"mem": {f"0x{base:x}": 0}}, strict=True)
+            ctypes.memset(base, 0, page_size)
+        except Exception:
+            return None
+        regs[reg] = base
+        mem[f"0x{base:x}"] = 0
+    extras = _SAFE_LIB_EXTRA.get(name) or {}
+    first_pointer = next(
+        (
+            int(regs[reg])
+            for reg in arg_regs
+            if isinstance(regs.get(reg), int) and regs[reg] > 0xFF
+        ),
+        None,
+    )
+    if first_pointer is not None:
+        for offset, value in extras.items():
+            mem[f"0x{first_pointer + int(offset):x}"] = int(value)
+    return {"regs": regs, "mem": mem}
+
+
 def _host_target(config, file, target_label, *target_names):
     try:
         func_cfg = (config or {}).get("func") or {}
@@ -1468,11 +1551,13 @@ def _config_data(config):
         raise ValueError(f"unknown data config {data!r}; expected a dict")
     regs = {}
     mem = {}
+    chars = set()
     for key, val in data.items():
         s = str(key).strip()
         if _is_mem_addr_key(s):
             for k, v in _mem_entries(s, val):
                 mem[k] = v
+            chars.update(_char_range_addrs(s, val))
         elif isinstance(val, (list, tuple)):
             regs[_canonical_data_reg_key(key)] = [_to_u64(x) for x in val]
         else:
@@ -1481,7 +1566,10 @@ def _config_data(config):
             except (TypeError, ValueError):
                 continue
             regs[_canonical_data_reg_key(key)] = ival & 0xFFFFFFFFFFFFFFFF
-    return {"regs": regs, "mem": mem}
+    out = {"regs": regs, "mem": mem}
+    if chars:
+        out["chars"] = sorted(chars)
+    return out
 
 
 def _is_entry_label(label):
@@ -1521,10 +1609,15 @@ def _entry_data(label, file, data, argv=None, env=None):
         "regs": {**synthetic_regs, **regs},
         "mem": mem,
     }
+    chars = set(data.get("chars") or ())
+    for slot, text in zip(slots, texts):
+        chars.update(range(slot, slot + len(text)))
     heap = dict(data.get("heap") or {})
     out = _code_data(merged, data.get("code") or ())
     if heap:
         out["heap"] = heap
+    if chars:
+        out["chars"] = sorted(chars)
     return out
 
 
@@ -1820,6 +1913,8 @@ def _apply_heap_data(data, config, debug=False):
                 f"heap buffer for {reg}: base=0x{base:x} size=0x{limit:x} mode={mode}"
             )
     out = _code_data({"regs": regs, "mem": mem}, code)
+    if data and data.get("chars"):
+        out["chars"] = list(data["chars"])
     if heap:
         out["heap"] = heap
     return out
@@ -1903,7 +1998,10 @@ def _augment_data_with_fallback(
                 f"fallback buffer for {reg}: base=0x{base:x} size=0x{size:x} "
                 f"pages={len(pages_list)}"
             )
-    return _code_data({"regs": regs, "mem": mem}, code)
+    out = _code_data({"regs": regs, "mem": mem}, code)
+    if data and data.get("chars"):
+        out["chars"] = list(data["chars"])
+    return out
 
 
 def _grow_fallback_data(data, arch, probe, debug=False):
@@ -3235,6 +3333,7 @@ def _as_normalized_data(data):
         regs = {}
         mem = {}
         heap = {}
+        chars = set()
         for base, size in (data.get("heap") or {}).items():
             base = _heap_base(base)
             if base is None:
@@ -3244,20 +3343,31 @@ def _as_normalized_data(data):
             except (TypeError, ValueError):
                 continue
         flat = {
-            k: v for k, v in data.items() if k not in ("regs", "mem", "code", "heap")
+            k: v
+            for k, v in data.items()
+            if k not in ("regs", "mem", "code", "heap", "chars")
         }
         if flat:
             parsed = _config_data({"data": flat})
             regs.update(parsed["regs"])
             mem.update(parsed["mem"])
+            chars.update(parsed.get("chars") or ())
         for bucket in ("regs",):
             regs.update(_normalize_data_regs(data.get(bucket) or {}))
         for key, value in (data.get("mem") or {}).items():
             for addr, val in _mem_entries(str(key), value):
                 mem[addr] = val
+            chars.update(_char_range_addrs(str(key), value))
+        for addr in data.get("chars") or ():
+            try:
+                chars.add(int(addr))
+            except (TypeError, ValueError):
+                continue
         out = _code_data({"regs": regs, "mem": mem}, code)
         if heap:
             out["heap"] = heap
+        if chars:
+            out["chars"] = sorted(chars)
         return out
     return _code_data(_config_data({"data": data}), code)
 
@@ -3272,6 +3382,11 @@ def _merge_data(base, override):
     heap.update(o.get("heap") or {})
     if heap:
         b["heap"] = heap
+    chars = set(b.get("chars") or ()) | set(o.get("chars") or ())
+    if chars:
+        b["chars"] = sorted(chars)
+    else:
+        b.pop("chars", None)
     _code_data(b, set(b.get("code") or ()) | set(o.get("code") or ()))
     if not b.get("code"):
         b.pop("code", None)
@@ -3285,12 +3400,14 @@ def _merge_fallback_data(base, grown_list):
     }
     heap = dict((base or {}).get("heap") or {})
     code = set((base or {}).get("code") or ())
+    chars = set((base or {}).get("chars") or ())
     for grown in grown_list or ():
         try:
             regs = (grown or {}).get("regs") or {}
             mem = (grown or {}).get("mem") or {}
             pages = (grown or {}).get("code") or ()
             grown_heap = (grown or {}).get("heap") or {}
+            grown_chars = (grown or {}).get("chars") or ()
         except Exception:
             continue
         for k, v in regs.items():
@@ -3300,8 +3417,11 @@ def _merge_fallback_data(base, grown_list):
             merged["mem"].setdefault(k, v)
         heap.update(grown_heap)
         code.update(pages)
+        chars.update(grown_chars)
     if heap:
         merged["heap"] = heap
+    if chars:
+        merged["chars"] = sorted(chars)
     _code_data(merged, code)
     return merged
 
@@ -3573,7 +3693,17 @@ def benchmark(
 
     df = pd.concat(frames, axis=0)
     first = frames[0]
-    _attrs = ("info", "file", "data", "code", "state", "distribution", "argv", "env")
+    _attrs = (
+        "info",
+        "file",
+        "data",
+        "data_chars",
+        "code",
+        "state",
+        "distribution",
+        "argv",
+        "env",
+    )
     for attr in _attrs:
         if attr in first.attrs:
             df.attrs[attr] = first.attrs[attr]
@@ -3638,6 +3768,83 @@ def add_param_columns(df, data):
         df = _order_bench_columns(df)
     except Exception:
         pass
+    return df
+
+
+def _is_char_target(label):
+    name = str(label or "").split("..")[0].split("@")[0].strip().lower()
+    name = name.split("(")[0].strip()
+    return name.startswith("str") or name in ("basename", "dirname")
+
+
+def mark_model_chars(data, models, label):
+    if not data or not _is_char_target(label):
+        return data
+    try:
+        stack_base = int(getattr(get_arch(), "_STACK_ADDR", 0x7FFF00000000))
+    except (TypeError, ValueError):
+        stack_base = 0x7FFF00000000
+    try:
+        min_addr = _min_mmap_addr()
+    except Exception:
+        min_addr = 0
+    widths = {}
+    for group in models or ():
+        for model in group or ():
+            for addr, length, _value in (
+                list((model or {}).get("reads") or ())
+                + list((model or {}).get("writes") or ())
+            ):
+                try:
+                    address = int(addr)
+                    length = int(length)
+                except (TypeError, ValueError):
+                    continue
+                if address < min_addr or address >= stack_base:
+                    continue
+                if length <= 0:
+                    continue
+                key = f"0x{address:x}"
+                widths[key] = max(widths.get(key, 0), min(length, 0x1000))
+    if not widths:
+        return data
+    chars = set(data.get("chars") or ())
+    for key, width in widths.items():
+        try:
+            address = int(key, 0)
+        except (TypeError, ValueError):
+            continue
+        chars.update(range(address, address + width))
+    data["chars"] = sorted(chars)
+    data["char_widths"] = widths
+    return data
+
+
+def format_char_columns(df, data):
+    if df is None or getattr(df, "empty", True):
+        return df
+    chars = set()
+    for value in (data or {}).get("chars") or ():
+        try:
+            chars.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    if not chars:
+        return df
+    for column in list(df.columns):
+        text = str(column)
+        if not text.startswith("data."):
+            continue
+        try:
+            address = int(text[len("data.") :], 0)
+        except (TypeError, ValueError):
+            continue
+        if address not in chars:
+            continue
+        try:
+            df[column] = df[column].map(_format_char)
+        except Exception:  # pragma: no cover
+            df[column] = [_format_char(value) for value in df[column]]
     return df
 
 
@@ -5468,6 +5675,11 @@ def _bench_measure(
                 m["reads"] = [(a, ln, v) for a, ln, v in m["reads"] if _keep_addr(a)]
                 m["writes"] = [(a, ln, v) for a, ln, v in m["writes"] if _keep_addr(a)]
             models = _runtable_models(models, arch, probe_asm, setup, teardown, config)
+            if debug:
+                _debug_log(
+                    f"runtable models: {len(models)} "
+                    f"regs={[sorted((m.get('regs') or {}).keys()) for m in models[:4]]}"
+                )
             if models_tracker is not None and models:
                 try:
                     models_tracker.append(models)
@@ -5475,7 +5687,10 @@ def _bench_measure(
                     pass
         addrs = {}
         if models:
-            addrs = {str(a): 0 for m in models for a, _, _ in m["reads"] + m["writes"]}
+            pages = _access_pages(
+                [entry for m in models for entry in m["reads"] + m["writes"]]
+            )
+            addrs = {f"0x{page:x}": 0 for page in pages}
         steered = _static_extra_addrs(extra_addrs)
         resolved_levels = _resolve_reg_levels(
             mem_levels,
@@ -6601,28 +6816,82 @@ def _bench_one(**kwargs):
             rec_name = name
             if int(end) <= int(start):
                 raise ValueError(f"empty region {target_label!r}: end <= start")
+            safe_library = False
+            if not (data and (data.get("regs") or data.get("mem"))):
+                try:
+                    if is_shared_library(file):
+                        safe_data = _safe_library_inputs(target_label, arch)
+                        if safe_data is not None:
+                            data = safe_data
+                            safe_library = True
+                            if debug:
+                                _debug_log(
+                                    f"using safe inputs for {target_label}"
+                                )
+                except Exception:  # pragma: no cover
+                    safe_library = False
             data = _entry_data(target_label, src_file, data, argv, env)
             data = _apply_heap_data(data, config, debug)
             proto = _func_prototype(prototypes.get(target_label), data)
-            try:
-                solutions = _mca._explore_target_cached(
-                    project,
-                    _mca._project_cache_id(file, config),
-                    target_label,
-                    start,
-                    end,
-                    ang_setup,
-                    funcs,
-                    data,
-                    proto,
-                    _stack_size,
-                    _stack_align,
-                    _stack_mode,
-                    _config_seed_int(config),
-                )
-            except Exception as ex:  # pragma: no cover
-                _mca._warn_exploration(target_label, ex)
-                solutions = []
+            cache_id = _mca._project_cache_id(file, config)
+            explore_label = target_label
+            explore_start, explore_end = start, end
+            explore_funcs = funcs
+            solutions = []
+            if not safe_library:
+                try:
+                    if target_label in (getattr(obj, "ifuncs", None) or {}):
+                        resolved = _mca._ifunc_impl_cached(
+                            project,
+                            cache_id,
+                            target_label,
+                            start,
+                            end,
+                            funcs,
+                            {"regs": {}, "mem": {}},
+                            proto,
+                            _stack_size,
+                            _stack_align,
+                            _stack_mode,
+                            _config_seed_int(config),
+                        )
+                        if resolved is not None:
+                            explore_start, explore_end = resolved
+                            explore_funcs = dict(funcs)
+                            explore_funcs[target_label] = (
+                                explore_start,
+                                explore_end,
+                            )
+                            if debug:
+                                _debug_log(
+                                    f"resolved indirect function {target_label} "
+                                    f"to 0x{explore_start:x}"
+                                )
+                except Exception as ex:  # pragma: no cover
+                    if debug:
+                        _debug_log(
+                            f"cannot resolve indirect function {target_label!r}: "
+                            f"{ex!r}"
+                        )
+                try:
+                    solutions = _mca._explore_target_cached(
+                        project,
+                        cache_id,
+                        explore_label,
+                        explore_start,
+                        explore_end,
+                        ang_setup,
+                        explore_funcs,
+                        data,
+                        proto,
+                        _stack_size,
+                        _stack_align,
+                        _stack_mode,
+                        _config_seed_int(config),
+                    )
+                except Exception as ex:  # pragma: no cover
+                    _mca._warn_exploration(target_label, ex)
+                    solutions = []
 
             _all_solutions = solutions or []
             data = _mca._merge_code_pages(data, solutions)
@@ -6927,6 +7196,14 @@ def _bench_one(**kwargs):
             data = _merge_fallback_data(data, _fallback_tracker)
         except Exception:
             pass
+    try:
+        if not data:
+            data = {"regs": {}, "mem": {}}
+        data = mark_model_chars(
+            data, _models_tracker, locals().get("target_label") or name
+        )
+    except Exception:  # pragma: no cover
+        pass
 
     try:
         col_data = {
@@ -6966,6 +7243,10 @@ def _bench_one(**kwargs):
             df = add_param_columns(df, data)
         except Exception:
             pass
+    try:
+        df = format_char_columns(df, data)
+    except Exception:  # pragma: no cover
+        pass
 
     try:
         df = _filter_bench_columns(df)
@@ -6985,6 +7266,8 @@ def _bench_one(**kwargs):
         df.attrs["file"] = file_label
     df.attrs["id"] = _id_hash(data, config, binary_id)
     df.attrs["data"] = data
+    if data and data.get("chars"):
+        df.attrs["data_chars"] = list(data["chars"])
     if argv:
         df.attrs["argv"] = list(argv)
     if env:
@@ -7585,6 +7868,24 @@ def _store_model_bytes(addr, length, value):
         return
 
 
+def _access_pages(accesses):
+    pages = set()
+    try:
+        page_size = int(mmap.PAGESIZE)
+    except (TypeError, ValueError):  # pragma: no cover
+        page_size = 4096
+    for addr, length, _value in accesses or ():
+        try:
+            addr = int(addr)
+            length = max(int(length), 1)
+        except (TypeError, ValueError):
+            continue
+        lo = addr & ~(page_size - 1)
+        hi = (addr + length + page_size - 1) & ~(page_size - 1)
+        pages.update(range(lo, max(lo + page_size, hi), page_size))
+    return pages
+
+
 def _model_world(model):
     world = {
         "regs": dict(model.get("regs") or {}),
@@ -7594,9 +7895,11 @@ def _model_world(model):
     for key in ("blocks", "branch_deps"):
         if key in model:
             world[key] = model[key]
-    addrs = {str(a): 0 for a, _, _ in world["reads"] + world["writes"]}
-    if addrs:
-        _map_data_pages({"mem": addrs}, strict=False)
+    pages = _access_pages(world["reads"] + world["writes"])
+    if pages:
+        _map_data_pages(
+            {"mem": {f"0x{page:x}": 0 for page in pages}}, strict=False
+        )
     _map_scratch_reg_pages([world])
     _drop_unmappable_models([world])
     return world
@@ -7619,7 +7922,16 @@ def _model_probe_asm(arch, model, body):
 
 def _model_returns(arch, probe_asm, setup_asm, teardown_asm, model, config=None):
     body = "\n".join(part for part in (setup_asm, probe_asm, teardown_asm) if part)
-    encoding = _model_probe_asm(arch, model, body)
+    regs = dict((model or {}).get("regs") or {})
+    harness = set(getattr(arch, "_HARNESS_REGS", ()) or ())
+    for name in getattr(arch, "_ARG_REGS", ()) or ():
+        try:
+            canon = _canonical_data_reg_key(name)
+        except Exception:
+            canon = str(name).strip().lower()
+        if canon not in harness:
+            regs.setdefault(canon, 0)
+    encoding = _model_probe_asm(arch, {"regs": regs}, body)
     if not encoding:
         return True
     page = _jit_page(encoding, in_use=True)
@@ -7700,19 +8012,22 @@ def _runtable_models(
     cached = _RUNTABLE_MODELS.get(key)
     if cached is not None:
         return copy.deepcopy(cached)
+    candidates = list(models)[:_RUNTABLE_MODELS_MAX]
     keep = [
         world
-        for world in (_model_world(m) for m in models)
+        for world in (_model_world(m) for m in candidates)
         if _model_returns(arch, probe_asm, setup_asm, teardown_asm, world, config)
     ]
     if not keep:
-        for m in models:
+        for m in candidates:
             world = _model_world({"regs": m.get("regs") or {}})
             if _model_returns(arch, probe_asm, setup_asm, teardown_asm, world, config):
                 keep = [world]
                 break
     if not keep:
-        keep = [_model_world(m) for m in models]
+        keep = [_model_world(m) for m in candidates]
+    # Keep the per-iteration table bounded; every kept world has been replayed.
+    keep = keep[:_RUNTABLE_MODELS_MAX]
     if len(_RUNTABLE_MODELS) >= _mca._SOLVE_CACHE_MAX:
         _RUNTABLE_MODELS.clear()
     _RUNTABLE_MODELS[key] = copy.deepcopy(keep)

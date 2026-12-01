@@ -2097,6 +2097,19 @@ class TestHostSymbolUnit(unittest.TestCase):
         self.assertIsNotNone(addr)
         self.assertTrue(any(lo <= addr < hi for lo, hi in _module_ranges(libc)))
 
+    def test_host_symbol_offset_is_relative_to_the_module_base(self):
+        from perf.exec import host_symbol_offset
+
+        libc = self._libc()
+        for name in ("strlen", "qsort"):
+            offset = host_symbol_offset(libc, name)
+            self.assertIsNotNone(offset)
+            self.assertIsInstance(offset, int)
+            self.assertGreater(offset, 0)
+            self.assertLess(offset, 1 << 32)
+        self.assertIsNone(host_symbol_offset(libc, "__perf_missing_symbol__"))
+        self.assertIsNone(host_symbol_offset("/nonexistent/perf-lib.so", "qsort"))
+
     def test_unknown_libraries_and_symbols_are_not_borrowed(self):
         from perf.exec import host_symbol
 

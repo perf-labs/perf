@@ -532,9 +532,72 @@ def format_number(value):
     return f"{number:.2f}"
 
 
+def _format_char(value):
+    if isinstance(value, (list, tuple, set)):
+        return "".join(_format_char(item) for item in value)
+    try:
+        if _blank(value):
+            return ""
+    except Exception:
+        pass
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        try:
+            number = int(float(value))
+        except (TypeError, ValueError):
+            return "" if _blank(value) else str(value)
+    if number == 0:
+        return "\\0"
+    if 32 < number < 127:
+        return chr(number)
+    if number == 32:
+        return "\\x20"
+    if 0 <= number <= 0xFF:
+        return f"\\x{number:02x}"
+    if number > 0:
+        width = max(1, (number.bit_length() + 7) // 8)
+        raw = number.to_bytes(width, "little").rstrip(b"\0")
+        if raw:
+            return "".join(_format_char(byte) for byte in raw)
+    return format_number(value)
+
+
+def _data_char_addrs(df):
+    addrs = set()
+    attrs = getattr(df, "attrs", {}) or {}
+    values = list(attrs.get("data_chars") or ())
+    data = attrs.get("data")
+    if isinstance(data, dict):
+        values.extend(data.get("chars") or ())
+    for value in values:
+        try:
+            addrs.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    return addrs
+
+
+def _data_column_addr(column):
+    text = str(column)
+    if not text.startswith("data."):
+        return None
+    try:
+        return int(text[len("data.") :], 0)
+    except (TypeError, ValueError):
+        return None
+
+
 def format_table(df, plain_columns=_PLAIN_COLUMNS):
     out = df.copy()
+    char_addrs = _data_char_addrs(df)
     for column in out.columns:
+        if char_addrs and _data_column_addr(column) in char_addrs:
+            try:
+                out[column] = out[column].map(_format_char)
+            except Exception:  # pragma: no cover
+                out[column] = [_format_char(value) for value in out[column]]
+            continue
         if column in plain_columns:
             try:
                 if _is_bool_series(out[column]):
@@ -2116,7 +2179,12 @@ def _as_records(df):
         if isinstance(df.index, pd.MultiIndex) or any(
             n in names for n in _IDENTITY_COLUMNS
         ):
-            return df.reset_index()
+            out = df.reset_index()
+            try:
+                out.attrs.update(getattr(df, "attrs", {}) or {})
+            except Exception:  # pragma: no cover
+                pass
+            return out
     except Exception:
         pass
     return df

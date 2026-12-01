@@ -1,0 +1,10 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf benchmark %libc:strlen -m latency -e duration_time --config.samples=1 --config.iterations=8 --config.branch=predictable,unpredictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.external.lib=true 2>&1 | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted
+# CHECK: config.branch
+# CHECK: data.rdi
+# CHECK: predictable
+# CHECK: unpredictable
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted

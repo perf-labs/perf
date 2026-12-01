@@ -23,15 +23,19 @@
 import bisect
 import copy
 import inspect
+import logging
 import mmap
 import os
 import sys
+import tempfile
 import threading
+import time
 from collections import Counter, deque
 
 import angr
 import pandas as pd
 from angr import claripy, concretization_strategies
+from elftools.elf.elffile import ELFFile
 from osaca.osaca import DEFAULT_ARCHS
 from osaca.parser import get_parser
 from osaca.semantics.arch_semantics import ArchSemantics
@@ -60,12 +64,33 @@ from .data import (
     query,
     quote_columns,
 )
-from .exec import Elf, _exec_stamp, resolve_exec
+from .exec import (
+    Elf,
+    _exec_stamp,
+    _ifunc_symbols,
+    host_symbol_offset,
+    is_shared_library,
+    resolve_exec,
+)
 from .info import (
     _unresolved,
     functions,
     targets as resolve_targets,
 )
+
+os.environ.setdefault(
+    "RTDB_BASE", os.path.join(tempfile.gettempdir(), "perf-labs-rtdb")
+)
+for _quiet_logger, _quiet_level in (
+    ("angr.analyses.fcp", logging.CRITICAL),
+    ("angr.state_plugins.unicorn_engine", logging.CRITICAL),
+    ("angr.knowledge_plugins.rtdb", logging.CRITICAL),
+    ("angr.analyses.cfg.cfg_fast", logging.ERROR),
+):
+    try:
+        logging.getLogger(_quiet_logger).setLevel(_quiet_level)
+    except Exception:  # pragma: no cover
+        pass
 
 _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
@@ -109,6 +134,7 @@ _ADDRESS_WINDOW_CLASS = None
 _EXPLORE_STEPS = 4096
 _EXPLORE_STATES = 512
 _EXPLORE_BRANCHES = 12
+_EXPLORE_TIMEOUT = 10.0
 
 
 def analyze(
@@ -185,6 +211,14 @@ def analyze(
     df.attrs["name"] = label
     df.attrs["code"] = code
     df.attrs["config"] = _bench._merge_config(config)
+    if data:
+        df.attrs["data"] = data
+        if data.get("chars"):
+            df.attrs["data_chars"] = list(data["chars"])
+        try:
+            df = _bench.format_char_columns(df, data)
+        except Exception:  # pragma: no cover
+            pass
     if debug_rows is not None:
         df.attrs["debug"] = debug_rows
     elif decompile_rows is not None:
@@ -1026,6 +1060,18 @@ def _explored_asm_addrs(
     return keep, _data_records(arch, solutions, executed, data)
 
 
+def _has_embedded_debug_info(path):
+    try:
+        with open(path, "rb") as handle:
+            elf = ELFFile(handle)
+            return any(
+                elf.get_section_by_name(name) is not None
+                for name in (".debug_info", ".debug_line")
+            )
+    except Exception:
+        return False
+
+
 def _binary_instructions(
     file,
     target,
@@ -1038,16 +1084,20 @@ def _binary_instructions(
     language="c",
 ):
     backend = source
-    want_debug = backend in ("auto", "debug")
-    want_decompile = backend == "decompile"
     spec = _bench._merge_config(config)
     path = resolve_exec(file)
     if not os.path.exists(path):
         raise ValueError(f"file {path!r} does not exist")
+    if backend == "auto":
+        want_debug = _has_embedded_debug_info(path)
+        want_decompile = not want_debug
+    else:
+        want_debug = backend == "debug"
+        want_decompile = backend == "decompile"
     project = angr.Project(
         path,
         auto_load_libs=_bench._resolve_lib(spec),
-        load_debug_info=bool(want_debug or want_decompile),
+        load_debug_info=bool(want_debug),
     )
     pattern = _bench._normalize_target(target)
     if not pattern:
@@ -1064,6 +1114,26 @@ def _binary_instructions(
     start, end = int(start), int(end)
     if end <= start:
         raise ValueError(f"empty region {label!r}: end <= start")
+    try:
+        if any(str(name) == str(label) for name, _value, _size in _ifunc_symbols(path)):
+            resolved = _ifunc_impl_cached(
+                project,
+                _project_cache_id(path, spec),
+                label,
+                start,
+                end,
+                funcs,
+                {"regs": {}, "mem": {}},
+                _func_prototype(prototypes.get(label)),
+                0x200000,
+                16,
+                "zero",
+                _bench._config_seed_int(spec),
+            )
+            if resolved is not None:
+                start, end = resolved
+    except Exception:  # pragma: no cover
+        pass
     try:
         project.loader.memory.load(start, end - start)
     except Exception as ex:
@@ -1088,9 +1158,9 @@ def _binary_instructions(
     if records is not None:
         records.update(data_records)
     debug_map = _debug_entries(project) if want_debug else {}
+    addresses = {int(insn.address) for insn in insns}
     if backend == "auto":
-        addresses = {int(insn.address) for insn in insns}
-        want_decompile = not any(addr in debug_map for addr in addresses)
+        want_decompile = not _debug_sources_available(debug_map, addresses)
     if want_decompile:
         try:
             info = _decompile_info(project, label, start, insns, language=language)
@@ -1442,7 +1512,26 @@ def _decompile_function(cfg, label, start):
 
 
 def _decompile_info(project, label, start, insns, language="c"):
-    cfg = project.analyses.CFGFast(normalize=True)
+    stop = int(start) + 0x1000
+    ends = []
+    for insn in insns or ():
+        try:
+            ends.append(
+                int(getattr(insn, "address")) + int(getattr(insn, "size") or 1)
+            )
+        except (AttributeError, TypeError, ValueError):
+            continue
+    if ends:
+        stop = max(ends)
+    stop = max(int(start) + 1, stop)
+    cfg = project.analyses.CFGFast(
+        regions=[(int(start), stop)],
+        start_at_entry=False,
+        symbols=False,
+        data_references=False,
+        resolve_indirect_jumps=False,
+        normalize=True,
+    )
     func = _decompile_function(cfg, label, start)
     if func is None:
         raise ValueError(f"no function found at 0x{int(start):x}")
@@ -1610,6 +1699,24 @@ def _debug_units(project):
         else:
             out.append((lo, hi, path))
     return sorted(out)
+
+
+def _debug_sources_available(table, addresses):
+    paths = set()
+    for address in addresses or ():
+        try:
+            entry = (table or {}).get(int(address))
+        except (TypeError, ValueError):
+            continue
+        if not entry:
+            continue
+        try:
+            paths.add(str(entry[0]))
+        except Exception:
+            continue
+    if not paths:
+        return False
+    return all(os.path.isfile(path) for path in paths)
 
 
 def _debug_entries(project):
@@ -2140,7 +2247,10 @@ def _explore_states(proj, state, find, world=()):
     ranges = tuple(world or ())
     simgr.stashes.setdefault("found", [])
     simgr.stashes.setdefault("pruned", [])
+    deadline = time.monotonic() + _EXPLORE_TIMEOUT
     for _ in range(_EXPLORE_STEPS):
+        if time.monotonic() >= deadline:
+            break
         simgr.move(from_stash="active", to_stash="pruned", filter_func=_over_budget)
         simgr.move(
             from_stash="active",
@@ -2272,9 +2382,25 @@ def _pinned_branch_addrs(branch_cfg):
 @_locked
 def _models_cached(solutions, branch_cfg, arch):
     solutions = solutions if solutions is not None else []
+
+    def _solution_key(solution):
+        try:
+            state = solution.get("state") if isinstance(solution, dict) else None
+        except Exception:
+            state = None
+        if state is not None:
+            try:
+                return ("state", id(state), int(state.addr))
+            except Exception:
+                return ("state", id(state))
+        try:
+            return ("data", _stable(solution))
+        except Exception:
+            return ("repr", repr(solution))
+
     try:
-        solutions_key = _stable(solutions)
-    except Exception:
+        solutions_key = tuple(_solution_key(solution) for solution in solutions)
+    except TypeError:
         solutions_key = repr(solutions)
     try:
         arch_key = str(getattr(arch, "_ANGR_ARCH_NAME", "") or type(arch).__name__)
@@ -2288,6 +2414,10 @@ def _models_cached(solutions, branch_cfg, arch):
     hit = _MODEL_CACHE.get(key)
     if hit is not None:
         return copy.deepcopy(hit)
+    try:
+        solutions = list(solutions)[:4]
+    except TypeError:
+        solutions = []
     models = solve(solutions, branch_cfg=branch_cfg, arch=arch)
     if len(_MODEL_CACHE) >= _SOLVE_CACHE_MAX:
         _MODEL_CACHE.clear()
@@ -2467,6 +2597,166 @@ def _explore_target_cached(
     )
 
 
+_IFUNC_TARGETS = {}
+_IFUNC_TARGETS_MAX = 64
+_IFUNC_LOCK = threading.RLock()
+_IFUNC_EXPLORE_WINDOW = 0x4000
+
+
+def _ifunc_end(project, start):
+    try:
+        start = int(start)
+        obj = project.loader.main_object
+        end = min(int(obj.max_addr), start + _IFUNC_EXPLORE_WINDOW)
+        segment = obj.find_segment_containing(start)
+        if segment is not None:
+            end = min(end, int(segment.vaddr) + int(segment.memsize))
+        arch = get_arch(project)
+        blob = project.loader.memory.load(start, max(1, end - start))
+        insns = list(arch.disassembler().disasm(bytes(blob), start))
+        targets = {
+            int(target)
+            for insn in insns
+            for target in arch.branch_imm_targets(insn)
+            if start <= int(target) < end
+        }
+
+        def _padding(insn):
+            if str(insn.mnemonic).startswith(("nop", "int3")):
+                return True
+            try:
+                return set(insn.bytes) <= {
+                    0x00,
+                    0x0F,
+                    0x1F,
+                    0x2E,
+                    0x66,
+                    0x90,
+                    0xCC,
+                }
+            except Exception:
+                return False
+
+        last_ret = None
+        for index, insn in enumerate(insns):
+            if not arch.is_return_mnemonic(insn.mnemonic):
+                continue
+            last_ret = int(insn.address) + int(insn.size)
+            follow = None
+            padding = 0
+            for nxt in insns[index + 1 :]:
+                if _padding(nxt):
+                    padding += int(nxt.size)
+                    continue
+                follow = int(nxt.address)
+                break
+            if padding < 8:
+                continue
+            if follow is not None and follow in targets:
+                continue
+            return last_ret
+        if last_ret is not None:
+            return last_ret
+        return max(start + 1, end)
+    except Exception:  # pragma: no cover
+        return int(start) + _IFUNC_EXPLORE_WINDOW
+
+
+def _ifunc_impl_cached(
+    project,
+    cache_id,
+    label,
+    start,
+    end,
+    funcs,
+    data,
+    prototype,
+    stack_size,
+    stack_align,
+    stack_mode="random",
+    stack_seed=None,
+):
+    key = (
+        "ifunc",
+        cache_id,
+        str(label),
+        int(start),
+        int(end),
+        _stable(data),
+        str(prototype),
+        int(stack_size or 0),
+        int(stack_align or 0),
+        str(stack_mode or "random"),
+    )
+    with _IFUNC_LOCK:
+        if key in _IFUNC_TARGETS:
+            return _IFUNC_TARGETS[key]
+
+    def _executable(address):
+        try:
+            segment = project.loader.main_object.find_segment_containing(address)
+        except Exception:
+            segment = None
+        return segment is not None and bool(getattr(segment, "is_executable", False))
+
+    def _remember(result):
+        with _IFUNC_LOCK:
+            if len(_IFUNC_TARGETS) >= _IFUNC_TARGETS_MAX:
+                _IFUNC_TARGETS.clear()
+            _IFUNC_TARGETS[key] = result
+        return result
+
+    try:
+        binary = project.loader.main_object.binary
+        offset = host_symbol_offset(binary, label)
+    except Exception:
+        offset = None
+    if offset is not None:
+        try:
+            address = int(project.loader.main_object.mapped_base) + int(offset)
+        except (TypeError, ValueError):
+            address = None
+        if address is not None and _executable(address):
+            return _remember((address, _ifunc_end(project, address)))
+
+    impl = None
+    try:
+        solutions = explore(
+            project,
+            start,
+            end,
+            funcs=funcs,
+            data=data,
+            prototype=prototype,
+            stack_size=stack_size,
+            stack_align=stack_align,
+            stack_mode=stack_mode,
+            stack_seed=stack_seed,
+        )
+    except Exception as ex:  # pragma: no cover
+        _debug_log(f"cannot resolve indirect function {label!r}: {ex!r}")
+        solutions = []
+    for solution in solutions or ():
+        state = solution.get("state")
+        try:
+            target = state.regs.rax
+            if state.solver.symbolic(target):
+                continue
+            address = int(state.solver.eval(target))
+        except Exception:
+            continue
+        try:
+            segment = project.loader.main_object.find_segment_containing(address)
+        except Exception:
+            segment = None
+        if segment is None or not getattr(segment, "is_executable", False):
+            continue
+        impl = address
+        break
+    result = None if impl is None else (impl, _ifunc_end(project, impl))
+    return _remember(result)
+
+
 def _project_cache_id(file, config):
     container = config or {}
     orders = [
@@ -2589,16 +2879,42 @@ def _target_features(file, target, code, config, data, setup=None):
         if len(targets) != 1:
             raise ValueError(f"cannot resolve {target!r}")
         target_label, start, end = targets[0]
+        ang_setup = _setup_asm_for(project, obj, arch, setup)
+        proto = _func_prototype(prototypes.get(target_label), data)
+        explore_label, explore_start, explore_end = target_label, start, end
+        explore_funcs = funcs
+        try:
+            if target_label in (getattr(obj, "ifuncs", None) or {}):
+                resolved = _ifunc_impl_cached(
+                    project,
+                    _project_cache_id(binary, config),
+                    target_label,
+                    start,
+                    end,
+                    funcs,
+                    {"regs": {}, "mem": {}},
+                    proto,
+                    size,
+                    align,
+                    mode,
+                    seed,
+                )
+                if resolved is not None:
+                    explore_start, explore_end = resolved
+                    explore_funcs = dict(funcs)
+                    explore_funcs[target_label] = (explore_start, explore_end)
+        except Exception:  # pragma: no cover
+            pass
         solutions = _explore_target_cached(
             project,
             _project_cache_id(binary, config),
-            target_label,
-            start,
-            end,
-            _setup_asm_for(project, obj, arch, setup),
-            funcs,
+            explore_label,
+            explore_start,
+            explore_end,
+            ang_setup,
+            explore_funcs,
             data,
-            _func_prototype(prototypes.get(target_label), data),
+            proto,
             size,
             align,
             mode,
@@ -2701,6 +3017,16 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
         for key in _bench._PRUNE_KEYS
     ):
         return combos
+    if file and not code:
+        try:
+            if is_shared_library(resolve_exec(file)):
+                if debug:
+                    _debug_log(
+                        "config pruning skipped for a shared library target"
+                    )
+                return combos
+        except Exception:
+            pass
     try:
         features = _target_features(file, target, code, combos[0], data, setup)
     except Exception as ex:
@@ -3173,6 +3499,26 @@ def _bound_unknown(state, addr, expr):
     lo, hi = _ADDRESS_WINDOW
     if getattr(expr, "size", None) is None or expr.size() < 2:
         return
+    try:
+        bits = expr.size()
+        if bits > 64:
+            # Vector/string loads: keep byte-level choices instead of
+            # collapsing the whole load to a single small scalar. Allow only
+            # NUL or a printable sentinel so string paths get readable inputs.
+            parts = [
+                claripy.Or(
+                    claripy.Extract(index * 8 + 7, index * 8, expr)
+                    == claripy.BVV(0, 8),
+                    claripy.Extract(index * 8 + 7, index * 8, expr)
+                    == claripy.BVV(0x41, 8),
+                )
+                for index in range(bits // 8)
+            ]
+            if parts:
+                state.solver.add(claripy.And(*parts))
+            return
+    except Exception:
+        pass
     if not state.solver.symbolic(expr):
         return
     try:

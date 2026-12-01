@@ -1,0 +1,10 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf analyze %libc:strlen -e assembly,source 2>&1 | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: ERROR
+# CHECK-NOT: Unsupported Dirty
+# CHECK-NOT: strlen-avx2.S
+# CHECK: assembly source
+# CHECK: endbr64
+# CHECK: vpcmpeqb
+# CHECK-NOT: Traceback

@@ -539,9 +539,8 @@ same dict.
 ##### External and source keys
 
 - `external.lib`:
-  - `false` (default) leaves imports opaque and never touches shared
-    libraries.
-  - `true` models real library code with angr.
+  - `true` (default) models real library code with angr.
+  - `false` leaves imports opaque and never touches shared libraries.
 - `external.stdout`:
   - `false` (default) discards target stdout.
   - `true` passes it through to the terminal (or `--json`, which must own
@@ -550,8 +549,8 @@ same dict.
 - `external.stderr`: as `external.stdout`, for stderr; set either to `true` to
   watch a target reporting its progress.
 - `source`:
-  - `{"backend": "auto"}` (default) uses debug info when available, otherwise
-    decompiles.
+  - `{"backend": "auto"}` (default) uses debug info when available and its
+    source files are readable, otherwise decompiles.
   - `"debug"` or `"decompile"` forces one backend.
   - Language suffixes: `auto.c`, `auto.go`, `auto.rs` (or `.rust`),
     `decompile.c`, `decompile.go`, `decompile.rs`; a bare backend means `.c`.
@@ -666,7 +665,7 @@ Default config (`src/perf/bench.py::_DEFAULT_BENCH`):
     "loop":   {"count": 16, "probes": 3, "runs": 10, "target": 0.01},
     "unroll": {"count": 5, "probes": 3, "runs": 10, "target": 0.01}
   },
-  "external": {"lib": false, "stdout": false, "stderr": false},
+  "external": {"lib": true, "stdout": false, "stderr": false},
   "source": {"backend": "auto"}
 }
 ```
@@ -702,7 +701,9 @@ count/stride (default `4096`, hard max `65536`).
   `--data[0xADDR]=VALUE` stores one word per address (scalar `u64`, or a list of
   `u64` cycling per iteration). `--data[0xADDR:]=BYTES` (trailing `:`) writes a
   byte range: `bytes`/`str` (UTF-8 bytes), or scalar/list items each `0..255`
-  (wider stores must use `--data[ADDR]=` without the colon).
+  (wider stores must use `--data[ADDR]=` without the colon). A `str` byte range
+  is character data: its `data.*` cells render as text and keep that text in
+  grouping and plots.
 - With no explicit data, inputs are discovered symbolically: every code path is explored
   (IR + SMT solving) and sampled each iteration, so one run covers all branches.
 - Reserved registers are rejected: `r8`-`r10`, `rsp`, `rip`, and `flags` drive the

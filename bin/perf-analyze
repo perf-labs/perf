@@ -43,6 +43,7 @@ from perf.bench import (
     _backend_mode_map,
     _branch_value,
     _canonical_data_reg_key,
+    _char_range_addrs,
     _deep_merge,
     _is_mem_addr_key,
     _mem_entries,
@@ -249,6 +250,9 @@ def parse_target_args(parser, argv):
         if not entries:
             parser.error(f"unknown data key: --data{rest_hint or base_str}")
             return
+        chars = _char_range_addrs(base_str, value)
+        if chars:
+            data.setdefault("chars", set()).update(chars)
         for k, v in entries:
             data["mem"][k] = v
 

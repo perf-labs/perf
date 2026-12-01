@@ -1388,6 +1388,70 @@ def host_symbol(path, name):
     return None
 
 
+def _module_mappings(path):
+    real = os.path.realpath(str(path))
+    out = []
+    try:
+        with open("/proc/self/maps") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 6 or not parts[5].startswith("/"):
+                    continue
+                try:
+                    if os.path.realpath(parts[5]) != real:
+                        continue
+                    lo, _, hi = parts[0].partition("-")
+                    out.append((int(lo, 16), int(hi, 16), int(parts[2], 16)))
+                except (OSError, ValueError):
+                    continue
+    except OSError:
+        return ()
+    return tuple(out)
+
+
+def _module_base(path, addr):
+    try:
+        with open(path, "rb") as fh:
+            elf = ELFFile(fh)
+            segments = [
+                (
+                    int(seg["p_offset"]) & ~0xFFF,
+                    int(seg["p_vaddr"]) & ~0xFFF,
+                    int(seg["p_vaddr"]),
+                    int(seg["p_memsz"]),
+                )
+                for seg in elf.iter_segments()
+                if seg["p_type"] == "PT_LOAD"
+            ]
+    except Exception:
+        return None
+    for lo, hi, offset in _module_mappings(path):
+        if not lo <= int(addr) < hi:
+            continue
+        for file_offset, page_vaddr, vaddr, memsize in segments:
+            if file_offset != offset:
+                continue
+            base = lo - page_vaddr
+            if base + vaddr > int(addr) or int(addr) >= base + vaddr + memsize:
+                continue
+            return base
+        base = lo - offset
+        if base <= int(addr):
+            return base
+    return None
+
+
+@functools.lru_cache(maxsize=4096)
+def host_symbol_offset(path, name):
+    addr = host_symbol(path, name)
+    if addr is None:
+        return None
+    base = _module_base(path, addr)
+    if base is None:
+        return None
+    return int(addr) - int(base)
+
+
 def _exec_links_store(path, stamp, resolved):
     with _EXEC_LOCK:
         if len(_EXEC_LINKS) >= _EXEC_LINKS_MAX:

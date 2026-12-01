@@ -32,7 +32,6 @@ import pandas as pd
 
 import perf
 from perf.arch import arch as get_arch
-from perf.bench import _as_records, _benchmark_frame
 from perf.bench import (
     _BACKEND_OPTION_KEYS,
     _BACKENDS,
@@ -42,9 +41,12 @@ from perf.bench import (
     _LIST_TOPS,
     _MODES,
     _VALID_TOP_KEYS,
+    _as_records,
     _backend_mode_map,
+    _benchmark_frame,
     _branch_value,
     _canonical_data_reg_key,
+    _char_range_addrs,
     _deep_merge,
     _is_mem_addr_key,
     _mem_entries,
@@ -57,13 +59,15 @@ from perf.bench import (
 from perf.core import _DURATION_TIME, _split_groups, _stable
 from perf.data import (
     _aliases as _data_aliases,
-)
-from perf.data import (
     _filter_list_df,
     _format_list_table,
     _is_asm_source_file,
+    _known as _data_known,
     _list_patterns,
+    _parse_atom as _parse_atom,
     _resolve_list_columns,
+    _split_seq as _split_seq,
+    apply_perfconfig as _data_apply,
     bench_code,
     emit_json,
     format_table,
@@ -71,20 +75,10 @@ from perf.data import (
     loads_json,
     parse_value,
     perfconfig_entries,
+    print_table as _data_print_table,
     split_after_dashes,
     target_text,
     write_json_text,
-)
-from perf.data import (
-    _known as _data_known,
-)
-from perf.data import _parse_atom as _parse_atom
-from perf.data import _split_seq as _split_seq
-from perf.data import (
-    apply_perfconfig as _data_apply,
-)
-from perf.data import (
-    print_table as _data_print_table,
 )
 
 arch = get_arch()
@@ -217,6 +211,9 @@ def parse_target_args(parser, argv):
         if not entries:
             parser.error(f"unknown data key: --data{rest_hint or base_str}")
             return
+        chars = _char_range_addrs(base_str, value)
+        if chars:
+            data.setdefault("chars", set()).update(chars)
         for k, v in entries:
             data["mem"][k] = v
 
@@ -773,6 +770,10 @@ def _print_result(args, df, event_groups):
     except Exception:
         pass
     rec = _ensure_perop(rec)
+    try:
+        rec.attrs.update(getattr(df, "attrs", {}) or {})
+    except Exception:  # pragma: no cover
+        pass
     print_table(rec)
 
 

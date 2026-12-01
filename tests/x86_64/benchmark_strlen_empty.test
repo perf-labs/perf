@@ -9,6 +9,7 @@
 # CHECK: operations duration_time
 # CHECK-NEXT: strlen latency
 # CHECK: predictable 16.00 hot hot
-# CHECK: normal 0.00 283467841536.00 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: normal
+# CHECK: 283467841536.00
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

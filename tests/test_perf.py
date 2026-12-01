@@ -1698,7 +1698,7 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({})
         self.assertEqual(
             args.config["external"],
-            {"lib": False, "stdout": False, "stderr": False},
+            {"lib": True, "stdout": False, "stderr": False},
         )
 
     def test_iterations_option_rejected(self):

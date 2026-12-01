@@ -3405,6 +3405,47 @@ class TestRetAddrs(unittest.TestCase):
         self.assertEqual(_tail_jump_targets(project, 0x1000, 0x1007), ())
 
 
+class TestUnknownMemoryBounds(unittest.TestCase):
+    def test_wide_reads_keep_byte_level_choices(self):
+        import angr
+        from angr import claripy
+
+        from perf.mca import _bound_unknown
+
+        project = angr.load_shellcode(b"\x90", arch="x86_64", load_address=0x1000)
+        state = project.factory.blank_state(addr=0x1000)
+        _bound_unknown(state, 0x4100010000, claripy.BVS("wide", 256))
+        self.assertTrue(state.solver.constraints)
+
+    def test_narrow_reads_keep_the_small_value_bound(self):
+        import angr
+        from angr import claripy
+
+        from perf.mca import _bound_unknown
+
+        project = angr.load_shellcode(b"\x90", arch="x86_64", load_address=0x1000)
+        state = project.factory.blank_state(addr=0x1000)
+        _bound_unknown(state, 0x4100010000, claripy.BVS("narrow", 32))
+        self.assertTrue(state.solver.constraints)
+
+
+class TestDebugSources(unittest.TestCase):
+    def test_missing_source_files_are_unavailable(self):
+        from tempfile import TemporaryDirectory
+
+        from perf.mca import _debug_sources_available
+
+        with TemporaryDirectory() as directory:
+            path = f"{directory}/ok.c"
+            with open(path, "w") as handle:
+                handle.write("int f(void) { return 0; }\n")
+            table = {0x1000: (path, 1), 0x1001: (path, 2)}
+            self.assertTrue(_debug_sources_available(table, {0x1000, 0x1001}))
+            self.assertFalse(_debug_sources_available(table, {0x2000}))
+            missing = {0x1002: ("/nonexistent/perf/source.c", 1)}
+            self.assertFalse(_debug_sources_available(missing, {0x1002}))
+
+
 class TestSlowProbeAsm(unittest.TestCase):
     def test_exploration_seed_is_ignored_for_stack_insensitive_snippets(self):
         from perf.arch import arch as get_arch

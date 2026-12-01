@@ -1179,6 +1179,40 @@ class TestFormattingHelpers(unittest.TestCase):
         self.assertEqual(out["cycles"].iloc[0], "100.00")
         self.assertEqual(out["enabled"].iloc[0], "True")
 
+    def test_format_table_renders_known_char_columns(self):
+        df = pd.DataFrame(
+            {
+                "data.0x1000": [104],
+                "data.0x1001": [0],
+                "data.0x1002": [1],
+                "data.0x1003": [32],
+                "data.0x1004": [[104, 105]],
+            }
+        )
+        df.attrs["data_chars"] = [0x1000, 0x1001, 0x1002, 0x1003, 0x1004]
+        out = pr.format_table(df)
+        self.assertEqual(out["data.0x1000"].iloc[0], "h")
+        self.assertEqual(out["data.0x1001"].iloc[0], "\\0")
+        self.assertEqual(out["data.0x1002"].iloc[0], "\\x01")
+        self.assertEqual(out["data.0x1003"].iloc[0], "\\x20")
+        self.assertEqual(out["data.0x1004"].iloc[0], "hi")
+
+    def test_format_table_reads_char_addrs_from_data_attrs(self):
+        df = pd.DataFrame({"data.0x2000": [65]})
+        df.attrs["data"] = {"chars": [0x2000]}
+        self.assertEqual(pr.format_table(df)["data.0x2000"].iloc[0], "A")
+
+    def test_as_records_keeps_data_attrs(self):
+        df = pd.DataFrame(
+            {"data.0x2000": [65]},
+            index=pd.MultiIndex.from_tuples(
+                [("f", "n", "latency")], names=["file", "name", "mode"]
+            ),
+        )
+        df.attrs["data_chars"] = [0x2000]
+        out = pr._as_records(df)
+        self.assertEqual(out.attrs.get("data_chars"), [0x2000])
+
     def test_format_trace_table_and_numeric_probe(self):
         df = pd.DataFrame({"name": ["a"], "value": [2.5], "flag": [True]})
         self.assertTrue(pr.is_numeric(df, "value"))
