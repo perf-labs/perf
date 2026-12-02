@@ -12,9 +12,10 @@ mode = latency,throughput
 
 [analyze]
 event = index,address,encoding,size,latency,throughput,assembly,data.*
-event = source ; inline
+event = source
 config.source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
 config.assembly.syntax = intel ; intel|att
+config.assembly.indent = ''
 
 [compare]
 alpha = 0.05

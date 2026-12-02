@@ -3945,6 +3945,30 @@ class TestAssemblySyntax(unittest.TestCase):
                 config={"assembly": {"unknown": "intel"}},
             )
 
+    def test_assembly_indent_falls_back_without_the_bench_helper(self):
+        from perf.mca import _assembly_indent
+
+        with patch.object(
+            mca_mod._bench, "_assembly_indent", side_effect=AttributeError
+        ):
+            self.assertEqual(_assembly_indent(None), "")
+            self.assertEqual(_assembly_indent({"assembly": {"indent": None}}), "")
+            self.assertEqual(_assembly_indent({"assembly": {"indent": "  "}}), "  ")
+            self.assertEqual(_assembly_indent({"assembly": {"indent": "|"}}), "| ")
+            with self.assertRaises(ValueError):
+                _assembly_indent({"assembly": {"indent": 2}})
+
+    def test_indent_assembly_texts_edges(self):
+        from perf.mca import _indent_assembly_texts
+
+        self.assertEqual(_indent_assembly_texts([], [], "  "), [])
+        self.assertEqual(
+            _indent_assembly_texts([None, "", "add", "ret"], [3, 1, 1, 0], "| "),
+            [None, "", "| add", "ret"],
+        )
+        self.assertEqual(_indent_assembly_texts(["add"], [1], None), ["add"])
+        self.assertEqual(_indent_assembly_texts(["add"], [object()], "  "), ["add"])
+
     def test_instruction_frame_syntax(self):
         from perf.mca import _instruction_frame
 

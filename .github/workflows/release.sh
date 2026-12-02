@@ -220,7 +220,8 @@ write_report() {
         cat "$work/system-status" 2>/dev/null || true
         printf '```\n\n### perf system test\n\n```\n'
         cat "$work/system-test" 2>/dev/null || true
-        printf '```\n'
+        printf '```\n\n### licenses\n\n'
+        cat "$work/license" 2>/dev/null || true
     } >"$work/report"
 }
 
@@ -322,6 +323,10 @@ run "verify" smoke env \
     PERF_SYSTEM_TUNE_LOG="$work/system-tune" \
     PERF_SYSTEM_TEST_LOG="$work/system-test" \
     "$script_dir/verify.sh"
+
+say "license"
+"$script_dir/license.sh" >"$work/license" 2>"$work/license-log" ||
+    die "license" "$work/license-log"
 
 say "notebooks"
 execute_notebooks

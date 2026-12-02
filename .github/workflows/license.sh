@@ -24,21 +24,11 @@
 
 set -euo pipefail
 
-python -m venv .venv-license
-source .venv-license/bin/activate
-pip install -e .
-pip install pip-licenses
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
-cat > ACKNOWLEDGMENTS.md <<'EOF'
-## Acknowledgments
-
-This project incorporates and builds upon open-source software developed by third-party authors and contributors.
-Sincere appreciation is extended to the maintainers and contributors of these projects for their work and for making their software available to the open-source community.
-The projects, their respective versions, licenses, and upstream repositories are listed below.
-All third-party software remains subject to its respective copyright and license terms.
-
-EOF
-
-pip-licenses --format=markdown --with-urls --with-authors --output-file=_ACK_TMP.md
-cat _ACK_TMP.md >> ACKNOWLEDGMENTS.md
-rm -f _ACK_TMP.md
+python -m venv "$work/venv"
+source "$work/venv/bin/activate"
+pip install -q -e .
+pip install -q pip-licenses
+pip-licenses --format=markdown --with-urls --with-authors
