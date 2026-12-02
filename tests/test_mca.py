@@ -1390,6 +1390,7 @@ class TestDecompile(unittest.TestCase):
 
     def test_decompile_language_suffixes_pass_the_angr_flavor(self):
         seen = []
+        presets = []
 
         class _Codegen:
             text = "int f() {\n  return 0;\n}"
@@ -1399,14 +1400,16 @@ class TestDecompile(unittest.TestCase):
             def CFGFast(self, **kwargs):
                 return object()
 
-            def Decompiler(self, func, cfg=None, flavor=None):
+            def Decompiler(self, func, cfg=None, flavor=None, preset=None):
                 seen.append(flavor)
+                presets.append(preset)
                 return SimpleNamespace(codegen=_Codegen())
 
         project = SimpleNamespace(analyses=_Analyses())
         with patch.object(mca_mod, "_decompile_function", return_value=object()):
             info = mca_mod._decompile_info(project, "f", 0x1000, [])
             self.assertEqual(seen, ["pseudocode"])
+            self.assertEqual(presets, ["basic"])
             self.assertEqual(info["language"], "c")
 
             for language, flavor in (("go", "go"), ("rust", "rust")):
@@ -1415,8 +1418,37 @@ class TestDecompile(unittest.TestCase):
                         project, "f", 0x1000, [], language=language
                     )
                     self.assertEqual(seen[-1], flavor)
+                    self.assertEqual(presets[-1], "basic")
                     self.assertEqual(info["language"], language)
                     self.assertEqual(info["flavor"], flavor)
+
+    def test_fast_region_identifiers_skip_the_nested_loop_heuristic(self):
+        import networkx as nx
+
+        graph, scc, head = object(), {1, 2, 3}, 1
+        self.assertEqual(
+            mca_mod._FastRegionIdentifier._nested_loop_count(graph, scc, head), 0
+        )
+        cycle = nx.DiGraph([(1, 2), (2, 1)])
+        mca_mod._FastRegionIdentifier._head_cache = {}
+        self.assertTrue(mca_mod._FastRegionIdentifier._can_head_loop(cycle, {1, 2}, 1))
+        self.assertTrue(mca_mod._FastRegionIdentifier._can_head_loop(cycle, {1, 2}, 1))
+        self.assertEqual(len(mca_mod._FastRegionIdentifier._head_cache), 1)
+
+        package = mca_mod._angr_decompiler_pkg
+        module = mca_mod._angr_decompiler
+        original = package.RegionIdentifier
+        try:
+            with mca_mod._fast_region_identification():
+                self.assertIs(package.RegionIdentifier, mca_mod._FastRegionIdentifier)
+                self.assertIs(module.RegionIdentifier, mca_mod._FastRegionIdentifier)
+                raise RuntimeError("stop")
+        except RuntimeError:
+            pass
+        finally:
+            restored = package.RegionIdentifier
+        self.assertIs(restored, original)
+        self.assertIs(module.RegionIdentifier, original)
 
 
 class TestDecompileFunctionLookup(unittest.TestCase):

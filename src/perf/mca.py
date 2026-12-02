@@ -21,6 +21,7 @@
 # SOFTWARE.
 
 import bisect
+import contextlib
 import copy
 import inspect
 import logging
@@ -33,8 +34,13 @@ import time
 from collections import Counter, deque
 
 import angr
+import angr.analyses.decompiler as _angr_decompiler_pkg
 import pandas as pd
 from angr import claripy, concretization_strategies
+from angr.analyses.decompiler import decompiler as _angr_decompiler
+from angr.analyses.decompiler.region_identifier import (
+    RegionIdentifier as _AngrRegionIdentifier,
+)
 from elftools.elf.elffile import ELFFile
 from osaca.osaca import DEFAULT_ARCHS
 from osaca.parser import get_parser
@@ -104,6 +110,48 @@ _DATA_PREFIX = "data."
 _WILDCARDS = ("*", "?")
 _PAGE_MASK = 0xFFF
 _DECOMPILE_KEY = "__perf_decompile__"
+_DECOMPILE_LOCK = threading.RLock()
+_DECOMPILER_PRESET = "basic"
+
+
+class _FastRegionIdentifier(_AngrRegionIdentifier):
+    _head_cache = {}
+    _cache_lock = _DECOMPILE_LOCK
+
+    @staticmethod
+    def _nested_loop_count(graph, scc, head):
+        return 0
+
+    def _find_loop_headers(self, graph):
+        with type(self)._cache_lock:
+            type(self)._head_cache = {}
+        return super()._find_loop_headers(graph)
+
+    @classmethod
+    def _can_head_loop(cls, graph, scc, head):
+        key = (frozenset(scc), head)
+        with cls._cache_lock:
+            cached = cls._head_cache.get(key)
+        if cached is None:
+            cached = super()._can_head_loop(graph, scc, head)
+            with cls._cache_lock:
+                cls._head_cache[key] = cached
+        return cached
+
+
+@contextlib.contextmanager
+def _fast_region_identification():
+    with _DECOMPILE_LOCK:
+        previous = _angr_decompiler_pkg.RegionIdentifier
+        _angr_decompiler_pkg.RegionIdentifier = _FastRegionIdentifier
+        _angr_decompiler.RegionIdentifier = _FastRegionIdentifier
+        try:
+            yield
+        finally:
+            _angr_decompiler_pkg.RegionIdentifier = previous
+            _angr_decompiler.RegionIdentifier = previous
+
+
 _SOURCE = "source"
 _SOURCE_ANNOTATIONS = "source_annotations"
 _DEFAULT_EVENTS = [
@@ -1573,7 +1621,13 @@ def _decompile_info(project, label, start, insns, language="c"):
             short = getattr(func, "short_name", None)
             if not rust and short and not str(short).startswith("<"):
                 func.name = short
-        dec = project.analyses.Decompiler(func, cfg=cfg, flavor=flavor)
+        with _fast_region_identification():
+            dec = project.analyses.Decompiler(
+                func,
+                cfg=cfg,
+                flavor=flavor,
+                preset=_DECOMPILER_PRESET,
+            )
     finally:
         if name is not None:
             func.name = name
