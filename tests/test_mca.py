@@ -467,6 +467,148 @@ class TestCli(unittest.TestCase):
         self.assertEqual(parsed["encoding"].tolist(), df["encoding"].tolist())
         self.assertEqual(parsed["size"].tolist(), [5, 2])
 
+    def test_fallthrough_between_branch_and_target_is_indented(self):
+        import pandas as pd
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1, 2, 3],
+                "address": [0x1000, 0x1002, 0x1004, 0x1007],
+                "size": [2, 2, 3, 1],
+                "assembly": [
+                    "test edi, 1",
+                    "je .L1007",
+                    "add eax, 1",
+                    "nop",
+                ],
+            }
+        )
+        df.attrs["config"] = {"assembly": {"indent": "  "}}
+        lines = cli.format_analyze_table(df).splitlines()
+        start = lines[0].index("assembly")
+        self.assertEqual(lines[1][start:], "test edi, 1")
+        self.assertEqual(lines[2][start:], "je .L1007")
+        self.assertEqual(lines[3][start:], "  add eax, 1")
+        self.assertEqual(lines[4][start:], "nop")
+
+    def test_loop_body_is_indented(self):
+        import pandas as pd
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1, 2, 3, 4],
+                "address": [0x1000, 0x1002, 0x1005, 0x1008, 0x100A],
+                "size": [2, 3, 3, 2, 1],
+                "assembly": [
+                    "xor eax, eax",
+                    "add eax, 1",
+                    "cmp eax, 5",
+                    "jne .L1000",
+                    "ret",
+                ],
+            }
+        )
+        df.attrs["config"] = {"assembly": {"indent": "  "}}
+        lines = cli.format_analyze_table(df).splitlines()
+        start = lines[0].index("assembly")
+        self.assertEqual(lines[1][start:], "xor eax, eax")
+        self.assertEqual(lines[2][start:], "  add eax, 1")
+        self.assertEqual(lines[3][start:], "  cmp eax, 5")
+        self.assertEqual(lines[4][start:], "  jne .L1000")
+        self.assertEqual(lines[5][start:], "ret")
+
+    def test_branch_to_a_lower_address_keeps_the_listing_order(self):
+        import pandas as pd
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1, 2],
+                "address": [0x2000, 0x2002, 0x1000],
+                "size": [2, 3, 1],
+                "assembly": ["endbr64", "jmp .L1000", "ret"],
+            }
+        )
+        df.attrs["config"] = {"assembly": {"indent": "  "}}
+        lines = cli.format_analyze_table(df).splitlines()
+        start = lines[0].index("assembly")
+        self.assertEqual(lines[1][start:], "endbr64")
+        self.assertEqual(lines[2][start:], "jmp .L1000")
+        self.assertEqual(lines[3][start:], "ret")
+
+    def test_custom_indent_prefix_is_used_for_display(self):
+        import pandas as pd
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1, 2, 3],
+                "address": [0x1000, 0x1002, 0x1004, 0x1006],
+                "size": [2, 2, 2, 1],
+                "assembly": ["test edi, 1", "je .L1006", "add eax, 1", "ret"],
+            }
+        )
+        df.attrs["config"] = {"assembly": {"indent": "|"}}
+        lines = cli.format_analyze_table(df).splitlines()
+        start = lines[0].index("assembly")
+        self.assertEqual(lines[1][start:], "test edi, 1")
+        self.assertEqual(lines[2][start:], "je .L1006")
+        self.assertEqual(lines[3][start:], "| add eax, 1")
+        self.assertEqual(lines[4][start:], "ret")
+
+    def test_display_does_not_indent_an_already_indented_table(self):
+        import pandas as pd
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1, 2, 3],
+                "address": [0x1000, 0x1002, 0x1004, 0x1006],
+                "size": [2, 2, 2, 1],
+                "assembly": ["test edi, 1", "je .L1006", "| add eax, 1", "ret"],
+            }
+        )
+        df.attrs["config"] = {"assembly": {"indent": "|"}}
+        lines = cli.format_analyze_table(df).splitlines()
+        start = lines[0].index("assembly")
+        self.assertEqual(lines[3][start:], "| add eax, 1")
+
+    def test_analyze_indents_assembly_after_branches(self):
+        df = perf.analyze(
+            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
+            event=["assembly"],
+        )
+        self.assertEqual(
+            df["assembly"].tolist(),
+            ["test edi, 1", "je .L100000b", "add eax, 1", "nop"],
+        )
+        df = perf.analyze(
+            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
+            event=["assembly"],
+            config={"assembly": {"indent": "  "}},
+        )
+        self.assertEqual(
+            df["assembly"].tolist(),
+            ["test edi, 1", "je .L100000b", "  add eax, 1", "nop"],
+        )
+        df = perf.analyze(
+            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
+            event=["assembly"],
+            config={"assembly": {"indent": "|"}},
+        )
+        self.assertEqual(
+            df["assembly"].tolist(),
+            ["test edi, 1", "je .L100000b", "| add eax, 1", "nop"],
+        )
+
+    def test_analyze_display_does_not_double_indent(self):
+        df = perf.analyze(
+            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
+            event=["index", "address", "size", "assembly"],
+            config={"assembly": {"indent": "  "}},
+        )
+        self.assertEqual(df["assembly"].tolist()[2], "  add eax, 1")
+        lines = cli.format_analyze_table(df).splitlines()
+        start = lines[0].index("assembly")
+        self.assertEqual(lines[3][start:], "  add eax, 1")
+
     def test_event_selects_the_columns(self):
         parser = cli._build_parser()
         for flag in ("-e", "--event"):
@@ -839,7 +981,7 @@ class TestDebugTable(unittest.TestCase):
         self.assertEqual(rows[0], "source")
         self.assertEqual(rows[1:], [f"line{i}" for i in range(1, 6)])
 
-    def test_combined_source_follows_source_order(self):
+    def test_combined_source_follows_flow_order(self):
         df = pd.DataFrame(
             {
                 "source": [None, None, None],
@@ -856,13 +998,13 @@ class TestDebugTable(unittest.TestCase):
         self.assertEqual(
             [row.split() for row in rows[1:]],
             [
+                ["line3", "a3"],
                 ["line1", "a1"],
                 ["line2", "a2"],
-                ["line3", "a3"],
             ],
         )
 
-    def test_combined_source_fills_unmapped_lines(self):
+    def test_combined_source_keeps_flow_order_without_filling(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
             source.write_text("\n".join(f"line{i}" for i in range(1, 5)))
@@ -874,9 +1016,16 @@ class TestDebugTable(unittest.TestCase):
             text = cli.format_analyze_table(df)
         rows = text.splitlines()
         self.assertEqual(rows[0].split(), ["source", "assembly"])
-        self.assertEqual(rows[1].split(), ["line1", "first"])
-        self.assertEqual([row.strip() for row in rows[2:4]], ["line2", "line3"])
-        self.assertEqual(rows[4].split(), ["line4", "last"])
+        self.assertEqual(rows[1].split(), ["line4", "last"])
+        self.assertEqual(rows[2].split(), ["line1", "first"])
+
+    def test_combined_source_uses_the_row_text_when_the_outline_misses_it(self):
+        df = pd.DataFrame({"source": [None], "assembly": ["a"]})
+        df.attrs["debug"] = [("<decompiled f>", 4, "line4")]
+        df.attrs["decompile"] = "a\nb"
+        rows = cli.format_analyze_table(df).splitlines()
+        self.assertEqual(rows[0].split(), ["source", "assembly"])
+        self.assertEqual(rows[1].split(), ["line4", "a"])
 
     def test_source_only_decompile_output_uses_the_full_text(self):
         df = pd.DataFrame({"source": [None, None]})
@@ -3827,6 +3976,19 @@ class TestAssemblySyntax(unittest.TestCase):
             cli.parse_target_args(
                 parser, ["a.out:main", "--config.assembly.bogus=intel"]
             )
+
+    def test_cli_accepts_assembly_indent(self):
+        parser = cli._build_parser()
+        for value in ("|", "->", ""):
+            with self.subTest(value=value):
+                args = cli.parse_target_args(
+                    parser, ["a.out:main", f"--config.assembly.indent={value}"]
+                )
+                self.assertEqual(args.config["assembly"]["indent"], value)
+        with self.assertRaises(SystemExit):
+            cli.parse_target_args(parser, ["a.out:main", "--config.assembly.indent=[]"])
+        with self.assertRaises(SystemExit):
+            cli.parse_target_args(parser, ["a.out:main", "--config.assembly.indent=2"])
 
     def test_cli_table_header_matches_syntax(self):
         df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])

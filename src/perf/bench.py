@@ -255,7 +255,7 @@ _SOURCE_LANGUAGE_ALIASES = {
 }
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _VALID_SOURCE_KEYS = frozenset({"backend"})
-_VALID_ASSEMBLY_KEYS = frozenset({"syntax"})
+_VALID_ASSEMBLY_KEYS = frozenset({"syntax", "indent"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset(_DEFAULT_BENCH.keys())
 _VALID_FUNC_KEYS = frozenset({"align", "order"})
@@ -1043,13 +1043,44 @@ def _parse_assembly_syntax(value):
     return text
 
 
+def _parse_assembly_indent(value):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(
+            f"assembly indent must be a single value, got {value!r}; "
+            "expected a string like '' (no indent), '  ', '| ' or '|'"
+        )
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(
+            f"unknown assembly indent {value!r}; expected a string like "
+            "'' (no indent), '  ', '| ' or '|'"
+        )
+    if value == "":
+        return ""
+    if value.endswith((" ", "\t")):
+        return value
+    return value + " "
+
+
+def _assembly_indent(config):
+    spec = _merge_config(config)
+    assembly = (spec or {}).get("assembly") or {}
+    if not isinstance(assembly, dict):
+        raise ValueError(
+            f"unknown assembly config {assembly!r}; expected a dict like "
+            "{'syntax': 'intel', 'indent': ''}"
+        )
+    return _parse_assembly_indent(assembly.get("indent", ""))
+
+
 def _assembly_syntax(config):
     spec = _merge_config(config)
     assembly = (spec or {}).get("assembly") or {}
     if not isinstance(assembly, dict):
         raise ValueError(
             f"unknown assembly config {assembly!r}; expected a dict like "
-            "{'syntax': 'intel'}"
+            "{'syntax': 'intel', 'indent': ''}"
         )
     return _parse_assembly_syntax(assembly.get("syntax", "intel"))
 
@@ -1107,7 +1138,7 @@ def _validate_assembly(config):
     if not isinstance(assembly, dict):
         raise ValueError(
             f"unknown assembly config {assembly!r}; expected a dict like "
-            "{'syntax': 'intel'}"
+            "{'syntax': 'intel', 'indent': ''}"
         )
     for key in assembly:
         if key not in _VALID_ASSEMBLY_KEYS:
@@ -1116,10 +1147,13 @@ def _validate_assembly(config):
                 f"{', '.join(sorted(_VALID_ASSEMBLY_KEYS))}"
             )
     syntax = assembly.get("syntax")
-    if syntax is None:
-        return
-    for value in _nonempty_values("assembly.syntax", syntax):
-        _parse_assembly_syntax(value)
+    if syntax is not None:
+        for value in _nonempty_values("assembly.syntax", syntax):
+            _parse_assembly_syntax(value)
+    indent = assembly.get("indent")
+    if indent is not None:
+        for value in _nonempty_values("assembly.indent", indent):
+            _parse_assembly_indent(value)
 
 
 def _list_entry(key, value):

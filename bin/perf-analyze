@@ -23,6 +23,7 @@
 # SOFTWARE.
 
 import argparse
+import bisect
 import copy
 import os
 import sys
@@ -49,6 +50,7 @@ from perf.bench import (
     _mem_entries,
     _merge_data,
     _normalize_spec,
+    _parse_assembly_indent,
     _record_envelope,
     normalize_container,
     validate_spec,
@@ -412,7 +414,7 @@ def parse_target_args(parser, argv):
             "iterations": ("min", "max"),
             "external": ("lib", "stdout", "stderr"),
             "source": ("backend",),
-            "assembly": ("syntax",),
+            "assembly": ("syntax", "indent"),
         }.get(top)
         if expected is not None and leaf not in expected:
             parser.error(
@@ -604,10 +606,15 @@ def format_analyze_table(df):
     out = df.copy()
     if out.empty:
         return str(out)
+    attrs = getattr(df, "attrs", {}) if hasattr(df, "attrs") else {}
+    try:
+        assembly_cfg = (attrs.get("config") or {}).get("assembly") or {}
+        _maybe_indent_assembly_for_display(out, assembly_cfg.get("indent", ""))
+    except Exception:
+        pass
     for column in out.columns:
         if _is_state_col(column):
             out[column] = _format_state(out[column].tolist())
-    attrs = getattr(df, "attrs", {}) if hasattr(df, "attrs") else {}
     debug = attrs.get("debug")
     decompile = attrs.get("decompile") or attrs.get("decompiled")
     decompile_debug = attrs.get("decompile_debug")
@@ -765,6 +772,101 @@ def _is_state_col(column):
     return name.startswith(("data.", "data[", "mem-"))
 
 
+def _frame_indent_levels(addresses, sizes, assemblies):
+    try:
+        addrs = [int(a) for a in addresses]
+    except Exception:
+        return [0] * len(addresses)
+    try:
+        spans = [int(s) for s in sizes]
+    except Exception:
+        return [0] * len(addresses)
+    if len(addrs) != len(spans) or len(addrs) != len(assemblies):
+        return [0] * len(addresses)
+    positions = {}
+    for position, addr in enumerate(addrs):
+        positions.setdefault(addr, position)
+    intervals = []
+    for position, asm in enumerate(assemblies):
+        try:
+            parts = str(asm or "").strip().split(None, 1)
+            mnemonic = parts[0] if parts else ""
+            operand = parts[1] if len(parts) > 1 else ""
+            target = arch.branch_target(mnemonic, operand)
+        except Exception:
+            target = None
+        if target is None:
+            continue
+        target_position = positions.get(target)
+        if target_position is None or target_position == position:
+            continue
+        if target_position > position:
+            lo, hi = position + 1, target_position
+        else:
+            lo, hi = target_position + 1, position + 1
+        if hi > lo:
+            intervals.append((lo, hi))
+    if not intervals:
+        return [0] * len(addresses)
+    starts = sorted(lo for lo, _hi in intervals)
+    ends = sorted(hi for _lo, hi in intervals)
+    out = []
+    for position in range(len(addresses)):
+        level = bisect.bisect_right(starts, position) - bisect.bisect_right(
+            ends, position
+        )
+        out.append(max(0, int(level)))
+    return out
+
+
+def _maybe_indent_assembly_for_display(out, indent=""):
+    try:
+        indent = _parse_assembly_indent(indent)
+    except ValueError:
+        return out
+    if not indent:
+        return out
+    if "assembly" not in getattr(out, "columns", ()):
+        return out
+    if "address" not in out.columns or "size" not in out.columns:
+        return out
+    try:
+        values = out["assembly"].tolist()
+    except Exception:
+        return out
+    try:
+        if any(
+            isinstance(v, str) and v.startswith((indent, " ", "\t"))
+            for v in values
+            if v is not None and not (isinstance(v, float) and pd.isna(v))
+        ):
+            return out
+    except Exception:
+        return out
+    try:
+        levels = _frame_indent_levels(
+            out["address"].tolist(), out["size"].tolist(), values
+        )
+    except Exception:
+        return out
+    if not any(levels):
+        return out
+    try:
+        indented = [
+            f"{indent * int(lvl)}{v}"
+            if v is not None
+            and not (isinstance(v, float) and pd.isna(v))
+            and str(v).strip() != ""
+            and int(lvl) > 0
+            else v
+            for v, lvl in zip(values, levels)
+        ]
+        out["assembly"] = indented
+    except Exception:
+        pass
+    return out
+
+
 def _format_state(values):
     out = []
     for value in values:
@@ -878,37 +980,85 @@ def _source_groups(rows):
     return groups, leading
 
 
+def _outline_text_map(outline):
+    mapping = {}
+    for key, text in outline or ():
+        try:
+            mapping[(str(key[0]), int(key[1]))] = text
+        except Exception:
+            continue
+    return mapping
+
+
+def _row_source_code(entry, key):
+    try:
+        items = entry if isinstance(entry, list) else [entry]
+    except Exception:
+        return None
+    for item in items or ():
+        if not item:
+            continue
+        try:
+            if (str(item[0]), int(item[1])) != key:
+                continue
+            if len(item) > 2:
+                return str(item[2]).rstrip()
+        except Exception:
+            continue
+    return None
+
+
 def _with_source(lines, rows, outline):
     if not lines or not rows or len(lines) - 1 != len(rows):
         return lines
-    groups, leading = _source_groups(rows)
-    merged = [lines[0], *(lines[index + 1] for index in leading)]
-    for key, text in outline:
-        _emit_debug(merged, text)
-        merged.extend(lines[index + 1] for index in groups.pop(key, ()))
+    mapping = _outline_text_map(outline)
+    merged = [lines[0]]
+    prev = None
+    for index, line in enumerate(lines[1:]):
+        key = _source_key(rows[index]) if index < len(rows or ()) else None
+        if key is not None and key != prev:
+            text = mapping.get(key)
+            if text is None:
+                try:
+                    text = _row_source_code(rows[index], key)
+                except Exception:
+                    text = None
+            _emit_debug(merged, text)
+            prev = key
+        merged.append(line)
     return merged
 
 
 def _source_presentation(out, rows, outline):
-    groups, leading = _source_groups(rows)
     columns = list(out.columns)
     if _SOURCE not in columns:
         columns = [_SOURCE, *columns]
-    blank = dict.fromkeys(columns)
+    mapping = _outline_text_map(outline)
     result = []
-    for index in leading:
-        row = out.iloc[index].to_dict()
-        row.setdefault(_SOURCE, None)
-        result.append(row)
-    for key, text in outline:
-        indexes = groups.pop(key, ())
-        if not indexes:
-            result.append({**blank, _SOURCE: text})
-            continue
-        for position, index in enumerate(indexes):
+    prev = None
+    for index in range(len(out)):
+        try:
             row = out.iloc[index].to_dict()
-            row[_SOURCE] = text if position == 0 else None
-            result.append(row)
+        except Exception:
+            continue
+        key = None
+        if rows is not None and index < len(rows):
+            key = _source_key(rows[index])
+        if key is None:
+            row[_SOURCE] = None
+        else:
+            text = mapping.get(key)
+            if text is None:
+                try:
+                    text = _row_source_code(rows[index], key)
+                except Exception:
+                    text = None
+            if key != prev:
+                row[_SOURCE] = text
+                prev = key
+            else:
+                row[_SOURCE] = None
+        result.append(row)
     return pd.DataFrame(result, columns=columns)
 
 
@@ -1038,7 +1188,9 @@ def _build_parser():
         "`--config.source.backend` selects auto, debug, or decompile, optionally "
         "with a language: auto.c, auto.go, auto.rs, decompile.c, decompile.go, or "
         "decompile.rs (auto defaults to auto.c); `--config.assembly.syntax` "
-        "selects intel or att for the assembly column (default intel)",
+        "selects intel or att for the assembly column (default intel); "
+        "`--config.assembly.indent` sets the per-level branch indent prefix "
+        "(default '' for no indent, e.g. '| ', '  ' or '|')",
     )
     parser.add_argument(
         "--list",

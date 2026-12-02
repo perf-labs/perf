@@ -179,6 +179,7 @@ perf benchmark a.out:func --config.seed=123
 | `external.stdout`, `external.stderr` | pass target output through                                      |     |       |
 | `source.backend`                     | `auto`, `debug`, `decompile[.c                                  | .go | .rs]` |
 | `assembly.syntax`                    | `intel` (default) or `att`                                      |     |       |
+| `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)       |     |       |
 
 `hot` = L1, `warm` = L2, `cool` = L3, `cold` = DRAM. A number is a hit-rate shorthand.
 Explicit `--backend`/`--config.backend` wins over mode defaults. Config keys that a
@@ -259,14 +260,18 @@ perf analyze a.out:func --filter '15 in `data.rdi`'
 perf analyze a.out:func -- per.data profile.json
 ```
 
-- One row per instruction; `latency`/`throughput` are OSACA models, not counters.
+- One row per instruction in flow order; `latency`/`throughput` are OSACA models, not counters.
 - `data.*` columns come from the same exploration as `perf benchmark`.
-- `source` uses DWARF when available, otherwise the angr decompiler. Combine it with
-  `assembly` to group instructions under source lines.
+- `source` uses DWARF when available, otherwise the angr decompiler. Combined with
+  `assembly` it annotates each instruction in flow order (use `perf plot -t cfg`
+  for the graph).
 - `args=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
 - `--config.assembly.syntax=intel|att` selects disassembly syntax.
-- With only `assembly` selected, the header is a valid `.intel_syntax` script for
-  `llvm-mca`.
+- `--config.assembly.indent` sets the per-level branch indent prefix (default `''`
+  for no indent, e.g. `'| '`, `'  '` or `'|'` which becomes `'| '`); the same
+  indent is used in tables and in `-e assembly` scripts.
+- With only `assembly` selected and the default empty indent, the header is a valid
+  `.intel_syntax` script for `llvm-mca`.
 
 ## perf compare
 

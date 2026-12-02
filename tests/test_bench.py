@@ -11277,6 +11277,46 @@ class TestAssemblyConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             _assembly_syntax({"assembly": {"syntax": ["intel", "att"]}})
 
+    def test_assembly_indent_validation(self):
+        from perf.bench import validate_spec
+
+        validate_spec({"assembly": {"indent": None}})
+        validate_spec({"assembly": {"indent": ""}})
+        validate_spec({"assembly": {"indent": "  "}})
+        validate_spec({"assembly": {"indent": "\t"}})
+        validate_spec({"assembly": {"indent": "|"}})
+        validate_spec({"assembly": {"indent": "| "}})
+        validate_spec({"assembly": {"indent": ["  ", "|"]}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"indent": 2}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"indent": ["  ", 1]}})
+        with self.assertRaises(ValueError):
+            validate_spec({"assembly": {"indent": []}})
+
+    def test_assembly_indent_parsing(self):
+        from perf.bench import _assembly_indent, _parse_assembly_indent
+
+        self.assertEqual(_parse_assembly_indent(None), "")
+        self.assertEqual(_parse_assembly_indent(""), "")
+        self.assertEqual(_parse_assembly_indent("  "), "  ")
+        self.assertEqual(_parse_assembly_indent("\t"), "\t")
+        self.assertEqual(_parse_assembly_indent("|"), "| ")
+        self.assertEqual(_parse_assembly_indent("| "), "| ")
+        self.assertEqual(_parse_assembly_indent("->"), "-> ")
+        with self.assertRaises(ValueError):
+            _parse_assembly_indent(2)
+        with self.assertRaises(ValueError):
+            _parse_assembly_indent(["  "])
+        self.assertEqual(_assembly_indent(None), "")
+        self.assertEqual(_assembly_indent({}), "")
+        self.assertEqual(_assembly_indent({"assembly": {"indent": "  "}}), "  ")
+        self.assertEqual(_assembly_indent({"assembly": {"indent": "|"}}), "| ")
+        with self.assertRaises(ValueError):
+            _assembly_indent({"assembly": {"indent": 2}})
+        with self.assertRaises(ValueError):
+            _assembly_indent({"assembly": "|"})
+
     def test_assembly_default_is_intel(self):
         from perf.bench import _DEFAULT_BENCH, _merge_config
 

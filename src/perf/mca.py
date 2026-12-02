@@ -157,6 +157,7 @@ def analyze(
     source_requested = bool(column_source or annotate_source)
     backend, language = _source_backend(config)
     syntax = _assembly_syntax(config)
+    indent = _assembly_indent(config)
     strict = bool(columns)
     if not columns:
         columns = [*_DEFAULT_EVENTS, "*"]
@@ -197,6 +198,18 @@ def analyze(
     df = _instruction_frame(insns, records, syntax=syntax)
     df = _merge_args(df, args, file_label, label)
     df = _apply_filter(df, filter)
+    if indent and "assembly" in df.columns:
+        levels_by_addr = dict(
+            zip(
+                [int(insn.address) for insn in insns],
+                _assembly_indents(insns),
+            )
+        )
+        df["assembly"] = _indent_assembly_texts(
+            df["assembly"].tolist(),
+            [levels_by_addr.get(int(addr), 0) for addr in df["address"].tolist()],
+            indent,
+        )
     debug_rows = _debug_rows(df["address"].tolist(), debug_map) if debug_map else None
     decompile_rows = (
         _decompile_rows(df["address"].tolist(), decompile_info)
@@ -697,6 +710,25 @@ def _assembly_syntax(config):
                 f"unknown assembly syntax {raw!r}; expected 'intel' or 'att'"
             )
         return text
+
+
+def _assembly_indent(config):
+    try:
+        return _bench._assembly_indent(config)
+    except AttributeError:
+        spec = _bench._merge_config(config)
+        assembly = (spec or {}).get("assembly") or {}
+        raw = assembly.get("indent", "") if isinstance(assembly, dict) else ""
+        if raw is None:
+            return ""
+        if not isinstance(raw, str):
+            raise ValueError(
+                f"unknown assembly indent {raw!r}; expected a string like "
+                "'' (no indent), '  ', '| ' or '|'"
+            )
+        if raw == "" or raw.endswith((" ", "\t")):
+            return raw
+        return raw + " "
 
 
 def _record_regs(records, solution, addrs, harness):
@@ -3723,6 +3755,91 @@ def _bench_project(file, config, stack, func):
 
 def _is_branch_mnemonic(mnemonic):
     return get_arch().is_branch_mnemonic(mnemonic)
+
+
+def _assembly_indents(insns, arch=None):
+    try:
+        items = list(insns or ())
+    except Exception:
+        return []
+    if not items:
+        return []
+    try:
+        arch = arch if arch is not None else get_arch()
+    except Exception:
+        return [0] * len(items)
+    positions = {}
+    for position, insn in enumerate(items):
+        try:
+            positions.setdefault(int(insn.address), position)
+        except Exception:
+            continue
+    intervals = []
+    for position, insn in enumerate(items):
+        try:
+            mnemonic = insn.mnemonic
+        except Exception:
+            continue
+        try:
+            is_branch = (
+                arch.is_branch(mnemonic)
+                if hasattr(arch, "is_branch")
+                else arch.is_branch_mnemonic(mnemonic)
+            )
+        except Exception:
+            continue
+        if not is_branch:
+            continue
+        try:
+            targets = arch.branch_imm_targets(insn)
+        except Exception:
+            continue
+        for target in targets or ():
+            try:
+                target_position = positions.get(int(target))
+            except (TypeError, ValueError):
+                continue
+            if target_position is None or target_position == position:
+                continue
+            if target_position > position:
+                lo, hi = position + 1, target_position
+            else:
+                lo, hi = target_position + 1, position + 1
+            if hi > lo:
+                intervals.append((lo, hi))
+    if not intervals:
+        return [0] * len(items)
+    starts = sorted(lo for lo, _hi in intervals)
+    ends = sorted(hi for _lo, hi in intervals)
+    out = []
+    for position in range(len(items)):
+        level = bisect.bisect_right(starts, position) - bisect.bisect_right(
+            ends, position
+        )
+        out.append(max(0, int(level)))
+    return out
+
+
+def _indent_assembly_texts(texts, levels, indent="  "):
+    try:
+        pad = "" if indent is None else str(indent)
+    except Exception:
+        pad = "  "
+    out = []
+    for text, level in zip(texts or (), levels or ()):
+        try:
+            depth = max(0, int(level))
+        except Exception:
+            depth = 0
+        if text is None or not depth or not pad:
+            out.append(text)
+            continue
+        try:
+            out.append(f"{pad * depth}{text}" if str(text).strip() else text)
+        except Exception:
+            out.append(text)
+    out.extend(list((texts or ())[len(out) :]))
+    return out
 
 
 def _left_align_asm(text):
