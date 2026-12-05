@@ -163,6 +163,18 @@ g++ -O3 -shared -o libwork.so work.cpp
 
 perf benchmark "member.o:counter::member(long)" -m latency -e cycles --setup member.o:setup --teardown member.o:teardown --data.rdi=0x42000000000 --data.rsi=100 --data[0x42000000000:]=1 --data[0x42000000008:]=3
 perf benchmark libwork.so:work -e cycles --data.rdi=100
+perf benchmark $(whereis libc.so | awk '{print $2}'):strlen -m latency -e cycles
+perf benchmark $(whereis libc.so | awk '{print $2}'):strstr
+perf benchmark $(whereis libc.so | awk '{print $2}'):memcpy
+perf benchmark $(whereis libc.so | awk '{print $2}'):memmove
+perf benchmark $(whereis libc.so | awk '{print $2}'):qsort
+perf benchmark $(whereis libc.so | awk '{print $2}'):bsearch
+perf benchmark $(whereis libc.so | awk '{print $2}'):printf
+perf benchmark $(whereis libc.so | awk '{print $2}'):abs
+perf benchmark $(whereis libc.so | awk '{print $2}'):atoi
+perf benchmark $(whereis libc.so | awk '{print $2}'):atof
+perf benchmark $(whereis libc.so | awk '{print $2}'):atol
+perf benchmark $(whereis libc.so | awk '{print $2}'):strtol
 
 # profile
 perf profile -f hot -e cycles --json profile.json -- ./fizz
@@ -192,7 +204,10 @@ perf benchmark 'mov eax, 42' -m latency -e duration_time | perf view -e 'duratio
 
 # plot
 perf plot --config.backend=ascii -e 'duration_time/operations' -t hist -- hot.json
+perf plot --config.backend=ascii -t ecdf+bar -- hot.json
 perf plot --config.backend=ascii -t ecdf,bar -- hot.json
+perf plot --config.backend=ascii -t ecdf -t hist -- hot.json
+perf plot --config.backend=ascii -t ecdf+hist+line -t bar -- hot.json
 perf plot --config.backend=ascii -t line -t scatter -t point -- hot.json
 perf plot --config.backend=ascii -e 'duration_time/operations' -x time -y 'duration_time/operations' --config.logx=true --config.logy=true -- hot.json
 perf plot --config.backend=ascii -g file,mode -f 'mode == "latency"' -- hot.json
@@ -220,6 +235,11 @@ perf analyze asm.s:asm_bench
 perf analyze fizz.o:hot -- profile.json
 perf analyze fizz.o:hot -- hot.json
 perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput --json analyze.json
+perf analyze $(whereis libc.so | awk '{print $2}'):abs
+perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=disassemble
+perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=trace
+perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=explore
+
 perf view -- analyze.json
 
 cat > debug.cpp <<'EOF'

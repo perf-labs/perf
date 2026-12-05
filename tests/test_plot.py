@@ -112,13 +112,164 @@ class TestChartRegistry(unittest.TestCase):
             [["cycles"], ["instructions"]],
         )
 
+    def test_split_type_rows_generic(self):
+        self.assertEqual(pl._split_type_rows(None, ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows("ecdf", ["x"]), [[["ecdf"]]])
+        self.assertEqual(
+            pl._split_type_rows(["ecdf", "hist"]), [[["ecdf"]], [["hist"]]]
+        )
+        self.assertEqual(pl._split_type_rows(["ecdf,hist"]), [[["ecdf"], ["hist"]]])
+        self.assertEqual(pl._split_type_rows("ecdf,hist"), [[["ecdf"], ["hist"]]])
+        self.assertEqual(pl._split_type_rows(["ecdf+hist"]), [[["ecdf", "hist"]]])
+        self.assertEqual(pl._split_type_rows("ecdf+hist"), [[["ecdf", "hist"]]])
+        self.assertEqual(
+            pl._split_type_rows(["ecdf+hist+line", "bar"]),
+            [[["ecdf", "hist", "line"]], [["bar"]]],
+        )
+        self.assertEqual(
+            pl._split_type_rows(["ecdf+hist,bar"]),
+            [[["ecdf", "hist"], ["bar"]]],
+        )
+        self.assertEqual(pl._split_type_rows(["ecdf;hist"]), [[["ecdf"]], [["hist"]]])
+        self.assertEqual(pl._split_type_rows("ecdf;hist"), [[["ecdf"]], [["hist"]]])
+        self.assertEqual(pl._split_type_rows(["ECDF + Hist"]), [[["ecdf", "hist"]]])
+        self.assertEqual(
+            pl._split_type_rows([[["ecdf", "hist"]], [["bar"]]]),
+            [[["ecdf", "hist"]], [["bar"]]],
+        )
+
+    def test_expand_type_rows_auto(self):
+        df = pd.DataFrame({"cycles": [1.0]})
+        rows = pl._expand_type_rows([[["auto"]]], df)
+        self.assertEqual(rows, [[["ecdf"]]])
+        rows = pl._expand_type_rows([[["auto", "hist"]]], df)
+        self.assertEqual(rows, [[["ecdf", "hist"]]])
+
+    def test_type_rows_labels_and_paths(self):
+        self.assertEqual(pl._type_rows_label([[["ecdf"]]]), "ecdf")
+        self.assertEqual(pl._type_rows_label([[["ecdf"], ["hist"]]]), "ecdf,hist")
+        self.assertEqual(pl._type_rows_label([[["ecdf", "hist"]]]), "ecdf+hist")
+        self.assertEqual(
+            pl._type_rows_label([[["ecdf", "hist", "line"]], [["bar"]]]),
+            "ecdf+hist+line_bar",
+        )
+        path = pl._resolve_metric_path("/tmp/o.png", [[["ecdf"]], [["hist"]]])
+        self.assertEqual(str(path), "/tmp/o.png")
+        path = pl._resolve_metric_path("/tmp/plots", [[["ecdf"]]])
+        self.assertEqual(str(path), "/tmp/plots/ecdf.png")
+
+    def test_split_type_rows_edge_cases(self):
+        self.assertEqual(pl._split_type_rows(None, ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows([], ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows([None], ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows(5, ["ecdf"]), [[["5"]]])
+        self.assertEqual(
+            pl._split_type_rows([["ecdf;hist", "bar"]]),
+            [[["ecdf"]], [["hist"], ["bar"]]],
+        )
+        self.assertEqual(
+            pl._split_type_rows([[None, "ecdf", 5]]),
+            [[["ecdf"], ["5"]]],
+        )
+        self.assertEqual(pl._split_type_rows([[["ecdf+hist"]]]), [[["ecdf", "hist"]]])
+        self.assertEqual(pl._split_type_rows([[["ecdf", None, ""]]]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows([["ecdf,hist"]]), [[["ecdf"], ["hist"]]])
+        self.assertEqual(pl._split_type_rows([[[]]], ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows(";,+", ["ecdf"]), [[["ecdf"]]])
+
+    def test_expand_type_rows_empty(self):
+        df = pd.DataFrame({"cycles": [1.0]})
+        self.assertEqual(pl._expand_type_rows([], df), [])
+        self.assertEqual(pl._expand_type_rows([[[]]], df), [])
+        self.assertEqual(
+            pl._expand_type_rows([[["auto"]], [["hist"]]], df),
+            [[["ecdf"]], [["hist"]]],
+        )
+
+    def test_has_auto_and_flow_only_robust(self):
+        self.assertTrue(pl._has_auto_rows([[["auto"]]]))
+        self.assertTrue(pl._has_auto_rows([["auto"]]))
+        self.assertTrue(pl._has_auto_rows(["auto"]))
+        self.assertTrue(pl._has_auto_rows("auto"))
+        self.assertFalse(pl._has_auto_rows([[["ecdf"]]]))
+        self.assertFalse(pl._has_auto_rows([]))
+        self.assertFalse(pl._has_auto_rows(None))
+        self.assertTrue(pl._flow_only_rows([[["cfg"]]]))
+        self.assertTrue(pl._flow_only_rows([["cfg"]]))
+        self.assertTrue(pl._flow_only_rows(["cfg"]))
+        self.assertFalse(pl._flow_only_rows([[["cfg", "ecdf"]]]))
+        self.assertFalse(pl._flow_only_rows([]))
+        self.assertFalse(pl._flow_only_rows(None))
+        self.assertFalse(pl._flow_only_rows([[[]]]))
+
+    def test_split_type_rows_more_edges(self):
+        self.assertEqual(
+            pl._split_type_rows(("ecdf", "hist")), [[["ecdf"]], [["hist"]]]
+        )
+        self.assertEqual(pl._split_type_rows([None, "hist"]), [[["hist"]]])
+        self.assertEqual(pl._split_type_rows([5]), [[["5"]]])
+        self.assertEqual(pl._split_type_rows(7), [[["7"]]])
+        self.assertEqual(
+            pl._split_type_rows([[[None, "", "ecdf+hist"]]]),
+            [[["ecdf", "hist"]]],
+        )
+        self.assertEqual(pl._split_type_rows([[[]]], ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows(["a", "b"]), [[["a"]], [["b"]]])
+
+    def test_split_type_rows_mixed_two_level_lists(self):
+        self.assertEqual(
+            pl._split_type_rows([[["ecdf"], "hist"]]),
+            [[["ecdf"], ["hist"]]],
+        )
+        self.assertEqual(pl._split_type_rows([[[], "hist"]]), [[["hist"]]])
+        self.assertEqual(
+            pl._split_type_rows([[None, ["ecdf"], "hist;bar"]]),
+            [[["ecdf"], ["hist"]], [["bar"]]],
+        )
+        self.assertEqual(
+            pl._split_type_rows(";ecdf;;hist;"),
+            [[["ecdf"]], [["hist"]]],
+        )
+
+    def test_split_type_rows_flaky_three_level_detection(self):
+        class FlakyList(list):
+            calls = 0
+
+            def __iter__(self):
+                type(self).calls += 1
+                if type(self).calls == 1:
+                    raise RuntimeError("boom")
+                return super().__iter__()
+
+        rows = pl._split_type_rows(FlakyList(["ecdf", "hist"]))
+        self.assertEqual(rows, [[["ecdf"]], [["hist"]]])
+
+    def test_grid_for_explicit_bad_inputs(self):
+        self.assertEqual(pl._grid_for_explicit(0, 2, "/tmp/o.png")[:2], (1, 1))
+        self.assertEqual(pl._grid_for_explicit(2, 0, "/tmp/o.png")[:2], (1, 1))
+        with patch.object(pl, "_available_inches", return_value=(0.0, 0.0)):
+            rows, cols, w, h = pl._grid_for_explicit(2, 2, None)
+        self.assertEqual((rows, cols), (2, 2))
+        self.assertGreater(w, 0)
+        self.assertGreater(h, 0)
+
+    def test_grid_for_explicit(self):
+        rows, cols, w, h = pl._grid_for_explicit(1, 1, "/tmp/o.png")
+        self.assertEqual((rows, cols), (1, 1))
+        rows, cols, w, h = pl._grid_for_explicit(2, 1, "/tmp/o.png")
+        self.assertEqual((rows, cols), (2, 1))
+        rows, cols, w, h = pl._grid_for_explicit(1, 4, "/tmp/o.png")
+        self.assertEqual((rows, cols), (1, 4))
+        self.assertGreater(w, 0)
+        self.assertGreater(h, 0)
+
     @patch("perf.plot.plt.show")
     def test_comma_types_overlay_same_chart(self, mock_show):
         import matplotlib.pyplot as plt
 
         df = self._df()
         try:
-            pl.plot(df, ["line,scatter"], ["cycles"])
+            pl.plot(df, ["line+scatter"], ["cycles"])
             fig = plt.gcf()
             self.assertEqual(len(fig.axes), 1)
             self.assertEqual(fig.axes[0].get_title(), "")
@@ -126,6 +277,270 @@ class TestChartRegistry(unittest.TestCase):
             mock_show.assert_called_once()
         finally:
             plt.close("all")
+
+    def test_ragged_rows_hide_extra_axes(self):
+        from unittest.mock import patch
+
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame({"name": ["a"] * 8, "cycles": list(range(8))})
+        try:
+            with patch("perf.plot.plt.show"):
+                pl.plot(df, ["ecdf,hist", "bar"], ["cycles"], groupby=["name"])
+            fig = plt.gcf()
+            visible = [ax for ax in fig.axes if ax.get_visible()]
+            hidden = [ax for ax in fig.axes if not ax.get_visible()]
+            self.assertEqual(len(visible), 3)
+            self.assertEqual(len(hidden), 1)
+        finally:
+            plt.close("all")
+
+    def test_mixed_cfg_and_metric_rows(self):
+        import tempfile
+        from pathlib import Path as _Path
+
+        df = pd.DataFrame(
+            {
+                "address": [0x1000, 0x1002, 0x1004],
+                "size": [2, 2, 1],
+                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "cycles": [1.0, 2.0, 3.0],
+                "name": ["a", "a", "a"],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out = _Path(tmp) / "plots"
+            saved = pl.plot(df, ["cfg", "ecdf"], ["cycles"], output=str(out))
+            self.assertEqual(len(saved), 2)
+            self.assertTrue(all(_Path(s).is_file() for s in saved))
+
+    def test_mixed_cfg_and_metric_single_file_does_not_collide(self):
+        import tempfile
+        from pathlib import Path as _Path
+
+        df = pd.DataFrame(
+            {
+                "address": [0x1000, 0x1002, 0x1004],
+                "size": [2, 2, 1],
+                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "cycles": [1.0, 2.0, 3.0],
+                "name": ["a", "a", "a"],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out = _Path(tmp) / "o.png"
+            saved = pl.plot(df, ["cfg", "ecdf"], ["cycles"], output=str(out))
+            self.assertEqual(
+                [str(_Path(s).name) for s in saved], ["o_cfg.png", "o.png"]
+            )
+            self.assertTrue(all(_Path(s).is_file() for s in saved))
+            self.assertGreater(out.stat().st_size, 0)
+
+    def test_resolve_flow_path(self):
+        self.assertIsNone(pl._resolve_flow_path(None, [[["cfg"]]]))
+        self.assertEqual(pl._resolve_flow_path("/tmp/o.png", [[["cfg"]]]), "/tmp/o.png")
+        self.assertEqual(
+            str(pl._resolve_flow_path("/tmp/o.png", [[["cfg"]], [["ecdf"]]])),
+            "/tmp/o_cfg.png",
+        )
+        self.assertEqual(
+            str(pl._resolve_flow_path("/tmp/plots", [[["cfg"]], [["ecdf"]]])),
+            "/tmp/plots",
+        )
+
+    def test_split_type_rows_semi_with_lists(self):
+        self.assertEqual(
+            pl._split_type_rows([[["ecdf"], "hist;bar"]]),
+            [[["ecdf"], ["hist"]], [["bar"]]],
+        )
+        self.assertEqual(pl._split_type_rows([[[None, ""]]], ["ecdf"]), [[["ecdf"]]])
+        self.assertEqual(pl._split_type_rows([None, 0]), [[["0"]]])
+
+    def test_grid_for_explicit_scales_to_terminal(self):
+        import os
+        import sys
+
+        orig_tty = sys.stdout.isatty
+        orig_tsize = os.get_terminal_size
+        sys.stdout.isatty = lambda: True
+        os.get_terminal_size = lambda *a, **k: os.terminal_size((80, 24))
+        try:
+            rows, cols, w, h = pl._grid_for_explicit(2, 3, None)
+            self.assertEqual((rows, cols), (2, 3))
+            self.assertGreater(w, 0)
+            self.assertGreater(h, 0)
+            avail_w = 80 * pl._TERMINAL_CELL_W / 100.0 * pl._SCREEN_MARGIN
+            avail_h = 24 * pl._TERMINAL_CELL_H / 100.0 * pl._SCREEN_MARGIN
+            self.assertLessEqual(cols * w, avail_w + 1e-9)
+            self.assertLessEqual(rows * h, avail_h + 1e-9)
+            rows, cols, w, h = pl._grid_for_explicit(1, 1, None)
+            self.assertEqual((rows, cols), (1, 1))
+            self.assertLessEqual(w, avail_w + 1e-9)
+            self.assertLessEqual(h, avail_h + 1e-9)
+        finally:
+            sys.stdout.isatty = orig_tty
+            os.get_terminal_size = orig_tsize
+
+    def test_cfg_cannot_overlay_with_other_types(self):
+        df = pd.DataFrame({"cycles": [1.0]})
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            pl.plot(df, ["cfg+ecdf"], ["cycles"])
+
+    def test_unknown_chart_with_plus_reports_available(self):
+        df = self._df()
+        with self.assertRaises(KeyError) as ctx:
+            pl.plot(df, ["ecdf+bogus"], ["cycles"])
+        self.assertIn("bogus", ctx.exception.args[0])
+        self.assertIn("available plot types", ctx.exception.args[0])
+
+    def test_type_rows_output_single_file(self):
+        import tempfile
+        from pathlib import Path as _Path
+
+        df = pd.DataFrame({"name": ["a"] * 8, "cycles": list(range(8))})
+        with tempfile.TemporaryDirectory() as tmp:
+            out = _Path(tmp) / "o.png"
+            saved = pl.plot(df, ["ecdf", "hist"], ["cycles"], output=str(out))
+            self.assertEqual(saved, [str(out)])
+            self.assertTrue(out.is_file())
+            out_dir = _Path(tmp) / "plots"
+            saved = pl.plot(df, ["ecdf+hist,bar"], ["cycles"], output=str(out_dir))
+            self.assertEqual(len(saved), 1)
+            self.assertTrue(_Path(saved[0]).is_file())
+
+    @patch("perf.plot.plt.show")
+    def test_plus_types_overlay_same_chart(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = self._df()
+        try:
+            pl.plot(df, ["line+scatter"], ["cycles"])
+            fig = plt.gcf()
+            self.assertEqual(len(fig.axes), 1)
+            mock_show.assert_called_once()
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_comma_types_same_row_separate_axes(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = self._df()
+        try:
+            pl.plot(df, ["line,scatter"], ["cycles"])
+            fig = plt.gcf()
+            visible = [ax for ax in fig.axes if ax.get_visible()]
+            self.assertEqual(len(visible), 2)
+            mock_show.assert_called_once()
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_repeated_types_make_new_rows(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = self._df()
+        try:
+            pl.plot(df, ["line", "scatter"], ["cycles"])
+            fig = plt.gcf()
+            visible = [ax for ax in fig.axes if ax.get_visible()]
+            self.assertEqual(len(visible), 2)
+            self.assertEqual(fig.axes[0].get_subplotspec().rowspan.start, 0)
+            self.assertEqual(fig.axes[1].get_subplotspec().rowspan.start, 1)
+            mock_show.assert_called_once()
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_mixed_overlay_and_columns_in_one_row(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame(
+            {"name": ["a"] * 20, "cycles": list(range(20))},
+        )
+        try:
+            pl.plot(df, ["ecdf+hist,bar"], ["cycles"], groupby=["name"])
+            fig = plt.gcf()
+            visible = [ax for ax in fig.axes if ax.get_visible()]
+            self.assertEqual(len(fig.axes), 3)
+            self.assertEqual(len(visible), 3)
+            mock_show.assert_called_once()
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_overlay_three_types_single_row(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = self._df()
+        try:
+            pl.plot(df, ["ecdf+hist+line"], ["cycles"])
+            fig = plt.gcf()
+            self.assertEqual(len(fig.axes), 2)
+            mock_show.assert_called_once()
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_ecdf_hist_overlay_uses_secondary_axis(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame(
+            {
+                "name": ["a"] * 20,
+                "cycles": list(range(20)),
+            }
+        )
+        for chart_types in ("hist+ecdf", "ecdf+hist"):
+            with self.subTest(types=chart_types):
+                try:
+                    pl.plot(df, [chart_types], ["cycles"], groupby=["name"])
+                    fig = plt.gcf()
+                    self.assertEqual(len(fig.axes), 2)
+                    primary, secondary = fig.axes
+                    self.assertTrue(primary.collections or primary.lines)
+                    self.assertFalse(primary.get_legend())
+                    self.assertTrue(secondary.lines)
+                    self.assertEqual(secondary.get_ylabel(), "ECDF")
+                    self.assertEqual(secondary.get_ylim(), (0, 1.02))
+                    self.assertEqual(len(fig.legends), 1)
+                    labels = [text.get_text() for text in fig.legends[0].get_texts()]
+                    self.assertEqual(labels, ["a"])
+                finally:
+                    plt.close("all")
+
+    def test_ecdf_axis_helpers(self):
+        self.assertTrue(pl._needs_ecdf_axis(["hist", "ecdf"]))
+        self.assertTrue(pl._needs_ecdf_axis(["ECDF", "KDE"]))
+        self.assertFalse(pl._needs_ecdf_axis(["ecdf"]))
+        self.assertFalse(pl._needs_ecdf_axis(["hist"]))
+        self.assertFalse(pl._needs_ecdf_axis(["hist", "kde"]))
+        import matplotlib.pyplot as plt
+
+        try:
+            _fig, ax = plt.subplots()
+            secondary = pl._ecdf_axis(ax)
+            try:
+                self.assertEqual(secondary.get_ylabel(), "ECDF")
+                self.assertEqual(secondary.get_ylim(), (0, 1.02))
+            finally:
+                plt.close("all")
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_single_ecdf_has_no_secondary_axis(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame({"name": ["a"] * 20, "cycles": list(range(20))})
+        for chart_types in (["ecdf"], ["hist"], ["kde"]):
+            with self.subTest(types=chart_types):
+                try:
+                    pl.plot(df, chart_types, ["cycles"], groupby=["name"])
+                    fig = plt.gcf()
+                    self.assertEqual(len(fig.axes), 1)
+                finally:
+                    plt.close("all")
 
     def test_unknown_chart_lists_available(self):
         df = self._df()
@@ -253,7 +668,10 @@ class TestChartRegistry(unittest.TestCase):
         df = self._df()
         try:
             pl.plot(df, ["line", "scatter"], ["cycles"])
-            self.assertEqual(mock_show.call_count, 2)
+            self.assertEqual(mock_show.call_count, 1)
+            fig = plt.gcf()
+            visible = [ax for ax in fig.axes if ax.get_visible()]
+            self.assertEqual(len(visible), 2)
         finally:
             plt.close("all")
 
@@ -300,7 +718,7 @@ class TestChartRegistry(unittest.TestCase):
         pl._CHART["line"] = line
         pl._CHART["scatter"] = scatter
         try:
-            pl.plot(df, ["line,scatter"], [["cycles"], ["inst"]])
+            pl.plot(df, ["line+scatter"], [["cycles"], ["inst"]])
             fig = plt.gcf()
             self.assertEqual(len(fig.axes), 2)
             self.assertEqual(line.call_count, 2)
@@ -309,6 +727,20 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             pl._CHART["line"] = orig_line
             pl._CHART["scatter"] = orig_scatter
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_types_columns_times_events_columns(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = self._df().assign(inst=[1, 2, 3, 4])
+        try:
+            pl.plot(df, ["line,scatter"], [["cycles"], ["inst"]])
+            fig = plt.gcf()
+            visible = [ax for ax in fig.axes if ax.get_visible()]
+            self.assertEqual(len(visible), 4)
+            mock_show.assert_called_once()
+        finally:
             plt.close("all")
 
     @patch("perf.plot.plt.show")
@@ -370,6 +802,42 @@ class TestChartRegistry(unittest.TestCase):
             self.assertNotIn(
                 "$", "".join(tick.get_text() for tick in ax.get_yticklabels())
             )
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot._show_or_save", return_value=None)
+    def test_ascii_logx_transforms_ecdf_secondary_data(self, _show):
+        import numpy as np
+
+        df = pd.DataFrame(
+            {
+                "name": ["a"] * 10,
+                "cycles": [float(value) for value in range(1, 11)],
+            }
+        )
+        try:
+            with patch.object(pl, "_ensure_backend", return_value="module://mpl_ascii"):
+                pl.plot(
+                    df,
+                    ["hist+ecdf"],
+                    ["cycles"],
+                    groupby=["name"],
+                    config={"logx": True},
+                )
+            fig = plt.gcf()
+            self.assertEqual(len(fig.axes), 2)
+            primary, secondary = fig.axes
+            self.assertEqual(primary.get_xscale(), "linear")
+            self.assertEqual(secondary.get_xscale(), "linear")
+            xdata = np.concatenate(
+                [
+                    np.asarray(line.get_xdata(), dtype=float)
+                    for line in secondary.lines
+                    if len(line.get_xdata())
+                ]
+            )
+            self.assertTrue(np.isfinite(xdata).all())
+            self.assertLessEqual(float(xdata.max()), float(np.log10(10.0)) + 1e-9)
         finally:
             plt.close("all")
 
@@ -1652,14 +2120,19 @@ class TestPlotCliConfig(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             cli._resolve_plot_config(Mock(config=None), ["--config.type=auto"])
         self.assertIn("type", str(ctx.exception))
+        self.assertTrue(cli._has_auto([[["auto"]]]))
+        self.assertTrue(cli._has_auto([[["auto"], ["line"]]]))
         self.assertTrue(cli._has_auto([["auto"]]))
-        self.assertTrue(cli._has_auto([["auto", "line"]]))
+        self.assertFalse(cli._has_auto([[["ecdf"]]]))
         self.assertFalse(cli._has_auto([["ecdf"]]))
 
     def test_flow_cli_helpers(self):
         cli = self._cli()
+        self.assertTrue(cli._flow_only([[["cfg"]]]))
         self.assertTrue(cli._flow_only([["cfg"]]))
+        self.assertFalse(cli._flow_only([[["ecdf"]]]))
         self.assertFalse(cli._flow_only([["ecdf"]]))
+        self.assertFalse(cli._flow_only([[["cfg", "line"]]]))
         self.assertFalse(cli._flow_only([["cfg", "line"]]))
         df = pd.DataFrame({"assembly": ["nop"], "size": [1]})
         message = cli._flow_requirement(df, True)
@@ -1756,9 +2229,16 @@ class TestPlotCliConfig(unittest.TestCase):
                 patch.object(cli.perf, "plot") as plot,
             ):
                 cli.main(args)
-        types = {tuple(call.args[1][0]) for call in plot.call_args_list}
+
+        def _norm(rows):
+            try:
+                return tuple(tuple(tuple(col) for col in row) for row in rows)
+            except Exception:
+                return tuple(rows)
+
+        types = {_norm(call.args[1]) for call in plot.call_args_list}
         self.assertEqual(plot.call_count, 2)
-        self.assertEqual(types, {("ecdf",), ("cfg",)})
+        self.assertEqual(types, {((("ecdf",),),), ((("cfg",),),)})
 
 
 class TestBackendSelection(unittest.TestCase):
@@ -3126,7 +3606,9 @@ class TestPlotPaths(unittest.TestCase):
                 xaxis="samples",
             )
         fig = pl.plt.gcf()
-        self.assertEqual(sum(1 for ax in fig.axes if not ax.get_visible()), 1)
+        visible = [ax for ax in fig.axes if ax.get_visible()]
+        self.assertEqual(len(visible), 3)
+        self.assertEqual(sum(1 for ax in fig.axes if not ax.get_visible()), 0)
         show.assert_called_once()
 
     def test_line_errorbar_and_materialized_expression(self):

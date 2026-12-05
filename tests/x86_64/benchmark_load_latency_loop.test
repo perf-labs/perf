@@ -1,0 +1,5 @@
+# REQUIRES: x86_64, pmu
+# RUN: perf benchmark 'mov rax, [rdi]' -m latency -e cycles --backend loop --data.rdi=0x42000000000 '--data[0x42000000000]=42' --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.branch=predictable --config.code.align=16 --config.samples=3 --config.iterations=100 --json %t.json 2> %t.err
+# RUN: not grep -q -e Traceback -e faulted %t.err
+# RUN: python3 -c "import json, statistics; d = json.load(open('%t.json')); vals = [r['cycles'] for r in d['output'] if r.get('cycles') is not None]; med = statistics.median(vals) if vals else d.get('shared', {}).get('cycles'); assert med is not None and 3.0 <= med <= 20.0, (med, d); print('LOAD_LATENCY', med)" 2>&1 | %FileCheck %s
+# CHECK: LOAD_LATENCY

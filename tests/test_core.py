@@ -1029,6 +1029,33 @@ class TestConcreteEval(unittest.TestCase):
         with patch.object(core, "_any_in_range", side_effect=RuntimeError("boom")):
             self.assertEqual(core.min_int(state, claripy.BVS("q", 64)), 7)
 
+    def test_min_int_returns_a_range_hit_when_the_budget_expires(self):
+        from angr import claripy
+
+        state = Mock()
+        state.solver.eval.side_effect = TypeError("symbolic")
+        with (
+            patch.object(core, "_any_in_range", return_value=10),
+            patch.object(core.time, "monotonic", side_effect=[0.0, 0.0, 1.0]),
+        ):
+            self.assertEqual(core.min_int(state, claripy.BVS("slow", 64)), 5)
+
+    def test_min_int_falls_back_when_the_range_is_empty(self):
+        from angr import claripy
+
+        state = Mock()
+        state.solver.eval.side_effect = [TypeError("symbolic"), 9]
+        with patch.object(core, "_any_in_range", return_value=None):
+            self.assertEqual(core.min_int(state, claripy.BVS("empty", 64)), 9)
+
+    def test_min_int_falls_back_when_the_range_search_raises(self):
+        from angr import claripy
+
+        state = Mock()
+        state.solver.eval.side_effect = [TypeError("symbolic"), 11]
+        with patch.object(core, "_any_in_range", side_effect=RuntimeError("boom")):
+            self.assertEqual(core.min_int(state, claripy.BVS("broken", 64)), 11)
+
 
 class TestResolveAll(unittest.TestCase):
     def test_resolve_all_lists_candidates(self):

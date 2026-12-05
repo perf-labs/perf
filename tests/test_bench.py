@@ -140,76 +140,6 @@ class TestModes(unittest.TestCase):
         self.assertEqual(modes[0], "throughput")
         self.assertEqual(modes[-1], "latency")
 
-    @patch("perf.bench._bench_one")
-    def test_auto_backend_steers_non_resident_combos_to_loop(self, mock_one):
-        def fake(**kw):
-            return pd.DataFrame(
-                [
-                    {
-                        "mode": kw["mode"],
-                        "dcache": kw["config"]["dcache"],
-                        "backend": kw["backend"],
-                    }
-                ]
-            )
-
-        mock_one.side_effect = fake
-        config = {
-            "dcache": ["hot", "cold"],
-            "icache": "hot",
-            "dtlb": "hot",
-            "itlb": "hot",
-            "branch": "predictable",
-            "code": {"align": 16},
-        }
-        benchmark(
-            target={"asm": "mov rax, [rdi]"},
-            mode=["latency"],
-            backend={"latency": "unroll"},
-            auto_backend={"dcache", "dtlb", "icache", "itlb"},
-            config=config,
-        )
-        got = {
-            c.kwargs["config"]["dcache"]: c.kwargs["backend"]
-            for c in mock_one.call_args_list
-        }
-        self.assertEqual(got, {"hot": "unroll", "cold": "loop"})
-
-        mock_one.reset_mock()
-        benchmark(
-            target={"asm": "mov rax, [rdi]"},
-            mode=["latency"],
-            backend={"latency": "unroll"},
-            config=config,
-        )
-        self.assertEqual(
-            {c.kwargs["backend"] for c in mock_one.call_args_list}, {"unroll"}
-        )
-
-    @patch("perf.bench._bench_one")
-    def test_auto_backend_ignores_default_instruction_tiers(self, mock_one):
-        def fake(**kw):
-            return pd.DataFrame([{"mode": kw["mode"], "backend": kw["backend"]}])
-
-        mock_one.side_effect = fake
-        benchmark(
-            target={"asm": "imul eax, 42"},
-            mode=["latency"],
-            backend={"latency": "unroll"},
-            auto_backend={"dcache", "dtlb"},
-            config={
-                "dcache": "hot",
-                "dtlb": "hot",
-                "icache": ["hot", "cold"],
-                "itlb": ["hot", "cold"],
-                "branch": "predictable",
-                "code": {"align": 16},
-            },
-        )
-        self.assertEqual(
-            {c.kwargs["backend"] for c in mock_one.call_args_list}, {"unroll"}
-        )
-
     def test_modes_must_be_a_list(self):
         from perf.bench import _modes
 
@@ -837,36 +767,6 @@ class TestSolverDataModels(unittest.TestCase):
         )
         levels = data_cache_levels({"dcache": _DEFAULT_BENCH["dcache"][0]})
         self.assertEqual(levels["L1d"], 100)
-
-    def test_cache_state_sensitivity(self):
-        from perf.bench import _DEFAULT_BENCH, _cache_state_sensitive
-
-        self.assertFalse(_cache_state_sensitive(None))
-        self.assertFalse(_cache_state_sensitive({}))
-        self.assertTrue(_cache_state_sensitive(_DEFAULT_BENCH))
-        self.assertFalse(
-            _cache_state_sensitive(
-                {
-                    "dcache": "hot",
-                    "icache": "hot",
-                    "dtlb": "hot",
-                    "itlb": "hot",
-                }
-            )
-        )
-        self.assertTrue(_cache_state_sensitive({"dcache": "warm"}))
-        self.assertTrue(_cache_state_sensitive({"dcache": ["hot", "cold"]}))
-        self.assertTrue(_cache_state_sensitive({"icache": "cold"}))
-        self.assertTrue(_cache_state_sensitive({"dtlb": "cold"}))
-        self.assertTrue(_cache_state_sensitive({"itlb": "cold"}))
-        self.assertTrue(_cache_state_sensitive({"dcache": {"L1": {"hit_rate": 50}}}))
-        self.assertTrue(_cache_state_sensitive({"dcache": {"L1": {"0x1000": "cold"}}}))
-        self.assertFalse(_cache_state_sensitive({"dcache": {"L1": {"0x1000": "hot"}}}))
-        self.assertFalse(
-            _cache_state_sensitive({"icache": "cold"}, keys={"dcache", "dtlb"})
-        )
-        self.assertTrue(_cache_state_sensitive({"dcache": "cold"}, keys={"dcache"}))
-        self.assertTrue(_cache_state_sensitive({"icache": "cold"}, keys={"icache"}))
 
     def test_topdown_group_detection(self):
         from perf.bench import _topdown_group
@@ -6399,9 +6299,9 @@ class TestBackend(unittest.TestCase):
             )
 
     @patch("perf.bench._measure_group")
-    def test_loop_low_signal_falls_back_to_the_differential(self, mock_group):
+    def test_loop_low_signal_uses_a_chain(self, mock_group):
         low = pd.DataFrame({"cycles": [0.0, 0.0]})
-        high = pd.DataFrame({"cycles": [15.0, 15.0]})
+        high = pd.DataFrame({"cycles": [192.0, 192.0]})
         mock_group.side_effect = [(low, 10), (high, 10)]
 
         result = benchmark(
@@ -6425,9 +6325,44 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(mock_group.call_count, 2)
         overhead_code = mock_group.call_args_list[1].args[10]
         main_code = mock_group.call_args_list[1].args[11]
-        self.assertEqual(overhead_code.count("imul"), 5)
-        self.assertEqual(main_code.count("imul"), 10)
+        self.assertEqual(overhead_code, ".align 16\n")
+        self.assertEqual(main_code.count("imul"), 64)
         self.assertEqual(result["cycles"].tolist(), [3.0, 3.0])
+
+    @patch("perf.bench._measure_group")
+    def test_loop_latency_adds_a_dependency_sink(self, mock_group):
+        high = pd.DataFrame({"cycles": [5.0, 5.0]})
+        mock_group.return_value = (high, 10)
+
+        result = benchmark(
+            config={
+                "iterations": 10,
+                "samples": 1,
+                "branch": "predictable",
+                "dcache": "hot",
+                "icache": "hot",
+                "dtlb": "hot",
+                "itlb": "hot",
+                "code": {"align": 16},
+            },
+            mode=["latency"],
+            event=["cycles"],
+            target={"asm": "mov eax, [rdi]"},
+            data={
+                "regs": {"rdi": 0x42000000000},
+                "mem": {"0x42000000000": 42},
+            },
+            name="mytarget",
+            backend="loop",
+        )
+
+        self.assertEqual(mock_group.call_count, 1)
+        overhead_code = mock_group.call_args.args[10]
+        main_code = mock_group.call_args.args[11]
+        self.assertEqual(overhead_code, ".align 16\n")
+        self.assertIn("mov eax, [rdi]", main_code)
+        self.assertIn("test rax, rax", main_code)
+        self.assertEqual(result["cycles"].tolist(), [5.0, 5.0])
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_asm_unroll_is_2N_minus_N(self, mock_bench):
@@ -7289,22 +7224,130 @@ class TestHarnessHelperEdges(unittest.TestCase):
             _result_low_signal(pd.DataFrame({"cycles": [np.nan]}), ["cycles"])
         )
 
-    def test_differential_safe_dispatch(self):
-        from perf.bench import _differential_safe
+    def test_repeat_safe_dispatch(self):
+        from perf.bench import _repeat_safe
 
-        self.assertFalse(_differential_safe(object(), "nop"))
+        self.assertFalse(_repeat_safe(object(), "nop"))
 
         def broken(_code):
             raise RuntimeError("bad")
 
-        self.assertFalse(
-            _differential_safe(SimpleNamespace(differential_safe=broken), "nop")
-        )
+        self.assertFalse(_repeat_safe(SimpleNamespace(differential_safe=broken), "nop"))
         self.assertTrue(
-            _differential_safe(
+            _repeat_safe(
                 SimpleNamespace(differential_safe=lambda code: code == "nop"), "nop"
             )
         )
+
+    def test_latency_sink_dispatch(self):
+        from perf.bench import _latency_sink
+
+        self.assertEqual(_latency_sink(object(), "mov rax, [rdi]"), "")
+        self.assertEqual(
+            _latency_sink(
+                SimpleNamespace(latency_sink_asm=lambda _code: "test rax, rax"),
+                "mov rax, [rdi]",
+            ),
+            "test rax, rax",
+        )
+        self.assertEqual(
+            _latency_sink(SimpleNamespace(latency_sink_asm=lambda _code: None), "x"),
+            "",
+        )
+
+        def broken(_code):
+            raise RuntimeError("bad")
+
+        self.assertEqual(
+            _latency_sink(SimpleNamespace(latency_sink_asm=broken), "x"), ""
+        )
+
+    @patch("perf.bench._measure_group")
+    def test_loop_throughput_does_not_add_a_sink(self, mock_group):
+        high = pd.DataFrame({"cycles": [10.0, 10.0]})
+        mock_group.return_value = (high, 10)
+        benchmark(
+            config={
+                "iterations": 10,
+                "samples": 1,
+                "branch": "predictable",
+                "dcache": "hot",
+                "icache": "hot",
+                "dtlb": "hot",
+                "itlb": "hot",
+                "code": {"align": 16},
+            },
+            mode=["throughput"],
+            event=["cycles"],
+            target={"asm": "mov eax, [rdi]"},
+            data={
+                "regs": {"rdi": 0x42000000000},
+                "mem": {"0x42000000000": 42},
+            },
+            name="mytarget",
+            backend="loop",
+        )
+        self.assertEqual(mock_group.call_count, 1)
+        main_code = mock_group.call_args.args[11]
+        self.assertIn("mov eax, [rdi]", main_code)
+        self.assertNotIn("test rax", main_code)
+
+    @patch("perf.bench._measure_group")
+    def test_loop_low_signal_mem_does_not_chain(self, mock_group):
+        low = pd.DataFrame({"cycles": [0.0, 0.0]})
+        mock_group.return_value = (low, 10)
+        benchmark(
+            config={
+                "iterations": 10,
+                "samples": 1,
+                "branch": "predictable",
+                "dcache": "hot",
+                "icache": "hot",
+                "dtlb": "hot",
+                "itlb": "hot",
+                "code": {"align": 16},
+            },
+            mode=["latency"],
+            event=["cycles"],
+            target={"asm": "mov eax, [rdi]"},
+            data={
+                "regs": {"rdi": 0x42000000000},
+                "mem": {"0x42000000000": 42},
+            },
+            name="mytarget",
+            backend="loop",
+        )
+        self.assertEqual(mock_group.call_count, 1)
+        main_code = mock_group.call_args.args[11]
+        self.assertIn("test rax, rax", main_code)
+        self.assertEqual(main_code.count("mov eax"), 1)
+
+    @patch("perf.bench._measure_group")
+    def test_loop_low_signal_stateful_does_not_chain(self, mock_group):
+        low = pd.DataFrame({"cycles": [0.0, 0.0]})
+        mock_group.return_value = (low, 10)
+        benchmark(
+            config={
+                "iterations": 10,
+                "samples": 1,
+                "branch": "predictable",
+                "dcache": "hot",
+                "icache": "hot",
+                "dtlb": "hot",
+                "itlb": "hot",
+                "code": {"align": 16},
+            },
+            mode=["latency"],
+            event=["cycles"],
+            target={"asm": "idiv ecx"},
+            data={"regs": {"eax": 100, "edx": 0, "ecx": 3}},
+            name="mytarget",
+            backend="loop",
+        )
+        self.assertEqual(mock_group.call_count, 1)
+        main_code = mock_group.call_args.args[11]
+        self.assertNotIn("test ", main_code)
+        self.assertEqual(main_code.count("idiv"), 1)
 
     def test_needs_guard_skips_broken_chunks(self):
         from perf.bench import _needs_guard
@@ -8264,6 +8307,42 @@ class TestConfigShapes(unittest.TestCase):
         make_seed.assert_called_once_with()
         self.assertEqual(mock_one.call_args.kwargs["config"]["seed"], 23)
 
+    @patch("perf.bench._bench_one")
+    def test_benchmark_retries_a_faulting_call_with_safe_inputs(self, mock_one):
+        mock_one.side_effect = [
+            ValueError("'fn' faulted with a segmentation fault (SIGSEGV)"),
+            pd.DataFrame([{"mode": "latency"}]),
+        ]
+        safe = {"regs": {"rdi": 1}, "mem": {}}
+        with (
+            patch("perf.bench.host_symbol", return_value=0x1000),
+            patch("perf.bench._safe_inputs", return_value=safe),
+        ):
+            benchmark(
+                target={"asm": "nop"},
+                mode=["latency"],
+                config=dict(self._ONE),
+            )
+        self.assertEqual(mock_one.call_count, 2)
+        self.assertEqual(mock_one.call_args.kwargs["data"]["regs"]["rdi"], 1)
+
+    @patch("perf.bench._bench_one")
+    def test_benchmark_keeps_a_fault_when_no_safe_inputs_exist(self, mock_one):
+        mock_one.side_effect = ValueError(
+            "'fn' faulted with a segmentation fault (SIGSEGV)"
+        )
+        with (
+            patch("perf.bench.host_symbol", return_value=0x1000),
+            patch("perf.bench._safe_inputs", return_value=None),
+        ):
+            with self.assertRaises(ValueError):
+                benchmark(
+                    target={"asm": "nop"},
+                    mode=["latency"],
+                    config=dict(self._ONE),
+                )
+        self.assertEqual(mock_one.call_count, 1)
+
     def test_seed_defaults_to_zero_and_is_scalar(self):
         from perf.bench import _DEFAULT_BENCH, _config_seed_int
 
@@ -8271,6 +8350,21 @@ class TestConfigShapes(unittest.TestCase):
         self.assertNotIsInstance(_DEFAULT_BENCH["seed"], list)
         self.assertEqual(_config_seed_int({"seed": 0}), 0)
         self.assertIsNone(_config_seed_int({"seed": None}))
+
+    def test_config_address_overrides_are_detected(self):
+        from perf.bench import _config_has_address_overrides
+
+        self.assertTrue(
+            _config_has_address_overrides(
+                {"dcache": {"L1": {"hit_rate": 100, "0x4200000000": "cold"}}}
+            )
+        )
+        self.assertTrue(_config_has_address_overrides({"branch": {"0x401000": "x"}}))
+        self.assertFalse(
+            _config_has_address_overrides(
+                {"dcache": "hot", "iterations": {"min": 10, "max": 20}}
+            )
+        )
 
     def test_iterations_config_forms(self):
         from perf.bench import _iterations_config
@@ -10273,12 +10367,12 @@ class TestAutoModelData(unittest.TestCase):
         for reg in ("rsi", "rdx", "rcx"):
             self.assertNotIn(reg, world["regs"])
 
-    def test_safe_library_candidates_cover_scalar_and_pointer_arguments(self):
+    def test_safe_candidates_cover_scalar_and_pointer_arguments(self):
         import ctypes
 
-        from perf.bench import _safe_library_candidates
+        from perf.bench import _safe_candidates
 
-        candidates = _safe_library_candidates()
+        candidates = _safe_candidates()
         self.assertGreaterEqual(len(candidates), 2)
         scalar = candidates[0]
         self.assertEqual(set(scalar["regs"].values()), {0})
@@ -10293,10 +10387,10 @@ class TestAutoModelData(unittest.TestCase):
             self.assertEqual(int(value) & 0xFFF, 0)
             self.assertEqual(ctypes.c_uint8.from_address(int(value)).value, 0)
 
-    def test_safe_library_inputs_are_selected_by_a_trial_call(self):
+    def test_safe_inputs_are_selected_by_a_trial_call(self):
         import os
 
-        from perf.bench import _safe_library_inputs
+        from perf.bench import _safe_inputs
         from perf.exec import host_symbol
 
         libc = next(
@@ -10311,11 +10405,11 @@ class TestAutoModelData(unittest.TestCase):
             self.skipTest("no libc.so.6")
         target = host_symbol(libc, "strlen")
         self.assertIsNotNone(target)
-        data = _safe_library_inputs(target)
+        data = _safe_inputs(target)
         self.assertIsNotNone(data)
         self.assertGreater(int(data["regs"]["rdi"]), 0xFF)
 
-    def test_safe_library_inputs_cache_is_arch_insensitive_and_copied(self):
+    def test_safe_inputs_cache_is_arch_insensitive_and_copied(self):
         import copy
         import os
 
@@ -10334,32 +10428,67 @@ class TestAutoModelData(unittest.TestCase):
             self.skipTest("no libc.so.6")
         target = host_symbol(libc, "strlen")
         self.assertIsNotNone(target)
-        with bench._LIBRARY_INPUTS_LOCK:
-            bench._LIBRARY_INPUTS.clear()
+        with bench._SAFE_INPUTS_LOCK:
+            bench._SAFE_INPUTS.clear()
         try:
-            first = bench._safe_library_inputs(target, None)
+            first = bench._safe_inputs(target, None)
             self.assertIsNotNone(first)
-            second = bench._safe_library_inputs(target, bench.get_arch())
+            second = bench._safe_inputs(target, bench.get_arch())
             self.assertIsNotNone(second)
             self.assertEqual(first, second)
-            # Returned mappings are copies; mutating one must not poison the cache.
             mutated = copy.deepcopy(first)
             mutated["regs"]["rdi"] = 1234
-            third = bench._safe_library_inputs(target)
+            third = bench._safe_inputs(target)
             self.assertNotEqual(int(third["regs"]["rdi"]), 1234)
             self.assertEqual(third, first)
         finally:
-            with bench._LIBRARY_INPUTS_LOCK:
-                bench._LIBRARY_INPUTS.clear()
+            with bench._SAFE_INPUTS_LOCK:
+                bench._SAFE_INPUTS.clear()
 
-    def test_safe_library_candidates_keep_all_regs_when_a_page_fails(self):
+    def test_safe_measurement_data_replaces_missing_inputs(self):
         from unittest import mock
 
         from perf import bench
 
-        regs = bench._library_arg_regs()
+        original = {"regs": {}, "mem": {}}
+        safe = {"regs": {"rdi": 1}, "mem": {}}
+        with (
+            mock.patch.object(bench, "_safe_inputs", return_value=safe),
+            mock.patch.object(bench, "_entry_data", return_value=safe),
+            mock.patch.object(bench, "_apply_heap_data", return_value=safe),
+        ):
+            data, used = bench._safe_measurement_data(
+                0x1000, "fn", "lib.so", original, [], [], {}
+            )
+        self.assertTrue(used)
+        self.assertEqual(data["regs"]["rdi"], 1)
+        self.assertEqual(
+            bench._safe_measurement_data(None, "fn", "lib.so", original, [], [], {}),
+            (original, False),
+        )
+        with mock.patch.object(bench, "_safe_inputs", return_value=None):
+            self.assertEqual(
+                bench._safe_measurement_data(
+                    0x1000, "fn", "lib.so", original, [], [], {}
+                ),
+                (original, False),
+            )
+        with mock.patch.object(bench, "_safe_inputs", side_effect=RuntimeError("boom")):
+            self.assertEqual(
+                bench._safe_measurement_data(
+                    0x1000, "fn", "lib.so", original, [], [], {}
+                ),
+                (original, False),
+            )
+
+    def test_safe_candidates_keep_all_regs_when_a_page_fails(self):
+        from unittest import mock
+
+        from perf import bench
+
+        regs = bench._safe_arg_regs()
         self.assertGreaterEqual(len(regs), 2)
-        real_page = bench._library_page
+        real_page = bench._safe_page
         calls = {"n": 0}
 
         def flaky(index):
@@ -10368,8 +10497,8 @@ class TestAutoModelData(unittest.TestCase):
                 return None
             return real_page(index)
 
-        with mock.patch.object(bench, "_library_page", side_effect=flaky):
-            candidates = bench._safe_library_candidates()
+        with mock.patch.object(bench, "_safe_page", side_effect=flaky):
+            candidates = bench._safe_candidates()
         self.assertTrue(candidates)
         for candidate in candidates:
             self.assertEqual(set(candidate["regs"]), set(regs))
@@ -10999,25 +11128,25 @@ class TestByteRangeRegression(unittest.TestCase):
         self.assertIsNot(merged, data)
         self.assertIs(_merge_code_pages(data, []), data)
 
-    def test_host_target_only_uses_the_default_layout(self):
-        from perf.bench import _host_target
+    def test_call_target_only_uses_the_default_layout(self):
+        from perf.bench import _call_target
 
         page = 0x4200000000
         with patch("perf.bench.host_symbol", return_value=page) as target:
-            self.assertEqual(_host_target({}, "libc.so.6", "qsort"), page)
+            self.assertEqual(_call_target({}, "libc.so.6", "qsort"), page)
             target.assert_called_once_with("libc.so.6", "qsort")
         with patch("perf.bench.host_symbol", return_value=page):
             self.assertIsNone(
-                _host_target({"func": {"order": "random"}}, "libc.so.6", "qsort")
+                _call_target({"func": {"order": "random"}}, "libc.so.6", "qsort")
             )
             self.assertIsNone(
-                _host_target({"func": {"align": 32}}, "libc.so.6", "qsort")
+                _call_target({"func": {"align": 32}}, "libc.so.6", "qsort")
             )
         with patch("perf.bench.host_symbol", side_effect=RuntimeError):
-            self.assertIsNone(_host_target({}, "libc.so.6", "qsort"))
+            self.assertIsNone(_call_target({}, "libc.so.6", "qsort"))
 
-    def test_host_target_tries_the_requested_symbol_before_the_demangled_label(self):
-        from perf.bench import _host_target
+    def test_call_target_tries_the_requested_symbol_before_the_demangled_label(self):
+        from perf.bench import _call_target
 
         page = 0x4200000000
         mangled = "_ZNSt3__19to_stringEi"
@@ -11027,7 +11156,7 @@ class TestByteRangeRegression(unittest.TestCase):
             return page if name == mangled else None
 
         with patch("perf.bench.host_symbol", side_effect=_resolve) as target:
-            self.assertEqual(_host_target({}, "libc++.so.1", demangled, mangled), page)
+            self.assertEqual(_call_target({}, "libc++.so.1", demangled, mangled), page)
             target.assert_called_once_with("libc++.so.1", mangled)
 
     def test_address_window_uses_one_read_address_per_state(self):

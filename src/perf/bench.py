@@ -142,7 +142,6 @@ from .data import (
 from .exec import (
     _MIN_STACK_SIZE,
     host_symbol,
-    is_shared_library,
     resolve_exec,
     retire_exit_hooks,
     write_perf_map,
@@ -179,6 +178,7 @@ _DEFAULT_STACK_SIZE = 0x200000
 _DEFAULT_ITER_MIN = 100
 _DEFAULT_ITER_MAX = 16_384
 _PROBE_GROUP_MIN = 64
+_LATENCY_CHAIN = 64
 _MIN_GROUP_ITERATIONS = 512
 _FUNC_ORDERS = ("as-is", "random")
 _add_flat = _cfg._add_flat
@@ -243,6 +243,8 @@ _DEFAULT_BENCH = {
 }
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
+_ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
+_ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
 _ASSEMBLY_SYNTAXES = ("intel", "att")
 _SOURCE_BACKENDS = ("auto", "debug", "decompile")
 _SOURCE_LANGUAGES = ("c", "go", "rust")
@@ -257,7 +259,7 @@ _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _VALID_SOURCE_KEYS = frozenset({"backend"})
 _VALID_ASSEMBLY_KEYS = frozenset({"syntax", "indent"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
-_VALID_TOP_KEYS = frozenset(_DEFAULT_BENCH.keys())
+_VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "mode"})
 _VALID_FUNC_KEYS = frozenset({"align", "order"})
 _VALID_CODE_KEYS = frozenset({"align"})
 _VALID_STACK_KEYS = frozenset({"size", "align", "mode"})
@@ -440,6 +442,13 @@ def validate_spec(config):
             raise ValueError(
                 f"unknown config key {key!r}; expected one of "
                 f"{', '.join(sorted(_VALID_TOP_KEYS))}"
+            )
+    if "mode" in config:
+        raw = config["mode"]
+        text = str(raw if raw is not None else "auto").strip().lower()
+        if text not in _ANALYZE_MODES:
+            raise ValueError(
+                f"unknown config mode {raw!r}; expected {', '.join(_ANALYZE_MODES)}"
             )
     if config.get("thread") is not None:
         _validate_thread_top(config["thread"])
@@ -1490,14 +1499,14 @@ def _char_range_addrs(addr_str, value):
     return tuple(base + index for index in range(len(data)))
 
 
-_LIBRARY_INPUTS = {}
-_LIBRARY_INPUTS_MAX = 64
-_LIBRARY_INPUTS_LOCK = threading.RLock()
-_LIBRARY_MUTEX_KIND = 16
-_LIBRARY_MUTEX_RECURSIVE = 1
+_SAFE_INPUTS = {}
+_SAFE_INPUTS_MAX = 64
+_SAFE_INPUTS_LOCK = threading.RLock()
+_SAFE_MUTEX_KIND = 16
+_SAFE_MUTEX_RECURSIVE = 1
 
 
-def _library_arg_regs(arch=None):
+def _safe_arg_regs(arch=None):
     if arch is None:
         arch = get_arch()
     try:
@@ -1529,7 +1538,7 @@ def _library_arg_regs(arch=None):
     return out
 
 
-def _library_page(index):
+def _safe_page(index):
     try:
         page_size = int(mmap.PAGESIZE)
     except (TypeError, ValueError):  # pragma: no cover
@@ -1543,11 +1552,11 @@ def _library_page(index):
     return base
 
 
-def _safe_library_candidates(arch=None):
-    regs = _library_arg_regs(arch)
+def _safe_candidates(arch=None):
+    regs = _safe_arg_regs(arch)
     bases = []
     for index, reg in enumerate(regs):
-        base = _library_page(index)
+        base = _safe_page(index)
         bases.append((reg, base))
     out = []
     live = [(reg, base) for reg, base in bases if base is not None]
@@ -1560,12 +1569,12 @@ def _safe_library_candidates(arch=None):
             if mask & (1 << index):
                 values[reg] = base
                 mem[f"0x{base:x}"] = 0
-                mem[f"0x{base + _LIBRARY_MUTEX_KIND:x}"] = _LIBRARY_MUTEX_RECURSIVE
+                mem[f"0x{base + _SAFE_MUTEX_KIND:x}"] = _SAFE_MUTEX_RECURSIVE
         out.append({"regs": values, "mem": mem})
     return out
 
 
-def _trial_library_inputs(target, data, arch=None, config=None):
+def _trial_safe_inputs(target, data, arch=None, config=None):
     if target is None:
         return False
     if arch is None:
@@ -1602,7 +1611,21 @@ def _trial_library_inputs(target, data, arch=None, config=None):
         return False
 
 
-def _safe_library_inputs(target, arch=None, config=None):
+def _safe_measurement_data(target, label, src_file, data, argv, env, config, arch=None):
+    if target is None:
+        return data, False
+    try:
+        safe_data = _safe_inputs(target, arch, config)
+        if safe_data is None:
+            return data, False
+        data = _entry_data(label, src_file, safe_data, argv, env)
+        data = _apply_heap_data(data, config, False)
+        return data, True
+    except Exception:
+        return data, False
+
+
+def _safe_inputs(target, arch=None, config=None):
     if arch is None:
         arch = get_arch()
     try:
@@ -1613,23 +1636,23 @@ def _safe_library_inputs(target, arch=None, config=None):
     except Exception:
         key = None
     if key is not None:
-        with _LIBRARY_INPUTS_LOCK:
-            hit = _LIBRARY_INPUTS.get(key)
+        with _SAFE_INPUTS_LOCK:
+            hit = _SAFE_INPUTS.get(key)
         if hit is not None:
             return copy.deepcopy(hit)
-    for candidate in _safe_library_candidates(arch):
-        if not _trial_library_inputs(target, candidate, arch, config):
+    for candidate in _safe_candidates(arch):
+        if not _trial_safe_inputs(target, candidate, arch, config):
             continue
         if key is not None:
-            with _LIBRARY_INPUTS_LOCK:
-                if len(_LIBRARY_INPUTS) >= _LIBRARY_INPUTS_MAX:
-                    _LIBRARY_INPUTS.clear()
-                _LIBRARY_INPUTS[key] = copy.deepcopy(candidate)
+            with _SAFE_INPUTS_LOCK:
+                if len(_SAFE_INPUTS) >= _SAFE_INPUTS_MAX:
+                    _SAFE_INPUTS.clear()
+                _SAFE_INPUTS[key] = copy.deepcopy(candidate)
         return copy.deepcopy(candidate)
     return None
 
 
-def _host_target(config, file, target_label, *target_names):
+def _call_target(config, file, target_label, *target_names):
     try:
         func_cfg = (config or {}).get("func") or {}
         if (
@@ -3044,84 +3067,15 @@ def _names(events):
     return _split_list(events) or [_DURATION_TIME]
 
 
-def _cache_rate(value, default=0):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _data_spec_tier(spec):
-    best, best_rate = "DRAM", 0
-    for tier in ("L1d", "L2", "L3"):
-        rate = _cache_rate(spec.get(tier, 0))
-        if rate > best_rate:
-            best, best_rate = tier, rate
-    return best
-
-
-def _cache_state_sensitive(config, arch=None, keys=None):
-    if arch is None:
-        arch = get_arch()
-    if not isinstance(config, dict) or not config:
-        return False
-    if keys is not None:
-        keys = set(keys)
-    try:
-        combos = _expand_config_spec(_normalize_spec(config))
-    except Exception:
-        combos = [config]
-    resolvers = {
-        "dcache": ("data_cache_levels", "L1d", False),
-        "icache": ("instruction_cache_levels", "L1i", True),
-        "dtlb": ("data_tlb_levels", "TLBd", True),
-        "itlb": ("instruction_tlb_levels", "TLBi", True),
-    }
-    for combo in combos:
-        if not isinstance(combo, dict):
-            continue
-        for key, (resolver, tier, resident) in resolvers.items():
-            if key not in combo:
-                continue
-            if keys is not None and key not in keys:
-                continue
-            fn = getattr(arch, resolver, None)
-            try:
-                levels = fn(combo) if fn is not None else None
-            except Exception:
-                levels = None
-            if not isinstance(levels, dict):
-                continue
-            rate = _cache_rate(levels.get(tier))
-            if resident and rate <= 0:
+def _config_has_address_overrides(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, int) or _ADDRESS_OVERRIDE_RE.match(str(key).strip()):
                 return True
-            if not resident and rate < 100:
+            if _config_has_address_overrides(item):
                 return True
-        try:
-            mem_levels = arch.resolve_mem_cache(combo)
-        except Exception:
-            mem_levels = {}
-        for spec in (mem_levels or {}).values():
-            if not isinstance(spec, dict):
-                continue
-            data = {t: spec[t] for t in ("L1d", "L2", "L3") if t in spec}
-            if (
-                (keys is None or "dcache" in keys)
-                and data
-                and _data_spec_tier(data) != "L1d"
-            ):
-                return True
-            if (
-                (keys is None or "icache" in keys)
-                and spec.get("L1i") is not None
-                and _cache_rate(spec["L1i"]) <= 0
-            ):
-                return True
-            for tier, key in (("TLBd", "dtlb"), ("TLBi", "itlb")):
-                if keys is not None and key not in keys:
-                    continue
-                if spec.get(tier) is not None and _cache_rate(spec[tier]) <= 0:
-                    return True
+    elif isinstance(value, (list, tuple)):
+        return any(_config_has_address_overrides(item) for item in value)
     return False
 
 
@@ -3690,7 +3644,6 @@ def benchmark(
     argv=None,
     env=None,
     backend=None,
-    auto_backend=False,
     debug=False,
 ):
     if config is None:
@@ -3730,9 +3683,6 @@ def benchmark(
     frames = []
     frame_combos = []
     per_mode = _mode_backends(backend)
-    auto_keys = None
-    if auto_backend and auto_backend is not True:
-        auto_keys = frozenset(auto_backend)
     _entry_target = _is_entry_label(resolved_target)
     for m in modes:
         _combos = combos[:1] if _entry_target and m == "throughput" else combos
@@ -3747,29 +3697,36 @@ def benchmark(
                 if _iterations_config(combo)[0] is None:
                     combo["iterations"] = 1
             combo_backend = per_mode.get(m, None) if per_mode else backend
-            if (
-                auto_backend
-                and combo_backend == "unroll"
-                and _cache_state_sensitive(combo, keys=auto_keys)
-            ):
-                combo_backend = "loop"
-            df = _bench_one(
-                file=file,
-                target=resolved_target,
-                code=code,
-                name=name,
-                mode=m,
-                config=copy.deepcopy(combo),
-                data=data,
-                event=events,
-                setup=setup,
-                teardown=teardown,
-                argv=argv,
-                env=env,
-                backend=combo_backend,
-                debug=debug,
-                simulated_ranges=simulated_ranges,
-            )
+
+            def _measure(input_data):
+                return _bench_one(
+                    file=file,
+                    target=resolved_target,
+                    code=code,
+                    name=name,
+                    mode=m,
+                    config=copy.deepcopy(combo),
+                    data=input_data,
+                    event=events,
+                    setup=setup,
+                    teardown=teardown,
+                    argv=argv,
+                    env=env,
+                    backend=combo_backend,
+                    debug=debug,
+                    simulated_ranges=simulated_ranges,
+                )
+
+            try:
+                df = _measure(data)
+            except ValueError as ex:
+                if (data.get("regs") or data.get("mem")) or not _is_harness_fault(ex):
+                    raise
+                call_addr = host_symbol(file, resolved_target)
+                safe = _safe_inputs(call_addr, None, combo) if call_addr else None
+                if safe is None:
+                    raise
+                df = _measure(_merge_data(None, safe))
             frames.append(df)
             frame_combos.append(combo)
     if not frames:
@@ -6272,7 +6229,7 @@ def _result_low_signal(result, group, threshold=2.0):
         return float(np.nanmedian(finite)) <= float(threshold)
 
 
-def _differential_safe(arch, code):
+def _repeat_safe(arch, code):
     fn = getattr(arch, "differential_safe", None)
     if fn is None:
         return False
@@ -6280,6 +6237,16 @@ def _differential_safe(arch, code):
         return bool(fn(code))
     except Exception:
         return False
+
+
+def _latency_sink(arch, code):
+    fn = getattr(arch, "latency_sink_asm", None)
+    if fn is None:
+        return ""
+    try:
+        return str(fn(code) or "")
+    except Exception:
+        return ""
 
 
 def _measure_group(
@@ -6710,7 +6677,17 @@ def _bench_one(**kwargs):
         if not name:
             name = code
         arch = get_arch()
-        code = _loop_asm(arch.normalize_asm(f"{code};"))
+        raw_code = arch.normalize_asm(f"{code};")
+        try:
+            features = arch.asm_features(arch.assemble(raw_code, 0), 0)
+        except Exception:
+            features = {
+                "calls": True,
+                "branches": True,
+                "memory": True,
+                "fault": True,
+            }
+        code = _loop_asm(raw_code)
         setup = arch.normalize_asm("\n".join(setup) + "\n") if setup else ""
         teardown = arch.normalize_asm("\n".join(teardown) + "\n") if teardown else ""
         _asm_extra = {
@@ -6723,15 +6700,28 @@ def _bench_one(**kwargs):
             raise ValueError("backend 'unroll' can only be used with mode 'latency'")
         _select_backend(config, backend)
         data = _apply_heap_data(data, config, debug)
-        asm_solutions = _mca._explore_asm_cached(
-            code,
-            setup or None,
-            data,
-            arch,
-            _stack_size,
-            _stack_align,
-            _stack_mode,
-            _config_seed_int(config),
+        prune = (
+            not setup
+            and not teardown
+            and not (data.get("regs") or data.get("mem"))
+            and not _config_has_address_overrides(config)
+            and not any(
+                features.get(key) for key in ("calls", "branches", "memory", "fault")
+            )
+        )
+        asm_solutions = (
+            []
+            if prune
+            else _mca._explore_asm_cached(
+                code,
+                setup or None,
+                data,
+                arch,
+                _stack_size,
+                _stack_align,
+                _stack_mode,
+                _config_seed_int(config),
+            )
         )
         _all_solutions = asm_solutions or []
         data = _mca._merge_code_pages(data, asm_solutions)
@@ -6786,6 +6776,13 @@ def _bench_one(**kwargs):
                     _resolve_loop_count(config) if mode == "throughput" else 1
                 )
                 _main_code = _unroll_code(code, _throughput_scale)
+                _sink = _latency_sink(arch, code) if mode == "latency" else ""
+                if _sink:
+                    if debug:
+                        _debug_log(
+                            f"{name!r}: adding a dependency sink for loop latency"
+                        )
+                    _main_code = _join_asm(_main_code, _sink)
                 result, _iterations = _measure_group(
                     config,
                     mode,
@@ -6810,12 +6807,12 @@ def _bench_one(**kwargs):
                 if (
                     mode == "latency"
                     and _result_low_signal(result, group)
-                    and _differential_safe(arch, code)
+                    and _repeat_safe(arch, code)
                 ):
                     if debug:
                         _debug_log(
                             f"{name!r}: loop latency is below timer resolution; "
-                            f"using the {unroll_n}-copy differential"
+                            f"measuring a {_LATENCY_CHAIN}-copy chain"
                         )
                     result, _iterations = _measure_group(
                         config,
@@ -6828,8 +6825,10 @@ def _bench_one(**kwargs):
                         name,
                         _iterations_tracker,
                         data,
-                        _with_align(_unroll_code(code, unroll_n), _code_align),
-                        _with_align(_unroll_code(code, 2 * unroll_n), _code_align),
+                        _align_only(_code_align),
+                        _with_align(
+                            _unroll_code(_main_code, _LATENCY_CHAIN), _code_align
+                        ),
                         extra=_asm_extra,
                         debug=debug,
                         models_tracker=_models_tracker,
@@ -6837,7 +6836,7 @@ def _bench_one(**kwargs):
                         slots_out=_slots,
                         simulated_ranges=simulated_ranges,
                     )
-                    _record_divisor = unroll_n
+                    _record_divisor = _LATENCY_CHAIN
                 _pin_group_iterations(_iterations)
                 operations = (
                     1
@@ -6927,11 +6926,11 @@ def _bench_one(**kwargs):
                         host_names.append(label)
                 except (TypeError, ValueError):
                     continue
-            host_target = _host_target(
+            call_target = _call_target(
                 config, file, target_label, target_name, *host_names
             )
             explicit_data = bool(data and (data.get("regs") or data.get("mem")))
-            safe_library = False
+            safe_used = False
             data = _entry_data(target_label, src_file, data, argv, env)
             data = _apply_heap_data(data, config, debug)
             proto = _func_prototype(prototypes.get(target_label), data)
@@ -6973,43 +6972,72 @@ def _bench_one(**kwargs):
                     _debug_log(
                         f"cannot resolve indirect function {target_label!r}: {ex!r}"
                     )
-            try:
-                solutions = _mca._explore_target_cached(
-                    project,
-                    cache_id,
-                    explore_label,
-                    explore_start,
-                    explore_end,
-                    ang_setup,
-                    explore_funcs,
+            features = arch.range_features(project, explore_start, explore_end)
+            if call_target is not None and not explicit_data and features.get("calls"):
+                data, safe_used = _safe_measurement_data(
+                    call_target,
+                    target_label,
+                    src_file,
                     data,
-                    proto,
-                    _stack_size,
-                    _stack_align,
-                    _stack_mode,
-                    _config_seed_int(config),
+                    argv,
+                    env,
+                    config,
+                    arch,
                 )
-            except Exception as ex:  # pragma: no cover
-                _mca._warn_exploration(target_label, ex)
+                if safe_used:
+                    proto = _func_prototype(prototypes.get(target_label), data)
+                    if debug:
+                        _debug_log(f"using safe inputs for {target_label}")
+            prune = (
+                not setup
+                and not teardown
+                and not argv_frame
+                and not explicit_data
+                and not _config_has_address_overrides(config)
+                and not any(
+                    features.get(key)
+                    for key in ("calls", "branches", "memory", "fault")
+                )
+            )
+            if prune:
                 solutions = []
+            else:
+                try:
+                    solutions = _mca._explore_target_cached(
+                        project,
+                        cache_id,
+                        explore_label,
+                        explore_start,
+                        explore_end,
+                        ang_setup,
+                        explore_funcs,
+                        data,
+                        proto,
+                        _stack_size,
+                        _stack_align,
+                        _stack_mode,
+                        _config_seed_int(config),
+                    )
+                except Exception as ex:  # pragma: no cover
+                    _mca._warn_exploration(target_label, ex)
+                    solutions = []
 
             if (
-                host_target is not None
+                call_target is not None
                 and not explicit_data
-                and is_shared_library(file)
                 and (
                     not solutions
                     or any(solution.get("writes") for solution in solutions)
                 )
             ):
                 try:
-                    safe_data = _safe_library_inputs(host_target, arch, config)
+                    safe_data = _safe_inputs(call_target, arch, config)
                     if safe_data is not None:
                         data = safe_data
                         data = _entry_data(target_label, src_file, data, argv, env)
                         data = _apply_heap_data(data, config, debug)
                         solutions = []
-                        safe_library = True
+                        safe_used = True
                         if debug:
                             _debug_log(f"using safe inputs for {target_label}")
                 except Exception:  # pragma: no cover
@@ -7045,8 +7073,8 @@ def _bench_one(**kwargs):
             except ValueError:
                 pass
             target = symbol if symbol is not None else start + addr_offset
-            if host_target is not None:
-                target = host_target
+            if call_target is not None:
+                target = call_target
                 if debug:
                     _debug_log(
                         f"running the host-loaded copy of {target_label} "

@@ -10,7 +10,15 @@
 # RUN: python3 -c "import json, pathlib; files = ['ecdf','bar','x','y','logy','g','f']; assert all(json.loads(pathlib.Path('%t.' + f + '.json').read_text()) for f in files); print('PLOT-JSON')" | %FileCheck %s
 # RUN: perf plot -e cycles --config.backend=ascii -- %t.json > %t.ascii 2>> %t.err
 # RUN: perf plot -e cycles --config.backend=ascii --config.logx=true --config.logy=true -- %t.json > %t.logascii 2>> %t.err
+# RUN: perf plot -e cycles -t ecdf -t hist --config.backend=ascii -- %t.json > %t.rows 2>> %t.err
+# RUN: perf plot -e cycles -t ecdf,hist --config.backend=ascii -- %t.json > %t.cols 2>> %t.err
+# RUN: perf plot -e cycles -t ecdf+hist --config.backend=ascii -- %t.json > %t.overlay 2>> %t.err
+# RUN: perf plot -e cycles -t ecdf+hist+line -t bar --config.backend=ascii -- %t.json > %t.mixed 2>> %t.err
 # RUN: test -s %t.ascii
 # RUN: test -s %t.logascii
+# RUN: test -s %t.rows
+# RUN: test -s %t.cols
+# RUN: test -s %t.overlay
+# RUN: test -s %t.mixed
 # RUN: not grep -q Traceback %t.err
 # CHECK: PLOT-JSON

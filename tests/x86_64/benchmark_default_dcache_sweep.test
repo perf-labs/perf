@@ -9,8 +9,7 @@
 # RUN: echo "by_tier = {}" >> %t.check.py
 # RUN: echo "[by_tier.setdefault(r.get('dcache'), []).append(r) for r in rows]" >> %t.check.py
 # RUN: echo "assert set(by_tier) == {'hot', 'warm', 'cool', 'cold'}, by_tier.keys()" >> %t.check.py
-# RUN: echo "assert 'unroll' in by_tier['hot'][0].get('backend', {}), by_tier['hot'][0].get('backend')" >> %t.check.py
-# RUN: echo "bad = [tier for tier in ('warm', 'cool', 'cold') if 'loop' not in by_tier[tier][0].get('backend', {})]" >> %t.check.py
+# RUN: echo "bad = [tier for tier in ('hot', 'warm', 'cool', 'cold') if 'loop' not in by_tier[tier][0].get('backend', {})]" >> %t.check.py
 # RUN: echo "assert not bad, [(tier, by_tier[tier][0].get('backend')) for tier in bad]" >> %t.check.py
 # RUN: echo "med = {k: statistics.median([r['cycles'] for r in v if r.get('cycles') is not None]) for k, v in by_tier.items()}" >> %t.check.py
 # RUN: echo "assert med['cold'] > 50, med" >> %t.check.py

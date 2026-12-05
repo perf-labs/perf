@@ -5,7 +5,7 @@
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
 # CHECK: file name mode
-# CHECK: config.backend.unroll.count
+# CHECK: config.backend.loop.count
 # CHECK: config.branch
 # CHECK: operations duration_time
 # CHECK-NEXT: vfmadd132ps xmm0, xmm0, xmm1 latency

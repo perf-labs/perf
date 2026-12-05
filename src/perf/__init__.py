@@ -25,10 +25,6 @@ from types import SimpleNamespace as _SimpleNamespace
 
 _logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITICAL)
 
-# angr/cle emit warnings for internal analysis heuristics (decompiler type
-# recovery, calling-convention detection, PLT stubs, ...) that are not actionable
-# for perf's users. The CLI reports its own diagnostics, so keep library noise
-# below ERROR out of the output.
 for _noisy_logger in ("angr", "cle"):
     _logging.getLogger(_noisy_logger).setLevel(_logging.ERROR)
 

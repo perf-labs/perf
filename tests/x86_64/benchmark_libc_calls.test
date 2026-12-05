@@ -1,0 +1,15 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf benchmark %libc:memccpy -m latency -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2>&1
+# RUN: perf benchmark %libc:strstr -m latency -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>&1
+# RUN: perf benchmark %libc:strfromf32 -m latency -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --data.rdi=0x4200001000 --data.rsi=64 --data.rdx=0x4200000000 '--data[0x4200000000:]=%.0f' '--data[0x4200001000:]=x' >> %t.log 2>&1
+# RUN: perf benchmark %libc:strtof128 -m latency -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --data.rdi=0x4200000000 '--data[0x4200000000:]=1.5' >> %t.log 2>&1
+# RUN: cat %t.log | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted
+# CHECK-NOT: cannot benchmark
+# CHECK: memccpy latency
+# CHECK: strstr latency
+# CHECK: strfromf32 latency
+# CHECK: strtof128 latency
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted

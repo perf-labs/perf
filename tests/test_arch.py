@@ -1041,6 +1041,116 @@ class TestMovedX86Helpers(unittest.TestCase):
                 md.return_value.disasm.return_value = [insn]
                 self.assertIs(x86_64.differential_safe("nop"), expected)
 
+    def test_latency_sink_asm(self):
+        self.assertEqual(x86_64.latency_sink_asm(""), "")
+        self.assertEqual(x86_64.latency_sink_asm(None), "")
+        self.assertEqual(x86_64.latency_sink_asm("not an instruction"), "")
+        self.assertEqual(x86_64.latency_sink_asm("mov rax, [rdi]"), "test rax, rax")
+        self.assertEqual(x86_64.latency_sink_asm("mov eax, [rdi]"), "test rax, rax")
+        self.assertEqual(x86_64.latency_sink_asm("mov al, [rdi]"), "test rax, rax")
+        self.assertEqual(x86_64.latency_sink_asm("add rax, [rdi]"), "test rax, rax")
+        self.assertEqual(
+            x86_64.latency_sink_asm(
+                "mov rax, [rdi]; mov rbx, [rsi]; add rax, [rsi]; add eax, 1"
+            ),
+            "test rax, rax\ntest rbx, rbx",
+        )
+        self.assertEqual(
+            x86_64.latency_sink_asm("movdqu xmm0, [rdi]"), "por xmm0, xmm0"
+        )
+        self.assertEqual(
+            x86_64.latency_sink_asm("vmovdqu ymm0, [rdi]"),
+            "vorps ymm0, ymm0, ymm0",
+        )
+        self.assertEqual(x86_64.latency_sink_asm("mov [rdi], rax"), "")
+        self.assertEqual(x86_64.latency_sink_asm("test rax, [rdi]"), "")
+        self.assertEqual(x86_64.latency_sink_asm("mov eax, 42"), "")
+        self.assertEqual(x86_64.latency_sink_asm("lea rax, [rdi]"), "")
+        self.assertEqual(x86_64.latency_sink_asm("movq mm0, [rdi]"), "")
+        self.assertEqual(x86_64.latency_sink_asm("jmp .L"), "")
+        self.assertEqual(x86_64.latency_sink_asm("lock add qword ptr [rax], 1"), "")
+        with patch.object(x86_64, "assemble", return_value=b""):
+            self.assertEqual(x86_64.latency_sink_asm("nop"), "")
+
+    def test_latency_sink_asm_edge_paths(self):
+        class BadDetail:
+            @property
+            def detail(self):
+                raise RuntimeError("bad detail")
+
+            def disasm(self, _code, _addr):
+                return []
+
+        class BadMnemonic:
+            @property
+            def mnemonic(self):
+                raise RuntimeError("bad mnemonic")
+
+        class BadOperands:
+            mnemonic = "mov"
+
+            @property
+            def operands(self):
+                raise RuntimeError("bad operands")
+
+            def group(self, _group):
+                return False
+
+        class BadGroup:
+            mnemonic = "mov"
+            operands = []
+
+            def group(self, _group):
+                raise RuntimeError("bad group")
+
+        class BadOp:
+            @property
+            def type(self):
+                raise RuntimeError("bad type")
+
+        class BadOperandsInsn:
+            mnemonic = "mov"
+            operands = [BadOp()]
+
+            def group(self, _group):
+                return False
+
+        for insn in (BadMnemonic(), BadOperands(), BadGroup(), BadOperandsInsn()):
+            with patch.object(x86_64, "disassembler") as md:
+                md.return_value.disasm.return_value = [insn]
+                self.assertEqual(x86_64.latency_sink_asm("nop"), "")
+
+        with patch.object(x86_64, "disassembler", return_value=BadDetail()):
+            self.assertEqual(x86_64.latency_sink_asm("nop"), "")
+
+        with patch.object(x86_64, "disassembler") as md:
+            md.return_value.disasm.side_effect = RuntimeError("bad disasm")
+            self.assertEqual(x86_64.latency_sink_asm("nop"), "")
+
+    def test_latency_sink_asm_vector_and_subregs(self):
+        self.assertEqual(
+            x86_64.latency_sink_asm("vmovdqu32 zmm0, [rdi]"),
+            "vpord zmm0, zmm0, zmm0",
+        )
+        self.assertEqual(
+            x86_64.latency_sink_asm("vmovaps zmm0, [rdi]"),
+            "vpord zmm0, zmm0, zmm0",
+        )
+        self.assertTrue(x86_64.assemble("vpord zmm0, zmm0, zmm0"))
+        self.assertTrue(x86_64.assemble("vorps ymm0, ymm0, ymm0"))
+        self.assertEqual(x86_64._latency_sink_insn("eax"), "test rax, rax")
+        self.assertEqual(x86_64._latency_sink_insn("al"), "test rax, rax")
+        self.assertEqual(x86_64._latency_sink_insn("r8b"), "test r8, r8")
+        self.assertEqual(x86_64._latency_sink_insn("zmm0"), "vpord zmm0, zmm0, zmm0")
+        self.assertIsNone(x86_64._latency_sink_insn("rsp"))
+        self.assertIsNone(x86_64._latency_sink_insn("mm0"))
+        self.assertEqual(
+            x86_64.latency_sink_asm("mov rax, [rdi]; vmovdqu ymm0, [rsi]"),
+            "test rax, rax\nvorps ymm0, ymm0, ymm0",
+        )
+        self.assertEqual(x86_64.latency_sink_asm("add qword ptr [rdi], 1"), "")
+        self.assertEqual(x86_64.latency_sink_asm("xchg rax, [rdi]"), "")
+
     def test_model_and_error_helpers_edge_paths(self):
         self.assertFalse(x86_64.mov_assembles("not an instruction"))
         self.assertEqual(

@@ -476,7 +476,7 @@ selected. Use `-g '' -s ''` for raw rows.
 | Pitfall                                  | Correction                                                                                   |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Latency measured as throughput           | Compare like modes; merging populations mixes two questions                                  |
-| Per-call overhead mistaken for loop cost | Inspect latency vs throughput; repeatable snippets use the unroll differential               |
+| Per-call overhead mistaken for loop cost | Inspect latency vs throughput; use the explicit unroll differential for sub-timer snippets   |
 | Percentiles from one sample              | Throughput takes `samples` minima; latency reports one row per trip                          |
 | Zero is a measurement                    | Zero deltas are kept; negative timer noise is clamped; raw fallback only for unread counters |
 | Sweeping two axes and reading the corner | One axis per experiment                                                                      |

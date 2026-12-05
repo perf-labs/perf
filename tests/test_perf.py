@@ -1968,15 +1968,11 @@ class TestConfigFile(unittest.TestCase):
             sorted({combo["backend"] for combo in combos}),
             ["loop", "unroll"],
         )
-        self.assertTrue(cli.bm._asm_explicit_backend(args))
-        self.assertIsNone(cli.bm._asm_default_backend(args))
 
     def test_backend_mode_map_from_config_file(self):
         configured = {"latency": "unroll", "throughput": "loop"}
         args = self._parse_config({"backend": configured}, "-m", "latency")
         self.assertEqual(args.config["backend"], configured)
-        self.assertTrue(cli.bm._asm_explicit_backend(args))
-        self.assertEqual(cli.bm._asm_default_backend(args), configured)
         with self.assertRaises(SystemExit):
             self._parse_config({"backend": {"latency": "turbo"}})
         with self.assertRaises(SystemExit):
@@ -2317,7 +2313,7 @@ class TestPlotCmd(unittest.TestCase):
         )
         cli.p.main(args)
         call_args = mock_plot.call_args
-        self.assertEqual(call_args[0][1], [["bar"]])
+        self.assertEqual(call_args[0][1], [[["bar"]]])
 
     @patch.object(cli.perf, "plot")
     @patch.object(cli.p, "load")
@@ -3443,7 +3439,7 @@ class TestSystemTune(unittest.TestCase):
 class TestBenchAsmCmdMeasure(unittest.TestCase):
     @patch.object(cli.bm, "_print_result")
     @patch.object(cli.perf, "benchmark")
-    def test_latency_prefers_unroll_backend(self, mock_bench, mock_output):
+    def test_backend_defaults_to_loop(self, mock_bench, mock_output):
         mock_bench.return_value = pd.DataFrame(
             {"duration_time": [1.0]}, index=pd.Index([0])
         )
@@ -3465,28 +3461,19 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
             interactive=False,
             topdown=False,
         )
-        cli.bm._bench_asm(SimpleNamespace(mode=["latency"], backend=None, **base))
-        self.assertEqual(mock_bench.call_args.kwargs["backend"], {"latency": "unroll"})
-
-        cli.bm._bench_asm(SimpleNamespace(mode=["throughput"], backend=None, **base))
-        self.assertEqual(mock_bench.call_args.kwargs["backend"], {"throughput": "loop"})
-
-        cli.bm._bench_asm(
-            SimpleNamespace(mode=["latency", "throughput"], backend=None, **base)
-        )
-        self.assertEqual(
-            mock_bench.call_args.kwargs["backend"],
-            {"latency": "unroll", "throughput": "loop"},
-        )
+        for mode in (["latency"], ["throughput"], ["latency", "throughput"]):
+            cli.bm._bench_asm(SimpleNamespace(mode=mode, backend=None, **base))
+            self.assertIsNone(mock_bench.call_args.kwargs["backend"])
 
         cli.bm._bench_asm(SimpleNamespace(mode=["latency"], backend="loop", **base))
         self.assertEqual(mock_bench.call_args.kwargs["backend"], "loop")
 
+        cli.bm._bench_asm(SimpleNamespace(mode=["latency"], backend="unroll", **base))
+        self.assertEqual(mock_bench.call_args.kwargs["backend"], "unroll")
+
     @patch.object(cli.bm, "_print_result")
     @patch.object(cli.perf, "benchmark")
-    def test_cache_state_uses_loop_and_config_backend_wins(
-        self, mock_bench, mock_output
-    ):
+    def test_cache_state_does_not_switch_backend(self, mock_bench, mock_output):
         mock_bench.return_value = pd.DataFrame(
             {"duration_time": [1.0]}, index=pd.Index([0])
         )
@@ -3514,43 +3501,8 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
                 **base,
             )
         )
-        self.assertEqual(mock_bench.call_args.kwargs["backend"], {"latency": "unroll"})
-        self.assertEqual(
-            mock_bench.call_args.kwargs["auto_backend"], ("dcache", "dtlb")
-        )
-
-        cli.bm._bench_asm(
-            SimpleNamespace(
-                mode=["latency"],
-                config={
-                    "dcache": "hot",
-                    "icache": "hot",
-                    "dtlb": "hot",
-                    "itlb": "hot",
-                },
-                **base,
-            )
-        )
-        self.assertEqual(mock_bench.call_args.kwargs["backend"], {"latency": "unroll"})
-        self.assertEqual(
-            mock_bench.call_args.kwargs["auto_backend"], ("dcache", "dtlb")
-        )
-
-        cli.bm._bench_asm(
-            SimpleNamespace(
-                mode=["latency"],
-                config={
-                    "backend": "loop",
-                    "dcache": "cold",
-                    "icache": "hot",
-                    "dtlb": "hot",
-                    "itlb": "hot",
-                },
-                **base,
-            )
-        )
         self.assertIsNone(mock_bench.call_args.kwargs["backend"])
-        self.assertFalse(mock_bench.call_args.kwargs["auto_backend"])
+        self.assertNotIn("auto_backend", mock_bench.call_args.kwargs)
 
         cli.bm._bench_asm(
             SimpleNamespace(
@@ -3565,53 +3517,8 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
                 **base,
             )
         )
-        self.assertEqual(mock_bench.call_args.kwargs["backend"], {"latency": "unroll"})
-        self.assertFalse(mock_bench.call_args.kwargs["auto_backend"])
-
-    def test_default_cache_sweep_is_auto(self):
-        parser = cli.bm._build_parser()
-        args = cli.bm.parse_target_args(parser, ["-m", "latency"])
-        self.assertFalse(cli.bm._asm_explicit_backend(args))
-        self.assertEqual(cli.bm._asm_default_backend(args), {"latency": "unroll"})
-        self.assertEqual(cli.bm._asm_auto_backend_keys(args), ("dcache", "dtlb"))
-        args = cli.bm.parse_target_args(parser, ["-m", "latency", "--config.samples=1"])
-        self.assertFalse(cli.bm._asm_explicit_backend(args))
-        self.assertEqual(cli.bm._asm_default_backend(args), {"latency": "unroll"})
-        self.assertEqual(cli.bm._asm_auto_backend_keys(args), ("dcache", "dtlb"))
-        args = cli.bm.parse_target_args(
-            parser, ["-m", "latency", "--config.dcache=cold"]
-        )
-        self.assertFalse(cli.bm._asm_explicit_backend(args))
-        self.assertEqual(cli.bm._asm_default_backend(args), {"latency": "unroll"})
-        args = cli.bm.parse_target_args(
-            parser, ["-m", "latency", "--config.icache=cold"]
-        )
-        self.assertEqual(
-            cli.bm._asm_auto_backend_keys(args), ("dcache", "dtlb", "icache")
-        )
-        args = cli.bm.parse_target_args(
-            parser,
-            [
-                "-m",
-                "latency",
-                "--config.dcache=hot",
-                "--config.icache=hot",
-                "--config.dtlb=hot",
-                "--config.itlb=hot",
-            ],
-        )
-        self.assertFalse(cli.bm._asm_explicit_backend(args))
-        self.assertEqual(cli.bm._asm_default_backend(args), {"latency": "unroll"})
-        args = cli.bm.parse_target_args(parser, ["-m", "latency", "--backend", "loop"])
-        self.assertTrue(cli.bm._asm_explicit_backend(args))
-        self.assertIsNone(cli.bm._asm_default_backend(args))
-        explicit_map = SimpleNamespace(
-            backend=None, config={"backend": {"latency": "unroll"}}
-        )
-        self.assertTrue(cli.bm._asm_explicit_backend(explicit_map))
-        self.assertEqual(
-            cli.bm._asm_default_backend(explicit_map), {"latency": "unroll"}
-        )
+        self.assertIsNone(mock_bench.call_args.kwargs["backend"])
+        self.assertNotIn("auto_backend", mock_bench.call_args.kwargs)
 
     @patch.object(cli.bm, "_print_result")
     @patch.object(cli.perf, "benchmark")

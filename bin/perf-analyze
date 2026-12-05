@@ -665,8 +665,7 @@ def main(args, paths):
         _list_targets(args)
         return
     if getattr(args, "event", None) is None:
-        default = ["index", *(c for c in _DEFAULT_EVENTS if c != "index"), "*"]
-        args.event = [",".join(default), _SOURCE]
+        args.event = [",".join(_DEFAULT_EVENTS), _SOURCE]
     file, target, asm = bench_code(getattr(args, "code", None))
     args.setup = bench_snippet(getattr(args, "setup", None), file, "--setup")
     args.teardown = bench_snippet(getattr(args, "teardown", None), file, "--teardown")
@@ -1158,7 +1157,8 @@ def _build_parser():
         dest="config",
         default=None,
         help="config JSON file (merged over defaults, e.g. --config.stack.size=...); "
-        "--config.* overrides win (e.g. --config.dcache=hot)",
+        "--config.* overrides win (e.g. --config.dcache=hot); "
+        "--config.mode=auto|disassemble|trace|explore selects analysis work",
     )
     parser.add_argument(
         "--data",
@@ -1175,8 +1175,8 @@ def _build_parser():
         action="append",
         default=None,
         help="columns to show, comma-separated or repeatable, with `*` expanding a "
-        f"pattern (e.g. -e 'data*') (default: {','.join(_DEFAULT_EVENTS)} plus all "
-        "joined counters and `source` on its own line); every name given must "
+        f"pattern (e.g. -e 'data*') (default: {','.join(_DEFAULT_EVENTS)} and "
+        "`source` on its own line); every name given must "
         "exist in the result, so any column of it can be picked: the "
         "instruction's own (assembly,encoding,size,latency,throughput), the "
         "identity (file,name), the state (data.rdi, data.0x42000000000 or its "

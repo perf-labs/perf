@@ -149,7 +149,8 @@ _MPOL_BIND = 2
 _PATTERN_GLOB = "*?["
 _PATTERN_REGEX = "()|+^${}\\"
 _PATTERN_META = _PATTERN_GLOB + _PATTERN_REGEX
-_MIN_VALUE_CAP = None
+_MIN_VALUE_CAP = 0xFFFF
+_MIN_VALUE_BUDGET = 0.5
 _MEASURE_ACTIVE = {}
 _MEASURE_ACTIVE_LOCK = threading.RLock()
 _OUTPUT_LOCK = threading.RLock()
@@ -457,12 +458,16 @@ def min_int(state, expr, cap=_MIN_VALUE_CAP):
     top = maximum if cap is None else min(int(cap), maximum)
     if top < 1:
         return eval_int(state, expr)
+    value = eval_int(state, expr)
+    deadline = time.monotonic() + _MIN_VALUE_BUDGET
     try:
         hi = _any_in_range(state, expr, bits, 1, top)
         if hi is None:
-            return eval_int(state, expr)
+            return value if value is not None else eval_int(state, expr)
         lo = 1
         while lo < hi:
+            if time.monotonic() > deadline:
+                return value if value is not None else hi
             mid = (lo + hi) // 2
             if _any_in_range(state, expr, bits, lo, mid) is not None:
                 hi = mid
@@ -470,7 +475,7 @@ def min_int(state, expr, cap=_MIN_VALUE_CAP):
                 lo = mid + 1
         return hi
     except Exception:
-        return eval_int(state, expr)
+        return value if value is not None else eval_int(state, expr)
 
 
 def min_ints(state, exprs, cap=_MIN_VALUE_CAP):

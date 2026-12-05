@@ -93,8 +93,319 @@ def _chart_help():
             "  cfg: requires address, size, and assembly columns, or an ELF binary",
             f"  {metric}:",
             "    requires a metric column (e.g. cycles, duration_time) or -e EXPR",
+            "combine types with '+' (same axes), ',' (same row, separate axes),",
+            "repeated -t (new rows); e.g. -t ecdf+hist,bar -t line",
         )
     )
+
+
+def _normalize_chart_name(name):
+    try:
+        text = str(name).strip()
+    except Exception:
+        return ""
+    if not text:
+        return ""
+    return text.lower()
+
+
+def _split_overlay_names(text):
+    out = []
+    for part in str(text).split("+"):
+        name = _normalize_chart_name(part)
+        if name:
+            out.append(name)
+    return out
+
+
+def _split_row_string(row_text):
+    cols = []
+    for col_part in str(row_text).split(","):
+        if not col_part.strip():
+            continue
+        overlay = _split_overlay_names(col_part)
+        if overlay:
+            cols.append(overlay)
+    return cols
+
+
+def _default_type_rows(default=("ecdf",)):
+    try:
+        names = [_normalize_chart_name(n) for n in default]
+        names = [n for n in names if n]
+    except Exception:
+        names = ["ecdf"]
+    if not names:
+        names = ["ecdf"]
+    return [[names]]
+
+
+def _split_type_rows(value, default=("ecdf",)):
+
+    def _expand_str_rows(text):
+        rows = []
+        for row_part in str(text).split(";"):
+            if not row_part.strip():
+                continue
+            cols = _split_row_string(row_part)
+            if cols:
+                rows.append(cols)
+        return rows
+
+    if value is None:
+        return _default_type_rows(default)
+    if isinstance(value, str):
+        rows = _expand_str_rows(value)
+        return rows or _default_type_rows(default)
+    if isinstance(value, (list, tuple)):
+        if len(value) == 0:
+            return _default_type_rows(default)
+        try:
+            is_three = True
+            for row in value:
+                if not isinstance(row, (list, tuple)):
+                    is_three = False
+                    break
+                for col in row:
+                    if not isinstance(col, (list, tuple)):
+                        is_three = False
+                        break
+                if not is_three:
+                    break
+            if is_three:
+                rows = []
+                for row in value:
+                    cols = []
+                    for col in row:
+                        overlay = []
+                        for name in col:
+                            if name is None:
+                                continue
+                            if isinstance(name, str) and "+" in name:
+                                overlay.extend(_split_overlay_names(name))
+                            else:
+                                norm = _normalize_chart_name(name)
+                                if norm:
+                                    overlay.append(norm)
+                        if overlay:
+                            cols.append(overlay)
+                    if cols:
+                        rows.append(cols)
+                return rows or _default_type_rows(default)
+        except Exception:
+            pass
+        rows = []
+        for item in value:
+            if item is None:
+                continue
+            if isinstance(item, (list, tuple)):
+                has_semi = any(
+                    isinstance(c, str) and ";" in c for c in item if c is not None
+                )
+                if has_semi:
+                    parts = []
+                    for col_spec in item:
+                        if col_spec is None:
+                            continue
+                        if isinstance(col_spec, (list, tuple)):
+                            names = []
+                            for n in col_spec:
+                                if n is None:
+                                    continue
+                                norm = _normalize_chart_name(n)
+                                if norm:
+                                    names.append(norm)
+                            if names:
+                                parts.append("+".join(names))
+                        else:
+                            parts.append(str(col_spec))
+                    for row_part in ",".join(parts).split(";"):
+                        if not row_part.strip():
+                            continue
+                        cols = _split_row_string(row_part)
+                        if cols:
+                            rows.append(cols)
+                    continue
+                cols = []
+                for col_spec in item:
+                    if col_spec is None:
+                        continue
+                    if isinstance(col_spec, (list, tuple)):
+                        overlay = []
+                        for n in col_spec:
+                            if n is None:
+                                continue
+                            if isinstance(n, str) and "+" in n:
+                                overlay.extend(_split_overlay_names(n))
+                            else:
+                                norm = _normalize_chart_name(n)
+                                if norm:
+                                    overlay.append(norm)
+                        if overlay:
+                            cols.append(overlay)
+                    elif isinstance(col_spec, str):
+                        if "," in col_spec:
+                            for col_part in col_spec.split(","):
+                                if not col_part.strip():
+                                    continue
+                                overlay = _split_overlay_names(col_part)
+                                if overlay:
+                                    cols.append(overlay)
+                        else:
+                            overlay = _split_overlay_names(col_spec)
+                            if overlay:
+                                cols.append(overlay)
+                    else:
+                        norm = _normalize_chart_name(col_spec)
+                        if norm:
+                            cols.append([norm])
+                if cols:
+                    rows.append(cols)
+            elif isinstance(item, str):
+                rows.extend(_expand_str_rows(item))
+            else:
+                norm = _normalize_chart_name(item)
+                if norm:
+                    rows.append([[[norm]][0]])
+        return rows or _default_type_rows(default)
+    norm = _normalize_chart_name(value)
+    if norm:
+        return [[[norm]]]
+    return _default_type_rows(default)
+
+
+def _expand_type_rows(type_rows, df, xaxis=None):
+    out_rows = []
+    for row in type_rows:
+        out_cols = []
+        for overlay in row:
+            inferred = None
+            names = []
+            for name in overlay:
+                if str(name).strip().lower() == "auto":
+                    if inferred is None:
+                        inferred = _auto_types(df, xaxis)
+                    names.extend(inferred)
+                else:
+                    names.append(name)
+            if names:
+                out_cols.append(names)
+        if out_cols:
+            out_rows.append(out_cols)
+    return out_rows
+
+
+def _has_auto_rows(type_rows):
+    def _iter(value):
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                yield from _iter(item)
+        elif isinstance(value, str):
+            yield value.strip().lower()
+        elif value is not None:
+            try:
+                yield str(value).strip().lower()
+            except Exception:
+                return
+
+    try:
+        return any(name == "auto" for name in _iter(type_rows))
+    except Exception:
+        return False
+
+
+def _flow_only_rows(type_rows):
+    try:
+        if not type_rows:
+            return False
+        overlays = []
+        if isinstance(type_rows, (list, tuple)) and type_rows:
+            first = type_rows[0]
+            if isinstance(first, str):
+                overlays.append(list(type_rows))
+            elif isinstance(first, (list, tuple)) and first:
+                inner = first[0]
+                if isinstance(inner, (list, tuple)):
+                    for row in type_rows:
+                        for col in row or []:
+                            overlays.append(list(col or []))
+                else:
+                    for group in type_rows:
+                        overlays.append(list(group or []))
+            else:
+                return False
+        else:
+            return False
+        if not overlays:
+            return False
+
+        def _norm(names):
+            out = []
+            for name in names or []:
+                try:
+                    text = str(name).strip().lower()
+                except Exception:
+                    continue
+                if text:
+                    out.append(text)
+            return out
+
+        return bool(overlays) and all(
+            overlay and set(_norm(overlay)) == {"cfg"} for overlay in overlays
+        )
+    except Exception:
+        return False
+
+
+def _type_rows_label(type_rows):
+    row_names = []
+    for row in type_rows or []:
+        col_names = ["+".join(col) for col in row]
+        row_names.append(",".join(col_names))
+    return "_".join(n for n in row_names if n)
+
+
+def _resolve_metric_path(output, type_rows):
+    base = Path(str(output))
+    if base.suffix.lower() in _IMAGE_EXTS:
+        return base
+    name = _type_rows_label(type_rows) or "plot"
+    return base / f"{name}.png"
+
+
+def _resolve_flow_path(output, type_rows):
+    if output is None:
+        return None
+    base = Path(str(output))
+    if base.suffix.lower() not in _IMAGE_EXTS:
+        return output
+    has_metric = any(
+        any(str(name).strip().lower() != "cfg" for name in overlay)
+        for row in type_rows
+        for overlay in row
+    )
+    if not has_metric:
+        return output
+    return base.with_name(f"{base.stem}_cfg{base.suffix}")
+
+
+def _grid_for_explicit(nrows, ncols, output_path):
+    if nrows <= 0 or ncols <= 0:
+        return 1, 1, *_figsize()
+    cell = _figsize() if nrows == 1 and ncols == 1 else _CHART_CELL_IN
+    avail = _available_inches(output_path)
+    if avail is None:
+        if nrows == 1 and ncols == 1:
+            return 1, 1, *cell
+        avail = _MAX_FIGURE_IN
+    cw, ch = cell
+    try:
+        avail_w, avail_h = avail
+        need = max(ncols * cw / avail_w, nrows * ch / avail_h)
+    except Exception:
+        return nrows, ncols, cw, ch
+    scale = need if need > 1 else 1.0
+    return nrows, ncols, cw / scale, ch / scale
 
 
 _PLOT = {
@@ -319,23 +630,6 @@ def _auto_types(df, xaxis=None):
     return ["ecdf"]
 
 
-def _expand_types(type_groups, df, xaxis=None):
-    out = []
-    for group in type_groups:
-        inferred = None
-        names = []
-        for name in group:
-            if str(name).strip().lower() == "auto":
-                if inferred is None:
-                    inferred = _auto_types(df, xaxis)
-                names.extend(inferred)
-            else:
-                names.append(name)
-        if names:
-            out.append(names)
-    return out
-
-
 @_serialized
 def plot(
     df,
@@ -364,17 +658,29 @@ def plot(
             backend = _ensure_backend("ascii")
     ascii_backend = _is_ascii_backend(backend)
     logx, logy = _plot_options(config)
-    type_groups = _expand_types(_split_groups(type, ["ecdf"]), df, xaxis)
-    for group in type_groups:
-        for name in group:
-            if name not in _CHART:
-                raise KeyError(f"unknown chart {name!r}\n{_chart_help()}")
+    type_rows = _expand_type_rows(_split_type_rows(type, ["ecdf"]), df, xaxis)
+    for row in type_rows:
+        for overlay in row:
+            for name in overlay:
+                if name not in _CHART:
+                    raise KeyError(f"unknown chart {name!r}\n{_chart_help()}")
+                if name == "cfg" and len(overlay) != 1:
+                    raise ValueError(
+                        "cfg cannot be combined with other chart types on the "
+                        f"same axes: {'+'.join(overlay)!r}\n{_chart_help()}"
+                    )
     saved = []
-    cfg_groups = [group for group in type_groups if "cfg" in group]
-    if cfg_groups:
-        saved = _plot_flow_groups(df, cfg_groups, output, config, ascii_backend)
-        type_groups = [group for group in type_groups if "cfg" not in group]
-        if not type_groups:
+    cfg_overlays = [overlay for row in type_rows for overlay in row if "cfg" in overlay]
+    if cfg_overlays:
+        flow_output = _resolve_flow_path(output, type_rows)
+        saved = _plot_flow_groups(df, cfg_overlays, flow_output, config, ascii_backend)
+        type_rows = [
+            [col for col in row if "cfg" not in col]
+            for row in type_rows
+            if [col for col in row if "cfg" not in col]
+        ]
+        type_rows = [row for row in type_rows if row]
+        if not type_rows:
             return saved
     if event is None and "duration_time" not in df.columns:
         try:
@@ -388,7 +694,7 @@ def plot(
     if missing:
         raise KeyError(f"event(s) not found in data: {', '.join(missing)}")
     df, sample_keys = _resolve_group_keys(df, groupby)
-    df = _sample_rows(df, sample_keys, _sample_cap(type_groups))
+    df = _sample_rows(df, sample_keys, _sample_cap(type_rows))
     if xaxis is not None:
         _xaxis(df, xaxis)
         try:
@@ -415,25 +721,40 @@ def plot(
         except Exception:
             duration_label = None
     hue_order, palette = _shared_palette(df, label)
-    paths = (
-        _resolve_plot_paths(output, type_groups)
-        if output is not None
-        else [None] * len(type_groups)
+    metric_path = (
+        _resolve_metric_path(output, type_rows) if output is not None else None
     )
-    for type_group, output_path in zip(type_groups, paths):
-        ncharts = len(event_groups)
-        rows, cols, cell_w, cell_h = _grid_for(ncharts, output_path)
-        fig, axes = plt.subplots(rows, cols, squeeze=False)
-        fig.set_size_inches(cols * cell_w, rows * cell_h)
-        flat = [ax for row in axes for ax in row]
-        for ax in flat[ncharts:]:
-            ax.set_visible(False)
-        for ax, event_group in zip(flat, event_groups):
+    nrows = len(type_rows)
+    ncols = max((len(row) * len(event_groups) for row in type_rows), default=0)
+    if nrows == 0 or ncols == 0:
+        return saved
+    rows, cols, cell_w, cell_h = _grid_for_explicit(nrows, ncols, metric_path)
+    fig, axes = plt.subplots(rows, cols, squeeze=False)
+    fig.set_size_inches(cols * cell_w, rows * cell_h)
+    flat = [ax for row in axes for ax in row]
+    secondaries = []
+    for row_idx, type_row in enumerate(type_rows):
+        pairs = []
+        for type_overlay in type_row:
+            for event_overlay in event_groups:
+                pairs.append((type_overlay, event_overlay))
+        for col_idx in range(cols):
+            ax = axes[row_idx][col_idx]
+            if col_idx >= len(pairs):
+                ax.set_visible(False)
+                continue
+            type_overlay, event_overlay = pairs[col_idx]
             plt.sca(ax)
-            ys = [_yaxis(df, yaxis, ev) for ev in event_group]
-            for y, ev in zip(ys, event_group):
-                for name in type_group:
+            secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
+            if secondary is not None:
+                secondaries.append(secondary)
+            ys = [_yaxis(df, yaxis, ev) for ev in event_overlay]
+            for y, ev in zip(ys, event_overlay):
+                for name in type_overlay:
+                    use_secondary = secondary is not None and name == "ecdf"
+                    target = secondary if use_secondary else ax
                     call_kw = dict(_extra_for_event(df, label, hue_order, palette, ev))
+                    call_kw["ax"] = target
                     if name in _ERRORBAR_CHARTS:
                         call_kw.setdefault("errorbar", _nonnegative_sd)
                         if name in ("bar", "point"):
@@ -448,8 +769,8 @@ def plot(
                     if xaxis is not None and "x" not in call_kw:
                         call_kw["x"] = xaxis
                     _CHART[name](df, y, group=label, **call_kw)
-                    if name == "bar":
-                        _bar_mean_dots(ax)
+                if "bar" in type_overlay:
+                    _bar_mean_dots(ax)
             _style_axes(ax)
             _apply_duration_label(ax, ys, duration_label)
             if logx:
@@ -457,31 +778,33 @@ def plot(
             if logy:
                 ax.set_yscale("log")
             if isinstance(xaxis, str) and any(
-                name in ("line", "scatter") for name in type_group
+                name in ("line", "scatter") for name in type_overlay
             ):
                 try:
                     ax.set_xlabel(xaxis)
                 except Exception:
                     pass
-        if ascii_backend:
-            for ax in flat:
-                _ascii_log_axes(ax)
-        entries = _legend_entries(flat) if ascii_backend else None
-        if ascii_backend:
-            _ascii_legend_frames()
-            _ascii_prepare(fig)
-        nleg = _single_legend(
-            fig,
-            flat,
-            hue_order,
-            prefer_below=rows > 1,
-            entries=entries,
-        )
-        if not nleg:
-            fig.tight_layout()
-        res = _show_or_save(fig, output_path)
-        if res is not None:
-            saved.append(res)
+    if ascii_backend:
+        for ax in secondaries:
+            _ascii_log_axes(ax, update_axis=False)
+        for ax in flat:
+            _ascii_log_axes(ax)
+    entries = _legend_entries(flat + secondaries) if ascii_backend else None
+    if ascii_backend:
+        _ascii_legend_frames()
+        _ascii_prepare(fig)
+    nleg = _single_legend(
+        fig,
+        flat + secondaries,
+        hue_order,
+        prefer_below=rows > 1,
+        entries=entries,
+    )
+    if not nleg:
+        fig.tight_layout()
+    res = _show_or_save(fig, metric_path)
+    if res is not None:
+        saved.append(res)
     return saved
 
 
@@ -1586,7 +1909,19 @@ def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
 
 
 def _sample_cap(type_groups):
-    flat_types = {t for grp in type_groups for t in (grp or [])}
+    def _collect(value):
+        if isinstance(value, (list, tuple)):
+            for item in value or []:
+                yield from _collect(item)
+        elif isinstance(value, str):
+            yield value.strip().lower()
+        elif value is not None:
+            try:
+                yield str(value).strip().lower()
+            except Exception:
+                return
+
+    flat_types = set(_collect(type_groups))
     if "swarm" in flat_types:
         return 1000
     if "strip" in flat_types:
@@ -2255,6 +2590,37 @@ def _bar_mean_dots(ax):
             pass
 
 
+def _needs_ecdf_axis(type_group):
+    names = {str(name).strip().lower() for name in type_group}
+    return "ecdf" in names and bool(names & {"hist", "kde"})
+
+
+def _ecdf_axis(ax):
+    secondary = ax.twinx()
+    try:
+        secondary.grid(False)
+    except Exception:
+        pass
+    for side in ("top", "left", "bottom"):
+        try:
+            secondary.spines[side].set_visible(False)
+        except Exception:
+            pass
+    try:
+        secondary.spines["right"].set_visible(True)
+    except Exception:
+        pass
+    try:
+        secondary.set_ylim(0, 1.02)
+    except Exception:
+        pass
+    try:
+        secondary.set_ylabel("ECDF")
+    except Exception:
+        pass
+    return secondary
+
+
 def _style_axes(ax):
     ax.grid(True, linestyle="--", linewidth=0.7, alpha=0.45)
     ax.set_axisbelow(True)
@@ -2663,7 +3029,7 @@ def _log_xy(values, xlog, ylog, xfloor, yfloor):
     return arr
 
 
-def _ascii_log_axes(ax):
+def _ascii_log_axes(ax, update_axis=True):
     try:
         xlog = ax.get_xscale() == "log"
         ylog = ax.get_yscale() == "log"
@@ -2741,6 +3107,8 @@ def _ascii_log_axes(ax):
                         path.codes,
                     )
                 )
+    if not update_axis:
+        return
     for axis, is_log, (lo, hi), saved in (
         ("x", xlog, xlim, xticks),
         ("y", ylog, ylim, yticks),

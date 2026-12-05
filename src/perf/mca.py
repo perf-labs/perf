@@ -74,6 +74,7 @@ from .exec import (
     Elf,
     _exec_stamp,
     _ifunc_symbols,
+    host_symbol,
     host_symbol_offset,
     is_shared_library,
     resolve_exec,
@@ -155,11 +156,10 @@ def _fast_region_identification():
 _SOURCE = "source"
 _SOURCE_ANNOTATIONS = "source_annotations"
 _DEFAULT_EVENTS = [
-    *_IDENTITY,
     *_INSN_COLUMNS,
     *_OSACA_COLUMNS,
     *_TEXT_COLUMNS,
-    "data*",
+    "data.*",
 ]
 _OSACA_LOCK = threading.RLock()
 _serialized = serialized(_OSACA_LOCK)
@@ -202,18 +202,20 @@ def analyze(
         data = _bench._merge_data(None, data)
         _bench.check_data(data)
     columns, column_source, annotate_source = _event_options(event)
+    if not columns:
+        columns = list(_DEFAULT_EVENTS)
+        annotate_source = True
     source_requested = bool(column_source or annotate_source)
+    mode = _analyze_mode(config)
     backend, language = _source_backend(config)
     syntax = _assembly_syntax(config)
     indent = _assembly_indent(config)
     strict = bool(columns)
-    if not columns:
-        columns = [*_DEFAULT_EVENTS, "*"]
     records = {}
     debug_map = {}
     if snippet is not None:
         code, insns = _asm_instructions(
-            snippet, setup, records, data, teardown, config=config
+            snippet, setup, records, data, teardown, config=config, mode=mode
         )
         file_label, label = None, name or code
         debug_map = {}
@@ -228,6 +230,7 @@ def analyze(
             teardown,
             source=backend if source_requested else None,
             language=language,
+            mode=mode,
         )
         label = name or label
         code = raw
@@ -760,6 +763,20 @@ def _assembly_syntax(config):
         return text
 
 
+_ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
+
+
+def _analyze_mode(config):
+    spec = _bench._merge_config(config)
+    raw = (spec or {}).get("mode", "auto") if isinstance(spec, dict) else "auto"
+    text = str(raw if raw is not None else "auto").strip().lower()
+    if text not in _ANALYZE_MODES:
+        raise ValueError(
+            f"unknown analyze mode {raw!r}; expected {', '.join(_ANALYZE_MODES)}"
+        )
+    return text
+
+
 def _assembly_indent(config):
     try:
         return _bench._assembly_indent(config)
@@ -1058,7 +1075,7 @@ def _block_insn_addrs(project, addrs, start, end, ranges=None, probe=None):
 
 
 def _asm_instructions(
-    asm, setup=None, records=None, data=None, teardown=None, config=None
+    asm, setup=None, records=None, data=None, teardown=None, config=None, mode="explore"
 ):
     arch = get_arch()
     code = arch.normalize_asm(f"{asm};")
@@ -1082,6 +1099,20 @@ def _asm_instructions(
         raise ValueError(f"cannot assemble {asm!r}: no instructions")
     code_base = base + setup_len
     insns = _instructions(arch, blob[setup_len:], code_base)
+    features = arch.asm_features(blob[setup_len:], code_base)
+    skip = mode in ("disassemble", "trace")
+    if mode == "auto":
+        skip = (
+            not setup_asm
+            and not teardown_text
+            and not any(
+                features.get(key) for key in ("calls", "branches", "memory", "fault")
+            )
+        )
+    if skip:
+        if mode == "auto" and records is not None:
+            records.update(_explicit_data_records(arch, insns, data))
+        return code, insns
     _, data_records = _explored_asm_addrs(
         arch,
         code,
@@ -1162,6 +1193,7 @@ def _binary_instructions(
     teardown=None,
     source=None,
     language="c",
+    mode="explore",
 ):
     backend = source
     spec = _bench._merge_config(config)
@@ -1219,24 +1251,43 @@ def _binary_instructions(
     except Exception as ex:
         raise ValueError(f"cannot read {label!r} at 0x{start:x}: {ex}") from ex
     arch = get_arch(project)
-    ranges = _followed_ranges(project, label, start, end, funcs)
-    insns = _range_instructions(project, arch, ranges)
-    _, data_records = _explored_binary_addrs(
-        project,
-        arch,
-        spec,
-        label,
-        start,
-        end,
-        funcs,
-        prototypes,
-        setup,
-        data,
-        teardown,
-        ranges=ranges,
-    )
-    if records is not None:
-        records.update(data_records)
+    features = arch.range_features(project, start, end)
+    if mode == "disassemble":
+        ranges = [(label, start, end)]
+        insns = _range_instructions(project, arch, ranges)
+    else:
+        ranges = _traced_ranges(project, label, start, end, funcs)
+        insns = _traced_instructions(project, arch, ranges)
+    skip = mode in ("disassemble", "trace")
+    if mode == "auto":
+        skip = (
+            not setup
+            and not teardown
+            and not any(
+                features.get(key) for key in ("calls", "branches", "memory", "fault")
+            )
+        )
+    if skip:
+        if mode == "auto" and records is not None:
+            records.update(_explicit_data_records(arch, insns, data))
+    else:
+        data = _safe_explore_data(project, path, label, start, end, arch, spec, data)
+        _, data_records = _explored_binary_addrs(
+            project,
+            arch,
+            spec,
+            label,
+            start,
+            end,
+            funcs,
+            prototypes,
+            setup,
+            data,
+            teardown,
+            ranges=ranges,
+        )
+        if records is not None:
+            records.update(data_records)
     debug_map = _debug_entries(project) if want_debug else {}
     addresses = {int(insn.address) for insn in insns}
     if backend == "auto":
@@ -1312,6 +1363,124 @@ def _explored_ranges(label, start, end, funcs):
             seen.add(bounds)
             ranges.append((name, first, last))
     return ranges
+
+
+def _safe_explore_data(project, path, label, start, end, arch, spec, data):
+    if data is not None or not arch.range_has_calls(project, start, end):
+        return data
+    try:
+        call_addr = host_symbol(path, label)
+        safe = _bench._safe_inputs(call_addr, arch, spec)
+        if safe is not None:
+            data = _bench._merge_data(None, safe)
+            _bench.check_data(data)
+    except Exception:
+        pass
+    return data
+
+
+def _explicit_data_records(arch, insns, data):
+    regs = (data or {}).get("regs") or {}
+    try:
+        harness = set(arch._HARNESS_REGS or ())
+    except Exception:
+        harness = set()
+    columns = {}
+    for name, value in regs.items():
+        try:
+            canon = arch.canonical_data_reg(name)
+        except Exception:
+            canon = str(name).strip().lower()
+        if canon in harness:
+            continue
+        try:
+            values = {
+                int(item) & 0xFFFFFFFFFFFFFFFF
+                for item in (value if isinstance(value, (list, tuple)) else [value])
+            }
+        except (TypeError, ValueError):
+            continue
+        columns[f"{_DATA_PREFIX}{canon}"] = values
+    if not columns:
+        return {}
+    return {
+        int(insn.address): {name: set(values) for name, values in columns.items()}
+        for insn in insns
+    }
+
+
+def _traced_ranges(project, label, start, end, funcs):
+    ranges = _followed_ranges(project, label, start, end, funcs)
+    seen = {(int(first), int(last)) for _name, first, last in ranges}
+    starts = {}
+    for name, bounds in (funcs or {}).items():
+        try:
+            first, last = int(bounds[0]), int(bounds[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        starts.setdefault(first, (name, first, last))
+    arch = get_arch(project)
+    pending = list(ranges)
+    while pending:
+        _name, first, last = pending.pop()
+        targets = list(arch.range_call_targets(project, first, last))
+        targets.extend(arch.range_jump_targets(project, first, last))
+        targets.extend(_tail_jump_targets(project, first, last))
+        for target in targets:
+            item = starts.get(int(target))
+            if item is None:
+                continue
+            bounds = (item[1], item[2])
+            if bounds in seen:
+                continue
+            seen.add(bounds)
+            ranges.append(item)
+            pending.append(item)
+    return ranges
+
+
+def _traced_instructions(project, arch, ranges):
+    table = {}
+    for _name, first, last in ranges:
+        try:
+            blob = project.loader.memory.load(
+                int(first), max(1, int(last) - int(first))
+            )
+        except Exception:
+            continue
+        for insn in arch.disassembler().disasm(bytes(blob), int(first)):
+            table[int(insn.address)] = insn
+    if not table:
+        return []
+    queue = deque([int(ranges[0][1])]) if ranges else deque()
+    seen = set()
+    out = []
+    while queue:
+        address = queue.popleft()
+        while address in table and address not in seen:
+            insn = table[address]
+            seen.add(address)
+            out.append(insn)
+            mnemonic = str(insn.mnemonic).lower()
+            targets = [
+                int(target)
+                for target in arch.branch_imm_targets(insn)
+                if int(target) in table and int(target) not in seen
+            ]
+            if arch.is_call(insn):
+                queue.extend(targets)
+                address += int(insn.size)
+                continue
+            if arch.is_jump(insn):
+                queue.extend(targets)
+                if arch.is_unconditional_jump(mnemonic):
+                    break
+                address += int(insn.size)
+                continue
+            if arch.is_return_mnemonic(mnemonic):
+                break
+            address += int(insn.size)
+    return out
 
 
 def _followed_ranges(project, label, start, end, funcs):

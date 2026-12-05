@@ -1,0 +1,10 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf analyze %libc:memccpy -e index,assembly,latency --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.branch=predictable 2>&1 | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: ERROR
+# CHECK: index assembly latency
+# CHECK-NEXT: endbr64
+# CHECK: call .L
+# CHECK: ret
+# CHECK-NOT: Traceback
+# CHECK-NOT: ERROR

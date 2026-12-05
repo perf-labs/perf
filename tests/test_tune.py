@@ -2088,6 +2088,32 @@ def _system_test():
     return module
 
 
+class TestSystemTestBranch(unittest.TestCase):
+    def test_unpredictable_values_do_not_repeat_a_short_list(self):
+        module = _system_test()
+        self.assertEqual(len(module._st_branch_values()), 32)
+        values = module._st_branch_values(module._SELFTEST_BRANCH_VALUES)
+        self.assertEqual(len(values), module._SELFTEST_BRANCH_VALUES)
+        self.assertGreaterEqual(len(set(values)), 128)
+
+    def test_documented_clock_prefers_the_effective_maximum(self):
+        module = _system_test()
+
+        def read(path):
+            if path.endswith("scaling_max_freq"):
+                return "2300000"
+            if path.endswith("cpuinfo_max_freq"):
+                return "4600000"
+            return None
+
+        with patch.object(module, "_st_read_text", side_effect=read):
+            self.assertEqual(module._st_documented_clock(0), 2.3)
+        with patch.object(module, "_st_read_text", return_value=None):
+            self.assertEqual(
+                module._st_documented_clock(0, {"freq": 3_000_000_000}), 3.0
+            )
+
+
 class TestSystemTestExit(unittest.TestCase):
     def test_mismatch_fails_and_exits_non_zero(self):
         module = _system_test()

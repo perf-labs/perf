@@ -195,6 +195,25 @@ _SUBREG_TO_FULL = {
     "r14w": "r14",
     "r15w": "r15",
 }
+_SINK_GPRS = frozenset(
+    {
+        "rax",
+        "rcx",
+        "rdx",
+        "rbx",
+        "rbp",
+        "rsi",
+        "rdi",
+        "r8",
+        "r9",
+        "r10",
+        "r11",
+        "r12",
+        "r13",
+        "r14",
+        "r15",
+    }
+)
 _REG_PATTERN = re.compile(
     r"\b(r(?:8|9|1[0-5])|rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|"
     r"eax|ebx|ecx|edx|esi|edi|ebp|esp|eip|"
@@ -870,6 +889,100 @@ def differential_safe(asm_text, addr=0):
             except Exception:
                 continue
     return True
+
+
+def _latency_sink_insn(reg):
+    try:
+        canon = _canonical_reg(reg)
+    except Exception:
+        canon = str(reg or "").strip().lower()
+    else:
+        canon = str(canon or "").strip().lower()
+    if canon in _SINK_GPRS:
+        return f"test {canon}, {canon}"
+    if canon.startswith("xmm"):
+        return f"por {canon}, {canon}"
+    if canon.startswith("ymm"):
+        return f"vorps {canon}, {canon}, {canon}"
+    if canon.startswith("zmm"):
+        return f"vpord {canon}, {canon}, {canon}"
+    return None
+
+
+def latency_sink_asm(asm_text, addr=0):
+    text = str(asm_text or "")
+    if not text.strip():
+        return ""
+    try:
+        encoding = assemble(text, addr)
+    except Exception:
+        return ""
+    if not encoding:
+        return ""
+    md = disassembler()
+    try:
+        md.detail = True
+    except Exception:
+        pass
+    try:
+        insns = list(md.disasm(bytes(encoding), addr))
+    except Exception:
+        return ""
+    if not insns:
+        return ""
+    reads_mem = False
+    sinks = []
+    seen = set()
+    for insn in insns:
+        try:
+            mnemonic = str(insn.mnemonic).lower()
+        except Exception:
+            return ""
+        if mnemonic.startswith("rep") or mnemonic in _STATEFUL_MNEMONICS:
+            return ""
+        for group in (
+            capstone.x86.X86_GRP_JUMP,
+            capstone.x86.X86_GRP_CALL,
+            capstone.x86.X86_GRP_RET,
+            capstone.x86.X86_GRP_INT,
+        ):
+            try:
+                if insn.group(group):
+                    return ""
+            except Exception:
+                continue
+        try:
+            operands = insn.operands
+        except Exception:
+            continue
+        for op in operands:
+            try:
+                otype = op.type
+                access = op.access
+            except Exception:
+                continue
+            if otype == capstone.x86.X86_OP_MEM:
+                if access & capstone.CS_AC_WRITE:
+                    return ""
+                if mnemonic not in ("lea", "leaq") and access & capstone.CS_AC_READ:
+                    reads_mem = True
+                continue
+            if otype != capstone.x86.X86_OP_REG:
+                continue
+            if not (access & capstone.CS_AC_WRITE):
+                continue
+            try:
+                name = md.reg_name(op.reg)
+            except Exception:
+                continue
+            sink = _latency_sink_insn(_canonical_reg(name))
+            if sink is None or sink in seen:
+                continue
+            seen.add(sink)
+            sinks.append(sink)
+    if not reads_mem or not sinks:
+        return ""
+    return "\n".join(sinks)
 
 
 def stack_pointer(state):
@@ -2577,6 +2690,77 @@ def is_jump(insn):
 
 def is_control_flow(insn):
     return is_call(insn) or is_jump(insn)
+
+
+_FAULT_MNEMONICS = frozenset(
+    {"div", "hlt", "idiv", "int", "int1", "int3", "syscall", "ud2"}
+)
+
+
+def asm_features(blob, base=0):
+    features = {
+        "calls": False,
+        "branches": False,
+        "memory": False,
+        "fault": False,
+        "call_targets": [],
+        "jump_targets": [],
+    }
+    call_targets = []
+    jump_targets = []
+    try:
+        insns = detailed_disassembler().disasm(bytes(blob), int(base))
+    except Exception:
+        return features
+    for insn in insns:
+        mnemonic = str(getattr(insn, "mnemonic", "") or "").lower()
+        if mnemonic in _FAULT_MNEMONICS:
+            features["fault"] = True
+        if is_call(insn):
+            features["calls"] = True
+            target = immediate_target(insn)
+            if target is not None and target not in call_targets:
+                call_targets.append(int(target))
+        elif is_jump(insn):
+            features["branches"] = True
+            target = immediate_target(insn)
+            if target is not None and target not in jump_targets:
+                jump_targets.append(int(target))
+        try:
+            if any(op.type == capstone.x86.X86_OP_MEM for op in (insn.operands or ())):
+                features["memory"] = True
+        except Exception:
+            pass
+    features["call_targets"] = call_targets
+    features["jump_targets"] = jump_targets
+    return features
+
+
+def range_features(project, start, end):
+    try:
+        blob = project.loader.memory.load(int(start), max(1, int(end) - int(start)))
+    except Exception:
+        return {
+            "calls": False,
+            "branches": False,
+            "memory": False,
+            "fault": False,
+            "call_targets": [],
+            "jump_targets": [],
+        }
+    return asm_features(blob, start)
+
+
+def range_has_calls(project, start, end):
+    return bool(range_features(project, start, end).get("calls"))
+
+
+def range_call_targets(project, start, end):
+    return tuple(range_features(project, start, end).get("call_targets") or ())
+
+
+def range_jump_targets(project, start, end):
+    return tuple(range_features(project, start, end).get("jump_targets") or ())
 
 
 def immediate_target(insn):

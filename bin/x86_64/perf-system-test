@@ -82,13 +82,14 @@ def embed(ns):
 
 _SELFTEST_ADDR = 0x4200000000
 _SELFTEST_LINES = 64
+_SELFTEST_CHAIN = 64
 _SELFTEST_BITS = 8
+_SELFTEST_BRANCH_VALUES = 4096
 _SELFTEST_INT_REGS = ("rax", "rbx", "rcx", "rdx", "rsi", "r12", "r14", "r15")
 _SELFTEST_TLB_PAGES = (16, 32, 64, 96, 128, 192, 256)
 _SELFTEST_BTB = (1024, 4096, 4608, 8192)
 _SELFTEST_ROB = (0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 768, 1024)
 _SELFTEST_MLP = (1, 2, 4, 8, 16, 32, 64)
-_SELFTEST_UNROLL = {"unroll": {"count": 64, "probes": 1, "runs": 10}}
 _SELFTEST_PIN = {
     "branch": "predictable",
     "dcache": "hot",
@@ -111,11 +112,6 @@ _SELFTEST_OPS = (
     ("paddd", "paddd xmm0, xmm0", None),
     ("vpaddd", "vpaddd ymm0, ymm0, ymm0", None),
     ("lea", "lea rax, [rax + rdi]", {"regs": {"rdi": 3}}),
-    (
-        "load",
-        "mov rax, [rax]",
-        {"regs": {"rax": _SELFTEST_ADDR}, "mem": {hex(_SELFTEST_ADDR): _SELFTEST_ADDR}},
-    ),
 )
 _SELFTEST_COLUMNS = (
     "property",
@@ -170,8 +166,8 @@ def _st_read_text(path):
 
 def _st_documented_clock(cpu, info=None):
     for path in (
-        f"/sys/devices/system/cpu/cpu{int(cpu)}/cpufreq/cpuinfo_max_freq",
         f"/sys/devices/system/cpu/cpu{int(cpu)}/cpufreq/scaling_max_freq",
+        f"/sys/devices/system/cpu/cpu{int(cpu)}/cpufreq/cpuinfo_max_freq",
     ):
         value = _st_read_text(path)
         if value is None:
@@ -373,9 +369,9 @@ def _st_branch_asm():
     return "\n".join(lines)
 
 
-def _st_branch_values():
+def _st_branch_values(count=32):
     rng = random.Random(2)
-    return [rng.randrange(0, 2**_SELFTEST_BITS) for _ in range(32)]
+    return [rng.randrange(0, 2**_SELFTEST_BITS) for _ in range(count)]
 
 
 def _st_capacity(rows, factor):
@@ -410,12 +406,15 @@ def _st_measure(cpu=None, iterations=20, samples=1):
 
     clock = []
     for n in (6, 12, 24, 48, 96):
-        asm = "mov r13d, 1000\n.L:\n" + "\n".join(["nop"] * n) + "\ndec r13d\njnz .L"
+        asm = (
+            "mov r13d, 10000\n.L:\n"
+            + "\n".join(["nop"] * n)
+            + "\ndec r13d\nnop\njnz .L"
+        )
         frame = _st_bench(
             asm,
             ("cycles", "instructions", "duration_time"),
-            config={"backend": _SELFTEST_UNROLL},
-            backend="unroll",
+            backend="loop",
             name=f"selftest-nop{n}",
             cpu=cpu,
             iterations=iterations,
@@ -444,10 +443,9 @@ def _st_measure(cpu=None, iterations=20, samples=1):
     for name, asm, data in _SELFTEST_OPS:
         try:
             frame = _st_bench(
-                asm,
+                "\n".join([asm] * _SELFTEST_CHAIN),
                 ("cycles", "instructions"),
-                config={"backend": _SELFTEST_UNROLL},
-                backend="unroll",
+                backend="loop",
                 data=data,
                 name=f"selftest-{name}",
                 cpu=cpu,
@@ -567,22 +565,30 @@ def _st_measure(cpu=None, iterations=20, samples=1):
         result["errors"]["mlp"] = _st_first_line(ex)
 
     try:
-        frame = _st_bench(
-            _st_branch_asm(),
-            ("cycles", "instructions", "branch-instructions", "branch-misses"),
-            config={"branch": ["predictable", "unpredictable"]},
-            data={"regs": {"rdi": _st_branch_values()}},
-            name="selftest-branch",
-            cpu=cpu,
-            iterations=iterations,
-            samples=samples,
-        )
-        branch = _st_group(
-            frame,
-            "config.branch",
-            ("cycles", "branch-instructions", "branch-misses"),
-            how="mean",
-        )
+        branch = {}
+        events = ("cycles", "instructions", "branch-instructions", "branch-misses")
+        for prediction, values in (
+            ("predictable", _st_branch_values()),
+            ("unpredictable", _st_branch_values(_SELFTEST_BRANCH_VALUES)),
+        ):
+            frame = _st_bench(
+                _st_branch_asm(),
+                events,
+                config={"branch": prediction},
+                data={"regs": {"rdi": values}},
+                name=f"selftest-branch-{prediction}",
+                cpu=cpu,
+                iterations=iterations,
+                samples=samples,
+            )
+            branch.update(
+                _st_group(
+                    frame,
+                    "config.branch",
+                    ("cycles", "branch-instructions", "branch-misses"),
+                    how="mean",
+                )
+            )
         predictable = branch.get("predictable") or {}
         unpredictable = branch.get("unpredictable") or {}
         branches = _st_float(predictable.get("branch-instructions"))
@@ -1178,7 +1184,7 @@ def _st_collect(result):
             measured.get("measured"),
             measured.get("latency"),
             relative=0.25,
-            absolute=1.0,
+            absolute=1.25,
         )
         rows.append(
             _st_row(

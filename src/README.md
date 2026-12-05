@@ -10,7 +10,7 @@ flowchart TD
     api --> mca["mca.py<br/>analyze / explore / solve / disassemble / decompile"]
     api --> opt["opt.py<br/>hotness / optimize"]
     api --> prof["prof.py<br/>ptrace"]
-    api --> cmp["cmp.py<br/>statitical tests"]
+    api --> cmp["cmp.py<br/>statistical tests"]
     api --> plot["plot.py<br/>sixel / matplotlib"]
     api --> data["data.py<br/>perf.data"]
     api --> cfg["cfg.py<br/>config"]
@@ -90,14 +90,20 @@ other commands produce.
   drops `dcache`/`dtlb`. Explicit `data` keeps them.
 - Non-PIE executables are refused when they cannot be mapped safely.
 - Shared libraries and glibc indirect functions resolve to the loaded implementation.
-  Read-only library targets keep all explored cases; stateful or writing targets without
-  `data` try generic scalar/pointer candidates in a child and use the first safe one.
+  Read-only library targets keep all explored cases; stateful, writing, or call-heavy
+  targets without `data` try generic scalar, pointer, format, and locale candidates in a
+  child and use the first safe one. A model that faults during measurement is retried the
+  same way.
 
 ### analyze
 
 - One row per instruction; `latency`/`throughput` come from OSACA, not counters.
-- Default columns: `file`, `name`, `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `assembly`, `data.*`, and joined counters.
+- `config={"mode": "auto"}` is the default. `disassemble` lists target bytes
+  only, `trace` follows jumps and direct calls, and `explore` traces control
+  flow then performs symbolic exploration. `auto` explores only when the target
+  has calls, branches, memory access, setup/teardown, or a faulting instruction.
+- Default columns: `index`, `address`, `encoding`, `size`, `latency`,
+  `throughput`, `assembly`, and `data.*`; `source` is annotated on its own lines.
 - `event=["source"]` adds a source listing; `event=["assembly", "source"]` groups
   instructions under source lines.
 - Source backend: `auto` (DWARF when readable, else decompile), `debug`, `decompile`.
@@ -128,6 +134,11 @@ other commands produce.
 - `config={"backend": "window"}` opens a GUI backend.
 - `type=["cfg"]` draws a control-flow graph from analyze rows or a binary.
 - `type=["auto"]` chooses `cfg`, `line`, or `ecdf` from the data.
+- `type=["hist+ecdf"]` overlays both on the same axes; the ECDF uses a
+  secondary right-hand axis. Use `+` to overlay, `,` for side-by-side axes in
+  the same row (`["ecdf,hist"]`), and repeated list items for new rows
+  (`[["ecdf"], ["hist"]]` or `["ecdf", "hist"]`). Any combination works, e.g.
+  `["ecdf+hist+line", "bar"]`.
 
 ### compare
 
@@ -256,7 +267,6 @@ perf.benchmark(
     argv=None,
     env=None,
     backend=None,
-    auto_backend=False,
     debug=False,
 ) -> pd.DataFrame
 ```
@@ -403,6 +413,31 @@ perf.plot(
 ) -> list[str]
 ```
 
+Type grammar (identical for CLI `-t` and Python `type=`):
+
+| Input | Layout |
+| --- | --- |
+| repeated `-t` / list items | new rows (separate subplot rows, same figure) |
+| `,` within one `-t` | new columns (separate axes, same row) |
+| `+` within one column | overlay on the same axes |
+
+```py
+perf.plot(bench, type=["ecdf", "hist"], event=["cycles"])
+# -> [[["ecdf"]], [["hist"]]]  (new rows, same figure)
+
+perf.plot(bench, type=["ecdf,hist"], event=["cycles"])
+# -> [[["ecdf"], ["hist"]]]  (same row, separate axes)
+
+perf.plot(bench, type=["ecdf+hist"], event=["cycles"])
+# -> [[["ecdf", "hist"]]]  (same axes, ECDF on a secondary axis)
+
+perf.plot(bench, type=["ecdf+hist+line", "bar"], event=["cycles"])
+# -> [[["ecdf", "hist", "line"]], [["bar"]]]
+```
+
+The equivalent CLI is `-t ecdf -t hist`, `-t ecdf,hist`, `-t ecdf+hist`,
+and `-t ecdf+hist+line -t bar`. `;` also splits rows.
+
 ```py
 perf.plot(bench, type=["ecdf"], event=["cycles"])
 perf.plot(bench, type=["line"], xaxis="iterations", yaxis="cycles")
@@ -504,7 +539,8 @@ lfence
 pop rcx
 ```
 
-- `loop` subtracts an empty snippet or a `ret` stub; `unroll` measures N versus 2N.
+- `loop` subtracts an empty snippet or a `ret` stub; sub-timer snippets are
+  measured as a 64-copy chain. `unroll` measures N versus 2N.
 - Timing events report the minimum; count events report the mean.
 - `unpredictable` runs draw fresh random inputs.
 - `iterations` defaults to a `100..16384` calibration window; `samples` defaults to

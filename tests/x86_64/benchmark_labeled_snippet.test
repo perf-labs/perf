@@ -5,7 +5,7 @@
 # CHECK-NOT: redefined
 # CHECK-NOT: faulted
 # CHECK: file name mode
-# CHECK: config.backend.unroll.count
+# CHECK: config.backend.loop.count
 # CHECK: config.branch
 # CHECK: operations duration_time
 # CHECK-NEXT: mov eax, 1; jne .L1; nop; .L1:; latency

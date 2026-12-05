@@ -11,6 +11,7 @@ event = duration_time
 mode = latency,throughput
 
 [analyze]
+config.mode = auto ; auto|disassemble|trace|explore
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source
 config.source.backend = auto ; auto|debug|decompile[.c|.go|.rs]

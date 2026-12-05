@@ -35,8 +35,9 @@ bare `FILE` is not a target; use `--list`.
 
 Shared-library symbols and glibc indirect functions (`strlen`, `memcpy`, ...) resolve to
 the implementation the loader installed. Read-only library targets keep all explored
-cases; stateful or writing targets without `--data` try generic scalar/pointer candidates
-in a throwaway child and use the first one that returns.
+cases; stateful or writing targets without `--data` try generic scalar, pointer, format,
+and locale candidates in a throwaway child and use the first one that returns. A library
+target whose explored models fault during measurement is retried the same way.
 
 ## Common options
 
@@ -80,6 +81,8 @@ Applies `performance` by default; `--dry-run` shows the plan.
 ### perf system test
 
 Runs architecture-specific known-answer checks; exits zero only when all pass.
+The clock check compares against the effective `scaling_max_freq`, so a host
+with turbo disabled is validated against its non-turbo ceiling.
 
 ### Profiles
 
@@ -146,10 +149,10 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_str
 
 ### Modes
 
-| Mode         | Reports                                        | Default backend                             |
-| ------------ | ---------------------------------------------- | ------------------------------------------- |
-| `latency`    | one row per loop trip                          | `unroll` for resident snippets, else `loop` |
-| `throughput` | one row per sample, minimum of whole-loop runs | `loop`                                      |
+| Mode         | Reports                                        | Default backend |
+| ------------ | ---------------------------------------------- | --------------- |
+| `latency`    | one row per loop trip                          | `loop`          |
+| `throughput` | one row per sample, minimum of whole-loop runs | `loop`          |
 
 Throughput repeats the target `backend.loop.count` times per trip (default `16`);
 `operations` includes that factor.
@@ -165,24 +168,24 @@ perf benchmark a.out:func --config.iterations=1000 --config.samples=20
 perf benchmark a.out:func --config.seed=123
 ```
 
-| Key                                  | Meaning                                                         |     |       |
-| ---                                  | ---                                                             |     |       |
-| `dcache`, `icache`, `dtlb`, `itlb`   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100` |     |       |
-| `branch`                             | `predictable`, `unpredictable`, bool, dict, or list             |     |       |
-| `code`                               | measured-code alignment: `[{"align": 16}]`                      |     |       |
-| `stack`                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)             |     |       |
-| `heap`                               | `size`, `mode`                                                  |     |       |
-| `func`                               | `align`, `order` (`as-is`, `random`)                            |     |       |
-| `thread`                             | `numa`, `affinity`, `priority` alternatives                     |     |       |
-| `backend`                            | `loop`, `unroll`, per-mode map, or list                         |     |       |
-| `external.lib`                       | model shared libraries with angr (default `true`)               |     |       |
-| `external.stdout`, `external.stderr` | pass target output through                                      |     |       |
-| `source.backend`                     | `auto`, `debug`, `decompile[.c                                  | .go | .rs]` |
-| `assembly.syntax`                    | `intel` (default) or `att`                                      |     |       |
-| `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)       |     |       |
+| Key                                  | Meaning                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `dcache`, `icache`, `dtlb`, `itlb`   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100`         |
+| `branch`                             | `predictable`, `unpredictable`, bool, dict, or list                     |
+| `code`                               | measured-code alignment: `[{"align": 16}]`                              |
+| `stack`                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                     |
+| `heap`                               | `size`, `mode`                                                          |
+| `func`                               | `align`, `order` (`as-is`, `random`)                                    |
+| `thread`                             | `numa`, `affinity`, `priority` alternatives                             |
+| `backend`                            | `loop`, `unroll`, per-mode map, or list                                 |
+| `external.lib`                       | model shared libraries with angr (default `true`)                       |
+| `external.stdout`, `external.stderr` | pass target output through                                              |
+| `source.backend`                     | `auto`, `debug`, `decompile`, `decompile.c`, `decompile.go`, `.rs`      |
+| `assembly.syntax`                    | `intel` (default) or `att`                                              |
+| `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)               |
 
 `hot` = L1, `warm` = L2, `cool` = L3, `cold` = DRAM. A number is a hit-rate shorthand.
-Explicit `--backend`/`--config.backend` wins over mode defaults. Config keys that a
+Explicit `--backend`/`--config.backend` wins over the `loop` default. Config keys that a
 target cannot observe are pruned.
 
 Default sweep:
@@ -257,9 +260,16 @@ perf analyze a.out:func -e assembly,source
 perf analyze a.out:func -e assembly -e source
 perf analyze a.out:func --filter 'latency > 4'
 perf analyze a.out:func --filter '15 in `data.rdi`'
+perf analyze a.out:func --config.mode=disassemble
+perf analyze a.out:func --config.mode=trace
 perf analyze a.out:func -- per.data profile.json
 ```
 
+- `--config.mode=auto|disassemble|trace|explore` selects the analysis work:
+  `disassemble` lists the target bytes only, `trace` follows jumps and direct
+  calls, and `explore` traces control flow then adds symbolic state and `data.*`
+  columns. `auto` keeps exploration when the target has calls, branches, memory
+  access, setup/teardown, or a faulting instruction, and otherwise skips it.
 - One row per instruction in flow order; `latency`/`throughput` are OSACA models, not counters.
 - `data.*` columns come from the same exploration as `perf benchmark`.
 - `source` uses DWARF when available, otherwise the angr decompiler. Combined with
@@ -335,7 +345,12 @@ perf plot -t ecdf -e cycles -g '' -- bench.json
 
 Chart types: `auto`, `ecdf`, `hist`, `kde`, `rug`, `box`, `boxen`, `violin`, `strip`,
 `swarm`, `bar`, `point`, `scatter`, `line`, `cfg`. `auto` chooses `cfg`, `line`, or
-`ecdf`. Terminal output uses sixel when available, otherwise ASCII or matplotlib.
+`ecdf`. Overlaying `ecdf` with `hist` or `kde` draws the ECDF on a secondary right-hand
+axis so both scales stay readable. Combine types generically: `+` overlays on the
+same axes (`-t ecdf+hist`), `,` puts separate axes side-by-side in the same row
+(`-t ecdf,hist`), repeated `-t` starts a new row (`-t ecdf -t hist`), and any
+combination works (`-t ecdf+hist+line -t bar`). Terminal output uses sixel when
+available, otherwise ASCII or matplotlib.
 
 ## Events
 
@@ -376,6 +391,7 @@ event = duration_time
 config.dcache = cold
 
 [analyze]
+config.mode = auto
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source
 config.source.backend = auto

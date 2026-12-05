@@ -201,8 +201,6 @@ class TestAsm(unittest.TestCase):
             df.columns.tolist(),
             [
                 "index",
-                "file",
-                "name",
                 "address",
                 "encoding",
                 "size",
@@ -223,8 +221,6 @@ class TestAsm(unittest.TestCase):
         self.assertEqual(
             perf.mca._DEFAULT_EVENTS,
             [
-                "file",
-                "name",
                 "index",
                 "address",
                 "encoding",
@@ -232,7 +228,7 @@ class TestAsm(unittest.TestCase):
                 "latency",
                 "throughput",
                 "assembly",
-                "data*",
+                "data.*",
             ],
         )
 
@@ -262,7 +258,7 @@ class TestAsm(unittest.TestCase):
         self.assertEqual(_insn_columns(df)[-1], "latency")
 
     def test_name_defaults_to_normalized_code(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"})
+        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["name"])
         self.assertEqual(df["name"].unique().tolist(), ["mov eax, 0x2a;"])
 
     def test_branch_is_labelled(self):
@@ -782,7 +778,7 @@ def _debug_seen(test, exe, **kw):
 class TestDebugLoad(unittest.TestCase):
     def test_without_debug_never_loads_debug_info(self):
         exe = _debug_exe(self)
-        seen, _ = _debug_seen(self, exe)
+        seen, _ = _debug_seen(self, exe, event=["index", "assembly"])
         self.assertTrue(seen)
         self.assertNotIn(True, seen)
 
@@ -869,7 +865,7 @@ class TestDebugTable(unittest.TestCase):
 
     def test_without_debug_there_is_no_debug_attr(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc")
+        df = perf.analyze(target=f"{exe}:myfunc", event=["index", "assembly"])
         self.assertNotIn("debug", df.attrs)
 
     def test_source_is_shown_as_a_column_when_selected_alone(self):
@@ -1812,7 +1808,11 @@ class TestAnalyzeJoins(unittest.TestCase):
     def test_analyze_joins_args_frames(self):
         plain = perf.analyze(target={"asm": "mov eax, 42; ret"})
         frame = pd.DataFrame({"ip": plain["address"], "cycles": [1.0, 2.0]})
-        out = perf.analyze(target={"asm": "mov eax, 42; ret"}, args=[frame])
+        out = perf.analyze(
+            target={"asm": "mov eax, 42; ret"},
+            event=["address", "cycles"],
+            args=[frame],
+        )
         self.assertEqual(out["cycles"].tolist(), [1.0, 2.0])
 
     def test_column_expressions_over_joined_counters(self):
@@ -2007,6 +2007,131 @@ class TestMcaParsingHelpers(unittest.TestCase):
             [insn.address for insn in _range_instructions(project, arch, ranges)],
             [0x1000, 0x1010],
         )
+
+    def test_range_has_calls_detects_call_instructions(self):
+        import angr
+
+        from perf.arch import x86_64
+
+        call = angr.load_shellcode(
+            b"\xe8\x00\x00\x00\x00\xc3", arch="x86_64", load_address=0x1000
+        )
+        self.assertTrue(x86_64.range_has_calls(call, 0x1000, 0x1006))
+        nop = angr.load_shellcode(b"\x90\xc3", arch="x86_64", load_address=0x1000)
+        self.assertFalse(x86_64.range_has_calls(nop, 0x1000, 0x1002))
+        self.assertFalse(x86_64.range_has_calls(object(), 0x1000, 0x1002))
+        self.assertEqual(x86_64.range_call_targets(call, 0x1000, 0x1006), (0x1005,))
+
+    def test_analyze_mode_defaults_and_validates(self):
+        from perf.mca import _analyze_mode
+
+        self.assertEqual(_analyze_mode(None), "auto")
+        self.assertEqual(_analyze_mode({"mode": "trace"}), "trace")
+        self.assertEqual(_analyze_mode({"mode": "disassemble"}), "disassemble")
+        self.assertEqual(_analyze_mode({"mode": "explore"}), "explore")
+        with self.assertRaises(ValueError):
+            _analyze_mode({"mode": "nope"})
+
+    def test_explicit_data_records_cover_every_instruction(self):
+        from types import SimpleNamespace
+
+        from perf.mca import _explicit_data_records
+
+        arch = get_arch()
+        insns = [
+            SimpleNamespace(address=0x1000),
+            SimpleNamespace(address=0x1001),
+        ]
+        records = _explicit_data_records(
+            arch, insns, {"regs": {"rdi": 15, "rsi": [1, 2]}}
+        )
+        self.assertEqual(records[0x1000]["data.rdi"], {15})
+        self.assertEqual(records[0x1001]["data.rsi"], {1, 2})
+
+    def test_traced_ranges_follow_direct_calls(self):
+        import angr
+
+        from perf.mca import _traced_ranges
+
+        code = b"\xe8\x0b\x00\x00\x00" + b"\x90" * 11 + b"\xc3"
+        project = angr.load_shellcode(code, arch="x86_64", load_address=0x1000)
+        funcs = {"head": (0x1000, 0x1005), "tail": (0x1010, 0x1011)}
+        ranges = _traced_ranges(project, "head", 0x1000, 0x1005, funcs)
+        self.assertEqual(ranges, [("head", 0x1000, 0x1005), ("tail", 0x1010, 0x1011)])
+
+    def test_traced_instructions_follow_calls_and_skip_padding(self):
+        import angr
+
+        from perf.mca import _traced_instructions
+
+        code = b"\xe8\x0b\x00\x00\x00\xc3" + b"\x90" * 10 + b"\xc3\x90"
+        project = angr.load_shellcode(code, arch="x86_64", load_address=0x1000)
+        ranges = [("head", 0x1000, 0x1006), ("tail", 0x1010, 0x1012)]
+        insns = _traced_instructions(project, get_arch(), ranges)
+        self.assertEqual(
+            [insn.address for insn in insns],
+            [0x1000, 0x1005, 0x1010],
+        )
+
+    def test_traced_instructions_skip_after_unconditional_jump(self):
+        import angr
+
+        from perf.mca import _traced_instructions
+
+        code = b"\xeb\x01\x90\xc3\x90"
+        project = angr.load_shellcode(code, arch="x86_64", load_address=0x1000)
+        insns = _traced_instructions(project, get_arch(), [("head", 0x1000, 0x1005)])
+        self.assertEqual([insn.address for insn in insns], [0x1000, 0x1003])
+
+    def test_asm_features_report_memory_branches_and_faults(self):
+        from perf.arch import x86_64
+
+        features = x86_64.asm_features(b"\x48\x8b\x07\x74\x02\xc3\x90\xf7\xf1", 0x1000)
+        self.assertTrue(features["memory"])
+        self.assertTrue(features["branches"])
+        self.assertTrue(features["fault"])
+        self.assertFalse(features["calls"])
+        self.assertEqual(x86_64.asm_features(b"\x90\xc3", 0x1000)["call_targets"], [])
+
+    def test_safe_explore_data_uses_safe_inputs_for_call_targets(self):
+        from unittest import mock
+
+        from perf import mca
+
+        safe = {"regs": {"rdi": 1}, "mem": {}}
+        arch = mock.Mock()
+        arch.range_has_calls.return_value = True
+        with (
+            mock.patch.object(mca, "host_symbol", return_value=0x1000),
+            mock.patch.object(mca._bench, "_safe_inputs", return_value=safe) as select,
+        ):
+            data = mca._safe_explore_data(
+                object(), "/lib/libc.so.6", "fn", 0x1000, 0x1010, arch, {}, None
+            )
+        select.assert_called_once()
+        self.assertEqual(data["regs"]["rdi"], 1)
+
+    def test_safe_explore_data_keeps_explicit_data_and_errors(self):
+        from unittest import mock
+
+        from perf import mca
+
+        explicit = {"regs": {"rdi": 7}, "mem": {}}
+        arch = mock.Mock()
+        arch.range_has_calls.return_value = True
+        self.assertIs(
+            mca._safe_explore_data(object(), "lib.so", "fn", 0, 1, arch, {}, explicit),
+            explicit,
+        )
+        with (
+            mock.patch.object(mca, "host_symbol", return_value=0x1000),
+            mock.patch.object(
+                mca._bench, "_safe_inputs", side_effect=RuntimeError("boom")
+            ),
+        ):
+            self.assertIsNone(
+                mca._safe_explore_data(object(), "lib.so", "fn", 0, 1, arch, {}, None)
+            )
 
     def test_stack_spec_parsing(self):
         from perf.bench import _DEFAULT_STACK_SIZE

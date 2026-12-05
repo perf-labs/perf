@@ -25,7 +25,9 @@
 import argparse
 import copy
 import os
+import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import pandas as pd
@@ -119,7 +121,6 @@ def _aliases(parser, key):
 
 
 _DEFAULT_MODES = list(_MODES)
-_ASM_MODE_BACKENDS = {"latency": "unroll", "throughput": "loop"}
 _USAGE = (
     "expected `perf benchmark a.out:func`, "
     "`perf benchmark a.out:hot_begin..hot_end`, "
@@ -710,48 +711,6 @@ def _require_mode_arg(args):
     return args.mode
 
 
-def _asm_explicit_backend(args):
-    if getattr(args, "backend", None):
-        return True
-    config = getattr(args, "config", None)
-    if isinstance(config, dict):
-        configured = config.get("backend")
-        if isinstance(configured, (str, list, tuple)):
-            return True
-        if isinstance(configured, dict) and any(
-            key in ("latency", "throughput") for key in configured
-        ):
-            return True
-    return False
-
-
-def _asm_auto_backend_keys(args):
-    explicit = getattr(args, "config_explicit", None)
-    if explicit is None:
-        return tuple(_CACHE_KEYS)
-    keys = ["dcache", "dtlb"]
-    keys.extend(key for key in ("icache", "itlb") if key in explicit)
-    return tuple(keys)
-
-
-def _asm_default_backend(args):
-    if getattr(args, "backend", None):
-        return None
-    config = getattr(args, "config", None)
-    if isinstance(config, dict):
-        configured = config.get("backend")
-        if isinstance(configured, (str, list, tuple)):
-            return None
-        if isinstance(configured, dict) and any(
-            key in ("latency", "throughput") for key in configured
-        ):
-            return configured
-    modes = [m for m in (getattr(args, "mode", None) or []) if m]
-    if not modes:
-        return None
-    return {m: _ASM_MODE_BACKENDS[m] for m in modes if m in _ASM_MODE_BACKENDS}
-
-
 def _event_groups(args):
     return groups(args.event)
 
@@ -829,10 +788,6 @@ def _bench_asm(args):
     snippet = getattr(args, "asm", "") or ""
     if not str(snippet).strip():
         raise SystemExit("asm code is required, e.g. `perf benchmark 'mov eax, 42'`")
-    backend = getattr(args, "backend", None) or _asm_default_backend(args)
-    auto_backend = (
-        False if _asm_explicit_backend(args) else _asm_auto_backend_keys(args)
-    )
     return _measure(
         args,
         lambda: perf.benchmark(
@@ -846,8 +801,7 @@ def _bench_asm(args):
             teardown=getattr(args, "teardown", None),
             argv=list(args.argv) if getattr(args, "argv", None) else None,
             env=list(args.env) if getattr(args, "env", None) else None,
-            backend=backend,
-            auto_backend=auto_backend,
+            backend=getattr(args, "backend", None),
             debug=bool(getattr(args, "debug", False)),
         ),
         event_groups,
@@ -950,11 +904,11 @@ def _build_parser():
         dest="backend",
         default=None,
         choices=["loop", "unroll"],
-        help="measurement backend: loop (latency: one snippet/call per loop "
-        "iteration; throughput: --config.backend.loop.count copies per trip; "
-        "required for stateful idiv/div) or unroll (latency differential: "
-        "snippets measure N vs 2N copies, binary targets N calls against N "
-        "zero-cost calls; factor via --config.backend.unroll.count=N)",
+        help="measurement backend (default: loop): loop (latency: one "
+        "snippet/call per loop iteration; throughput: --config.backend.loop.count "
+        "copies per trip; required for stateful idiv/div) or unroll (latency "
+        "differential: snippets measure N vs 2N copies, binary targets N calls "
+        "against N zero-cost calls; factor via --config.backend.unroll.count=N)",
     )
     parser.add_argument(
         "--config",
@@ -1043,10 +997,91 @@ def _build_parser():
     return parser
 
 
+def _isolated_library_run(args):
+    if os.environ.get("PERF_BENCH_ISOLATED") == "1":
+        return None
+    if getattr(args, "interactive", False) or getattr(args, "list_targets", False):
+        return None
+    if getattr(args, "file", None) is None:
+        _resolve_targets(args)
+    file = getattr(args, "file", None)
+    if not file:
+        return None
+    try:
+        from perf.exec import is_shared_library
+
+        if not is_shared_library(file):
+            return None
+    except Exception:
+        return None
+    env = dict(os.environ)
+    env["PERF_BENCH_ISOLATED"] = "1"
+    done = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode == 0:
+        if done.stdout:
+            sys.stdout.write(done.stdout)
+        if done.stderr:
+            sys.stderr.write(done.stderr)
+        return 0
+    if done.stderr:
+        sys.stderr.write(done.stderr)
+    if done.returncode < 0:
+        print(
+            f"target process terminated by signal {-done.returncode} while "
+            f"benchmarking {file!r}; the target cannot be measured in isolation",
+            file=sys.stderr,
+        )
+        return 1
+    if not done.stderr:
+        print(
+            f"target process failed while benchmarking {file!r}",
+            file=sys.stderr,
+        )
+    return done.returncode
+
+
 if __name__ == "__main__":
-    _parser = _build_parser()
-    _options, _paths = split_after_dashes(sys.argv[1:])
-    _args = parse_target_args(_parser, apply_perfconfig(_parser, _options))
-    _args.argv = _paths
-    _args.dashes = "--" in sys.argv[1:]
-    main(_args)
+    try:
+        _parser = _build_parser()
+        _options, _paths = split_after_dashes(sys.argv[1:])
+        _args = parse_target_args(_parser, apply_perfconfig(_parser, _options))
+        _args.argv = _paths
+        _args.dashes = "--" in sys.argv[1:]
+        _isolated = _isolated_library_run(_args)
+        if _isolated is not None:
+            raise SystemExit(_isolated)
+        main(_args)
+    except SystemExit as _exit:
+        _code = _exit.code
+        if isinstance(_code, int):
+            pass
+        elif _code is None:
+            _code = 0
+        else:
+            print(_code, file=sys.stderr)
+            _code = 1
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(_code)
+    except BaseException:
+        traceback.print_exc()
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(1)
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(0)

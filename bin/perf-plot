@@ -61,11 +61,14 @@ from perf.plot import (
     _CHART,
     _canonical_data_col,
     _chart_help,
-    _expand_types,
+    _expand_type_rows,
     _flow_for,
     _flow_mode,
+    _flow_only_rows,
+    _has_auto_rows,
     _looks_like_analyze_rows,
     _missing_flow_columns,
+    _split_type_rows,
     flow_graph,
 )
 
@@ -130,10 +133,8 @@ def main(args):
     if not args.data and not stdin_is_pipe():
         args.data = ["."]
     type_value = getattr(args, "type", None)
-    type_groups = (
-        _split_groups(type_value, ["auto"], expand=True) if type_value else [["auto"]]
-    )
-    auto_types = _has_auto(type_groups)
+    type_groups = _split_type_rows(type_value, ["auto"]) if type_value else [[["auto"]]]
+    auto_types = _has_auto_rows(type_groups)
     if (
         auto_types
         and not getattr(args, "json", False)
@@ -154,8 +155,10 @@ def main(args):
     loaded = None
     if auto_types:
         loaded = _load_flow_frame(args, config)
-        type_groups = _expand_types(type_groups, loaded, getattr(args, "xaxis", None))
-    if _flow_only(type_groups):
+        type_groups = _expand_type_rows(
+            type_groups, loaded, getattr(args, "xaxis", None)
+        )
+    if _flow_only_rows(type_groups):
         _main_flow(args, config, type_groups, loaded)
         return
     df = (
@@ -165,10 +168,11 @@ def main(args):
             perf.bench._as_records(load(args)), getattr(args, "filter", None)
         )
     )
-    for group in type_groups:
-        for name in group:
-            if str(name).strip().lower() != "auto" and name not in _CHART:
-                raise SystemExit(f"unknown chart {name!r}\n{_chart_help()}")
+    for row in type_groups:
+        for overlay in row:
+            for name in overlay:
+                if str(name).strip().lower() != "auto" and name not in _CHART:
+                    raise SystemExit(f"unknown chart {name!r}\n{_chart_help()}")
     groupby = resolve_groupby(df, args.groupby)
     if args.event:
         event_groups = groups(args.event, expand=False)
@@ -227,15 +231,23 @@ def main(args):
 
 
 def _has_auto(type_groups):
-    return any(
-        str(name).strip().lower() == "auto" for group in type_groups for name in group
-    )
+    try:
+        return _has_auto_rows(type_groups)
+    except Exception:
+        return any(
+            str(name).strip().lower() == "auto"
+            for group in type_groups
+            for name in group
+        )
 
 
 def _flow_only(type_groups):
-    return bool(type_groups) and all(
-        group and set(group) == {"cfg"} for group in type_groups
-    )
+    try:
+        return _flow_only_rows(type_groups)
+    except Exception:
+        return bool(type_groups) and all(
+            group and set(group) == {"cfg"} for group in type_groups
+        )
 
 
 def _flow_requirement(df, auto_types):
@@ -517,10 +529,11 @@ def _build_parser():
         dest="type",
         action="append",
         default=None,
-        help="chart types; comma in one -t overlays on the same chart, repeated -t "
-        "starts a new chart; `auto` picks cfg for analyze/disassembly data, line "
-        "for scaling over an x-axis parameter, and ecdf otherwise (default: "
-        "auto)",
+        help="chart types; '+' overlays on the same axes (e.g. -t ecdf+hist), "
+        "',' separates axes in the same row (e.g. -t ecdf,hist), repeated -t "
+        "starts a new row (e.g. -t ecdf+hist+line -t bar); `auto` picks cfg "
+        "for analyze/disassembly data, line for scaling over an x-axis "
+        "parameter, and ecdf otherwise (default: auto)",
     )
     parser.add_argument(
         "-g",

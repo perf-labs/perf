@@ -1,0 +1,14 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O2 -fPIE -pie -o %t %S/analyze_trace.c
+# RUN: perf analyze %t:analyze_trace_caller --config.mode=disassemble -e assembly 2>&1 | %FileCheck %s --check-prefix=DISASSEMBLE
+# RUN: perf analyze %t:analyze_trace_caller --config.mode=trace -e assembly 2>&1 | %FileCheck %s --check-prefix=TRACE
+# RUN: perf analyze %t:analyze_trace_caller --config.mode=explore -e assembly 2>&1 | %FileCheck %s --check-prefix=EXPLORE
+# DISASSEMBLE-NOT: Traceback
+# DISASSEMBLE: call
+# DISASSEMBLE-NOT: lea eax, [rdi + 1]
+# TRACE-NOT: Traceback
+# TRACE: call
+# TRACE: lea eax, [rdi + 1]
+# EXPLORE-NOT: Traceback
+# EXPLORE: call
+# EXPLORE: lea eax, [rdi + 1]

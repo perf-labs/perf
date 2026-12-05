@@ -7,15 +7,15 @@ copy-paste ready. Output blocks were captured on one host; addresses, run ids, a
 - Toolchain: `GCC`, `Clang`, `Rust`, `Zig`, `LLVM-MCA`, `Python`
 - Build: `-O3`, `-C opt-level=3`, `-O ReleaseFast`
 
-| I want to…                   | Read                                       |
-| ---------------------------- | ------------------------------------------ |
-| Use the CLI                  | [CLI reference](bin/README.md)             |
-| Script it from Python        | [Python API](src/README.md#api)            |
-| Mark regions in my code      | [Code markers](lib/README.md)              |
-| Follow the full method       | [SKILL.md](SKILL.md)                       |
-| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh) |
-| Study real microarchitecture | [Studies](studies/README.md)               |
-| Find papers and manuals      | [REFERENCES.md](REFERENCES.md)             |
+| I want to…                   | Read                                          |
+| ---------------------------- | --------------------------------------------- |
+| Use the CLI                  | [CLI reference](bin/README.md)                |
+| Script it from Python        | [Python API](src/README.md#api)               |
+| Mark regions in my code      | [Code markers](lib/README.md)                 |
+| Follow the full method       | [SKILL.md](SKILL.md)                          |
+| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh)     |
+| Study real microarchitecture | [Studies](studies/README.md)                  |
+| Find papers and manuals      | [REFERENCES.md](REFERENCES.md)                |
 
 ---
 
@@ -577,7 +577,7 @@ perf system test --config.iterations=20 --config.samples=1
 ```text
 property                      measured  documented  unit                 delta   status  detail                                   source
 Clock                           3.2762         4.6  GHz                  -28.78  ok      within the documented range              cpufreq
-Decode width                    6.3974         6.0  µops/cycle             6.62  ok      within 2.10                              llvm-mca
+Decode width                    5.9978         6.0  µops/cycle            -0.04  ok      within 2.10                              llvm-mca
 Reorder buffer                   448.0              entries                      ok      not detected                             asm
 Integer ALU throughput          4.1634         5.0  ops/cycle           -16.73   ok      within 1.25                              llvm-mca
 Floating-point throughput        1.992         2.0  ops/cycle             -0.4   ok      within 0.50                              llvm-mca
@@ -592,12 +592,12 @@ L1d load                        4.9531         5.0  cycles/load           -0.94 
 divss                          11.0312        11.0  cycles/instruction     0.28  ok      latency; within 2.75                     llvm-mca
 sqrtss                         12.0312        12.0  cycles/instruction     0.26  ok      latency; within 3.00                     llvm-mca
 paddd                              1.0         1.0  cycles/instruction      0.0  ok      latency; within 1.00                     llvm-mca
-load                               5.0         5.0  cycles/instruction      0.0  ok      latency; within 1.25                     llvm-mca
 ```
 
 All 36 checks were `ok` here; the command exits zero only when every check is
-`ok`. It took about 90 seconds. See
-[`perf system test`](bin/README.md#perf-system-test).
+`ok`. Clock is compared against the effective `scaling_max_freq`, so a host with
+turbo disabled is checked against its non-turbo ceiling. It took about 90
+seconds. See [`perf system test`](bin/README.md#perf-system-test).
 
 ```py
 checks = perf.system.test(cpu=0, iterations=20, samples=1)
@@ -783,26 +783,22 @@ iteration:
 ```sh
 perf benchmark 'mov rax, [rdi]' -m latency -e cycles \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
-  --config.dcache=hot,cold --json cache.json
+  --config.dcache=hot,cold --config.dtlb=hot --config.icache=hot \
+  --config.itlb=hot --config.branch=predictable --config.code.align=16 \
+  --config.samples=20 --json cache.json
 perf view -e 'config.dcache,cycles' -g 'config.dcache' \
   --stat min,median,p90 -- cache.json
 ```
 
 ```text
 config.dcache   stat cycles
-         cold    min 197.00
-          hot    min   0.40
-         cold median 257.00
-          hot median   0.40
-         cold    p90 275.00
-          hot    p90   0.40
+         cold    min   60.00
+          hot    min    5.00
+         cold median  229.50
+          hot median    5.00
+         cold    p90  263.00
+          hot    p90    5.00
 ```
-
-The cold measurement defaults to the `loop` backend because only the first
-unrolled copy would see the steered state; hot can use the unrolled
-differential. The hot side is at the timer-differential floor, so read the
-~200–275 cycle cold cost, not `0.4` as an exact load latency. That is a ~600×
-gap in this setup, not a property of a “load” in general.
 
 ```py
 df = perf.benchmark(
@@ -1360,10 +1356,9 @@ df = perf.benchmark(
 > axes and read the corner. See [config](bin/README.md#config).
 
 > [!CAUTION]
-> `--config.dcache=cold` on a snippet selects the `loop` backend for that
-> combination because only the first unrolled copy would see the steered state.
-> Compare like backends, or pin `--backend unroll` and only vary what remains
-> resident.
+> Cache configuration does not change the backend; `loop` is used for every
+> combination. Use `--backend unroll` explicitly only when you intentionally
+> want the differential measurement.
 
 Config sweeps are observations, not A/B verdicts. Use `perf view` grouped by
 the swept axis for them; use `perf compare` for different binaries:
@@ -1470,7 +1465,13 @@ See [`perf profile`](bin/README.md#perf-profile) and
 `perf analyze` never runs the target natively. It disassembles every
 instruction, explores input states, and joins measured counters by IP when you
 provide data. It accepts the same `--data`/`--setup`/`--teardown`/`--config`
-forms as `perf benchmark`.
+forms as `perf benchmark`. Shared-library functions with calls and no `--data`
+first try safe scalar, pointer, format, and locale candidates, so wrappers such
+as `memccpy` and `strfromf32` analyze without unbounded symbolic exploration.
+`--config.mode=auto` is the default; `disassemble` lists target bytes only,
+`trace` follows jumps and direct calls, and `explore` traces control flow then
+performs symbolic exploration. `auto` skips exploration for straight-line
+register-only code.
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz \
@@ -2060,8 +2061,8 @@ COLUMNS=80 LINES=25 perf plot --config.backend=ascii \
 ```
 
 The hot bar is below the visible scale because the cold cost is ~250 cycles and
-the hot cost is ~0.4. Use a log axis (`--config.logy=true`) or the table when the
-dynamic range is this large:
+the hot cost is ~5 cycles. Use a log axis (`--config.logy=true`) or the table when
+the dynamic range is this large:
 
 ```sh
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
@@ -2073,9 +2074,9 @@ bars on two charts:
 
 ```sh
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
-  -e 'cycles/operations' -t ecdf,rug -- sum_v1.json sum_v2.json
+  -e 'cycles/operations' -t ecdf+rug -- sum_v1.json sum_v2.json
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
-  -e 'cycles/operations' -t bar -t ecdf -- sum_v1.json sum_v2.json
+  -e 'cycles/operations' -t bar,ecdf -- sum_v1.json sum_v2.json
 ```
 
 Distribution and categorical views of the language shootout:
@@ -2163,8 +2164,9 @@ perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf plot -t cfg
 | `line`    | mean line vs `-x`                                 |
 | `cfg`     | control-flow graph from analyze rows or an ELF    |
 
-A comma overlays types on one chart (`-t ecdf,rug`); a repeated `-t` opens a
-new chart column (`-t ecdf -t bar`).
+`+` overlays types on the same axes (`-t ecdf+hist`), `,` puts separate axes
+side-by-side in the same row (`-t ecdf,hist`), and a repeated `-t` starts a new
+row (`-t ecdf+hist+line -t bar`).
 
 ```sh
 perf plot -t ecdf -t bar --event cycles --event instructions -- bench.json
@@ -2235,10 +2237,10 @@ perf.plot(
 
 The CLI evaluates `-e` expressions; the Python API takes an existing column, so
 create `cycles/operations` explicitly before plotting it. Overlay and
-multi-figure from Python:
+multi-panel from Python:
 
 ```py
-perf.plot(df, type=["ecdf,rug"], event=["cycles"])
+perf.plot(df, type=["ecdf+rug"], event=["cycles"])
 perf.plot(df, type=["ecdf", "bar"], event=["cycles/operations"])
 perf.plot(df, type=["point"], event=["cycles/operations"], xaxis="data.rdi")
 ```
