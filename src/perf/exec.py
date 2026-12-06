@@ -251,6 +251,8 @@ class Elf:
         start = align_down(min_addr)
         end = align_up(max_addr)
         total_size = end - start
+        if total_size <= 0:
+            raise ValueError("No PT_LOAD segments found")
 
         map_size = total_size
         if is_pie:
@@ -340,8 +342,10 @@ class Elf:
                         file_offset.p_offset if hasattr(file_offset, "p_offset") else 0
                     )
 
-                chunk = data[file_off : file_off + seg.filesize]
-                ctypes.memmove(dest, chunk, len(chunk))
+                copy_size = min(int(seg.filesize), int(seg.memsize))
+                if copy_size > 0 and file_off >= 0:
+                    chunk = data[file_off : file_off + copy_size]
+                    ctypes.memmove(dest, chunk, len(chunk))
 
             if seg.memsize > seg.filesize:
                 bss_start = dest + seg.filesize
@@ -422,9 +426,17 @@ class Elf:
         for section in elffile.iter_sections():
             if not isinstance(section, RelocationSection):
                 continue
-            symtab = elffile.get_section(section["sh_link"])
+            try:
+                symtab = elffile.get_section(section["sh_link"])
+            except Exception:
+                continue
+            if symtab is None:
+                continue
             for reloc in section.iter_relocations():
-                sym = symtab.get_symbol(reloc["r_info_sym"])
+                try:
+                    sym = symtab.get_symbol(reloc["r_info_sym"])
+                except Exception:
+                    sym = None
                 S = resolve_symbol(sym) if sym else 0
                 A = reloc["r_addend"] if reloc.is_RELA() else 0
                 P = base + reloc["r_offset"] if is_pie else reloc["r_offset"]

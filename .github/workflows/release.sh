@@ -52,6 +52,7 @@ cd "$script_dir/../.."
 work=$(mktemp -d)
 readonly version script_dir work dry_run
 released=0
+cleaned=0
 sudo_keepalive=
 trap 'rm -rf "$work"' EXIT
 
@@ -133,6 +134,13 @@ cleanup_tree() {
             rm -f -- "$path" || say "warning: cannot remove $path"
         fi
     done < <(comm -z -13 "$work/tree.before" "$work/tree.after")
+}
+
+cleanup() {
+    [ "$cleaned" -eq 0 ] || return 0
+    cleaned=1
+    cleanup_tree
+    rm -rf "$work"
 }
 
 preflight() {
@@ -275,8 +283,9 @@ github_release() {
     tree="$repo/tree/v$version"
     blob="$repo/blob/v$version"
     {
+        printf '### install\n\n'
+        printf '```sh\npip install perf-labs==%s\n```\n\n' "$version"
         printf '### docs\n\n'
-        printf '```sh\npip install perf-labs\n```\n\n'
         printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [SKILL](%s/SKILL.md) · [References](%s/REFERENCES.md)\n\n' \
             "$tree" "$tree" "$blob" "$tree" "$blob" "$blob" "$blob"
         printf '### changes\n\n'
@@ -298,13 +307,10 @@ github_release() {
 rollback() {
     local status=$?
     stop_sudo
-    if [ "$status" -ne 0 ]; then
-        if [ "${released:-0}" -eq 0 ]; then
-            git checkout -- pyproject.toml studies 2>/dev/null || true
-        fi
-        cleanup_tree
+    if [ "$status" -ne 0 ] && [ "${released:-0}" -eq 0 ]; then
+        git checkout -- pyproject.toml studies 2>/dev/null || true
     fi
-    rm -rf "$work"
+    cleanup
 }
 
 preflight
@@ -340,7 +346,7 @@ run "publish --dry-run" publish-dry-run "$script_dir/publish.sh" --dry-run
 
 if [ "$dry_run" -eq 1 ]; then
     released=1
-    cleanup_tree
+    cleanup
     say "dry-run complete: commit $(git rev-parse --short HEAD) and tag v$version are local"
     printf 'push with:\n  git push --atomic origin HEAD:main v%s\n' "$version"
     exit 0
@@ -349,5 +355,5 @@ fi
 push_release
 released=1
 github_release
-cleanup_tree
+cleanup
 say "released v$version"

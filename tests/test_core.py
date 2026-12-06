@@ -24,6 +24,7 @@ import ctypes
 import errno
 import os
 import shutil
+import struct
 import tempfile
 import threading
 import types
@@ -186,9 +187,9 @@ class TestEventsMapping(unittest.TestCase):
 
 class TestResolveEvents(unittest.TestCase):
     def test_hardware_events(self):
-        self.assertEqual(core.resolve("cycles"), (0, 0x0, 0x61))
-        self.assertEqual(core.resolve("instructions"), (0, 0x1, 0x61))
-        self.assertEqual(core.resolve("cache-misses"), (0, 0x3, 0x61))
+        self.assertEqual(core.resolve("cycles"), (0, 0x0, core._DEFAULT_FLAGS))
+        self.assertEqual(core.resolve("instructions"), (0, 0x1, core._DEFAULT_FLAGS))
+        self.assertEqual(core.resolve("cache-misses"), (0, 0x3, core._DEFAULT_FLAGS))
 
     def test_underscore_aliases(self):
         self.assertEqual(core.resolve("cache_references")[:2], (0, 0x2))
@@ -1059,7 +1060,7 @@ class TestConcreteEval(unittest.TestCase):
 
 class TestResolveAll(unittest.TestCase):
     def test_resolve_all_lists_candidates(self):
-        self.assertIn((0, 0x0, 0x61), core.resolve_all("cycles"))
+        self.assertIn((0, 0x0, core._DEFAULT_FLAGS), core.resolve_all("cycles"))
         with self.assertRaises(ValueError):
             core.resolve_on("cycles", 9999)
         self.assertEqual(core.resolve_on("cycles", 0)[1], 0x0)
@@ -2085,9 +2086,13 @@ class TestSysfsDiscovery(unittest.TestCase):
     def test_named_device_events_and_attribute_encoding(self):
         fake = [("cpu_core", 4, {"front": 0x100}, {"event": "config:0-7"})]
         with patch.object(core, "_sysfs_pmus", return_value=fake):
-            self.assertEqual(core._candidates("cpu_core/front/"), [(4, 0x100, 0x61)])
             self.assertEqual(
-                core._candidates("cpu_core/event=0x12/"), [(4, 0x12, 0x61)]
+                core._candidates("cpu_core/front/"),
+                [(4, 0x100, core._DEFAULT_FLAGS)],
+            )
+            self.assertEqual(
+                core._candidates("cpu_core/event=0x12/"),
+                [(4, 0x12, core._DEFAULT_FLAGS)],
             )
             with self.assertRaises(ValueError):
                 core._candidates("cpu_core/missing/")
@@ -2111,19 +2116,30 @@ class TestSysfsDiscovery(unittest.TestCase):
         ]
         with patch.object(core, "_sysfs_pmus", return_value=fake):
             self.assertEqual(
-                core._candidates("cpu_core/frontend-bound/"), [(4, 0x100, 0x61)]
+                core._candidates("cpu_core/frontend-bound/"),
+                [(4, 0x100, core._DEFAULT_FLAGS)],
             )
             self.assertEqual(
-                core._candidates("cpu_core/instructions/"), [(4, 0xC0, 0x61)]
+                core._candidates("cpu_core/instructions/"),
+                [(4, 0xC0, core._DEFAULT_FLAGS)],
             )
-            self.assertEqual(core._candidates("cpu_core/r3c/"), [(4, 0x3C, 0x61)])
+            self.assertEqual(
+                core._candidates("cpu_core/r3c/"),
+                [(4, 0x3C, core._DEFAULT_FLAGS)],
+            )
             self.assertEqual(
                 core._candidates("cpu_core/R0x3c:p"),
-                [(4, 0x3C, 0x61 | (1 << 15))],
+                [(4, 0x3C, core._DEFAULT_FLAGS | (1 << 15))],
             )
             self.assertEqual(
                 core._candidates("cpu_core/cycles/"),
-                [(core._PERF_TYPE_HARDWARE, core._HW_EVENTS["cycles"], 0x61)],
+                [
+                    (
+                        core._PERF_TYPE_HARDWARE,
+                        core._HW_EVENTS["cycles"],
+                        core._DEFAULT_FLAGS,
+                    )
+                ],
             )
             self.assertEqual(
                 core._candidates("cpu_core/L1-dcache-loads/"),
@@ -2131,7 +2147,7 @@ class TestSysfsDiscovery(unittest.TestCase):
                     (
                         core._PERF_TYPE_HW_CACHE,
                         core._HW_CACHE_EVENTS["L1-dcache-loads"],
-                        0x61,
+                        core._DEFAULT_FLAGS,
                     )
                 ],
             )
@@ -3597,6 +3613,171 @@ class TestCoreFallbacks(unittest.TestCase):
     def test_json_canonical_sorts_sets_and_handles_nested_values(self):
         self.assertEqual(core._json_canonical({1, 2}), [1, 2])
         self.assertEqual(core._json_canonical({1: {2, 3}}), {"1": [2, 3]})
+
+
+class TestElfCornerCases(unittest.TestCase):
+    def _elf(self, segments, base=0, binary="/proc/self/exe"):
+        import perf.exec as exec_mod
+
+        obj = exec_mod.Elf.__new__(exec_mod.Elf)
+        obj.loader = SimpleNamespace(
+            main_object=SimpleNamespace(
+                binary=binary,
+                mapped_base=base,
+                segments=segments,
+            )
+        )
+        obj.mapped_regions = []
+        obj.requested = None
+        self.addCleanup(lambda o=obj: o.mapped_regions.clear())
+        return obj
+
+    def _map(self, obj, results=None):
+        import perf.exec as exec_mod
+
+        buffers = []
+        calls = []
+
+        def fake_mmap(hint, size, prot, flags, fd, offset):
+            calls.append((hint, size, flags))
+            if results is not None and len(calls) <= len(results):
+                value = results[len(calls) - 1]
+                if value == -1:
+                    return ctypes.c_void_p(-1).value
+                return value
+            buffer = ctypes.create_string_buffer(size)
+            buffers.append(buffer)
+            return ctypes.addressof(buffer)
+
+        patches = [
+            patch.object(exec_mod.Elf, "mmap", side_effect=fake_mmap),
+            patch.object(exec_mod.Elf, "load_dependencies"),
+            patch.object(exec_mod.Elf, "apply_relocations"),
+            patch.object(exec_mod.Elf, "resolve_ifuncs"),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return obj.map_elf(), calls
+
+    def test_relr_rejects_truncated_and_leading_bitmap_sections(self):
+        import perf.exec as exec_mod
+
+        self.assertEqual(exec_mod._relr_relocations(b""), [])
+        with self.assertRaisesRegex(ValueError, "truncated RELR relocation section"):
+            exec_mod._relr_relocations(b"\x01")
+        with self.assertRaisesRegex(ValueError, "before a base address"):
+            exec_mod._relr_relocations(struct.pack("<Q", 0b11))
+
+    def test_relr_decodes_addresses_and_bitmaps(self):
+        import perf.exec as exec_mod
+
+        data = b"".join(
+            (
+                struct.pack("<Q", 0x1000),
+                struct.pack("<Q", 0b111),
+                struct.pack("<Q", 0x3000),
+            )
+        )
+        self.assertEqual(
+            exec_mod._relr_relocations(data),
+            [0x1000, 0x1008, 0x1010, 0x3000],
+        )
+
+    def test_vaddr_to_offset_respects_file_backed_bytes(self):
+        import perf.exec as exec_mod
+
+        segments = [
+            SimpleNamespace(
+                header=SimpleNamespace(
+                    p_type="PT_NOTE",
+                    p_vaddr=0,
+                    p_filesz=0x100,
+                    p_offset=0,
+                )
+            ),
+            SimpleNamespace(
+                header=SimpleNamespace(
+                    p_type="PT_LOAD",
+                    p_vaddr=0x1000,
+                    p_filesz=0x100,
+                    p_offset=0x200,
+                )
+            ),
+        ]
+        elf = SimpleNamespace(iter_segments=lambda: iter(segments))
+        self.assertEqual(exec_mod._vaddr_to_offset(elf, 0x1080), 0x280)
+        self.assertIsNone(exec_mod._vaddr_to_offset(elf, 0x1180))
+
+    def test_zero_sized_load_segments_are_rejected(self):
+        segments = [
+            SimpleNamespace(
+                type="PT_LOAD",
+                vaddr=0x1000,
+                memsize=0,
+                filesize=0,
+                offset=0,
+            )
+        ]
+        obj = self._elf(segments, base=0x10000000)
+        with self.assertRaisesRegex(ValueError, "No PT_LOAD"):
+            self._map(obj)
+
+    def test_segment_copy_is_clamped_to_memsize(self):
+        segments = [
+            SimpleNamespace(
+                type="PT_LOAD",
+                vaddr=0x0,
+                memsize=0x10,
+                filesize=0x20,
+                offset=0,
+            ),
+            SimpleNamespace(
+                type="PT_LOAD",
+                vaddr=0x1000,
+                memsize=0x10,
+                filesize=0x10,
+                offset=0x10,
+            ),
+        ]
+        obj = self._elf(segments, base=0x10000000)
+        with patch("perf.exec._live_overlap", return_value=None):
+            self._map(obj)
+        self.assertEqual(obj.read_memory(obj.runtime_base + 0x10, 0x10), b"\x00" * 16)
+
+    def test_relocation_sections_without_a_symbol_table_are_skipped(self):
+        import perf.exec as exec_mod
+
+        class FakeRelocationSection:
+            header = {"sh_type": "SHT_NULL"}
+
+            def __getitem__(self, key):
+                if key == "sh_link":
+                    return 99
+                raise KeyError(key)
+
+        class FakeElf:
+            def __init__(self):
+                self.calls = 0
+
+            def iter_sections(self):
+                self.calls += 1
+                return iter([FakeRelocationSection()]) if self.calls == 1 else iter(())
+
+            def get_section(self, _index):
+                return None
+
+        obj = exec_mod.Elf.__new__(exec_mod.Elf)
+        obj.runtime_base = 0x400000
+        obj.is_pie = False
+        obj.applied_relocs = []
+        with tempfile.NamedTemporaryFile() as handle:
+            with (
+                patch.object(exec_mod, "ELFFile", return_value=FakeElf()),
+                patch.object(exec_mod, "RelocationSection", FakeRelocationSection),
+            ):
+                obj.apply_relocations(handle.name)
+        self.assertEqual(obj.applied_relocs, [])
 
 
 if __name__ == "__main__":

@@ -5563,7 +5563,10 @@ def _bench(
     indices = []
     try:
         counters, indices = core.open_counters(
-            counter_events, force_typ, group, require_indices=not topdown
+            counter_events,
+            force_typ,
+            group,
+            require_indices=not topdown,
         )
         if topdown:
             events = measure_events

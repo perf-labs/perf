@@ -490,7 +490,11 @@ def profile(
         overhead = _zero_overhead(ev_list)
         try:
             counters, indices = open_task_counters(
-                ev_list, _force_typ, _is_group, pid, anchor=entry
+                ev_list,
+                _force_typ,
+                _is_group,
+                pid,
+                anchor=entry,
             )
 
             try:
@@ -1511,7 +1515,12 @@ def _build_func_calibration(
 
 
 def _calibrate_overhead(
-    ev_list, force_typ, group, trials=None, layout=None, tid_off=None
+    ev_list,
+    force_typ,
+    group,
+    trials=None,
+    layout=None,
+    tid_off=None,
 ):
     ev_list = list(ev_list or [])
     if not ev_list:

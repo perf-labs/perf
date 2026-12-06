@@ -131,13 +131,14 @@ _TOPDOWN_EVENTS = (
     "topdown-be-bound",
 )
 _DISABLED = 1 << 0
+_PINNED = 1 << 2
 _EXCLUDE_USER = 1 << 4
 _EXCLUDE_KERNEL = 1 << 5
 _EXCLUDE_HV = 1 << 6
 _EXCLUDE_GUEST = 1 << 20
 _EXCLUDE_HOST = 1 << 19
 _PRECISE_IP = 0x3 << 15
-_DEFAULT_FLAGS = _DISABLED | _EXCLUDE_KERNEL | _EXCLUDE_HV
+_DEFAULT_FLAGS = _DISABLED | _PINNED | _EXCLUDE_KERNEL | _EXCLUDE_HV
 _SYSFS_EVENT_SOURCES = "/sys/bus/event_source/devices"
 _LEADER_FOR_PREFIX = {"topdown-": "slots"}
 _RETRY_ERRNOS = (2, 19, 22, 95)
@@ -217,6 +218,16 @@ _FALLBACK_GROWN_PAGES = {}
 _INF = float("inf")
 
 
+def _group_flags(flags, group_fd):
+    flags = int(flags)
+    try:
+        if int(group_fd) >= 0:
+            return flags & ~_PINNED
+    except (TypeError, ValueError):
+        pass
+    return flags
+
+
 def serialized(lock):
     def decorate(fn):
         @functools.wraps(fn)
@@ -284,7 +295,7 @@ class PerfCounter:
         attr.config1 = int(c1) & 0xFFFFFFFFFFFFFFFF
         attr.config2 = int(c2) & 0xFFFFFFFFFFFFFFFF
 
-        attr.flags = _DEFAULT_FLAGS if flags is None else flags
+        attr.flags = _group_flags(_DEFAULT_FLAGS if flags is None else flags, group_fd)
 
         self.fd = self.perf_event_open(attr, pid=pid, cpu=cpu, group_fd=group_fd)
 
@@ -613,7 +624,13 @@ def open_event(event, pid=0, group_fd=-1):
     last = None
     for typ, config, flags in _candidates(event):
         try:
-            return _make_counter(config, typ, flags, pid=pid, group_fd=group_fd)
+            return _make_counter(
+                config,
+                typ,
+                _group_flags(flags, group_fd),
+                pid=pid,
+                group_fd=group_fd,
+            )
         except OSError as ex:
             last = ex
             if getattr(ex, "errno", None) not in _RETRY_ERRNOS:
@@ -621,12 +638,16 @@ def open_event(event, pid=0, group_fd=-1):
     if last is not None:
         raise last
     typ, config, flags = resolve(event)
-    return _make_counter(config, typ, flags, pid=pid, group_fd=group_fd)
+    return _make_counter(
+        config, typ, _group_flags(flags, group_fd), pid=pid, group_fd=group_fd
+    )
 
 
 def open_event_on(event, typ, pid=0, group_fd=-1):
     t, config, flags = resolve_on(event, typ)
-    return _make_counter(config, t, flags, pid=pid, group_fd=group_fd)
+    return _make_counter(
+        config, t, _group_flags(flags, group_fd), pid=pid, group_fd=group_fd
+    )
 
 
 def enable_rdpmc():
@@ -2684,6 +2705,8 @@ def remote_open_self_counters(pid, ev_list, force_typ, group, anchor):
         opened = None
         for typ, config, flags in cands:
             flags = int(flags) & ~1
+            if group and child_fds:
+                flags &= ~_PINNED
             blob = perf_attr_bytes(typ, config, flags)
             write_mem(pid, scratch, blob)
             rax = remote_syscall(

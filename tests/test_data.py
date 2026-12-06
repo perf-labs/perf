@@ -42,7 +42,7 @@ _SAMPLES = (
     "         python3 2632 425759.960681:    6169252 cycles:ppp:  "
     "7ffff7970e93 __memcmp_avx2_movbe (/usr/lib/x86_64-linux-gnu/libc.so.6)\n"
     "            perf 2633 425759.959502:    5519178 instructions:  "
-    "4d1642 [unknown] (/usr/bin/python3.11)\n"
+    "4d1642 [unknown] (/usr/bin/python3.12)\n"
 )
 
 
@@ -101,7 +101,7 @@ class TestParseLines(unittest.TestCase):
     def test_custom_fields_select_columns(self):
         df = pr._parse_lines(
             "       perf 2633 425759.959502: 5519178 instructions: "
-            "4d1642 [unknown] (/usr/bin/python3.11)\n",
+            "4d1642 [unknown] (/usr/bin/python3.12)\n",
             "comm,pid,time,period,event,ip",
         )
         self.assertEqual(

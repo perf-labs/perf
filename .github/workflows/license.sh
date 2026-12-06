@@ -29,6 +29,6 @@ trap 'rm -rf "$work"' EXIT
 
 python -m venv "$work/venv"
 source "$work/venv/bin/activate"
-pip install -q -e .
+pip install -q .
 pip install -q pip-licenses
-pip-licenses --format=markdown
+pip-licenses --format=json --from all --with-urls | python -c 'import json,sys; t=lambda v:next((" ".join(l.split()) for l in str(v or "").splitlines() if l.strip() and set(l.strip()) - set("=-*")), ""); n=lambda p:next((t(p.get(k)) for k in ("License-Expression","License-Metadata","License-Classifier") if t(p.get(k)) not in ("","UNKNOWN") and len(t(p.get(k)))<=100),t(p.get("License-Metadata")) or "UNKNOWN"); c=lambda v:" ".join(str(v or "").split()).replace("|","\\|") or "-"; d=sorted(json.load(sys.stdin),key=lambda p:p["Name"].lower()); print("| Name | Version | License | URL |\n|------|---------|---------|-----|"); [print("| {} | {} | {} | {} |".format(c(p["Name"]),c(p["Version"]),c(n(p))[:100],c(p.get("URL")))) for p in d]'
