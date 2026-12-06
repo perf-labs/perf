@@ -580,7 +580,6 @@ def att_disassembler():
 COLUMNS = ("latency", "throughput", "uops", "ports")
 _MISSING = (float("nan"), float("nan"), float("nan"), None)
 _UOPS_ARCH = "PERF_UOPS_ARCH"
-# Bump when the cached model shape or its parsing semantics change.
 _CACHE_VERSION = 1
 _OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
 
@@ -761,7 +760,6 @@ def reset():
 
 
 def costs(insns):
-    """Return (latency, throughput, uops, ports) per capstone instruction."""
     try:
         items = list(insns)
     except TypeError:
