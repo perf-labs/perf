@@ -286,8 +286,8 @@ github_release() {
         printf '### install\n\n'
         printf '```sh\npip install perf-labs==%s\n```\n\n' "$version"
         printf '### docs\n\n'
-        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [SKILL](%s/SKILL.md) · [References](%s/REFERENCES.md)\n\n' \
-            "$tree" "$tree" "$blob" "$tree" "$blob" "$blob" "$blob"
+        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [SKILL](%s/SKILL.md)\n\n' \
+            "$tree" "$tree" "$blob" "$tree" "$blob" "$blob"
         printf '### changes\n\n'
         if [ -s "$work/changelog" ]; then
             cat "$work/changelog"

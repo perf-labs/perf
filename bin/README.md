@@ -124,6 +124,8 @@ perf profile -f hot -e 'topdown-*' -- ./a.out
 
 - Patches labels, functions, hex addresses, and `begin..end` regions with `rdpmc`/`rdtsc`
   detours; no recompilation and no syscall per hit.
+- `-e` defaults to `duration_time` (`rdtsc`); pass `-e cycles` for core-cycle counts
+  (requires user-space `rdpmc`).
 - `-f` is required unless using `--list`.
 - A function target patches its entry and uses a shadow stack for returns.
 - Hits record `tid`; group with `tid` or use `cycles/operations/threads`.
@@ -155,10 +157,10 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_str
 
 ### Modes
 
-| Mode         | Reports                                        | Default backend |
-| ------------ | ---------------------------------------------- | --------------- |
-| `latency`    | one row per loop trip                          | `loop`          |
-| `throughput` | one row per sample, minimum of whole-loop runs | `loop`          |
+| Mode         | Reports                                                                   | Default backend |
+| ------------ | ------------------------------------------------------------------------- | --------------- |
+| `latency`    | one row per loop trip                                                     | `loop`          |
+| `throughput` | one row per sample, minimum of whole-loop runs (mean for `unpredictable`) | `loop`          |
 
 Throughput repeats the target `backend.loop.count` times per trip (default `16`);
 `operations` includes that factor.
@@ -172,45 +174,51 @@ perf benchmark a.out:func --config.stack.size=4096,8192 --config.stack.align=16,
 perf benchmark a.out:func --config.backend=loop,unroll
 perf benchmark a.out:func --config.iterations=1000 --config.samples=20
 perf benchmark a.out:func --config.seed=123
+perf benchmark a.out:func --config.thread.affinity=0
 ```
 
-| Key                                  | Meaning                                                                 |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| `dcache`, `icache`, `dtlb`, `itlb`   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100`         |
-| `branch`                             | `predictable`, `unpredictable`, bool, dict, or list                     |
-| `code`                               | measured-code alignment: `[{"align": 16}]`                              |
-| `stack`                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                     |
-| `heap`                               | `size`, `mode`                                                          |
-| `func`                               | `align`, `order` (`as-is`, `random`)                                    |
-| `thread`                             | `numa`, `affinity`, `priority` alternatives                             |
-| `backend`                            | `loop`, `unroll`, per-mode map, or list                                 |
-| `external.lib`                       | model shared libraries with angr (default `true`)                       |
-| `external.stdout`, `external.stderr` | pass target output through                                              |
-| `source.backend`                     | `auto`, `debug`, `decompile`, `decompile.c`, `decompile.go`, `.rs`      |
-| `assembly.syntax`                    | `intel` (default) or `att`                                              |
-| `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)               |
+| Key                                  | Meaning                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `seed`                               | input/sample seed: integer or string (`"random"` draws a fresh seed)     |
+| `samples`                            | samples per throughput configuration                                     |
+| `iterations`                         | pinned trip count, or `{"min": ..., "max": ...}` calibration window      |
+| `dcache`, `icache`, `dtlb`, `itlb`   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100`          |
+| `branch`                             | `predictable`, `unpredictable`, bool, dict, or list                      |
+| `code`                               | measured-code alignment (asm snippets and labels)                        |
+| `stack`                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                      |
+| `heap`                               | `size`, `mode`                                                           |
+| `func`                               | `align`, `order` (`as-is`, `random`) for binary functions                |
+| `thread`                             | placement alternatives; each alternative is a list of concurrent threads |
+| `backend`                            | `loop`, `unroll`, per-mode map, or options                               |
+| `external.lib`                       | model shared libraries with angr (default `true`)                        |
+| `external.stdout`, `external.stderr` | pass target output through                                               |
+| `source.backend`                     | `auto`, `debug`, `decompile`, `decompile.c`, `decompile.go`, `.rs`       |
+| `assembly.syntax`                    | `intel` (default) or `att`                                               |
+| `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)                |
 
 `hot` = L1, `warm` = L2, `cool` = L3, `cold` = DRAM. A number is a hit-rate shorthand.
-Explicit `--backend`/`--config.backend` wins over the `loop` default. Config keys that a
-target cannot observe are pruned.
+`iterations` defaults to a `100..1_000_000` calibration window; `samples` defaults to
+`100`. Explicit `--backend`/`--config.backend` wins over the `loop` default. Config keys
+that a target cannot observe are pruned.
 
-Default sweep:
+Default config:
 
 ```json
 {
   "seed": 0,
-  "samples": 100,
-  "iterations": {"min": 100, "max": 16384},
+  "branch": ["predictable", "unpredictable"],
   "dcache": ["hot", "warm", "cool", "cold"],
   "icache": ["hot", "cold"],
   "dtlb": ["hot", "cold"],
   "itlb": ["hot", "cold"],
-  "branch": ["predictable", "unpredictable"],
   "code": [{"align": 1}, {"align": 16}],
   "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
   "heap": [{"size": "auto", "mode": "random"}],
   "func": [{"align": 16, "order": "as-is"}],
-  "external": {"lib": true, "stdout": false, "stderr": false}
+  "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
+  "external": {"lib": true, "stdout": false, "stderr": false},
+  "source": {"backend": "auto"},
+  "assembly": {"syntax": "intel"}
 }
 ```
 
@@ -231,7 +239,8 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 ```
 
 - Registers are 64-bit; `arg0`..`arg5` alias `rdi,rsi,rdx,rcx,r8,r9`.
-- Scalars are fixed; lists cycle per iteration.
+- Scalars are fixed; lists are sampled per iteration (`predictable` cycles,
+  `unpredictable` randomizes).
 - `--data[ADDR]=VALUE` writes one word.
 - `--data[ADDR:]=BYTES` writes bytes from a string or byte list; string output renders as
   text in tables, groups, and plots.
@@ -367,8 +376,8 @@ available, otherwise ASCII or matplotlib.
   `stalled-cycles-frontend`, `stalled-cycles-backend`.
 - Cache/TLB: `L1-dcache-*`, `L1-icache-*`, `LLC-*`, `dTLB-*`, `iTLB-*`,
   `branch-*`, `node-*`.
-- Software/aliases: `duration_time` (default; `rdtsc`), `idle-cycles-frontend`,
-  `idle-cycles-backend`.
+- Software/aliases: `duration_time` (default for `benchmark` and `profile`; `rdtsc`),
+  `idle-cycles-frontend`, `idle-cycles-backend`.
 - Raw `rXXXX` events and sysfs PMU events work.
 - Modifiers: `:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`.
 - `topdown-*` expands to the four top-down slots.

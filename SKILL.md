@@ -106,16 +106,16 @@ the reference.
 There is no single `PerfState` file. Build an experiment record from the actual
 artifacts and keep each artifact next to its command line.
 
-| Field                    | Source                                                               |
-| ------------------------ | -------------------------------------------------------------------- |
-| target, mode, operations | benchmark envelope (`file`, `name`, `mode`, `operations`)            |
-| binary identity          | `file` label (`a.out@b04f8237`); also hash the ELF yourself          |
-| inputs and controls      | `config.*` and `data.*` in the benchmark envelope                    |
-| environment              | `info.cpu`, `info.hostname`, `perf system info/status` output        |
-| top-down                 | `perf benchmark -e 'topdown-*'` columns                              |
-| disassembly              | `perf analyze --json` records                                        |
-| hotness                  | `perf optimize --list --json` records                                |
-| verdict                  | `perf compare --json` records                                        |
+| Field                    | Source                                                        |
+| ------------------------ | ------------------------------------------------------------- |
+| target, mode, operations | benchmark envelope (`file`, `name`, `mode`, `operations`)     |
+| binary identity          | `file` label (`a.out@b04f8237`); also hash the ELF yourself   |
+| inputs and controls      | `config.*` and `data.*` in the benchmark envelope             |
+| environment              | `info.cpu`, `info.hostname`, `perf system info/status` output |
+| top-down                 | `perf benchmark -e 'topdown-*'` columns                       |
+| disassembly              | `perf analyze --json` records                                 |
+| hotness                  | `perf optimize --list --json` records                         |
+| verdict                  | `perf compare --json` records                                 |
 
 `null`/missing is unknown, never zero. A result belongs to the exact binary,
 host, tune profile, inputs, and target region that produced it; a new build or
@@ -410,6 +410,7 @@ function.
 
 ```sh
 # live: --filter is required; repeat it for several targets
+# profile defaults to duration_time (rdtsc); -e cycles needs user-space rdpmc
 perf profile -f hot -e cycles,branch-misses -- ./a.out --work 100
 perf profile -f hot -f cold -e cycles --json profile.json -- ./a.out
 

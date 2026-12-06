@@ -199,10 +199,10 @@ def _build_parser():
         dest="event",
         action="append",
         default=None,
-        help="events to count via rdpmc, e.g. -e cycles,branch-misses (default: "
-        "cycles; duration_time uses rdtsc; a wildcard/regex expands to every "
-        "matching event, e.g. 'topdown-*' with the slots leader added "
-        "automatically)",
+        help="events to count, e.g. -e cycles,branch-misses (default: "
+        "duration_time via rdtsc; other events use rdpmc; a wildcard/regex "
+        "expands to every matching event, e.g. 'topdown-*' with the slots "
+        "leader added automatically)",
     )
     parser.add_argument(
         "-f",

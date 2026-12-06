@@ -25,30 +25,35 @@ perf system test # measured vs documented
 
 ```sh
 perf benchmark 'mov rax, [rdi]' | perf plot
-perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf view
-perf benchmark /usr/bin/ls:main -e cycles,instructions | perf view -e instructions/cycles
-perf benchmark obj.o:func -m latency | perf plot -t ecdf+hist
+perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot -t ecdf+hist
+perf benchmark /usr/bin/ls:main -m latency | perf view
+perf benchmark obj.o:func -e cycles,instructions | perf view -e instructions/cycles
 ```
 
 ```sh
-perf profile -f func --json func.json -- ./a.out
+perf profile -f func -e cycles --json func.json -- ./a.out
 perf benchmark a.out:func_v1 --json v1.json
 perf benchmark a.out:func_v2 --json v2.json
 perf analyze a.out:func_v1 -e assembly | llvm-mca
 perf analyze a.out:func_v2 | perf plot
 perf compare --baseline func_v1 -- v1.json v2.json
-perf optimize a.out -- func.json v2.json
+perf optimize a.out -- func.json v2.json # a.out.opt
 ```
 
 See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
 
-## Further Reading
+## Further Readings
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
-- [References](REFERENCES.md) - Vendor manuals, resources
+---
+- [Intel](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - Software Developer's Manual
+- [AMD](https://docs.amd.com) - Reference Manual
+- [ARM](https://developer.arm.com/documentation/ddi0487/latest) - Architecture Reference Manual
+- [Nvidia](https://docs.nvidia.com) - Reference Manual
+- [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Specs
 
 ## License
 

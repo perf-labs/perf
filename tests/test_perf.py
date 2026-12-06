@@ -1784,7 +1784,7 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({}, "--config.iterations.max=10000")
         self.assertEqual(args.config["iterations"], {"min": 100, "max": 10000})
         args = self._parse_config({}, "--config.iterations.min=64")
-        self.assertEqual(args.config["iterations"], {"min": 64, "max": 16_384})
+        self.assertEqual(args.config["iterations"], {"min": 64, "max": 1_000_000})
 
     def test_backend_select_and_options(self):
         args = self._parse_config({}, "--config.backend=unroll")

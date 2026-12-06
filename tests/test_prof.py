@@ -1701,6 +1701,36 @@ class TestProfileCleanup(unittest.TestCase):
         _close, unlink = self._profile()
         unlink.assert_called_once_with("/tmp/perf-track-x.ring")
 
+    def test_default_event_is_duration_time(self):
+        from perf.prof import profile
+
+        seen = {}
+
+        def init(_path, events, _slots):
+            seen["events"] = list(events)
+            return {"total": 64}
+
+        with (
+            patch("perf.prof.resolve_exec", return_value="/bin/true"),
+            patch("perf.prof.is_shared_library", return_value=False),
+            patch(
+                "perf.prof._resolve_track_points",
+                return_value=[{"name": "main", "addr": 0x1000}],
+            ),
+            patch(
+                "perf.prof.tempfile.mkstemp",
+                return_value=(99, "/tmp/perf-track-x.ring"),
+            ),
+            patch("perf.prof.os.set_inheritable"),
+            patch("perf.prof.os.close"),
+            patch("perf.prof.os.unlink"),
+            patch("perf.prof._init_ring_file", side_effect=init),
+            patch("perf.prof.os.fork", side_effect=OSError("fork failed")),
+        ):
+            with self.assertRaises(OSError):
+                profile(["/bin/true"])
+        self.assertEqual(seen.get("events"), ["duration_time"])
+
 
 class TestProfileThreadSafety(unittest.TestCase):
     def test_profile_shares_the_process_fork_lock(self):

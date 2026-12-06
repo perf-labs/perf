@@ -42,6 +42,7 @@ from . import info as _info
 from .arch import arch as get_arch
 from .bench import _content_hash8, _id_hash
 from .core import (
+    _DURATION_TIME,
     _FORK_LOCK,
     _PTRACE_CONT,
     _PTRACE_DETACH,
@@ -376,7 +377,7 @@ def profile(
             f"cannot profile {cmd[0]!r}: it is a shared library; "
             "profile an executable instead (e.g. '-- /usr/bin/ls')"
         )
-    ev_list = _split_list(event) or ["cycles"]
+    ev_list = _split_list(event) or [_DURATION_TIME]
     ev_list = with_leader(ev_list)
     try:
         _force_typ = choose_type(ev_list)

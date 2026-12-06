@@ -52,7 +52,7 @@ flowchart TD
 
 Benchmark pipeline:
 
-1. Expand `config x cache x mode` combinations.
+1. Expand `config x mode` combinations.
 2. Map the ELF, apply relocations, lay out the stack.
 3. Explore with angr to find inputs for each path.
 4. Synthesize per-iteration registers and memory.
@@ -84,7 +84,8 @@ other commands produce.
 
 - `mode` defaults to both `latency` and `throughput`.
 - A latency frame has one row per loop trip. A throughput frame has one row per sample,
-  the minimum of `backend.<name>.runs` whole-loop runs.
+  the minimum of `backend.<name>.runs` whole-loop runs (the mean for `unpredictable`
+  branch runs).
 - Read `cycles/operations` for per-operation cost.
 - Targets that cannot observe an axis skip it: no branches drops `branch`, no memory
   drops `dcache`/`dtlb`. Explicit `data` keeps them.
@@ -218,10 +219,11 @@ data = {
 }
 ```
 
-- Scalars are fixed; lists are sampled per iteration.
+- Scalars are fixed; lists are sampled per iteration (`predictable` cycles,
+  `unpredictable` randomizes).
 - `{"0xADDR:": "bytes"}` writes a byte range.
 - `arg0`, `arg1`, ... alias the integer argument registers.
-- Harness-owned registers such as `rsp`, `rip`, `r8`, and `r10` cannot be set.
+- Harness-owned registers (`r8`-`r10`, `rsp`, `rip`, and `flags`) cannot be set.
 
 ### event
 
@@ -232,26 +234,64 @@ event = [["cycles"], ["instructions"]]
 event = "topdown-*"
 ```
 
-`benchmark` defaults to `duration_time`; `profile` defaults to `cycles`. Repeated groups
-are separate measurements; comma groups share one measurement.
+Both `benchmark` and `profile` default to `duration_time` (`rdtsc`); pass
+`cycles` explicitly for core-cycle counts (requires user-space `rdpmc`).
+Repeated groups are separate measurements; comma groups share one measurement.
 
 ### config
 
-- A dict merges over defaults.
-- A list expands to the Cartesian product.
-- A single value runs once.
-- See the [CLI reference](../bin/README.md#config) for every nested form.
+Default config, before the target prunining:
+
+```json
+{
+  "seed": 0,
+  "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
+  "branch": ["predictable", "unpredictable"],
+  "dcache": ["hot", "warm", "cool", "cold"],
+  "icache": ["hot", "cold"],
+  "dtlb": ["hot", "cold"],
+  "itlb": ["hot", "cold"],
+  "code": [{"align": 1}, {"align": 16}],
+  "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
+  "heap": [{"size": "auto", "mode": "random"}],
+  "func": [{"align": 16, "order": "as-is"}],
+  "external": {"lib": true, "stdout": false, "stderr": false},
+  "source": {"backend": "auto"},
+  "assembly": {"syntax": "intel"}
+}
+```
+
+| Key                      | Meaning                                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `seed`                   | input/sample seed; an integer or string (`"random"` draws a fresh seed)                                          |
+| `samples`                | samples per throughput configuration                                                                             |
+| `iterations`             | pinned trip count, or `{"min": ..., "max": ...}` calibration window                                              |
+| `thread`                 | placement alternatives; each alternative is a list of concurrent threads with `numa`, `affinity`, and `priority` |
+| `branch`                 | `predictable`, `unpredictable`, bool, or dict with `prediction` and per-`mem`/`regs` overrides                   |
+| `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides    |
+| `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                     |
+| `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                             |
+| `stack`                  | `size` (`auto` = 2 MiB, or bytes), `align` (`auto` = 16, or power of two), `mode` (`random`, `zero`, `fixed`)    |
+| `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                     |
+| `func`                   | `align` (power of two) and `order` (`as-is`, `random`) for binary functions                                      |
+| `backend`                | `loop`/`unroll`, a per-mode map, or options `count`, `probes`, `runs`, `target`                                  |
+| `external`               | `lib` (model shared libraries), `stdout`/`stderr` (pass target output through)                                   |
+| `source`                 | `backend`: `auto`, `debug`, or `decompile`, optionally `.c`, `.go`, `.rs`                                        |
+| `assembly`               | `syntax`: `intel`/`att`; `indent`: branch prefix (default `""`)                                                  |
 
 ```py
 config = {
     "seed": 123,
     "samples": 100,
-    "iterations": {"min": 100, "max": 16_384},
+    "iterations": {"min": 100, "max": 1_000_000},
     "backend": {"latency": "unroll", "throughput": "loop"},
     "branch": ["predictable", "unpredictable"],
     "dcache": ["hot", "cold"],
+    "thread": {"affinity": 0},
 }
 ```
+
+See the [CLI reference](../bin/README.md#config) for dotted overrides, per-address overrides, and cache/TLB hit-rate forms.
 
 ## perf.benchmark
 
@@ -417,11 +457,11 @@ perf.plot(
 
 Type grammar (identical for CLI `-t` and Python `type=`):
 
-| Input | Layout |
-| --- | --- |
+| Input                      | Layout                                        |
+| -------------------------- | --------------------------------------------- |
 | repeated `-t` / list items | new rows (separate subplot rows, same figure) |
-| `,` within one `-t` | new columns (separate axes, same row) |
-| `+` within one column | overlay on the same axes |
+| `,` within one `-t`        | new columns (separate axes, same row)         |
+| `+` within one column      | overlay on the same axes                      |
 
 ```py
 perf.plot(bench, type=["ecdf", "hist"], event=["cycles"])
@@ -543,9 +583,10 @@ pop rcx
 
 - `loop` subtracts an empty snippet or a `ret` stub; sub-timer snippets are
   measured as a 64-copy chain. `unroll` measures N versus 2N.
-- Timing events report the minimum; count events report the mean.
+- For throughput, timing events report the minimum over whole-loop runs and count
+  events the mean; `unpredictable` branch runs average every event instead.
 - `unpredictable` runs draw fresh random inputs.
-- `iterations` defaults to a `100..16384` calibration window; `samples` defaults to
+- `iterations` defaults to a `100..1_000_000` calibration window; `samples` defaults to
   `100`.
 
 ## 3. Inputs are discovered

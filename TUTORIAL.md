@@ -1,21 +1,23 @@
 # Tutorial
 
 A hands-on tour of `perf-labs/perf` on x86-64 Linux. Every command below is
-copy-paste ready. Output blocks were captured on one host; addresses, run ids, and timings will differ on yours.
+copy-paste ready. Output blocks were captured on one host; addresses, run ids,
+and timings will differ on yours.
 
-- Host: `x86-64`, `Linux`
-- Toolchain: `GCC`, `Clang`, `Rust`, `Zig`, `LLVM-MCA`, `Python`
-- Build: `-O3`, `-C opt-level=3`, `-O ReleaseFast`
+- Host: x86-64 Linux. `duration_time` works without PMU access; hardware events
+  need user-space `rdpmc`.
+- Toolchain: GCC/G++, Rust, Zig, `llvm-mca`, Python 3.12+
+- Build: `-O3` (Rust `-C opt-level=3`, Zig `-O ReleaseFast`)
 
-| I want to…                   | Read                                          |
-| ---------------------------- | --------------------------------------------- |
-| Use the CLI                  | [CLI reference](bin/README.md)                |
-| Script it from Python        | [Python API](src/README.md#api)               |
-| Mark regions in my code      | [Code markers](lib/README.md)                 |
-| Follow the full method       | [SKILL.md](SKILL.md)                          |
-| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh)    |
-| Study real microarchitecture | [Studies](studies/README.md)                  |
-| Find papers and manuals      | [REFERENCES.md](REFERENCES.md)                |
+| I want to…                   | Read                                       |
+| ---------------------------- | ------------------------------------------ |
+| Use the CLI                  | [CLI reference](bin/README.md)             |
+| Script it from Python        | [Python API](src/README.md#api)            |
+| Mark regions in my code      | [Code markers](lib/README.md)              |
+| Follow the full method       | [SKILL.md](SKILL.md)                       |
+| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh) |
+| Study real microarchitecture | [Studies](studies/README.md)               |
+| Find papers and manuals      | [Further readings](#13-further-readings)   |
 
 ---
 
@@ -31,7 +33,8 @@ copy-paste ready. Output blocks were captured on one host; addresses, run ids, a
 [9 visualize](#9-visualize) ·
 [10 top-down](#10-top-down-microarchitecture-analysis-method) ·
 [11 loop](#11-the-loop-end-to-end) ·
-[12 reference](#12-reference)
+[12 reference](#12-reference) ·
+[13 further reading](#13-further-readings)
 
 > [!NOTE]
 > `perf` here means the perf-labs commands. Linux's `perf` dispatches to
@@ -55,21 +58,25 @@ Lab rules used everywhere in this tutorial:
 ## 0. Set up a lab
 
 ```sh
+# marker headers come from the source checkout; skip the clone if you have one
+git clone --depth 1 https://github.com/perf-labs/perf.git perf-src
 mkdir -p perf-lab && cd perf-lab
-pip install perf-labs
+pip install perf-labs   # or: pip install ../perf-src
+cp -r ../perf-src/lib/perf .
 perf system info
 ```
 
-Copy `lib/perf/perf.h`, `lib/perf/perf.rs`, and `lib/perf/perf.zig` next to
-the sources that use them. The build block at the end of this section does
-that and compiles every file with `-O3`.
+The copy puts `perf.h`, `perf.rs`, and `perf.zig` under `perf/`, where the
+sources below include or import them. If you skip the clone because you already
+have a checkout, point the copy at that checkout's `lib/perf`. The build block
+at the end of this section compiles every file with `-O3`.
 
 File `fizz_c.c` — C free function with zero-instruction markers:
 
 ```c
 #include "perf/perf.h"
 
-auto fizz_buzz(int n) -> int {
+int fizz_buzz(int n) {
     PERF_LABEL(fizz_begin);
     int r = 0;
     if (n % 15 == 0) r = 3;
@@ -103,7 +110,7 @@ extern "C" auto fizz_buzz(int n) -> int {
 File `fizz_rs.rs` — Rust free function, same logic:
 
 ```rust
-include!("perf.rs");
+include!("perf/perf.rs");
 
 #[no_mangle]
 pub extern "C" fn fizz_buzz(n: i32) -> i32 {
@@ -125,7 +132,7 @@ pub extern "C" fn fizz_buzz(n: i32) -> i32 {
 File `fizz_zig.zig` — Zig exported function, same logic:
 
 ```zig
-const perf = @import("perf.zig");
+const perf = @import("perf/perf.zig");
 
 export fn fizz_buzz(n: i32) i32 {
     perf.perf_label("fizz_begin");
@@ -209,7 +216,7 @@ File `sort_rs.rs` — same insertion sort in Rust with raw pointers so the
 object links without a panic handler. No embedded array:
 
 ```rust
-include!("perf.rs");
+include!("perf/perf.rs");
 
 #[no_mangle]
 pub extern "C" fn sort_bench(a: *mut u64, n: u64) -> u64 {
@@ -237,7 +244,7 @@ unsafe fn sort_body(a: *mut u64, n: u64) {
 File `sort_zig.zig` — same insertion sort in Zig:
 
 ```zig
-const perf = @import("perf.zig");
+const perf = @import("perf/perf.zig");
 
 export fn sort_bench(a: [*]u64, n: u64) u64 {
     perf.perf_label("sort_begin");
@@ -310,7 +317,7 @@ extern "C" auto hash_lookup(long n) -> long {
 File `hash_rs.rs` — `HashMap` lookup with the same shape:
 
 ```rust
-include!("perf.rs");
+include!("perf/perf.rs");
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -559,6 +566,9 @@ See [profiles and settings](bin/README.md#profiles). Every system command takes
 > baseline and candidate, and restore your snapshot afterwards. Never change
 > governor, frequency, SMT, THP, affinity, or kernel between A and B.
 
+For distribution-level low-latency tuning beyond these profiles, see the
+[RHEL Optimization Guide](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux_for_real_time/10/pdf/optimizing_rhel_for_real_time_for_low_latency_operation/Red_Hat_Enterprise_Linux_for_Real_Time-10-Optimizing_RHEL_for_Real_Time_for_low_latency_operation-en-US.pdf).
+
 ```py
 perf.system.status(profile="latency")
 perf.system.tune(profile="latency", dry_run=True)
@@ -629,6 +639,8 @@ median                   7.89ns
 
 `rdtsc` is a raw asm snippet. `duration_time` is nanoseconds from `rdtsc`; no
 PMU needed. `perf view` collapses the per-trip rows into the requested summary.
+Both `perf benchmark` and `perf profile` default to `duration_time`; pass
+`-e cycles` for core-cycle counts when user-space `rdpmc` is available.
 
 ```py
 import perf
@@ -810,6 +822,9 @@ df = perf.benchmark(
 )
 print(df.groupby("config.dcache")["cycles"].median())
 ```
+
+The memory hierarchy behind these numbers is covered in depth in [What Every
+Programmer Should Know About Memory](https://www.akkadia.org/drepper/cpumemory.pdf).
 
 Branches: predictable vs unpredictable. The values 0 and 1 replay in order
 when predictable; unpredictable draws a fresh sequence per run:
@@ -1036,8 +1051,10 @@ c-xxx     rust-zzz     throughput       cycles/operations [1, 3, 5, 15] +16.73% 
 c-xxx     zig-www      throughput       cycles/operations [1, 3, 5, 15]  +3.10%  +6.20% 1.10e-06  0.05  +4.60%
 ```
 
-A non-significant row shows `-`, not zero. Read `p_value` and `significant`,
-not the medians.
+A non-significant row shows `-`, not zero. Read `p_value`/`p_adjusted` and the
+confidence interval, not the medians; the Python frame also exposes
+`significant`. Current CLI tables also print `n_a`, `n_b`, and `n_required`; the
+transcripts here omit those columns to keep them readable.
 
 ### 3.7 Standard library shape without hardcoded vectors: `sort`
 
@@ -1300,10 +1317,15 @@ one axis, hold everything else, and record the config with the artifact.
 | placement          | `--config.thread.affinity=0`, `--config.thread.numa=0`      | which CPU/core/node                  |
 | seed               | `--config.seed=123`                                         | deterministic input sampling         |
 
+Without an explicit `--config.iterations`, the trip count auto-calibrates over
+`100..1_000_000` toward the backend's target relative standard error (default
+`0.01`). `samples` defaults to `100` for throughput; latency reports one row per
+trip and ignores it.
+
 Config overrides accept the shorter `--KEY=VALUE` form when `KEY` is not already a
 native option: `--dtlb=hot` is `--config.dtlb=hot`, and `--dcache.L1=hit_rate:100`
-is `--config.dcache.L1=hit_rate:100`. Native options win: `perf benchmark --mode` is the benchmark mode; `mode` is
-analyze-only.
+is `--config.dcache.L1=hit_rate:100`. Native options win: `perf benchmark --mode`
+is the benchmark mode; `mode` is analyze-only.
 
 Basic uses:
 
@@ -1378,8 +1400,8 @@ perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p90 -- cac
 ## 5. Profile a live process
 
 Benchmarking isolates code; profiling observes the real control flow. `perf
-profile` patches selected addresses with `rdpmc` detours, records a ring buffer,
-and never recompiles or single-steps.
+profile` patches selected addresses with `rdpmc`/`rdtsc` detours, records a ring
+buffer, and never recompiles or single-steps.
 
 ```sh
 perf profile --list -- ./work 10 20
@@ -1446,6 +1468,8 @@ region = perf.profile(
 ```
 
 - `-f` is required on the CLI; Python defaults to `main`.
+- The default event is `duration_time` (`rdtsc`, reported in ns); pass
+  `-e cycles` for core-cycle counts, which requires user-space `rdpmc`.
 - A function filter patches entry and intercepts returns through a shadow
   stack; a label/region filter uses a trampoline.
 - `--buffer-size N` rounds the ring to a power of two (default 65536).
@@ -1464,6 +1488,9 @@ perf view -e 'cycles/operations' --stat min,median -- profile_work.json work_iso
 
 See [`perf profile`](bin/README.md#perf-profile) and
 [live profiling internals](src/README.md#5-live-profiling-without-a-harness).
+For complementary ways to observe execution, see [Cycle-by-cycle
+Micro-architectural Introspection](https://gamozolabs.github.io/metrology/2019/08/19/sushi_roll.html)
+and GDB's [Recording and Replaying Execution](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Process-Record-and-Replay.html).
 
 ## 6. Analyze instructions
 
@@ -1493,13 +1520,23 @@ index address   encoding       size latency throughput uops ports        assembl
 ```
 
 `latency`, `throughput`, `uops`, and `ports` come from
-[uops.info](https://uops.info/xml.html) for the detected microarchitecture, not
-counter readings. The XML is downloaded and cached on first use. Blank means the
-model has no entry or the XML is unavailable. The measured columns only appear
-when a counter source is joined.
+[uops.info](https://uops.info) for the detected microarchitecture, not
+counter readings. Set `--config.arch=SKX` (or another uops.info architecture such
+as `ADL-P` or `ZEN4`) to model a different target; brand aliases such as
+`haswell` or `alderlake` also work, and `auto`/`native` detects the host. The
+XML is downloaded and cached on first use. Blank means the model has no entry or
+the XML is unavailable. The measured columns only appear when a counter source is
+joined.
 
-State and source. Use `--config.source.backend=auto` (DWARF when available,
-otherwise decompiler), `debug`, or `decompile`. Add a language:
+The instruction encodings and semantics behind the listing are documented in the
+[Intel Software Developer's Manual](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+and the [Intel Instruction Reference](https://intel.github.io/SDM/sdm.html); the
+[Intel Intrinsics Guide](https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html)
+maps intrinsics to the same instructions.
+
+State and source. Use `--config.source.backend=auto` (DWARF when available; see
+[ABI, DWARF, ELF](https://refspecs.linuxbase.org)), otherwise decompiler,
+`debug`, or `decompile`. Add a language:
 `decompile.c`, `decompile.go`, `decompile.rs`; the decompiler can emit Rust
 pseudocode for a C++ binary:
 
@@ -1555,7 +1592,7 @@ perf analyze fizz_cpp.o:fizz_buzz -e assembly --data.arg0=15 |
   llvm-mca -mcpu=alderlake -iterations=1
 ```
 
-Join Linux `perf` samples:
+Join [Linux `perf`](https://perfwiki.github.io/main/) samples:
 
 ```sh
 perf record -e cycles:u -c 100000 -o perf.data -- ./work 100 1000
@@ -1611,8 +1648,9 @@ with_source = perf.analyze(
 `perf compare` is the verdict tool: two-sided Welch t-tests on the arithmetic
 mean and log scale, distribution-free permutation tests, and BCa bootstrap
 intervals. There is no fixed 30-sample rule; `n_required` reports the per-side
-sample count needed for 80% power against the observed effect. Runs are
-matched on `mode` and every `data.*` value, not on name or binary.
+sample count needed for 80% power against the observed effect. Multiplicity is
+corrected with Holm by default (`--correction holm|bh|none`). Runs are matched on
+`mode` and every `data.*` value, not on name or binary.
 
 ### 7.1 Three compiled languages plus Zig on identical FizzBuzz
 
@@ -1642,14 +1680,15 @@ Reading the table:
 
 - `diff` is signed percentage; negative is faster for cycles/time, positive is
   faster for IPC/throughput. A shown value implies significance.
-- `ci_low`/`ci_high` are in the same percentage units; use `p_value`/
-  `significant` for the decision.
+- `ci_low`/`ci_high` are in the same percentage units. The CLI table hides
+  `significant`; `diff` is shown only when `p_adjusted < alpha`. The Python
+  frame keeps `significant` and `p_adjusted`.
 - The asm version uses three `idiv`s; it executes more instructions and is much
   slower here. That is a property of these implementations.
 - The Rust version is ~20% slower in cycles but ~9.6% fewer instructions.
 
-`-0c86c06f` is a run id; compare strips exactly eight hex characters when
-matching `cpp-<id>` to `cpp`. The next run has different ids.
+The `-0c86c06f` suffix is a run id; compare strips exactly eight hex characters
+when matching `cpp-<id>` to `cpp`. The next run has different ids.
 
 ### 7.2 Same algorithm in C++ and Rust: `sort`
 
@@ -1961,11 +2000,14 @@ perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
   -e 'cycles/operations' -t bar -- sum_v1.json sum_v2.json
 ```
 
+For source-level optimization guidance, see [Software Optimization
+Resources](https://www.agner.org/optimize).
+
 See [perf optimize](bin/README.md#perf-optimize).
 
 ## 9. Visualize
 
-### 10.1 Tables first
+### 9.1 Tables first
 
 `perf view` aggregates; it is often enough.
 
@@ -1993,7 +2035,7 @@ perf view -e 'cycles/operations' -g 'file,name' --stat min,median -- sum_v1.json
 perf view -e 'cycles/operations' -g 'file,name,mode,data.rdi' --stat min,median -- fizz_c.json fizz_cpp.json
 ```
 
-### 10.2 ASCII ECDF and bar charts
+### 9.2 ASCII ECDF and bar charts
 
 `--config.backend=ascii` renders a terminal chart. Size matters: ASCII uses the
 terminal window (`COLUMNS`/`LINES`) plus `figure.figsize`; use a small figure
@@ -2096,7 +2138,7 @@ perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
   -e 'cycles/operations' -t line -x data.rsi -- sort_scale.json
 ```
 
-### 10.3 Control-flow graph
+### 9.3 Control-flow graph
 
 The same ASCII backend prints blocks and edges:
 
@@ -2139,7 +2181,7 @@ From analyze rows instead of an ELF:
 perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf plot -t cfg
 ```
 
-### 10.4 Chart types and backends
+### 9.4 Chart types and backends
 
 | Type      | Use                                               |
 | --------- | ------------------------------------------------- |
@@ -2201,7 +2243,7 @@ The shipped figure is `25×20`; for a terminal chart use `[5,3]` or `[6,4]`.
 `window` on a large figure can exceed a laptop screen; shrink it or use sixel.
 See [perf plot](bin/README.md#perf-plot).
 
-### 10.5 Python and notebooks
+### 9.5 Python and notebooks
 
 ```py
 import perf
@@ -2288,7 +2330,9 @@ Top-down names the dominant bottleneck before any line edit. Measure the four
 level-1 slots on the unchanged baseline and candidate, name the slot that
 moves, then confirm it with raw counters and `perf analyze`. Never guess a
 bound the PMU does not export; if `topdown-*` is unknown on this host, use raw
-counters and say so.
+counters and say so. The method and its slot definitions are documented in the
+[Top-down Microarchitecture Analysis](https://github.com/andikleen/pmu-tools/wiki/toplev-manual)
+manual.
 
 Measure all four slots together on a pinned config:
 
@@ -2512,7 +2556,8 @@ command also accepts `-i` for an IPython session with the result frame in `df`;
 use it for ad-hoc pandas work, or use a notebook for a repeatable version.
 
 The full state machine, stop rules, and reasoning record are in
-[SKILL.md](SKILL.md).
+[SKILL.md](SKILL.md). For the general methodology behind this loop, see
+[Performance Analysis Methodology](https://www.brendangregg.com/methodology.html).
 
 ## 12. Reference
 
@@ -2525,12 +2570,13 @@ The full state machine, stop rules, and reasoning record are in
 | TLB      | `dTLB-load-misses`, `iTLB-load-misses`                                         |
 | top-down | `topdown-*` (retiring, bad-spec, fe-bound, be-bound)                           |
 | time     | `duration_time` (ns via `rdtsc`; no PMU)                                       |
+| software | `idle-cycles-frontend`, `idle-cycles-backend`                                  |
 | raw      | `rXXXX`, `cpu/...`, `cpu_core/...`, `cpu_atom/...`                             |
 
 Comma-separated events share one measurement; a repeated `-e` is a separate
 measurement. Wildcards expand (`-e 'topdown-*'`, `-e 'data*'`). Counting
-modifiers (`:u`, `:k`, `:h`) work; sampling-only modifiers do not. See
-[Events](bin/README.md#events).
+modifiers `:u`, `:k`, `:h`, `:G`, and `:H`, plus precision `:p`/`:pp`/`:ppp`,
+work; other modifiers are rejected. See [Events](bin/README.md#events).
 
 `topdown-*` expands to the four level-1 slots plus the slots leader. If the PMU
 does not export them, the command fails with `unknown event`, not zeros. The
@@ -2554,9 +2600,29 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 
 ## 13. Further readings
 
-[CLI reference](bin/README.md) ·
-[Python API](src/README.md#api) ·
-[Code markers](lib/README.md) ·
-[Studies](studies/README.md) ·
-[Skills](SKILL.md) ·
-[References](REFERENCES.md)
+References:
+
+- [CLI reference](bin/README.md) — commands, options, and config keys
+- [Python API](src/README.md#api) — the `perf` module
+- [Code markers](lib/README.md) — `PERF_LABEL` and language headers
+- [Studies](studies/README.md) — microarchitecture notebooks
+- [Skills](SKILL.md) — the human–agent performance engineering loop
+
+Books and courses:
+
+- [Performance Analysis and Tuning on Modern CPUs](https://github.com/dendibakh/perf-book/releases)
+- [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc)
+- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/) — MIT OCW course
+- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures) — Onur Mutlu lectures
+
+Collections:
+
+- [CPU Performance Engineering](https://github.com/usamahz/cpu-performance-engineering)
+- [GPU Performance Engineering](https://github.com/wafer-ai/gpu-perf-engineering-resources)
+
+Manuals:
+
+- [Intel Software Developer's Manual](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+- [AMD Reference Manual](https://docs.amd.com)
+- [ARM Architecture Reference Manual](https://developer.arm.com/documentation/ddi0487/latest)
+- [Nvidia Reference Manual](https://docs.nvidia.com)

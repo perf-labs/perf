@@ -330,7 +330,7 @@ class TestBenchCodePath(unittest.TestCase):
             spec["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
-        self.assertEqual(spec["iterations"], {"min": 100, "max": 16_384})
+        self.assertEqual(spec["iterations"], {"min": 100, "max": 1_000_000})
         self.assertNotIn("data", spec)
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
@@ -1233,7 +1233,7 @@ class TestStatisticalIterations(unittest.TestCase):
         target, lo, hi = _probe_plan({})
         self.assertEqual(target, 0.01)
         self.assertEqual(lo, 100)
-        self.assertEqual(hi, 16_384)
+        self.assertEqual(hi, 1_000_000)
 
         target, lo, hi = _probe_plan(
             {
@@ -9049,7 +9049,7 @@ class TestDefaultBench(unittest.TestCase):
         )
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "as-is"}])
         self.assertEqual(_DEFAULT_BENCH["samples"], 100)
-        self.assertEqual(_DEFAULT_BENCH["iterations"], {"min": 100, "max": 16_384})
+        self.assertEqual(_DEFAULT_BENCH["iterations"], {"min": 100, "max": 1_000_000})
         self.assertEqual(
             _DEFAULT_BENCH["backend"],
             {
