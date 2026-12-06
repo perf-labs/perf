@@ -7604,6 +7604,21 @@ class TestThroughputBatching(unittest.TestCase):
         with self.assertRaises(ValueError):
             _resolve_loop_count({"backend": {"loop": {"count": 0}}})
 
+    def test_throughput_scale_clamps_host_targets(self):
+        from perf.bench import _resolve_throughput_scale
+
+        self.assertEqual(_resolve_throughput_scale({}, "latency"), 1)
+        self.assertEqual(_resolve_throughput_scale({}, "throughput"), 16)
+        self.assertEqual(
+            _resolve_throughput_scale(
+                {"backend": {"loop": {"count": 4}}}, "throughput"
+            ),
+            4,
+        )
+        self.assertEqual(
+            _resolve_throughput_scale({}, "throughput", host_target=True), 1
+        )
+
     def test_alignment_only_has_no_instruction(self):
         from perf.bench import _align_only
 
@@ -9497,6 +9512,21 @@ class TestDeepMergeConfig(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             validate_spec({"bogus": 1})
+
+    def test_mode_is_analyze_only(self):
+        from perf.bench import validate_spec
+
+        with self.assertRaises(ValueError):
+            validate_spec({"mode": "auto"}, allow_mode=False)
+        validate_spec({"mode": "auto"})
+
+    def test_benchmark_rejects_config_mode(self):
+        with self.assertRaises(ValueError):
+            benchmark(
+                target={"asm": "mov eax, 42"},
+                mode=["latency"],
+                config={"mode": "auto"},
+            )
 
     def test_bench_rejects_non_dict_config(self):
         with self.assertRaises(ValueError):

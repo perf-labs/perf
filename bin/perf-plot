@@ -45,6 +45,7 @@ from perf.data import (
     data_columns,
     emit_json,
     eval_events,
+    expand_config_args as _expand_config_args,
     expand_names,
     generic_frame as generic_frame,
     load,
@@ -403,7 +404,13 @@ def _resolve_plot_config(args, unknown):
         if not isinstance(loaded, dict):
             raise SystemExit("--config file must contain a JSON object")
         config.update(loaded)
-    for arg in unknown or ():
+    unknown = [
+        f"--config.{arg[2:]}"
+        if arg.startswith("--") and "=" in arg and not arg.startswith("--config.")
+        else arg
+        for arg in (unknown or ())
+    ]
+    for arg in unknown:
         if "=" not in arg or not arg.startswith("--config."):
             raise SystemExit(f"unknown argument: {arg}")
         key, value = arg[len("--config.") :].split("=", 1)
@@ -556,7 +563,9 @@ def _build_parser():
         dest="config",
         default=None,
         help="plot config JSON file (matplotlib style/rcParams; --config.* overrides "
-        "win, e.g. --config.backend=sixel or --config.logx=true)",
+        "win, e.g. --config.backend=sixel or --config.logx=true); "
+        "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
+        "native option (e.g. --backend=sixel)",
     )
     parser.add_argument(
         "--json",
@@ -575,7 +584,8 @@ def _build_parser():
 if __name__ == "__main__":
     _parser = _build_parser()
     _options, _paths = split_after_dashes(sys.argv[1:])
-    _args, _unknown = _parser.parse_known_args(apply_perfconfig(_parser, _options))
+    _options = _expand_config_args(_parser, apply_perfconfig(_parser, _options), _DOTTED_KEYS)
+    _args, _unknown = _parser.parse_known_args(_options)
     if _unknown and not all(u.startswith("--config.") for u in _unknown):
         _parser.error(f"unknown argument: {_unknown[0]}")
     _args.unknown = _unknown

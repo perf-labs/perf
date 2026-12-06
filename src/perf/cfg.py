@@ -121,6 +121,57 @@ def _aliases(parser, key, dotted_keys=()):
     return aliases
 
 
+def expand_config_args(parser, argv, dotted_keys=(), value_keys=()):
+    if not dotted_keys:
+        return list(argv)
+    native = set()
+    for action in parser._actions:
+        native.update(o.lstrip("-") for o in action.option_strings)
+    reserved = tuple(str(key).rstrip(".") for key in dotted_keys if str(key))
+    valued = tuple(str(key).strip() for key in value_keys if str(key).strip())
+    out = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        index += 1
+        if arg == "--":
+            out.append(arg)
+            out.extend(argv[index:])
+            break
+        if not isinstance(arg, str) or not arg.startswith("--"):
+            out.append(arg)
+            continue
+        if "=" not in arg:
+            key = arg[2:]
+            if key in valued and index < len(argv):
+                value = argv[index]
+                if not str(value).startswith("--"):
+                    out.append(f"--config.{key}={value}")
+                    index += 1
+                    continue
+            out.append(arg)
+            continue
+        body = arg[2:]
+        key = body.split("=", 1)[0]
+        if not key:
+            out.append(arg)
+            continue
+        if any(
+            key == name or key.startswith(name + ".") or key.startswith(name + "[")
+            for name in reserved
+        ):
+            out.append(arg)
+            continue
+        if key in valued:
+            out.append(f"--config.{body}")
+            continue
+        if "." not in key and "[" not in key and key in native:
+            out.append(arg)
+            continue
+        out.append(f"--config.{body}")
+    return out
+
+
 def _option_name(parser, key):
     for action in parser._actions:
         if action.dest == key or key in {o.lstrip("-") for o in action.option_strings}:
@@ -189,6 +240,7 @@ def apply_perfconfig(
     prepend=False,
     skip=None,
     dotted_keys=(),
+    config_keys=None,
 ):
     options = options or parser
     entries = perfconfig_entries(section or command, config_path)
@@ -198,6 +250,7 @@ def apply_perfconfig(
     given = _given(argv)
     pending = []
     tail = []
+    config_fallback = any(str(key).startswith("config.") for key in dotted_keys)
     for key, values in entries.items():
         if not isinstance(values, list):
             values = [values]
@@ -206,9 +259,19 @@ def apply_perfconfig(
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
                 continue
-            if not _known(options, key, dotted_keys) or (
-                _aliases(options, key, dotted_keys) & given
-            ):
+            if not _known(options, key, dotted_keys):
+                if not config_fallback:
+                    continue
+                top = str(key).split(".", 1)[0].split("[", 1)[0]
+                if config_keys is not None and (
+                    key not in config_keys and top not in config_keys
+                ):
+                    continue
+                if key in given or f"config.{key}" in given:
+                    continue
+                pending.append(f"--config.{key}={value}")
+                continue
+            if _aliases(options, key, dotted_keys) & given:
                 continue
             name = _option_name(options, key)
             if _optional_value(options, key):

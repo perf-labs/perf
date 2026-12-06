@@ -11,12 +11,12 @@ event = duration_time
 mode = latency,throughput
 
 [analyze]
-config.mode = auto ; auto|disassemble|trace|explore
+mode = auto ; auto|disassemble|trace|explore
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source
-config.source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
-config.assembly.syntax = intel ; intel|att
-config.assembly.indent = ''
+source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
+assembly.syntax = intel ; intel|att
+assembly.indent = ''
 
 [compare]
 alpha = 0.05
@@ -31,8 +31,8 @@ stat = min,median,p10,p50,p90,p99,max
 [plot]
 type = auto
 group-by = file,name,mode,data.*
-config.backend = auto ; window|ascii|sixel|qtagg,module://...
-config.style = dark_background
-config.figure.figsize = [25, 20]
-config.logx = true
-config.logy = false
+backend = auto ; window|ascii|sixel|qtagg,module://...
+style = dark_background
+figure.figsize = [25, 20]
+logx = true
+logy = false

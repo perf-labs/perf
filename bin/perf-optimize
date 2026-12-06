@@ -39,6 +39,7 @@ from perf.data import (
 )
 from perf.data import (
     emit_json,
+    expand_config_args as _expand_config_args,
     loads_json,
     perfconfig_entries,
     split_after_dashes,
@@ -56,6 +57,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         _COMMAND,
         config_path,
         dotted_keys=_DOTTED_KEYS,
+        config_keys=("opt", "layout"),
     )
 
 
@@ -89,6 +91,7 @@ def _profiling_data(paths):
 
 
 def parse_exec_args(parser, argv):
+    argv = _expand_config_args(parser, argv, _DOTTED_KEYS, ("opt",))
     args, unknown = parser.parse_known_args(argv)
     config = {}
     if getattr(args, "config", None):
@@ -350,21 +353,15 @@ def _build_parser():
         "FILE",
     )
     parser.add_argument(
-        "--opt",
-        dest="opt",
-        action="append",
-        default=None,
-        help=f"optimization passes, comma-separated or repeated "
-        f"(default: {','.join(_PASSES)}); choices: {', '.join(_PASSES)}",
-    )
-    parser.add_argument(
         "--config",
         dest="config",
         default=None,
         help="config JSON file (merged over defaults) with `opt` and a "
         "`layout` object (`align`, `order`); dotted overrides win, e.g. "
         "--config.layout.align=64, --config.layout.order=as-is, "
-        "--config.opt=peephole,branch",
+        "--config.opt=peephole,branch; --KEY=VALUE is shorthand for "
+        "--config.KEY=VALUE unless KEY is a native option (e.g. "
+        "--layout.align=64)",
     )
     parser.add_argument(
         "--dry-run",

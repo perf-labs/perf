@@ -599,6 +599,30 @@ class TestCli(unittest.TestCase):
         self.assertEqual(args.config["layout"], {"align": 64, "order": "as-is"})
         self.assertEqual(args.config["opt"], ["branch"])
 
+    def test_cli_config_shorthand(self):
+        args = cli.parse_exec_args(
+            cli._build_parser(),
+            [
+                "a.out",
+                "--layout.align=64",
+                "--layout.order=as-is",
+            ],
+        )
+        self.assertEqual(args.config["layout"], {"align": 64, "order": "as-is"})
+
+    def test_cli_opt_shorthand(self):
+        args = cli.parse_exec_args(
+            cli._build_parser(),
+            ["a.out", "--opt=layout", "--layout.align=64"],
+        )
+        self.assertEqual(args.config["opt"], ["layout"])
+        self.assertEqual(args.config["layout"]["align"], 64)
+        args = cli.parse_exec_args(
+            cli._build_parser(),
+            ["a.out", "--opt", "peephole,branch"],
+        )
+        self.assertEqual(args.config["opt"], ["peephole", "branch"])
+
     def test_cli_config_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "optimize.json"

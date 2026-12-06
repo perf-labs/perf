@@ -42,7 +42,7 @@ from perf.bench import (
     _DEFAULT_BENCH,
     _LIST_TOPS,
     _MODES,
-    _VALID_TOP_KEYS,
+    _BENCH_CONFIG_KEYS,
     _as_records,
     _backend_mode_map,
     _benchmark_frame,
@@ -72,6 +72,7 @@ from perf.data import (
     apply_perfconfig as _data_apply,
     bench_code,
     emit_json,
+    expand_config_args as _expand_config_args,
     format_table,
     is_duration_col,
     loads_json,
@@ -96,6 +97,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         _COMMAND,
         config_path,
         dotted_keys=_DOTTED_KEYS,
+        config_keys=_BENCH_CONFIG_KEYS,
     )
 
 
@@ -193,6 +195,7 @@ def bench_snippet(raw, file=None, what="setup"):
 
 
 def parse_target_args(parser, argv):
+    argv = _expand_config_args(parser, argv, _DOTTED_KEYS)
     args, unknown = parser.parse_known_args(argv)
     config = copy.deepcopy(_DEFAULT_BENCH)
     explicit = set()
@@ -358,10 +361,10 @@ def parse_target_args(parser, argv):
         return entry
 
     def _check_top(top):
-        if top not in _VALID_TOP_KEYS:
+        if top not in _BENCH_CONFIG_KEYS:
             parser.error(
                 f"unknown argument: --config.{top} "
-                f"(expected one of {', '.join(sorted(_VALID_TOP_KEYS))})"
+                f"(expected one of {', '.join(sorted(_BENCH_CONFIG_KEYS))})"
             )
 
     def _check_nested(top, leaf, parts=()):
@@ -549,7 +552,7 @@ def parse_target_args(parser, argv):
             except ValueError as ex:
                 parser.error(f"invalid --data JSON: {ex}")
     try:
-        validate_spec(config)
+        validate_spec(config, allow_mode=False)
     except ValueError as ex:
         parser.error(str(ex))
     args.config = config
@@ -937,7 +940,9 @@ def _build_parser():
         "--config.dcache.L1[0x1000]=hot apply inside every alternative; "
         "--config.dcache|icache|dtlb|itlb=hot|warm|cool|cold, "
         "--config.dcache.L1=hit_rate:100 for a level, "
-        "--config.icache|dtlb|itlb.hit_rate=100 for a single-tier key)",
+        "--config.icache|dtlb|itlb.hit_rate=100 for a single-tier key); "
+        "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
+        "native option (e.g. --dtlb=hot)",
     )
     parser.add_argument(
         "--data",

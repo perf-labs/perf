@@ -298,8 +298,11 @@ github_release() {
 rollback() {
     local status=$?
     stop_sudo
-    if [ "$status" -ne 0 ] && [ "${released:-0}" -eq 0 ]; then
-        git checkout -- pyproject.toml studies 2>/dev/null || true
+    if [ "$status" -ne 0 ]; then
+        if [ "${released:-0}" -eq 0 ]; then
+            git checkout -- pyproject.toml studies 2>/dev/null || true
+        fi
+        cleanup_tree
     fi
     rm -rf "$work"
 }
@@ -332,6 +335,7 @@ say "notebooks"
 execute_notebooks
 write_report
 commit_release
+cleanup_tree
 run "publish --dry-run" publish-dry-run "$script_dir/publish.sh" --dry-run
 
 if [ "$dry_run" -eq 1 ]; then

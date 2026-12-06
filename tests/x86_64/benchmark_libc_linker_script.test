@@ -1,0 +1,8 @@
+# REQUIRES: x86_64, system-libc-script
+# RUN: perf benchmark %gnu_ld_script:strstr -m latency -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2>&1
+# RUN: cat %t.log | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted
+# CHECK: strstr latency
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted

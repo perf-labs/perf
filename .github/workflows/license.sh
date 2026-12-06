@@ -31,4 +31,4 @@ python -m venv "$work/venv"
 source "$work/venv/bin/activate"
 pip install -q -e .
 pip install -q pip-licenses
-pip-licenses --format=markdown --with-urls --with-authors
+pip-licenses --format=markdown

@@ -1300,6 +1300,11 @@ one axis, hold everything else, and record the config with the artifact.
 | placement          | `--config.thread.affinity=0`, `--config.thread.numa=0`      | which CPU/core/node                  |
 | seed               | `--config.seed=123`                                         | deterministic input sampling         |
 
+Config overrides accept the shorter `--KEY=VALUE` form when `KEY` is not already a
+native option: `--dtlb=hot` is `--config.dtlb=hot`, and `--dcache.L1=hit_rate:100`
+is `--config.dcache.L1=hit_rate:100`. Native options win: `perf benchmark --mode` is the benchmark mode; `mode` is
+analyze-only.
+
 Basic uses:
 
 ```sh
@@ -2195,11 +2200,11 @@ In `.perfconfig`, `[plot]` sets defaults:
 [plot]
 type = auto
 group-by = file,name,mode,data.*
-config.backend = auto
-config.style = dark_background
-config.figure.figsize = [25, 20]
-config.logx = true
-config.logy = false
+backend = auto
+style = dark_background
+figure.figsize = [25, 20]
+logx = true
+logy = false
 ```
 
 The shipped figure is `25×20`; for a terminal chart use `[5,3]` or `[6,4]`.

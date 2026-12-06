@@ -2020,6 +2020,20 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertEqual(config["style"], "dark_background")
         self.assertEqual(config["axes"]["grid"], False)
 
+    def test_resolve_plot_config_shorthand(self):
+        cli = self._cli()
+        config = cli._resolve_plot_config(
+            Mock(config=None),
+            [
+                "--style=dark_background",
+                "--axes.grid=False",
+                "--figure.figsize=[12,7]",
+            ],
+        )
+        self.assertEqual(config["style"], "dark_background")
+        self.assertEqual(config["axes"]["grid"], False)
+        self.assertEqual(config["figure"]["figsize"], [12, 7])
+
     def test_resolve_plot_config_rejects_unknown(self):
         cli = self._cli()
         with self.assertRaises(SystemExit):

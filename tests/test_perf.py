@@ -1528,6 +1528,113 @@ class TestInjectBaselines(unittest.TestCase):
             cli.v._inject_baselines(df, "'nope'.cycles", counter)
 
 
+class TestConfigArgShorthand(unittest.TestCase):
+    @staticmethod
+    def _parser():
+        import argparse
+
+        parser = argparse.ArgumentParser(prog="perf")
+        parser.add_argument("-m", "--mode", dest="mode")
+        parser.add_argument("--backend")
+        parser.add_argument("--config")
+        parser.add_argument("--data")
+        parser.add_argument("-e", "--event")
+        return parser
+
+    def _expand(self, *argv, dotted=("config.", "data."), value_keys=()):
+        from perf.cfg import expand_config_args
+
+        return expand_config_args(self._parser(), list(argv), dotted, value_keys)
+
+    def test_plain_key(self):
+        self.assertEqual(self._expand("--dtlb=hot"), ["--config.dtlb=hot"])
+        self.assertEqual(self._expand("--iterations=4"), ["--config.iterations=4"])
+        self.assertEqual(self._expand("--mode=auto"), ["--mode=auto"])
+
+    def test_nested_and_bracket_keys(self):
+        self.assertEqual(
+            self._expand("--dcache.L1=hit_rate:100"),
+            ["--config.dcache.L1=hit_rate:100"],
+        )
+        self.assertEqual(
+            self._expand("--branch[0x1000]=predictable"),
+            ["--config.branch[0x1000]=predictable"],
+        )
+
+    def test_native_option_stays_native(self):
+        self.assertEqual(self._expand("--mode=latency"), ["--mode=latency"])
+        self.assertEqual(self._expand("--backend=unroll"), ["--backend=unroll"])
+        self.assertEqual(self._expand("--event=cpu"), ["--event=cpu"])
+
+    def test_nested_native_prefix_is_config(self):
+        self.assertEqual(
+            self._expand("--backend.loop.count=16"),
+            ["--config.backend.loop.count=16"],
+        )
+
+    def test_existing_namespaces_are_untouched(self):
+        for arg in (
+            "--config.dtlb=hot",
+            "--data.rdi=15",
+            "--data[0x1000]=1",
+        ):
+            with self.subTest(arg=arg):
+                self.assertEqual(self._expand(arg), [arg])
+
+    def test_value_keys(self):
+        self.assertEqual(
+            self._expand("--backend", "loop", value_keys=("backend",)),
+            ["--config.backend=loop"],
+        )
+        self.assertEqual(
+            self._expand("--backend=loop", value_keys=("backend",)),
+            ["--config.backend=loop"],
+        )
+        self.assertEqual(
+            self._expand("--backend", "--", "loop", value_keys=("backend",)),
+            ["--backend", "--", "loop"],
+        )
+
+    def test_after_double_dash_is_untouched(self):
+        self.assertEqual(
+            self._expand("--json", "--", "--dtlb=hot"),
+            ["--json", "--", "--dtlb=hot"],
+        )
+
+    def test_without_equals_is_untouched(self):
+        self.assertEqual(self._expand("--dtlb"), ["--dtlb"])
+        self.assertEqual(
+            self._expand("--dtlb=hot", "tail"), ["--config.dtlb=hot", "tail"]
+        )
+
+    def test_no_dotted_keys_returns_copy(self):
+        argv = ["--dtlb=hot"]
+        out = self._expand("--dtlb=hot", dotted=())
+        self.assertEqual(out, argv)
+        self.assertIsNot(out, argv)
+
+    def test_system_test_shorthand(self):
+        path = (
+            Path(__file__).resolve().parent.parent
+            / "bin"
+            / "x86_64"
+            / "perf-system-test"
+        )
+        loader = importlib.machinery.SourceFileLoader("pst_shorthand", str(path))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        parser = module._build_parser()
+        argv = module.expand_config_args(
+            parser,
+            ["--iterations=50", "--samples=2", "--cpu=1"],
+            ("config.",),
+        )
+        overrides, rest = module.config_overrides(parser, argv)
+        self.assertEqual(overrides, {"iterations": 50, "samples": 2, "cpu": 1})
+        self.assertEqual(rest, [])
+
+
 class TestDataOverridesParse(unittest.TestCase):
     @staticmethod
     def _bench_parser():
@@ -1580,6 +1687,32 @@ class TestDataOverridesParse(unittest.TestCase):
     def test_config_override(self):
         args = self._parse("--config.branch=predictable")
         self.assertEqual(args.config["branch"], "predictable")
+
+    def test_config_mode_is_analyze_only(self):
+        with self.assertRaises(SystemExit):
+            self._parse("--config.mode=auto")
+
+    def test_config_shorthand(self):
+        args = self._parse("--dtlb=hot")
+        self.assertEqual(args.config["dtlb"], "hot")
+        args = self._parse("--dcache.L1=hit_rate:100")
+        self.assertEqual(args.config["dcache"]["L1"]["hit_rate"], 100)
+        args = self._parse("--backend.loop.count=16")
+        self.assertEqual(args.config["backend"]["loop"]["count"], 16)
+        args = self._parse("--code=64")
+        self.assertEqual(args.config["code"], [{"align": 64}])
+
+    def test_config_shorthand_keeps_native_mode(self):
+        args = self._parse("--mode=latency")
+        self.assertEqual(args.mode, ["latency"])
+
+    def test_analyze_config_shorthand(self):
+        args = cli.a.parse_target_args(
+            cli.a._build_parser(),
+            ["--mode=auto", "--assembly.syntax=intel"],
+        )
+        self.assertEqual(args.config["mode"], "auto")
+        self.assertEqual(args.config["assembly"]["syntax"], "intel")
 
     def test_config_tracks_explicit_keys(self):
         args = self._parse()
@@ -2732,6 +2865,41 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
             "[benchmark]\nconfig.dtlb=hot\n",
         )
         self.assertEqual(argv, ["--config.dtlb=hot", "nop"])
+
+    def test_unprefixed_config_applies_for_bench(self):
+        argv = self.apply(
+            "bench",
+            ["nop"],
+            "[benchmark]\ndtlb=hot\n",
+        )
+        self.assertEqual(argv, ["--config.dtlb=hot", "nop"])
+
+    def test_unprefixed_config_applies_for_analyze(self):
+        argv = self.apply(
+            "analyze",
+            ["nop"],
+            "[analyze]\nmode=auto\nsource.backend=debug\n",
+        )
+        self.assertEqual(
+            argv, ["--config.mode=auto", "--config.source.backend=debug", "nop"]
+        )
+
+    def test_unprefixed_config_applies_for_plot(self):
+        argv = self.apply(
+            "plot",
+            ["--", "data/"],
+            "[plot]\nlogx=true\nfigure.figsize=[12,7]\n",
+        )
+        self.assertEqual(
+            argv,
+            ["--config.logx=true", "--config.figure.figsize=[12,7]", "--", "data/"],
+        )
+
+    def test_benchmark_config_mode_is_rejected(self):
+        argv = self.apply("bench", ["nop"], "[benchmark]\nconfig.mode=auto\n")
+        self.assertEqual(argv, ["--config.mode=auto", "nop"])
+        with self.assertRaises(SystemExit):
+            cli.bm.parse_target_args(cli.bm._build_parser(), argv)
 
     def test_inserts_after_command(self):
         argv = self.apply("bench", ["sched"], "[benchmark]\nmode=throughput\n")

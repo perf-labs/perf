@@ -3051,8 +3051,19 @@ class TestDataPageMappingUnit(unittest.TestCase):
         ):
             core._map_data_pages({"mem": {str(self.PAGE): 1}})
         self.assertIn(self.PAGE, core._MAPPED_DATA_PAGES)
+        self.assertIn(self.PAGE + 4096, core._MAPPED_DATA_PAGES)
         self.assertNotIn(self.PAGE, core._UNMAPPABLE_DATA_PAGES)
-        mapping.assert_called_once_with(self.PAGE, 4096)
+        self.assertEqual(mapping.call_args_list[0].args, (self.PAGE, 4096))
+        self.assertEqual(mapping.call_args_list[1].args, (self.PAGE + 4096, 4096))
+
+    def test_mapping_adds_a_readable_padding_page(self):
+        import ctypes
+
+        page = 0x46000000000
+        core._map_data_pages({"mem": {hex(page): 1}})
+        self.assertEqual(ctypes.c_uint64.from_address(page + 4096).value, 0)
+        ctypes.c_uint64.from_address(page + 4096).value = 0x1234
+        self.assertEqual(ctypes.c_uint64.from_address(page + 4096).value, 0x1234)
 
     def test_non_strict_failure_marks_the_page_unmappable(self):
         with (
@@ -3089,8 +3100,9 @@ class TestDataPageMappingUnit(unittest.TestCase):
             patch.object(core, "_map_range", return_value=(True, 0, None)) as mapping,
         ):
             core._map_data_pages({"mem": {str(p): 1 for p in pages}})
-        self.assertEqual(mapping.call_count, 2)
+        self.assertEqual(mapping.call_count, 4)
         self.assertTrue(set(pages) <= core._MAPPED_DATA_PAGES)
+        self.assertTrue({p + 4096 for p in pages} <= core._MAPPED_DATA_PAGES)
         self.assertFalse(core._UNMAPPABLE_DATA_PAGES)
 
 

@@ -1371,10 +1371,19 @@ def is_shared_library(path):
     return False
 
 
+def _host_module_path(path):
+    try:
+        resolved = _linker_script_target(str(path))
+    except Exception:
+        resolved = None
+    return resolved or str(path)
+
+
 def host_symbol(path, name):
     if not path or not name:
         return None
     try:
+        path = _host_module_path(path)
         if not is_shared_library(str(path)):
             return None
         addr = _resolve_external(str(name))
@@ -1443,6 +1452,9 @@ def _module_base(path, addr):
 
 @functools.lru_cache(maxsize=4096)
 def host_symbol_offset(path, name):
+    if not path:
+        return None
+    path = _host_module_path(path)
     addr = host_symbol(path, name)
     if addr is None:
         return None

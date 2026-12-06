@@ -2110,6 +2110,47 @@ class TestHostSymbolUnit(unittest.TestCase):
         self.assertIsNone(host_symbol_offset(libc, "__perf_missing_symbol__"))
         self.assertIsNone(host_symbol_offset("/nonexistent/perf-lib.so", "qsort"))
 
+    def test_host_symbol_follows_a_linker_script(self):
+        import perf.exec as exec_mod
+
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "libreal.so")
+            with open(real, "wb") as fh:
+                fh.write(b"\x7fELFfake")
+            script = os.path.join(directory, "libc.so")
+            with open(script, "w") as fh:
+                fh.write(f"GROUP ( {real} )")
+            with (
+                patch.object(
+                    exec_mod, "is_shared_library", return_value=True
+                ) as shared,
+                patch.object(exec_mod, "_resolve_external", return_value=0x1000),
+                patch.object(
+                    exec_mod, "_module_ranges", return_value=((0x1000, 0x2000),)
+                ) as ranges,
+            ):
+                self.assertEqual(exec_mod.host_symbol(script, "qsort"), 0x1000)
+            shared.assert_called_once_with(real)
+            ranges.assert_called_once_with(real)
+
+    def test_host_symbol_offset_follows_a_linker_script(self):
+        import perf.exec as exec_mod
+
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "libreal.so")
+            with open(real, "wb") as fh:
+                fh.write(b"\x7fELFfake")
+            script = os.path.join(directory, "libc.so")
+            with open(script, "w") as fh:
+                fh.write(f"GROUP ( {real} )")
+            exec_mod.host_symbol_offset.cache_clear()
+            with (
+                patch.object(exec_mod, "host_symbol", return_value=0x1800),
+                patch.object(exec_mod, "_module_base", return_value=0x1000) as base,
+            ):
+                self.assertEqual(exec_mod.host_symbol_offset(script, "qsort"), 0x800)
+            base.assert_called_once_with(real, 0x1800)
+
     def test_unknown_libraries_and_symbols_are_not_borrowed(self):
         from perf.exec import host_symbol
 

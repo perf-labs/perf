@@ -70,6 +70,7 @@ from perf.data import (
     bench_code,
     emit_json,
     envelope_frame,
+    expand_config_args as _expand_config_args,
     format_table,
     is_record,
     json_frame,
@@ -103,6 +104,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         _COMMAND,
         config_path,
         dotted_keys=_DOTTED_KEYS,
+        config_keys=_ANALYZE_CONFIG_KEYS,
     )
 
 
@@ -233,6 +235,7 @@ def load_paths(paths):
 
 
 def parse_target_args(parser, argv):
+    argv = _expand_config_args(parser, argv, _DOTTED_KEYS)
     args, unknown = parser.parse_known_args(argv)
     config = copy.deepcopy(_DEFAULT_BENCH)
     explicit = set()
@@ -589,7 +592,7 @@ def parse_target_args(parser, argv):
             except ValueError as ex:
                 parser.error(f"invalid --data JSON: {ex}")
     try:
-        validate_spec(config)
+        validate_spec(config, allow_mode=True)
     except ValueError as ex:
         parser.error(str(ex))
     args.config = config
@@ -1158,7 +1161,9 @@ def _build_parser():
         default=None,
         help="config JSON file (merged over defaults, e.g. --config.stack.size=...); "
         "--config.* overrides win (e.g. --config.dcache=hot); "
-        "--config.mode=auto|disassemble|trace|explore selects analysis work",
+        "--config.mode=auto|disassemble|trace|explore selects analysis work; "
+        "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
+        "native option (e.g. --mode=auto)",
     )
     parser.add_argument(
         "--data",

@@ -9,7 +9,7 @@ description = "profile -> benchmark -> analyze -> optimize"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-license-files = ["LICENSE.md"]
+license-files = ["LICENSE"]
 authors = [{ name = "Kris Jusiak", email = "kris@jusiak.net" }]
 maintainers = [{ name = "Kris Jusiak", email = "kris@jusiak.net" }]
 keywords = ["profile", "benchmark", "analyze", "optimize"]

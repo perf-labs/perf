@@ -52,6 +52,12 @@ target whose explored models fault during measurement is retried the same way.
 `-e` accepts expressions such as `instructions/cycles`. A repeated `-e` is a separate
 measurement; a comma keeps events in one measurement. Wildcards like `topdown-*` expand.
 
+Config overrides work with or without the `config.` prefix when the name is not a
+native option: `--dtlb=hot` is `--config.dtlb=hot`, `--dcache.L1=hit_rate:100` is
+`--config.dcache.L1=hit_rate:100`, and `--layout.align=64` is
+`--config.layout.align=64`. Native options keep priority: `perf benchmark --mode` is the benchmark mode;
+`mode` is an analyze-only config key.
+
 ## perf system
 
 ```sh
@@ -382,33 +388,34 @@ no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optim
 
 The nearest `.perfconfig` from the current directory up to the home directory is read.
 Sections are command names: `benchmark`, `analyze`, `optimize`, `view`, `plot`, `compare`,
-`system`, `profile`.
+`system`, `profile`. Config keys use their unprefixed names (`dcache`, `mode`,
+`layout.align`); the old `config.` prefix is still accepted.
 
 ```ini
 [benchmark]
 mode = latency,throughput
 event = duration_time
-config.dcache = cold
+dcache = cold
 
 [analyze]
-config.mode = auto
+mode = auto
 event = index,address,encoding,size,latency,throughput,assembly,data.*
 event = source
-config.source.backend = auto
+source.backend = auto
 
 [compare]
 alpha = 0.05
 
 [optimize]
 opt = peephole,branch,layout,align
-config.layout.align = 64
+layout.align = 64
 
 [view]
 stat = min,median,p90,p99,max
 
 [plot]
 type = auto
-config.logx = true
+logx = true
 ```
 
 Keys are long options without `--`; dotted overrides are accepted. A repeated key is

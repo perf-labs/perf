@@ -1,0 +1,14 @@
+# REQUIRES: x86_64, system-libc
+# RUN: perf benchmark %libc:atoi -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 > %t.log 2>&1
+# RUN: perf benchmark %libc:atol -e duration_time --config.samples=1 --config.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 >> %t.log 2>&1
+# RUN: perf benchmark %libc:atoi -m throughput -e duration_time --config.samples=1 --config.iterations=4 --config.backend.loop.count=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 >> %t.log 2>&1
+# RUN: cat %t.log | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted
+# CHECK: atoi latency
+# CHECK: atoi throughput
+# CHECK: atol latency
+# CHECK: atol throughput
+# CHECK: atoi throughput
+# CHECK-NOT: Traceback
+# CHECK-NOT: faulted

@@ -1999,11 +1999,13 @@ def _map_data_pages(data, strict=True):
         for p in pages
         if p not in _MAPPED_DATA_PAGES and p not in _UNMAPPABLE_DATA_PAGES
     ]
+    mapped_ranges = []
     for page, count in get_arch().page_runs(pending):
         stop = page + count * page_size
         if count > 1 and _map_range(page, count * page_size)[0]:
             _madvise(page, count * page_size, _MADV_NOHUGEPAGE)
             _MAPPED_DATA_PAGES.update(range(page, stop, page_size))
+            mapped_ranges.append((page, stop))
             continue
         lo = bisect.bisect_left(pending, page)
         hi = bisect.bisect_left(pending, stop)
@@ -2013,6 +2015,7 @@ def _map_data_pages(data, strict=True):
             ok, errno, mapped = _map_range(addr, page_size)
             if ok:
                 _MAPPED_DATA_PAGES.add(addr)
+                mapped_ranges.append((addr, addr + page_size))
                 continue
             if not strict:
                 _UNMAPPABLE_DATA_PAGES.add(addr)
@@ -2032,6 +2035,15 @@ def _map_data_pages(data, strict=True):
             for addr in pending[lo:hi]
             if addr not in _MAPPED_DATA_PAGES and addr not in _UNMAPPABLE_DATA_PAGES
         )
+    for _range in mapped_ranges:
+        pad = _range[1]
+        if pad in _MAPPED_DATA_PAGES or pad in _UNMAPPABLE_DATA_PAGES:
+            continue
+        if any(lo <= pad < end for lo, end in mapped_ranges):
+            continue
+        ok, _errno, _mapped = _map_range(pad, page_size)
+        if ok:
+            _MAPPED_DATA_PAGES.add(pad)
 
 
 def _fallback_budget_bytes():

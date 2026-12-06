@@ -142,6 +142,7 @@ from .data import (
 from .exec import (
     _MIN_STACK_SIZE,
     host_symbol,
+    is_shared_library,
     resolve_exec,
     retire_exit_hooks,
     write_perf_map,
@@ -260,6 +261,7 @@ _VALID_SOURCE_KEYS = frozenset({"backend"})
 _VALID_ASSEMBLY_KEYS = frozenset({"syntax", "indent"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "mode"})
+_BENCH_CONFIG_KEYS = frozenset(_DEFAULT_BENCH.keys())
 _VALID_FUNC_KEYS = frozenset({"align", "order"})
 _VALID_CODE_KEYS = frozenset({"align"})
 _VALID_STACK_KEYS = frozenset({"size", "align", "mode"})
@@ -430,18 +432,19 @@ def config_param_columns(config):
     return cols
 
 
-def validate_spec(config):
+def validate_spec(config, allow_mode=True):
     if not isinstance(config, dict):
         raise ValueError(f"config must be a dict, got {config!r}")
+    valid = _VALID_TOP_KEYS if allow_mode else _BENCH_CONFIG_KEYS
     for key in config:
         if key == "data":
             raise ValueError(
                 "config must not contain 'data'; pass data separately via data={...}"
             )
-        if key not in _VALID_TOP_KEYS:
+        if key not in valid:
             raise ValueError(
                 f"unknown config key {key!r}; expected one of "
-                f"{', '.join(sorted(_VALID_TOP_KEYS))}"
+                f"{', '.join(sorted(valid))}"
             )
     if "mode" in config:
         raw = config["mode"]
@@ -3654,7 +3657,18 @@ def benchmark(
             config = {**config, "seed": 0}
         elif _is_random_seed(seed):
             config = {**config, "seed": _generate_seed()}
+    if isinstance(config, dict) and "mode" in config:
+        raise ValueError(
+            "config key 'mode' is analyze-only; use mode=... for benchmark"
+        )
+
     file, resolved_target, code, name, _raw = _resolve_target(target, name)
+    call_file = file
+    if file:
+        try:
+            call_file = resolve_exec(file)
+        except Exception:
+            call_file = file
 
     modes = _modes(mode if mode is not None else ["latency", "throughput"])
 
@@ -3722,7 +3736,7 @@ def benchmark(
             except ValueError as ex:
                 if (data.get("regs") or data.get("mem")) or not _is_harness_fault(ex):
                     raise
-                call_addr = host_symbol(file, resolved_target)
+                call_addr = host_symbol(call_file, resolved_target)
                 safe = _safe_inputs(call_addr, None, combo) if call_addr else None
                 if safe is None:
                     raise
@@ -6772,9 +6786,7 @@ def _bench_one(**kwargs):
             else:
                 _slots = []
                 _record_divisor = 1
-                _throughput_scale = (
-                    _resolve_loop_count(config) if mode == "throughput" else 1
-                )
+                _throughput_scale = _resolve_throughput_scale(config, mode)
                 _main_code = _unroll_code(code, _throughput_scale)
                 _sink = _latency_sink(arch, code) if mode == "latency" else ""
                 if _sink:
@@ -7208,9 +7220,20 @@ def _bench_one(**kwargs):
                             results.append(recs)
                             continue
                         _slots = []
-                        _throughput_scale = (
-                            _resolve_loop_count(config) if mode == "throughput" else 1
+                        try:
+                            _host_target = call_target is not None or is_shared_library(
+                                file
+                            )
+                        except Exception:
+                            _host_target = call_target is not None
+                        _throughput_scale = _resolve_throughput_scale(
+                            config, mode, host_target=_host_target
                         )
+                        if mode == "throughput" and _host_target and debug:
+                            _debug_log(
+                                f"{target_label!r}: using loop.count=1 for a "
+                                "host-loaded symbol"
+                            )
                         _code = (
                             "\n".join([code_asm] * _throughput_scale)
                             if _throughput_scale > 1
@@ -8306,6 +8329,14 @@ def _resolve_backend_count(value, config, backend, default):
 def _resolve_loop_count(config):
     default = _DEFAULT_BENCH.get("backend", {}).get("loop", {}).get("count", 16)
     return _resolve_backend_count(None, config, "loop", default)
+
+
+def _resolve_throughput_scale(config, mode, host_target=False):
+    if mode != "throughput":
+        return 1
+    if host_target:
+        return 1
+    return _resolve_loop_count(config)
 
 
 def _resolve_runs(config, backend):

@@ -52,6 +52,7 @@ _option_name = _cfg._option_name
 _perfconfig_path = _cfg._perfconfig_path
 _truthy = _cfg._truthy
 apply_perfconfig = _cfg.apply_perfconfig
+expand_config_args = _cfg.expand_config_args
 perfconfig_entries = _cfg.perfconfig_entries
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"

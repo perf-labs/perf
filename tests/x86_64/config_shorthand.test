@@ -1,0 +1,10 @@
+# REQUIRES: x86_64
+# RUN: perf benchmark 'mov eax, 42' -m latency -e duration_time --samples=1 --iterations=2 --branch=predictable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --code.align=16 --json %t.bench.json 2> %t.bench.err
+# RUN: perf analyze 'mov eax, 42' --mode=disassemble --assembly.syntax=intel --json %t.analyze.json 2> %t.analyze.err
+# RUN: perf plot -e duration_time --backend=ascii -t bar -- %t.bench.json > %t.plot.txt 2> %t.plot.err
+# RUN: not grep -q -e Traceback -e 'unknown argument' -e faulted %t.bench.err %t.analyze.err %t.plot.err
+# RUN: test -s %t.bench.json
+# RUN: test -s %t.analyze.json
+# RUN: test -s %t.plot.txt
+# RUN: echo SHORTHAND | %FileCheck %s
+# CHECK: SHORTHAND
