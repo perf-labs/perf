@@ -4,10 +4,10 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: paddq xmm0, xmm1 1.00 0.33
-# CHECK-NEXT: ptest xmm0, xmm1 4.00 1.00
+# CHECK-NEXT: paddq xmm0, xmm1
+# CHECK-NEXT: ptest xmm0, xmm1
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: movdqa xmm0, xmm1 1.00 0.20
-# CHECK-NEXT: movdqu xmm0, xmm1 1.00 0.20
+# CHECK-NEXT: movdqa xmm0, xmm1
+# CHECK-NEXT: movdqu xmm0, xmm1
 # CHECK-NOT: Traceback

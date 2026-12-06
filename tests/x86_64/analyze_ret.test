@@ -2,5 +2,5 @@
 # RUN: perf analyze 'ret' -e assembly,latency,throughput 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: ret 0.00 0.50
+# CHECK-NEXT: ret
 # CHECK-NOT: Traceback

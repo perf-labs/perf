@@ -27,16 +27,16 @@ perf system test # measured vs documented
 perf benchmark 'mov rax, [rdi]' | perf plot
 perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf view
 perf benchmark /usr/bin/ls:main -e cycles,instructions | perf view -e instructions/cycles
-perf benchmark lib.o:func -m latency | perf plot -t ecdf+hist
+perf benchmark obj.o:func -m latency | perf plot -t ecdf+hist
 ```
 
 ```sh
 perf profile -f func --json func.json -- ./a.out
 perf benchmark a.out:func_v1 --json v1.json
 perf benchmark a.out:func_v2 --json v2.json
-perf analyze a.out:func_v1
+perf analyze a.out:func_v1 -e assembly | llvm-mca
 perf analyze a.out:func_v2 | perf plot
-perf compare -- v1.json v2.json
+perf compare --baseline func_v1 -- v1.json v2.json
 perf optimize a.out -- func.json v2.json
 ```
 

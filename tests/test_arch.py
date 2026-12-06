@@ -20,12 +20,408 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import io
+import math
+import os
 import struct
 import threading
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
+from perf import arch as arch_mod
 from perf.arch import x86_64
+
+_UOPS_XML = """<?xml version="1.0" ?>
+<root date="test">
+  <extension name="BASE">
+    <instruction asm="MOV" category="DATAXFER" iform="MOV_GPRv_IMMv" string="MOV (R32, I32)">
+      <operand idx="1" name="REG0" type="reg" w="1" width="32">EAX,ECX,EDX,EBX</operand>
+      <operand idx="2" name="IMM0" r="1" type="imm" width="32"/>
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.20" TP_loop="0.20" uops="1" ports="1*p0156B">
+          <latency start_op="1" target_op="1" cycles="1"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="MOV" category="DATAXFER" iform="MOV_GPRv_GPRv_89" string="MOV (R64, R64)">
+      <operand idx="1" name="REG0" type="reg" w="1" width="64">RAX,RCX,RDX,RBX,RSP,RBP,RSI,RDI,R8,R9,R10,R11,R12,R13,R14,R15</operand>
+      <operand idx="2" name="REG1" type="reg" width="64">RAX,RCX,RDX,RBX,RSP,RBP,RSI,RDI,R8,R9,R10,R11,R12,R13,R14,R15</operand>
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.20" TP_loop="0.20" uops="1" ports="1*p0156B">
+          <latency start_op="1" target_op="1" cycles="1"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="{load} ADD" category="BINARY" iform="ADD_GPRv_MEMv" string="ADD (R64, M64)">
+      <operand idx="1" name="REG0" type="reg" w="1" width="64">RAX,RCX,RDX,RBX,RSP,RBP,RSI,RDI,R8,R9,R10,R11,R12,R13,R14,R15</operand>
+      <operand idx="2" name="MEM0" type="mem" width="64"/>
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.33" TP_loop="0.33" uops="2" ports="1*p0156B+1*p23A">
+          <latency start_op="2" target_op="1" cycles_addr="5"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="IMUL" category="BINARY" iform="IMUL_GPRv_GPRv" string="IMUL (R32, R32)">
+      <operand idx="1" name="REG0" r="1" type="reg" w="1" width="32">EAX,ECX,EDX,EBX,ESP,EBP,ESI,EDI,R8D,R9D,R10D,R11D,R12D,R13D,R14D,R15D</operand>
+      <operand idx="2" name="REG1" r="1" type="reg" width="32">EAX,ECX,EDX,EBX,ESP,EBP,ESI,EDI,R8D,R9D,R10D,R11D,R12D,R13D,R14D,R15D</operand>
+      <architecture name="TEST">
+        <measurement TP_unrolled="1.00" TP_loop="1.00" uops="1" ports="1*p1">
+          <latency start_op="1" target_op="1" cycles="3"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="NOP" category="NOP" iform="NOP_90" string="NOP">
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.25" TP_loop="0.25" uops="0"/>
+      </architecture>
+    </instruction>
+    <instruction asm="LEA" category="MISC" iform="LEA_GPRv_AGEN" string="LEA_B (R64)">
+      <operand idx="1" name="REG0" type="reg" w="1" width="64">RAX,RCX,RDX,RBX,RSP,RBP,RSI,RDI,R8,R9,R10,R11,R12,R13,R14,R15</operand>
+      <operand idx="2" name="AGEN" r="1" type="agen"/>
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.20" TP_loop="0.20" uops="1" ports="1*p0156B">
+          <latency start_op="2" target_op="1" cycles_addr="1"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="VADDPS" category="AVX" iform="VADDPS_XMMdq_XMMdq_XMMdq" string="VADDPS (XMM, XMM, XMM)">
+      <operand idx="1" name="REG0" type="reg" w="1" width="128">XMM0,XMM1,XMM2,XMM3</operand>
+      <operand idx="2" name="REG1" type="reg" width="128">XMM0,XMM1,XMM2,XMM3</operand>
+      <operand idx="3" name="REG2" type="reg" width="128">XMM0,XMM1,XMM2,XMM3</operand>
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.50" TP_loop="0.50" uops="1" ports="1*p15">
+          <latency start_op="1" target_op="1" cycles="2"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="DIVSS" category="SSE" iform="DIVSS_XMMss_XMMss" string="DIVSS (XMM, XMM)">
+      <operand idx="1" name="REG0" type="reg" w="1" width="32">XMM0,XMM1,XMM2,XMM3</operand>
+      <operand idx="2" name="REG1" type="reg" width="32">XMM0,XMM1,XMM2,XMM3</operand>
+      <architecture name="TEST">
+        <measurement TP_unrolled="4.00" TP_loop="4.00" uops="1" ports="1*p0">
+          <latency start_op="1" target_op="1" cycles="11"/>
+        </measurement>
+      </architecture>
+    </instruction>
+    <instruction asm="JZ" category="UNCOND_BR" iform="JZ_RELBRb" string="JZ (Rel8)">
+      <operand idx="1" name="RELBR" r="1" type="relbr" width="8"/>
+      <architecture name="TEST">
+        <measurement TP_unrolled="0.50" TP_loop="0.50" uops="1" ports="1*p06"/>
+      </architecture>
+    </instruction>
+    <instruction asm="MOVSB" category="STRINGOP" iform="MOVSB" string="MOVSB">
+      <operand base="RDI" idx="1" memory-prefix="byte ptr" name="MEM0" seg="ES" suppressed="1" type="mem" width="8"/>
+      <operand base="RSI" idx="2" memory-prefix="byte ptr" name="MEM1" seg="DS" suppressed="1" type="mem" width="8"/>
+      <architecture name="TEST">
+        <measurement TP_unrolled="1.00" TP_loop="1.00" uops="2" ports="1*p23A"/>
+      </architecture>
+    </instruction>
+    <instruction asm="REPE MOVSB" category="STRINGOP" iform="REPE_MOVSB" string="MOVSB_REPE">
+      <operand base="RDI" idx="1" memory-prefix="byte ptr" name="MEM0" seg="ES" suppressed="1" type="mem" width="8"/>
+      <operand base="RSI" idx="2" memory-prefix="byte ptr" name="MEM1" seg="DS" suppressed="1" type="mem" width="8"/>
+      <operand idx="3" name="REG0" suppressed="1" type="reg" width="64">RCX</operand>
+      <architecture name="TEST">
+        <measurement TP_unrolled="2.00" TP_loop="2.00" uops="3" ports="2*p23A"/>
+      </architecture>
+    </instruction>
+    <instruction asm="RET" category="RET" iform="RET_NEAR" string="RET">
+      <operand idx="1" name="REG1" r="1" suppressed="1" type="reg" w="1" width="64">RSP</operand>
+      <operand base="RSP" idx="2" memory-prefix="qword ptr" name="MEM0" r="1" seg="SS" suppressed="1" type="mem" width="64"/>
+      <architecture name="TEST">
+        <measurement TP_unrolled="2.25" TP_loop="2.25" uops="2" ports="1*p06+1*p23A"/>
+      </architecture>
+    </instruction>
+  </extension>
+</root>
+"""
+
+
+@pytest.fixture(scope="module")
+def uops_xml(tmp_path_factory):
+    path = tmp_path_factory.mktemp("uops") / "instructions.xml"
+    path.write_text(_UOPS_XML)
+    return path
+
+
+@pytest.fixture
+def uops_model(uops_xml, tmp_path, monkeypatch):
+    monkeypatch.setenv("PERF_UOPS_XML", str(uops_xml))
+    monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
+    arch_mod.reset()
+    yield uops_xml
+    arch_mod.reset()
+
+
+def _uops_insns(asm, address=0x1000):
+    blob = x86_64.assemble(asm, address)
+    return list(x86_64.disassembler().disasm(blob, address))
+
+
+def _uops_stamp(path):
+    stat = os.stat(path)
+    return f"{stat.st_size:x}-{stat.st_mtime_ns:x}"
+
+
+class TestUopsInfo:
+    def test_reads_all_model_columns(self, uops_model):
+        costs = arch_mod.costs(_uops_insns("mov eax, 42; imul ecx, edx; nop"))
+        assert costs[0] == (1.0, 0.2, 1.0, "1*p0156B")
+        assert costs[1] == (3.0, 1.0, 1.0, "1*p1")
+        assert math.isnan(costs[2][0])
+        assert costs[2][1:] == (0.25, 0.0, None)
+
+    def test_matches_condition_aliases(self, uops_model):
+        latency, throughput, uops, ports = arch_mod.costs(_uops_insns("je 0x1010"))[0]
+        assert math.isnan(latency)
+        assert (throughput, uops, ports) == (0.5, 1.0, "1*p06")
+
+    def test_string_ops_are_skipped(self, uops_model):
+        latency, throughput, uops, ports = arch_mod.costs(_uops_insns("rep movsb"))[0]
+        assert math.isnan(latency)
+        assert math.isnan(throughput)
+        assert math.isnan(uops)
+        assert ports is None
+
+    def test_matches_agen_forms(self, uops_model):
+        assert arch_mod.costs(_uops_insns("lea rax, [rax + rcx]"))[0] == (
+            1.0,
+            0.2,
+            1.0,
+            "1*p0156B",
+        )
+
+    def test_scalar_sse_matches_by_register_class(self, uops_model):
+        assert arch_mod.costs(_uops_insns("divss xmm0, xmm0"))[0] == (
+            11.0,
+            4.0,
+            1.0,
+            "1*p0",
+        )
+
+    def test_unknown_instruction_is_blank(self, uops_model):
+        latency, throughput, uops, ports = arch_mod.costs(_uops_insns("leave"))[0]
+        assert math.isnan(latency)
+        assert math.isnan(throughput)
+        assert math.isnan(uops)
+        assert ports is None
+
+    def test_empty_input(self):
+        assert arch_mod.costs([]) == []
+        assert arch_mod.costs(None) == []
+
+    def test_missing_xml_is_skipped(self, uops_xml, tmp_path, monkeypatch):
+        monkeypatch.setenv("PERF_UOPS_XML", str(tmp_path / "missing.xml"))
+        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
+        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
+        arch_mod.reset()
+        assert math.isnan(arch_mod.costs(_uops_insns("mov eax, 42"))[0][0])
+
+    def test_offline_switch_is_skipped(self, uops_xml, tmp_path, monkeypatch):
+        monkeypatch.setenv("PERF_UOPS_XML", "off")
+        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
+        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
+        arch_mod.reset()
+        assert math.isnan(arch_mod.costs(_uops_insns("mov eax, 42"))[0][0])
+
+    def test_malformed_xml_is_skipped(self, tmp_path, monkeypatch):
+        path = tmp_path / "broken.xml"
+        path.write_text("<root><instruction>")
+        monkeypatch.setenv("PERF_UOPS_XML", str(path))
+        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
+        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
+        arch_mod.reset()
+        assert math.isnan(arch_mod.costs(_uops_insns("mov eax, 42"))[0][0])
+
+    def test_parse_cache_uses_the_file_fingerprint(self, uops_model):
+        stamp = _uops_stamp(uops_model)
+        first = x86_64._parse(str(uops_model), stamp, "TEST")
+        second = x86_64._parse(str(uops_model), stamp, "TEST")
+        assert first is second
+        assert x86_64._parse.cache_info().hits
+        changed = uops_model.parent / "changed.xml"
+        text = uops_model.read_text().replace('date="test"', 'date="changed"')
+        changed.write_text(text)
+        third = x86_64._parse(str(changed), _uops_stamp(changed), "TEST")
+        assert third is not first
+
+    def test_parse_persists_cache_file(self, uops_model, monkeypatch):
+        stamp = _uops_stamp(uops_model)
+        x86_64._parse.cache_clear()
+        first = x86_64._parse(str(uops_model), stamp, "TEST")
+        path = Path(x86_64._cache_path(stamp, "TEST"))
+        assert path.is_file()
+        x86_64._parse.cache_clear()
+        monkeypatch.setattr(
+            x86_64.ET,
+            "iterparse",
+            Mock(side_effect=AssertionError("cache miss")),
+        )
+        assert x86_64._parse(str(uops_model), stamp, "TEST") == first
+
+    def test_corrupt_cache_falls_back_to_xml(self, uops_model):
+        stamp = _uops_stamp(uops_model)
+        x86_64._parse.cache_clear()
+        first = x86_64._parse(str(uops_model), stamp, "TEST")
+        Path(x86_64._cache_path(stamp, "TEST")).write_bytes(b"{")
+        x86_64._parse.cache_clear()
+        assert x86_64._parse(str(uops_model), stamp, "TEST") == first
+
+    def test_braced_forms_are_normalized(self, uops_model):
+        forms = x86_64._parse(str(uops_model), _uops_stamp(uops_model), "TEST")
+        assert "ADD" in forms
+        assert all("{" not in name for name in forms)
+
+    def test_xml_download_failure_is_skipped(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path))
+        monkeypatch.setenv("PERF_UOPS_XML", "https://example.invalid/instructions.xml")
+        monkeypatch.setattr(arch_mod, "download", Mock(return_value=False))
+        assert arch_mod.xml_path() is None
+
+    def test_default_xml_download_failure_is_skipped(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("PERF_UOPS_XML", raising=False)
+        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path))
+        monkeypatch.setattr(arch_mod, "download", Mock(return_value=False))
+        assert arch_mod.xml_path() is None
+
+    def test_download_handles_success_and_failure(self, tmp_path, monkeypatch):
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        monkeypatch.setattr(
+            arch_mod.urllib.request,
+            "urlopen",
+            Mock(return_value=Response(b"<root/>")),
+        )
+        path = tmp_path / "instructions.xml"
+        assert arch_mod.download("https://example.invalid/x.xml", str(path))
+        assert path.read_bytes() == b"<root/>"
+        monkeypatch.setattr(
+            arch_mod.urllib.request,
+            "urlopen",
+            Mock(side_effect=OSError("offline")),
+        )
+        assert not arch_mod.download("https://example.invalid/x.xml", str(path))
+
+    def test_url_is_downloaded_once(self, tmp_path, monkeypatch, uops_xml):
+        cache = tmp_path / "cache"
+        monkeypatch.setenv("PERF_UOPS_XML", "https://example.invalid/x.xml")
+        monkeypatch.setenv("PERF_UOPS_CACHE", str(cache))
+        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
+        arch_mod.reset()
+
+        def download(_url, path):
+            path = Path(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(_UOPS_XML)
+            return True
+
+        calls = []
+        monkeypatch.setattr(
+            arch_mod,
+            "download",
+            lambda url, path: calls.append(url) or download(url, path),
+        )
+        assert arch_mod.costs(_uops_insns("mov eax, 42"))[0][1] == 0.2
+        arch_mod.reset()
+        assert arch_mod.costs(_uops_insns("mov eax, 42"))[0][1] == 0.2
+        assert len(calls) == 1
+
+    @pytest.mark.parametrize(
+        "info, expected",
+        [
+            ({"vendor_id_raw": "GenuineIntel", "family": 6, "model": 154}, "ADL-P"),
+            ({"vendor_id_raw": "GenuineIntel", "family": 6, "model": 85}, "SKX"),
+            (
+                {
+                    "vendor_id_raw": "GenuineIntel",
+                    "family": 6,
+                    "model": 85,
+                    "stepping": 7,
+                },
+                "CLX",
+            ),
+            (
+                {"vendor_id_raw": "AuthenticAMD", "family": 0x19, "model": 0x61},
+                "ZEN4",
+            ),
+            (
+                {"vendor_id_raw": "AuthenticAMD", "family": 0x19, "model": 0x21},
+                "ZEN3",
+            ),
+            (
+                {"vendor_id_raw": "AuthenticAMD", "family": 0x17, "model": 0x08},
+                "ZEN+",
+            ),
+            (
+                {"vendor_id_raw": "AuthenticAMD", "family": 0x17, "model": 0x31},
+                "ZEN2",
+            ),
+            (
+                {"vendor_id_raw": "AuthenticAMD", "family": 0x17, "model": 0x01},
+                "ZEN",
+            ),
+            (
+                {"vendor_id_raw": "AuthenticAMD", "family": 0x1A, "model": 0x00},
+                "ZEN5",
+            ),
+            ({"vendor_id_raw": "AuthenticAMD", "family": 0x19}, None),
+            ({"vendor_id_raw": "AuthenticAMD"}, None),
+            ({"brand_raw": "Arrow Lake"}, "ARL-P"),
+            ({"brand_raw": "AMD Ryzen AI 9"}, "ZEN5"),
+            ({"brand_raw": "unknown"}, None),
+        ],
+    )
+    def test_arch_detection(self, monkeypatch, info, expected):
+        monkeypatch.delenv("PERF_UOPS_ARCH", raising=False)
+        monkeypatch.setattr(x86_64.cpuinfo, "get_cpu_info", lambda: info)
+        assert x86_64._target_arch() == expected
+
+    def test_arch_override(self, monkeypatch):
+        monkeypatch.setenv("PERF_UOPS_ARCH", "ADL-P")
+        monkeypatch.setattr(x86_64.cpuinfo, "get_cpu_info", lambda: {})
+        assert x86_64._target_arch() == "ADL-P"
+        monkeypatch.setenv("PERF_UOPS_ARCH", "off")
+        assert x86_64._target_arch() is None
+
+    def test_register_classes(self):
+        assert x86_64._reg_class("xmm0") == "xmm"
+        assert x86_64._reg_class("ymm0") == "ymm"
+        assert x86_64._reg_class("zmm0") == "zmm"
+        assert x86_64._reg_class("mm0") == "mmx"
+        assert x86_64._reg_class("k0") == "mask"
+        assert x86_64._reg_class("st(0)") == "x87"
+        assert x86_64._reg_class("bnd0") == "bnd"
+        assert x86_64._reg_class("tmm0") == "tile"
+        assert x86_64._reg_class("CS,DS,ES") == "seg"
+        assert x86_64._reg_class("cr0") == "cr"
+        assert x86_64._reg_class("dr0") == "dr"
+        assert x86_64._reg_class("rax") == "gpr"
+        assert x86_64._reg_class("") == ""
+
+    def test_canonical_names(self):
+        assert x86_64._canonical("je") == "JZ"
+        assert x86_64._canonical("jae") == "JNB"
+        assert x86_64._canonical("cmove") == "CMOVZ"
+        assert x86_64._canonical("setne") == "SETNZ"
+        assert x86_64._canonical("loopz") == "LOOPE"
+        assert x86_64._canonical("movabs") == "MOV"
+        assert x86_64._canonical("sal") == "SHL"
+        assert x86_64._canonical("vaddps") == "VADDPS"
+
+    def test_reset_clears_parse_cache(self):
+        x86_64._parse("a", "b", "c")
+        assert x86_64._parse.cache_info().currsize
+        arch_mod.reset()
+        assert not x86_64._parse.cache_info().currsize
+
 
 _CACHE_RESOLVERS = {
     "dcache": x86_64.data_cache_levels,

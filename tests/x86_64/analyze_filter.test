@@ -1,12 +1,12 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' -e assembly,latency -f 'latency > 0' > %t.log 2> %t.err
+# RUN: perf analyze 'mov eax, 42' -e assembly,latency -f 'throughput > 0' > %t.log 2> %t.err
 # RUN: perf analyze 'mov eax, 42' -e assembly,latency -f 'latency > 100' >> %t.log 2>> %t.err
 # RUN: perf analyze 'mov eax, 1; add eax, 2; ret' -e assembly,size -f 'size < 4' >> %t.log 2>> %t.err
 # RUN: perf analyze 'mov rax, rdi; add rax, 1; ret' --data.rdi=15 -e assembly,data.rdi -f '15 in data.rdi' >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency
-# CHECK-NEXT: mov eax, 0x2a 1.00
+# CHECK-NEXT: mov eax, 0x2a
 # CHECK-NOT: Traceback
 # CHECK: Empty DataFrame
 # CHECK: Columns: [assembly, latency]

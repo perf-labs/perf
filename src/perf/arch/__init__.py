@@ -20,16 +20,35 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import os
 import platform
+import shutil
+import threading
+import urllib.request
 
 from . import x86_64
 
-__all__ = ["arch", "x86_64"]
+__all__ = [
+    "COLUMNS",
+    "arch",
+    "cache_dir",
+    "costs",
+    "download",
+    "reset",
+    "x86_64",
+    "xml_path",
+]
+
+COLUMNS = x86_64.COLUMNS
 _ARCHES = {
     "x86-64": x86_64,
     "x86_64": x86_64,
     "amd64": x86_64,
 }
+_UOPS_URL = "https://uops.info/instructions.xml"
+_UOPS_XML = "PERF_UOPS_XML"
+_UOPS_CACHE = "PERF_UOPS_CACHE"
+_OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
 
 
 def arch(name=None):
@@ -56,3 +75,64 @@ def arch(name=None):
             f"{', '.join(sorted(_ARCHES))}"
         )
     return arch
+
+
+def costs(insns, name=None):
+    return arch(name).costs(insns)
+
+
+def cache_dir():
+    override = os.environ.get(_UOPS_CACHE)
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".cache"
+    )
+    return os.path.join(base, "perf-labs", "uops.info")
+
+
+def download(url, path):
+    temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "perf-labs uops.info model"}
+        )
+        with urllib.request.urlopen(request, timeout=60) as source:
+            with open(temporary, "wb") as target:
+                shutil.copyfileobj(source, target, 1 << 20)
+        os.replace(temporary, path)
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+
+
+def xml_path():
+    configured = os.environ.get(_UOPS_XML)
+    if configured is not None:
+        value = configured.strip()
+        if value.lower() in _OFFLINE:
+            return None
+        if value.lower().startswith(("http://", "https://")):
+            path = os.path.join(cache_dir(), "instructions.xml")
+            if not os.path.isfile(path) and not download(value, path):
+                return None
+            return path
+        path = os.path.abspath(os.path.expanduser(value))
+        return path if os.path.isfile(path) else None
+    path = os.path.join(cache_dir(), "instructions.xml")
+    if not os.path.isfile(path) and not download(_UOPS_URL, path):
+        return None
+    return path
+
+
+def reset():
+    for module in set(_ARCHES.values()):
+        reset_fn = getattr(module, "reset", None)
+        if reset_fn is not None:
+            reset_fn()

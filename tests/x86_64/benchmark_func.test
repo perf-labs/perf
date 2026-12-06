@@ -18,7 +18,7 @@
 # CHECK-NOT: faulted
 # CHECK: index assembly latency
 # CHECK-NEXT: endbr64
-# CHECK: lea rax, [rdi + rsi] 1.00
-# CHECK: ret 0.00
+# CHECK: lea rax, [rdi + rsi]
+# CHECK: ret
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

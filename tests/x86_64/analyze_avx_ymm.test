@@ -4,12 +4,12 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: vmovaps ymm0, ymm1 1.00 0.20
-# CHECK-NEXT: vaddpd ymm0, ymm0, ymm1 2.00 0.50
-# CHECK-NEXT: vmulpd ymm0, ymm0, ymm1 4.00 0.50
-# CHECK-NEXT: vaddps ymm0, ymm0, ymm1 3.00 0.50
+# CHECK-NEXT: vmovaps ymm0, ymm1
+# CHECK-NEXT: vaddpd ymm0, ymm0, ymm1
+# CHECK-NEXT: vmulpd ymm0, ymm0, ymm1
+# CHECK-NEXT: vaddps ymm0, ymm0, ymm1
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: vbroadcastss xmm0, xmm1 1.00 1.00
-# CHECK-NEXT: vbroadcastsd ymm0, xmm1 3.00 1.00
+# CHECK-NEXT: vbroadcastss xmm0, xmm1
+# CHECK-NEXT: vbroadcastsd ymm0, xmm1
 # CHECK-NOT: Traceback

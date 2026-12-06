@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: push rax 12.00 0.50
+# CHECK-NEXT: push rax
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: pop rax 5.00 0.33
+# CHECK-NEXT: pop rax
 # CHECK-NOT: Traceback

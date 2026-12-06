@@ -25,8 +25,6 @@
 import argparse
 import math
 import random
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -46,7 +44,6 @@ from perf.data import (
     emit_json,
     expand_config_args,
     format_trace_table,
-    loads_json,
     parse_option_value as _config_value,
     perfconfig_entries,
 )
@@ -112,7 +109,6 @@ _SELFTEST_OPS = (
     ("sqrtsd", "sqrtsd xmm0, xmm0", None),
     ("paddd", "paddd xmm0, xmm0", None),
     ("vpaddd", "vpaddd ymm0, ymm0, ymm0", None),
-    ("lea", "lea rax, [rax + rdi]", {"regs": {"rdi": 3}}),
 )
 _SELFTEST_COLUMNS = (
     "property",
@@ -186,61 +182,27 @@ def _st_documented_clock(cpu, info=None):
     return float("nan")
 
 
-def _st_llvm_mca(asm, cpu="native"):
-    tool = shutil.which("llvm-mca")
-    if tool is None:
-        return None
-    text = f".intel_syntax noprefix\n{asm}\n"
-    for mcpu in (cpu, None):
-        args = [tool]
-        if mcpu:
-            args.append(f"-mcpu={mcpu}")
-        args.extend(["-iterations=1", "-json"])
-        try:
-            done = subprocess.run(
-                args,
-                input=text,
-                text=True,
-                capture_output=True,
-                timeout=60,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if done.returncode:
-            continue
-        try:
-            payload = loads_json(done.stdout)
-            region = payload["CodeRegions"][0]
-            instruction = region["InstructionInfoView"]["InstructionList"][0]
-            return {
-                "latency": _st_float(instruction["Latency"]),
-                "throughput": _st_float(instruction["RThroughput"]),
-                "dispatch": int(region["SummaryView"]["DispatchWidth"]),
-            }
-        except (KeyError, IndexError, TypeError, ValueError):
-            continue
-    return None
-
-
 def _st_model(asm):
     try:
-        from perf.mca import analyze
+        from perf.arch import costs, x86_64
 
-        frame = analyze(target={"asm": asm}, event=["latency", "throughput"])
-        if frame is None or not len(frame):
-            raise ValueError("empty model")
-        row = frame.iloc[0]
+        blob = x86_64.assemble(asm, 0x1000)
+        insns = list(x86_64.disassembler().disasm(blob, 0x1000))
+        latency, throughput, uops, ports = costs(insns)[0]
         return {
-            "latency": _st_float(row.get("latency")),
-            "throughput": _st_float(row.get("throughput")),
+            "latency": _st_float(latency),
+            "throughput": _st_float(throughput),
+            "uops": _st_float(uops),
+            "ports": ports,
             "dispatch": None,
-            "source": "osaca",
+            "source": "uops.info",
         }
     except Exception:
         return {
             "latency": float("nan"),
             "throughput": float("nan"),
+            "uops": float("nan"),
+            "ports": None,
             "dispatch": None,
             "source": None,
         }
@@ -251,13 +213,7 @@ def _st_documented(asm, cpu="native"):
     cached = _SELFTEST_DOC.get(key)
     if cached is not None:
         return dict(cached)
-    document = _st_llvm_mca(asm, cpu)
-    if document is not None:
-        document = dict(document)
-        document["source"] = "llvm-mca"
-    else:
-        document = dict(_st_model(asm))
-        document["source"] = document.get("source") or "osaca"
+    document = _st_model(asm)
     _SELFTEST_DOC[key] = dict(document)
     return dict(document)
 
@@ -438,8 +394,6 @@ def _st_measure(cpu=None, iterations=20, samples=1):
         )
     result["clock"] = float(pd.Series([row["ghz"] for row in clock]).median())
     result["dispatch"] = max(row["ipc"] for row in clock)
-    dispatch = _st_documented("nop", cpu)
-    result["dispatch_documented"] = dispatch
 
     for name, asm, data in _SELFTEST_OPS:
         try:
@@ -463,6 +417,9 @@ def _st_measure(cpu=None, iterations=20, samples=1):
             result["ops"][name] = {
                 "measured": measured,
                 "latency": documented.get("latency"),
+                "throughput": documented.get("throughput"),
+                "uops": documented.get("uops"),
+                "ports": documented.get("ports"),
                 "source": documented.get("source") or "",
             }
         except Exception as ex:
@@ -844,22 +801,15 @@ def _st_collect(result):
             source="cpufreq",
         )
     )
-    dispatch = result.get("dispatch_documented") or {}
-    status, detail = _st_compare(
-        result.get("dispatch"),
-        dispatch.get("dispatch"),
-        relative=0.35,
-        absolute=1.0,
-    )
+    status, detail = _st_measured(result.get("dispatch"), "measured", positive=True)
     rows.append(
         _st_row(
             "Decode width",
             result.get("dispatch"),
-            dispatch.get("dispatch"),
             unit="µops/cycle",
             status=status,
             detail=detail,
-            source=dispatch.get("source") or "",
+            source="counter",
         )
     )
 
@@ -1187,6 +1137,13 @@ def _st_collect(result):
             relative=0.25,
             absolute=1.25,
         )
+        for key in ("throughput", "uops", "ports"):
+            value = measured.get(key)
+            if isinstance(value, float):
+                if math.isfinite(value):
+                    detail += f"; {key} {value:g}"
+            elif value:
+                detail += f"; {key} {value}"
         rows.append(
             _st_row(
                 name,

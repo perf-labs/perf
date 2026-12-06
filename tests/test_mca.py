@@ -29,8 +29,6 @@ import os
 import shutil
 import subprocess
 import tempfile
-import threading
-import time
 import unittest
 import warnings
 from pathlib import Path
@@ -38,6 +36,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pandas as pd
+import pytest
 
 import perf
 import perf.mca as mca_mod
@@ -56,6 +55,25 @@ def _cli():
 
 
 cli = _cli()
+
+
+_MODEL = {
+    "mov": (1.0, 0.2, 1.0, "1*p0156B"),
+    "imul": (3.0, 1.0, 1.0, "1*p1"),
+    "nop": (float("nan"), 0.25, 0.0, None),
+}
+_BLANK = (float("nan"), float("nan"), float("nan"), None)
+
+
+@pytest.fixture(autouse=True)
+def _uops_info(monkeypatch):
+    def fake(insns):
+        return [
+            _MODEL.get(str(getattr(insn, "mnemonic", "")).lower(), _BLANK)
+            for insn in insns
+        ]
+
+    monkeypatch.setattr(mca_mod, "_arch_costs", fake)
 
 
 def _insn_columns(df):
@@ -158,41 +176,6 @@ class TestInstructionFrame(unittest.TestCase):
         self.assertEqual(df["data.r39"].tolist(), [39])
         self.assertEqual(len(df), 1)
 
-    def test_osaca_cycles_are_serialized(self):
-        import perf.mca as mca
-
-        active = {"n": 0, "peak": 0}
-        lock = threading.Lock()
-
-        def fake_semantics(_parser, _model):
-            with lock:
-                active["n"] += 1
-                active["peak"] = max(active["peak"], active["n"])
-            time.sleep(0.05)
-            with lock:
-                active["n"] -= 1
-            return SimpleNamespace(
-                normalize_instruction_forms=lambda _forms: None,
-                add_semantics=lambda _forms: None,
-            )
-
-        errors = []
-
-        def worker():
-            try:
-                mca._osaca_cycles(["nop"])
-            except BaseException as ex:
-                errors.append(ex)
-
-        with patch.object(mca, "_osaca_semantics", side_effect=fake_semantics):
-            threads = [threading.Thread(target=worker) for _ in range(2)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(timeout=10)
-        self.assertEqual(errors, [])
-        self.assertEqual(active["peak"], 1)
-
 
 class TestAsm(unittest.TestCase):
     def test_columns_and_rows(self):
@@ -206,6 +189,8 @@ class TestAsm(unittest.TestCase):
                 "size",
                 "latency",
                 "throughput",
+                "uops",
+                "ports",
                 "assembly",
             ],
         )
@@ -227,6 +212,8 @@ class TestAsm(unittest.TestCase):
                 "size",
                 "latency",
                 "throughput",
+                "uops",
+                "ports",
                 "assembly",
                 "data.*",
             ],
@@ -243,19 +230,25 @@ class TestAsm(unittest.TestCase):
         self.assertIsNone(df.attrs["file"])
         self.assertNotIn("data", df.attrs)
 
-    def test_osaca_latency_and_throughput(self):
+    def test_uops_info_latency_and_throughput(self):
         df = perf.analyze(target={"asm": "mov eax, 42; imul ecx, edx; nop"})
         self.assertEqual(df["latency"].tolist()[0:2], [1.0, 3.0])
         self.assertEqual(df["throughput"].tolist()[0:2], [0.2, 1.0])
+        self.assertTrue(pd.isna(df["latency"].iloc[2]))
+        self.assertEqual(df["throughput"].iloc[2], 0.25)
 
-    def test_osaca_reports_unknown_forms_as_nan(self):
-        df = perf.analyze(target={"asm": "nop"})
+    def test_uops_info_reports_unknown_forms_as_nan(self):
+        df = perf.analyze(target={"asm": "leave"})
         self.assertTrue(df["latency"].isna().all())
         self.assertTrue(df["throughput"].isna().all())
+        self.assertTrue(df["uops"].isna().all())
+        self.assertTrue(df["ports"].isna().all())
 
-    def test_osaca_columns_follow_the_instructions(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly,latency"])
-        self.assertEqual(_insn_columns(df)[-1], "latency")
+    def test_uops_info_columns_follow_the_instructions(self):
+        df = perf.analyze(
+            target={"asm": "mov eax, 42"}, event=["assembly,latency,uops,ports"]
+        )
+        self.assertEqual(_insn_columns(df)[-1], "ports")
 
     def test_name_defaults_to_normalized_code(self):
         df = perf.analyze(target={"asm": "mov eax, 42"}, event=["name"])
@@ -363,6 +356,8 @@ class TestAsm(unittest.TestCase):
                 "size",
                 "latency",
                 "throughput",
+                "uops",
+                "ports",
                 "assembly",
                 "file",
                 "name",
@@ -2145,41 +2140,6 @@ class TestMcaParsingHelpers(unittest.TestCase):
         self.assertEqual(_stack_align({}), 16)
         self.assertEqual(_stack_align({"stack": {"align": "auto"}}), 16)
         self.assertEqual(_stack_align({"stack": {"align": "bad"}}), 16)
-
-    def test_form_value(self):
-        from perf.mca import _form_value
-
-        self.assertEqual(_form_value(SimpleNamespace(latency=3.0), "latency"), 3.0)
-        self.assertIsNone(_form_value(object(), "latency"))
-        self.assertIsNone(_form_value(None, "latency"))
-
-    def test_osaca_cycles_empty(self):
-        from perf.mca import _osaca_cycles
-
-        self.assertEqual(_osaca_cycles([]), [])
-
-    def test_osaca_cycles_partial_parse(self):
-        from perf.mca import _osaca_cycles
-
-        cycles = _osaca_cycles(["nop", "definitely-not-an-instruction"])
-        self.assertEqual(len(cycles), 2)
-        self.assertTrue(
-            all(isinstance(value, float) for pair in cycles for value in pair)
-        )
-
-    def test_att_lines_survives_decode_errors(self):
-        from perf.mca import _att_lines
-
-        arch = get_arch()
-        blob = arch.assemble("mov eax, 42", 0x1000)
-        insns = list(arch.disassembler().disasm(blob, 0x1000))
-        self.assertEqual(_att_lines(insns), ["movl $0x2a, %eax"])
-        broken = Mock(bytes=b"", address=0)
-        with patch("perf.mca.get_arch") as mocked:
-            mocked.return_value.att_disassembler.return_value.disasm.side_effect = (
-                RuntimeError("bad")
-            )
-            self.assertEqual(_att_lines([broken]), [None])
 
 
 class TestMcaDebugHelpers(unittest.TestCase):

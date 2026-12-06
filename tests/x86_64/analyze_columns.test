@@ -14,9 +14,9 @@
 # CHECK-NEXT: mov eax, 0x2a
 # CHECK-NOT: encoding
 # CHECK-NOT: Traceback
-# CHECK: index address encoding size latency throughput assembly file name
+# CHECK: index address encoding size latency throughput uops ports assembly file name
 # CHECK-NOT: Traceback
-# CHECK: index address encoding size latency throughput assembly
+# CHECK: index address encoding size latency throughput uops ports assembly
 # CHECK-NOT: mode
 # CHECK-NOT: Traceback
 # CHECK: "assembly": "mov eax, 0x2a"

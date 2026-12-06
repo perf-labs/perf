@@ -2,5 +2,5 @@
 # RUN: perf analyze 'paddd xmm0, xmm1' -e assembly,latency,throughput 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: paddd xmm0, xmm1 1.00 0.33
+# CHECK-NEXT: paddd xmm0, xmm1
 # CHECK-NOT: Traceback

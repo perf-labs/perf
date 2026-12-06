@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: movaps xmm0, xmm1 1.00 0.20
+# CHECK-NEXT: movaps xmm0, xmm1
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: movups xmm0, xmm1 1.00 0.20
+# CHECK-NEXT: movups xmm0, xmm1
 # CHECK-NOT: Traceback

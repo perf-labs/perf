@@ -97,13 +97,15 @@ other commands produce.
 
 ### analyze
 
-- One row per instruction; `latency`/`throughput` come from OSACA, not counters.
+- One row per instruction; `latency`/`throughput`/`uops`/`ports` come from
+  [uops.info](https://uops.info), not counters.
 - `config={"mode": "auto"}` is the default. `disassemble` lists target bytes
   only, `trace` follows jumps and direct calls, and `explore` traces control
   flow then performs symbolic exploration. `auto` explores only when the target
   has calls, branches, memory access, setup/teardown, or a faulting instruction.
 - Default columns: `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `assembly`, and `data.*`; `source` is annotated on its own lines.
+  `throughput`, `uops`, `ports`, `assembly`, and `data.*`; `source` is annotated
+  on its own lines.
 - `event=["source"]` adds a source listing; `event=["assembly", "source"]` groups
   instructions under source lines.
 - Source backend: `auto` (DWARF when readable, else decompile), `debug`, `decompile`.

@@ -2,5 +2,5 @@
 # RUN: perf analyze 'cvtss2si eax, xmm0' -e assembly,latency,throughput 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: cvtss2si eax, xmm0 8.00 1.00
+# CHECK-NEXT: cvtss2si eax, xmm0
 # CHECK-NOT: Traceback

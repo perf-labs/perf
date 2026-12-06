@@ -29,9 +29,12 @@ import random
 import re
 import struct
 import threading
+import xml.etree.ElementTree as ET
 
 import capstone
+import cpuinfo
 import keystone
+import orjson
 
 _DATA_TIERS = ("L1d", "L2", "L3")
 _TLB_TIERS = ("TLBd", "TLBi")
@@ -574,8 +577,525 @@ def att_disassembler():
     return tool
 
 
-def osaca_isa():
-    return "x86"
+COLUMNS = ("latency", "throughput", "uops", "ports")
+_MISSING = (float("nan"), float("nan"), float("nan"), None)
+_UOPS_ARCH = "PERF_UOPS_ARCH"
+# Bump when the cached model shape or its parsing semantics change.
+_CACHE_VERSION = 1
+_OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
+
+_INTEL_MODELS = {
+    0x1A: "NHM",
+    0x1E: "NHM",
+    0x1F: "NHM",
+    0x2E: "NHM",
+    0x25: "WSM",
+    0x2C: "WSM",
+    0x2F: "WSM",
+    0x2A: "SNB",
+    0x2D: "SNB",
+    0x3A: "IVB",
+    0x3E: "IVB",
+    0x3C: "HSW",
+    0x3F: "HSW",
+    0x45: "HSW",
+    0x46: "HSW",
+    0x3D: "BDW",
+    0x47: "BDW",
+    0x4F: "BDW",
+    0x56: "BDW",
+    0x4E: "SKL",
+    0x5E: "SKL",
+    0x8E: "KBL",
+    0x9E: "CFL",
+    0xA5: "CFL",
+    0xA6: "CFL",
+    0x66: "CNL",
+    0x7D: "ICL",
+    0x7E: "ICL",
+    0x6A: "ICL",
+    0x6C: "ICL",
+    0x8A: "TGL",
+    0x8B: "TGL",
+    0x8C: "TGL",
+    0x8D: "TGL",
+    0x97: "ADL-P",
+    0x9A: "ADL-P",
+    0x99: "ADL-E",
+    0x9B: "ADL-E",
+    0xB7: "ADL-P",
+    0xBA: "ADL-P",
+    0xBF: "ADL-P",
+    0xA7: "RKL",
+    0xAA: "MTL-P",
+    0xAC: "MTL-E",
+    0xC6: "ARL-P",
+    0xC7: "ARL-P",
+    0x8F: "EMR",
+    0xCF: "EMR",
+    0xAD: "EMR",
+    0xAE: "EMR",
+    0x1C: "BNL",
+    0x26: "BNL",
+    0x27: "AMT",
+    0x35: "AMT",
+    0x36: "AMT",
+    0x37: "AMT",
+    0x4A: "AMT",
+    0x4C: "AMT",
+    0x4D: "AMT",
+    0x5A: "AMT",
+    0x5D: "AMT",
+    0x5C: "GLM",
+    0x5F: "GLM",
+    0x7A: "GLP",
+    0x86: "TRM",
+    0x96: "TRM",
+    0x9C: "TRM",
+}
+
+_BRANDS = (
+    ("arrow lake", "ARL-P"),
+    ("meteor lake", "MTL-P"),
+    ("raptor lake", "ADL-P"),
+    ("alder lake", "ADL-P"),
+    ("rocket lake", "RKL"),
+    ("tiger lake", "TGL"),
+    ("ice lake", "ICL"),
+    ("cannon lake", "CNL"),
+    ("comet lake", "CFL"),
+    ("coffee lake", "CFL"),
+    ("whiskey lake", "KBL"),
+    ("kaby lake", "KBL"),
+    ("cascade lake", "CLX"),
+    ("skylake", "SKX"),
+    ("broadwell", "BDW"),
+    ("haswell", "HSW"),
+    ("ivy bridge", "IVB"),
+    ("sandy bridge", "SNB"),
+    ("westmere", "WSM"),
+    ("nehalem", "NHM"),
+    ("goldmont plus", "GLP"),
+    ("goldmont", "GLM"),
+    ("tremont", "TRM"),
+    ("silvermont", "AMT"),
+    ("airmont", "AMT"),
+    ("bonnell", "BNL"),
+    ("emerald rapids", "EMR"),
+    ("sapphire rapids", "EMR"),
+    ("ryzen ai", "ZEN5"),
+    ("zen 5", "ZEN5"),
+    ("zen 4", "ZEN4"),
+    ("zen 3", "ZEN3"),
+    ("zen 2", "ZEN2"),
+    ("zen+", "ZEN+"),
+)
+
+_COND = {
+    "a": "NBE",
+    "ae": "NB",
+    "b": "B",
+    "be": "BE",
+    "c": "B",
+    "e": "Z",
+    "g": "NLE",
+    "ge": "NL",
+    "l": "L",
+    "le": "LE",
+    "na": "BE",
+    "nae": "B",
+    "nb": "NB",
+    "nbe": "NBE",
+    "nc": "NB",
+    "ne": "NZ",
+    "ng": "LE",
+    "nge": "L",
+    "nl": "NL",
+    "nle": "NLE",
+    "no": "NO",
+    "np": "NP",
+    "ns": "NS",
+    "nz": "NZ",
+    "o": "O",
+    "p": "P",
+    "pe": "P",
+    "po": "NP",
+    "s": "S",
+    "z": "Z",
+}
+
+_ALIASES = {
+    "loopnz": "LOOPNE",
+    "loopz": "LOOPE",
+    "movabs": "MOV",
+    "ret": "RET",
+    "retf": "RETFQ",
+    "sal": "SHL",
+}
+_PREFIXES = frozenset(
+    {"lock", "rep", "repe", "repz", "repne", "repnz", "data16", "bnd", "notrack"}
+)
+_PREFIX_NAMES = {
+    "lock": "LOCK",
+    "rep": "REPE",
+    "repe": "REPE",
+    "repz": "REPE",
+    "repne": "REPNE",
+    "repnz": "REPNE",
+}
+_SEGMENTS = frozenset({"CS", "DS", "ES", "FS", "GS", "SS"})
+_VECTOR_CLASSES = (
+    ("XMM", "xmm"),
+    ("YMM", "ymm"),
+    ("ZMM", "zmm"),
+    ("TMM", "tile"),
+    ("BND", "bnd"),
+    ("ST", "x87"),
+    ("MM", "mmx"),
+    ("K", "mask"),
+)
+
+
+def reset():
+    _parse.cache_clear()
+
+
+def costs(insns):
+    """Return (latency, throughput, uops, ports) per capstone instruction."""
+    try:
+        items = list(insns)
+    except TypeError:
+        return []
+    model = _model()
+    if not model:
+        return [_MISSING] * len(items)
+    out = []
+    for insn in items:
+        try:
+            hit = _lookup(model, insn)
+        except Exception:  # pragma: no cover - defensive
+            hit = None
+        out.append(hit or _MISSING)
+    return out
+
+
+def _model():
+    target = _target_arch()
+    if not target:
+        return None
+    path = _xml_path()
+    if not path:
+        return None
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    stamp = f"{stat.st_size:x}-{stat.st_mtime_ns:x}"
+    try:
+        return _parse(path, stamp, target)
+    except Exception:  # pragma: no cover - defensive
+        return None
+
+
+def _target_arch():
+    override = os.environ.get(_UOPS_ARCH)
+    if override is not None and override.strip().lower() not in _OFFLINE:
+        return override.strip() or None
+    try:
+        info = cpuinfo.get_cpu_info() or {}
+    except Exception:  # pragma: no cover - defensive
+        return None
+    brand = str(info.get("brand_raw") or info.get("brand") or "").lower()
+    vendor = str(info.get("vendor_id_raw") or info.get("vendor") or "").lower()
+    family = _int(info.get("family"))
+    model = _int(info.get("model"))
+    stepping = _int(info.get("stepping"))
+    if "intel" in vendor or "intel" in brand:
+        if family == 6 and model == 0x55:
+            return "CLX" if stepping and stepping >= 6 else "SKX"
+        if family == 6 and model in _INTEL_MODELS:
+            return _INTEL_MODELS[model]
+    elif "amd" in vendor or "amd" in brand:
+        result = _amd_arch(family, model)
+        if result:
+            return result
+    for needle, target in _BRANDS:
+        if needle in brand:
+            return target
+    return None
+
+
+def _amd_arch(family, model):
+    if family is None or model is None:
+        return None
+    if family == 0x1A:
+        return "ZEN5"
+    if family == 0x19:
+        return "ZEN4" if model >= 0x60 else "ZEN3"
+    if family == 0x17:
+        if model in (0x08, 0x18, 0x20):
+            return "ZEN+"
+        return "ZEN2" if model >= 0x30 else "ZEN"
+    return None
+
+
+def _int(value):
+    try:
+        return int(str(value), 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _xml_path():
+    from . import xml_path
+
+    return xml_path()
+
+
+def _cache_path(stamp, target):
+    from . import cache_dir
+
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(target)).strip("._-")[:64]
+    return os.path.join(cache_dir(), f"{name or 'arch'}-{stamp}.json")
+
+
+def _load_cache(path, stamp, target):
+    try:
+        with open(path, "rb") as source:
+            payload = orjson.loads(source.read())
+        if (
+            not isinstance(payload, dict)
+            or payload.get("version") != _CACHE_VERSION
+            or payload.get("arch") != target
+            or payload.get("source") != stamp
+        ):
+            return None
+        forms = payload.get("forms")
+        if not isinstance(forms, dict):
+            return None
+        return forms
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _save_cache(path, stamp, target, forms):
+    temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        payload = {
+            "version": _CACHE_VERSION,
+            "arch": target,
+            "source": stamp,
+            "forms": forms,
+        }
+        with open(temporary, "wb") as cached:
+            cached.write(orjson.dumps(payload))
+        os.replace(temporary, path)
+    except (OSError, TypeError, ValueError):
+        pass
+    finally:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+
+
+@functools.cache
+def _parse(xml, stamp, target):
+    path = _cache_path(stamp, target)
+    forms = _load_cache(path, stamp, target)
+    if forms is not None:
+        return forms
+    forms = {}
+    query = f"architecture[@name='{target}']"
+    try:
+        for _event, elem in ET.iterparse(xml, events=("end",)):
+            if elem.tag != "instruction":
+                continue
+            try:
+                name = _name(elem.get("asm"))
+                machine = elem.find(query)
+                measure = machine.find("measurement") if machine is not None else None
+                if name and measure is not None:
+                    pattern, penalty = _pattern(elem)
+                    forms.setdefault(name, []).append(
+                        [pattern, _cost(measure), penalty]
+                    )
+            finally:
+                elem.clear()
+    except (OSError, ET.ParseError):
+        return None
+    if forms:
+        _save_cache(path, stamp, target, forms)
+    return forms or None
+
+
+def _name(value):
+    return " ".join(
+        token
+        for token in str(value or "").split()
+        if not (token.startswith("{") and token.endswith("}"))
+    )
+
+
+def _pattern(elem):
+    pattern = []
+    for operand in elem.findall("operand"):
+        if (
+            operand.get("type") == "flags"
+            or operand.get("suppressed") == "1"
+            or operand.get("implicit") == "1"
+        ):
+            continue
+        kind = operand.get("type") or ""
+        if kind in ("relbr", "absbr"):
+            kind = "imm"
+        elif kind == "agen":
+            kind = "mem"
+        width = _int(operand.get("width")) or 0
+        register = _reg_class(operand.text) if kind == "reg" else ""
+        pattern.append([kind, width, register])
+    penalty = 1000 if "APX" in (elem.get("iform") or "") else 0
+    return pattern, penalty
+
+
+def _reg_class(value):
+    first = (value or "").split(",")[0].strip().upper()
+    if not first:
+        return ""
+    for prefix, cls in _VECTOR_CLASSES:
+        if first.startswith(prefix):
+            return cls
+    if first in _SEGMENTS:
+        return "seg"
+    if first.startswith(("CR", "DR")):
+        return first[:2].lower()
+    return "gpr"
+
+
+def _cost(measure):
+    values = []
+    for entry in measure.findall("latency"):
+        for key in (
+            "cycles",
+            "cycles_mem",
+            "cycles_addr",
+            "cycles_addr_index",
+            "min_cycles",
+            "max_cycles",
+            "min_cycles_addr",
+            "max_cycles_addr",
+            "min_cycles_addr_index",
+            "max_cycles_addr_index",
+        ):
+            value = _float(entry.get(key))
+            if value is not None:
+                values.append(value)
+    throughput = _float(measure.get("TP_unrolled"))
+    if throughput is None:
+        throughput = _float(measure.get("TP_loop"))
+    if throughput is None:
+        throughput = _float(measure.get("TP_ports"))
+    return [
+        max(values) if values else None,
+        throughput,
+        _float(measure.get("uops")),
+        measure.get("ports"),
+    ]
+
+
+def _float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _lookup(model, insn):
+    actual = _operands(insn)
+    best = None
+    for name in _candidates(insn):
+        for pattern, cost, penalty in model.get(name, ()):
+            score = _score(pattern, actual)
+            if score is None:
+                continue
+            score += penalty
+            if best is None or score < best[0]:
+                best = (score, cost)
+    if best is None:
+        return None
+    return tuple(
+        float("nan") if value is None and index < 3 else value
+        for index, value in enumerate(best[1])
+    )
+
+
+def _operands(insn):
+    out = []
+    for operand in getattr(insn, "operands", None) or ():
+        kind = operand.type
+        if kind == capstone.x86.X86_OP_REG:
+            try:
+                name = insn.reg_name(operand.reg)
+            except Exception:  # pragma: no cover - defensive
+                name = ""
+            out.append(("reg", int(operand.size or 0) * 8, _reg_class(name)))
+        elif kind == capstone.x86.X86_OP_MEM:
+            out.append(("mem", int(operand.size or 0) * 8, False))
+        elif kind == capstone.x86.X86_OP_IMM:
+            out.append(("imm", int(operand.size or 0) * 8, False))
+    return tuple(out)
+
+
+def _candidates(insn):
+    words = str(getattr(insn, "mnemonic", "") or "").strip().lower().split()
+    prefixes = []
+    while words and words[0] in _PREFIXES:
+        prefixes.append(words.pop(0))
+    if not words:
+        return ()
+    base = _canonical(" ".join(words))
+    names = []
+    if prefixes:
+        names.append(f"{_PREFIX_NAMES.get(prefixes[0], prefixes[0].upper())} {base}")
+    names.append(base)
+    if base == "RETFQ":
+        names.extend(("RETFD", "RETFW", "RET"))
+    return tuple(dict.fromkeys(names))
+
+
+def _canonical(mnemonic):
+    word = str(mnemonic or "").strip().lower()
+    if " " not in word:
+        suffix = word[1:] if word.startswith("j") else word
+        if suffix in _COND:
+            return f"J{_COND[suffix]}"
+        if word.startswith("cmov") and word[4:] in _COND:
+            return f"CMOV{_COND[word[4:]]}"
+        if word.startswith("set") and word[3:] in _COND:
+            return f"SET{_COND[word[3:]]}"
+        if word in _ALIASES:
+            return _ALIASES[word]
+    return word.upper()
+
+
+def _score(pattern, actual):
+    if len(pattern) != len(actual):
+        return None
+    total = 0
+    for (kind, width, register), (real, real_width, real_register) in zip(
+        pattern, actual
+    ):
+        if kind != real:
+            return None
+        if kind == "reg":
+            if register != real_register:
+                return None
+            if register == "gpr" and width and real_width and width != real_width:
+                return None
+        elif kind == "mem" and width and real_width:
+            total += abs(width - real_width)
+    return total
 
 
 @functools.lru_cache(maxsize=4096)

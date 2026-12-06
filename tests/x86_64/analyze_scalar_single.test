@@ -4,10 +4,10 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: addss xmm0, xmm1 2.00 0.50
-# CHECK-NEXT: mulss xmm0, xmm1 4.00 0.50
+# CHECK-NEXT: addss xmm0, xmm1
+# CHECK-NEXT: mulss xmm0, xmm1
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: sqrtss xmm0, xmm1 12.00 3.00
-# CHECK-NEXT: rcpss xmm0, xmm1 4.00 1.00
+# CHECK-NEXT: sqrtss xmm0, xmm1
+# CHECK-NEXT: rcpss xmm0, xmm1
 # CHECK-NOT: Traceback

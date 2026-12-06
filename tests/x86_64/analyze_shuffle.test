@@ -2,5 +2,5 @@
 # RUN: perf analyze 'pshufd xmm0, xmm1, 0' -e assembly,latency,throughput 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: pshufd xmm0, xmm1, 0 1.00 1.00
+# CHECK-NEXT: pshufd xmm0, xmm1, 0
 # CHECK-NOT: Traceback

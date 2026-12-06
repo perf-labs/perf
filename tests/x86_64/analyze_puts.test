@@ -3,8 +3,8 @@
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
 # CHECK-NEXT: endbr64
-# CHECK-DAG: push r14 12.00
-# CHECK-DAG: push r13 12.00
-# CHECK-DAG: push r12 12.00
-# CHECK-DAG: push rbx 12.00
+# CHECK-DAG: push r14
+# CHECK-DAG: push r13
+# CHECK-DAG: push r12
+# CHECK-DAG: push rbx
 # CHECK-NOT: Traceback

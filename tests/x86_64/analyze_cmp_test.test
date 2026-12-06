@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: cmp eax, 1 1.00 0.20
+# CHECK-NEXT: cmp eax, 1
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: test eax, eax 1.00 0.20
+# CHECK-NEXT: test eax, eax
 # CHECK-NOT: Traceback

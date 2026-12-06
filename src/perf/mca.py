@@ -23,7 +23,6 @@
 import bisect
 import contextlib
 import copy
-import inspect
 import logging
 import mmap
 import os
@@ -42,14 +41,9 @@ from angr.analyses.decompiler.region_identifier import (
     RegionIdentifier as _AngrRegionIdentifier,
 )
 from elftools.elf.elffile import ELFFile
-from osaca.osaca import DEFAULT_ARCHS
-from osaca.parser import get_parser
-from osaca.semantics.arch_semantics import ArchSemantics
-from osaca.semantics.hw_model import MachineModel
-from osaca.semantics.isa_semantics import INSTR_FLAGS
 
 from . import bench as _bench
-from .arch import arch as get_arch
+from .arch import COLUMNS as _UOPS_COLUMNS, arch as get_arch, costs as _arch_costs
 from .core import (
     _ASM_SCRATCH_BASE,
     _content_hash8,
@@ -61,7 +55,6 @@ from .core import (
     _to_u64,
     eval_ints,
     min_ints,
-    serialized,
 )
 from .data import (
     _IDENTITY_COLUMNS,
@@ -103,7 +96,6 @@ _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
 _INSN_COLUMNS = ("index", "address", "encoding", "size")
-_OSACA_COLUMNS = ("latency", "throughput")
 _TEXT_COLUMNS = ("assembly",)
 _LEAD_COLUMN = "index"
 _SKIP_COLUMNS = ("data.", "config.")
@@ -157,12 +149,10 @@ _SOURCE = "source"
 _SOURCE_ANNOTATIONS = "source_annotations"
 _DEFAULT_EVENTS = [
     *_INSN_COLUMNS,
-    *_OSACA_COLUMNS,
+    *_UOPS_COLUMNS,
     *_TEXT_COLUMNS,
     "data.*",
 ]
-_OSACA_LOCK = threading.RLock()
-_serialized = serialized(_OSACA_LOCK)
 
 _PROJECTS = {}
 _PROJECTS_MAX = 16
@@ -1619,82 +1609,6 @@ def _stack_mode(spec):
     return text if text in ("random", "zero", "fixed") else "random"
 
 
-def _att_lines(insns):
-    decoder = get_arch().att_disassembler()
-    out = []
-    for insn in insns:
-        line = None
-        try:
-            for att in decoder.disasm(bytes(insn.bytes), int(insn.address)):
-                line = att.mnemonic + (f" {att.op_str}" if att.op_str else "")
-                break
-        except Exception:
-            line = None
-        out.append(line)
-    return out
-
-
-def _osaca_semantics(parser, model):
-
-    try:
-        params = list(inspect.signature(ArchSemantics.__init__).parameters)
-        needs_parser = "parser" in params or params.index("machine_model") > 1
-    except (TypeError, ValueError):
-        needs_parser = False
-    return ArchSemantics(parser, model) if needs_parser else ArchSemantics(model)
-
-
-def _form_value(form, key):
-    try:
-        value = getattr(form, key)
-    except (AttributeError, KeyError, TypeError):
-        return None
-    return value
-
-
-@_serialized
-def _osaca_cycles(lines):
-    if not lines:
-        return []
-
-    isa = get_arch().osaca_isa()
-    parser = get_parser(isa)
-    semantics = _osaca_semantics(parser, MachineModel(arch=DEFAULT_ARCHS[isa]))
-    forms = []
-    for line in lines:
-        try:
-            forms.append(parser.parse_line(line or ""))
-        except Exception:
-            forms.append(None)
-    known = [form for form in forms if form is not None]
-    if known:
-        normalize = getattr(semantics, "normalize_instruction_forms", None)
-        if normalize is not None:
-            normalize(known)
-        semantics.add_semantics(known)
-    out = []
-    for form in forms:
-        flags = _form_value(form, "flags") or ()
-        latency = _form_value(form, "latency")
-        throughput = _form_value(form, "throughput")
-        unknown = (
-            form is None
-            or INSTR_FLAGS.TP_UNKWN in flags
-            or INSTR_FLAGS.LT_UNKWN in flags
-            or latency is None
-            or throughput is None
-        )
-        try:
-            out.append(
-                (float("nan"), float("nan"))
-                if unknown
-                else (float(latency), float(throughput))
-            )
-        except (TypeError, ValueError):
-            out.append((float("nan"), float("nan")))
-    return out
-
-
 def _instruction_frame(insns, records=None, syntax="intel"):
     try:
         syntax = _bench._parse_assembly_syntax(syntax)
@@ -1706,7 +1620,7 @@ def _instruction_frame(insns, records=None, syntax="intel"):
             )
         syntax = text
     labels = _branch_labels(get_arch(), insns)
-    cycles = _osaca_cycles(_att_lines(insns))
+    costs = _arch_costs(insns)
     if syntax == "att":
         texts = _render_att_lines(insns, labels)
     else:
@@ -1720,13 +1634,15 @@ def _instruction_frame(insns, records=None, syntax="intel"):
                 "size": int(insn.size),
                 "latency": latency,
                 "throughput": throughput,
+                "uops": uops,
+                "ports": ports,
                 "assembly": text,
             }
-            for (index, insn), (latency, throughput), text in zip(
-                enumerate(insns), cycles, texts
+            for (index, insn), (latency, throughput, uops, ports), text in zip(
+                enumerate(insns), costs, texts
             )
         ],
-        columns=[*_INSN_COLUMNS, *_OSACA_COLUMNS, *_TEXT_COLUMNS],
+        columns=[*_INSN_COLUMNS, *_UOPS_COLUMNS, *_TEXT_COLUMNS],
     )
     df["index"] = df["index"].astype("int64")
     data = _data_columns(records, df["address"].tolist())

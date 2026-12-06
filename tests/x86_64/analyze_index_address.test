@@ -2,6 +2,6 @@
 # RUN: perf analyze 'mov eax, 42' -e index,address,assembly,latency 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: index address assembly latency
-# CHECK-NEXT: 0 0x1000000 mov eax, 0x2a 1.00
+# CHECK-NEXT: 0 0x1000000 mov eax, 0x2a
 # CHECK-NOT: 16777216
 # CHECK-NOT: Traceback

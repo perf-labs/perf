@@ -276,7 +276,9 @@ perf analyze a.out:func -- per.data profile.json
   calls, and `explore` traces control flow then adds symbolic state and `data.*`
   columns. `auto` keeps exploration when the target has calls, branches, memory
   access, setup/teardown, or a faulting instruction, and otherwise skips it.
-- One row per instruction in flow order; `latency`/`throughput` are OSACA models, not counters.
+- One row per instruction in flow order; `latency`/`throughput`/`uops`/`ports`
+  are [uops.info](https://uops.info) models, not counters. The XML is downloaded
+  and cached on first use; unavailable entries stay blank.
 - `data.*` columns come from the same exploration as `perf benchmark`.
 - `source` uses DWARF when available, otherwise the angr decompiler. Combined with
   `assembly` it annotates each instruction in flow order (use `perf plot -t cfg`
@@ -399,7 +401,7 @@ dcache = cold
 
 [analyze]
 mode = auto
-event = index,address,encoding,size,latency,throughput,assembly,data.*
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*
 event = source
 source.backend = auto
 

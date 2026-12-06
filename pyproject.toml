@@ -23,7 +23,6 @@ dependencies = [
     "bitstring==4.4.0",
     "capstone==5.0.9",
     "pycparser==3.11",
-    "osaca==0.7.1",
     "cxxfilt==0.3.0",
     "pygraphviz==2.0.4",
     "ipython==9.19.1",
@@ -100,6 +99,7 @@ extend-exclude = ["tests/*/Output"]
 select = ["E", "F", "I", "UP", "W"]
 
 [tool.ruff.lint.per-file-ignores]
+"tests/test_arch.py" = ["E501"]
 "tests/x86_64/lit.cfg" = ["F821"]
 
 [tool.ruff.lint.isort]
@@ -129,7 +129,6 @@ output = ".coverage.json"
 testpaths = ["tests"]
 filterwarnings = [
     "ignore:.*vert.*:matplotlib.MatplotlibDeprecationWarning",
-    "ignore::DeprecationWarning:osaca.*",
     "ignore::DeprecationWarning:pyparsing.*",
     'ignore:all .* run\(s\) for event .* were < overhead .*:RuntimeWarning',
 ]

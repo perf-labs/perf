@@ -2,5 +2,5 @@
 # RUN: perf analyze 'xor eax, eax' -e assembly,latency,throughput 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: xor eax, eax 1.00 0.20
+# CHECK-NEXT: xor eax, eax
 # CHECK-NOT: Traceback

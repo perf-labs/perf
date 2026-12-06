@@ -3,9 +3,9 @@
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
 # CHECK-NEXT: endbr64
-# CHECK: test {{r[a-z0-9]+}}, {{r[a-z0-9]+}} 1.00
+# CHECK: test {{r[a-z0-9]+}}, {{r[a-z0-9]+}}
 # CHECK: js
-# CHECK: lea {{r[a-z0-9]+}}, [{{r[a-z0-9]+}} + 0x17] 1.00
-# CHECK: and {{r[a-z0-9]+}}, 0xfffffffffffffff0 1.00
-# CHECK: ret 0.00
+# CHECK: lea {{r[a-z0-9]+}}, [{{r[a-z0-9]+}} + 0x17]
+# CHECK: and {{r[a-z0-9]+}}, 0xfffffffffffffff0
+# CHECK: ret
 # CHECK-NOT: Traceback

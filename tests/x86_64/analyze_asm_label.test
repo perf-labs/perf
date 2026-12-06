@@ -5,13 +5,13 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
-# CHECK-NEXT: 0 mov eax, 0x2a 1.00
-# CHECK: 1 add eax, ebx 1.00
+# CHECK-NEXT: 0 mov eax, 0x2a
+# CHECK: 1 add eax, ebx
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
-# CHECK: mov eax, 0x2a 1.00
-# CHECK: add eax, ebx 1.00
+# CHECK: mov eax, 0x2a
+# CHECK: add eax, ebx
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
-# CHECK-NEXT: 0 xor eax, eax 1.00
+# CHECK-NEXT: 0 xor eax, eax
 # CHECK-NOT: Traceback

@@ -4,16 +4,16 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: add rax, rbx 1.00 0.20
-# CHECK-NEXT: sub rax, rbx 1.00 0.20
-# CHECK-NEXT: xor rax, rax 1.00 0.20
-# CHECK-NEXT: and rax, rbx 1.00 0.20
-# CHECK-NEXT: or rax, rbx 1.00 0.20
+# CHECK-NEXT: add rax, rbx
+# CHECK-NEXT: sub rax, rbx
+# CHECK-NEXT: xor rax, rax
+# CHECK-NEXT: and rax, rbx
+# CHECK-NEXT: or rax, rbx
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: inc rax 1.00 0.20
-# CHECK-NEXT: dec rbx 1.00 0.20
-# CHECK-NEXT: neg rax 1.00 0.20
-# CHECK-NEXT: not rbx 1.00 0.20
-# CHECK-NEXT: adc rax, rbx 1.00 0.50
+# CHECK-NEXT: inc rax
+# CHECK-NEXT: dec rbx
+# CHECK-NEXT: neg rax
+# CHECK-NEXT: not rbx
+# CHECK-NEXT: adc rax, rbx
 # CHECK-NOT: Traceback

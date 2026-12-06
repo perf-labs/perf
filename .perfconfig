@@ -12,7 +12,7 @@ mode = latency,throughput
 
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
-event = index,address,encoding,size,latency,throughput,assembly,data.*
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*
 event = source
 source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
 assembly.syntax = intel ; intel|att

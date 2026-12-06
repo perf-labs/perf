@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: mov eax, dword ptr [rbx] 5.00 0.33
+# CHECK-NEXT: mov eax, dword ptr [rbx]
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput
-# CHECK-NEXT: mov dword ptr [rax], ebx 0.00 0.50
+# CHECK-NEXT: mov dword ptr [rax], ebx
 # CHECK-NOT: Traceback

@@ -13,7 +13,7 @@ copy-paste ready. Output blocks were captured on one host; addresses, run ids, a
 | Script it from Python        | [Python API](src/README.md#api)               |
 | Mark regions in my code      | [Code markers](lib/README.md)                 |
 | Follow the full method       | [SKILL.md](SKILL.md)                          |
-| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh)     |
+| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh)    |
 | Study real microarchitecture | [Studies](studies/README.md)                  |
 | Find papers and manuals      | [REFERENCES.md](REFERENCES.md)                |
 
@@ -577,24 +577,24 @@ perf system test --config.iterations=20 --config.samples=1
 ```text
 property                      measured  documented  unit                 delta   status  detail                                   source
 Clock                           3.2762         4.6  GHz                  -28.78  ok      within the documented range              cpufreq
-Decode width                    5.9978         6.0  µops/cycle            -0.04  ok      within 2.10                              llvm-mca
+Decode width                    5.9978         6.0  µops/cycle                   ok      measured                                 counter
 Reorder buffer                   448.0              entries                      ok      not detected                             asm
-Integer ALU throughput          4.1634         5.0  ops/cycle           -16.73   ok      within 1.25                              llvm-mca
-Floating-point throughput        1.992         2.0  ops/cycle             -0.4   ok      within 0.50                              llvm-mca
+Integer ALU throughput          4.1634         5.0  ops/cycle           -16.73   ok      within 1.25                              uops.info
+Floating-point throughput        1.992         2.0  ops/cycle             -0.4   ok      within 0.50                              uops.info
 Branch prediction accuracy     90.6933              %                            ok      predictable misses 9.3%                  counter
 Branch misprediction penalty   11.1738              cycles                       ok      within the expected misprediction range  counter
 BTB entries                     4096.0              entries                      ok      not detected                             asm
 TLBd capacity                     96.0              entries                      ok      not detected                             asm
 TLBd miss                      18.8594              cycles/load                  ok      cold minus hot TLB load                  sanity
 L1d size                          48.0        48.0  KB                      0.0  ok      sysfs                                    sysfs
-L1d load                        4.9531         5.0  cycles/load           -0.94  ok      dependent pointer chase; within 1.25     llvm-mca
+L1d load                        4.9531         5.0  cycles/load           -0.94  ok      dependent pointer chase; within 1.25     uops.info
 ...
-divss                          11.0312        11.0  cycles/instruction     0.28  ok      latency; within 2.75                     llvm-mca
-sqrtss                         12.0312        12.0  cycles/instruction     0.26  ok      latency; within 3.00                     llvm-mca
-paddd                              1.0         1.0  cycles/instruction      0.0  ok      latency; within 1.00                     llvm-mca
+divss                          11.0312        11.0  cycles/instruction     0.28  ok      latency; throughput 4; uops 1            uops.info
+sqrtss                         12.0312        12.0  cycles/instruction     0.26  ok      latency; throughput 3; uops 1            uops.info
+paddd                              1.0         1.0  cycles/instruction      0.0  ok      latency; throughput 0.33; uops 1         uops.info
 ```
 
-All 36 checks were `ok` here; the command exits zero only when every check is
+All checks were `ok` here; the command exits zero only when every check is
 `ok`. Clock is compared against the effective `scaling_max_freq`, so a host with
 turbo disabled is checked against its non-turbo ceiling. It took about 90
 seconds. See [`perf system test`](bin/README.md#perf-system-test).
@@ -1480,33 +1480,23 @@ register-only code.
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz \
-  -e index,address,size,latency,throughput,assembly --data.arg0=15
-perf analyze 'mov eax, 42'
+  -e index,address,size,latency,throughput,uops,ports,assembly --data.arg0=15
+perf analyze 'mov eax, 42; add eax, 0x8888888; ret'
 perf analyze fizz.s:fizz_buzz..fizz_end
 ```
 
 ```text
-index address  size latency throughput assembly
-0     0x401150 4                       endbr64
-1     0x401154 6                       imul eax, edi, 0xeeeeeeef
-2     0x40115a 5    1.00    0.20       mov edx, 3
-3     0x40115f 5    1.00    0.20       add eax, 0x8888888
-4     0x401164 5    1.00    0.20       cmp eax, 0x11111110
-5     0x401169 2                       jbe .L401182
-6     0x40116b 6                       imul eax, edi, 0xaaaaaaab
-7     0x401171 5    1.00    0.20       add eax, 0x2aaaaaaa
-8     0x401176 5    1.00    0.20       cmp eax, 0x55555554
-9     0x401180 2                       ja .L401188
-10    0x401182 2    1.00    0.20       mov eax, edx
-11    0x401184 1    0.00    0.50       ret
-12    0x401185 3                       nop dword ptr [rax]
-...
+index address   encoding       size latency throughput uops ports        assembly
+0     0x1000000 b8 2a 00 00 00 5            0.20       1.00 1*p0156B     mov eax, 0x2a
+1     0x1000005 05 88 88 88 08 5    1.00    0.20       1.00 1*p0156B     add eax, 0x8888888
+2     0x100000a c3             1            2.25       2.00 1*p06+1*p23A ret
 ```
 
-`latency` and `throughput` are modelled cycles per instruction from
-[OSACA](https://github.com/RRZE-HPC/OSACA), not counter readings. `nan`/blank
-means the model has no entry. The measured columns only appear when a counter
-source is joined.
+`latency`, `throughput`, `uops`, and `ports` come from
+[uops.info](https://uops.info/xml.html) for the detected microarchitecture, not
+counter readings. The XML is downloaded and cached on first use. Blank means the
+model has no entry or the XML is unavailable. The measured columns only appear
+when a counter source is joined.
 
 State and source. Use `--config.source.backend=auto` (DWARF when available,
 otherwise decompiler), `debug`, or `decompile`. Add a language:

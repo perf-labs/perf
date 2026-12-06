@@ -6,7 +6,7 @@
 # ANALYZE: index assembly latency
 # ANALYZE-NEXT: endbr64
 # ANALYZE: mov rax, qword ptr [rdi + {{0x8|8}}]
-# ANALYZE: ret 0.00
+# ANALYZE: ret
 # ANALYZE-NOT: Traceback
 # LIST-NOT: Traceback
 # LIST: kind name

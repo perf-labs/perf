@@ -3,7 +3,7 @@
 # CHECK-NOT: Traceback
 # CHECK: index assembly latency
 # CHECK-NEXT: endbr64
-# CHECK: mov eax, edi 1.00
-# CHECK: neg eax 1.00
-# CHECK: ret 0.00
+# CHECK: mov eax, edi
+# CHECK: neg eax
+# CHECK: ret
 # CHECK-NOT: Traceback

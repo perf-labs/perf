@@ -37,10 +37,10 @@ Each `tests/x86_64/*.test` is a lit shell test. A complete, current example is
 
 ```text
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' -e assembly,latency,throughput 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov eax, 42' -e assembly,latency,throughput,uops,ports 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput
-# CHECK-NEXT: mov eax, 0x2a 1.00 0.20
+# CHECK: assembly latency throughput uops ports
+# CHECK-NEXT: mov eax, 0x2a
 # CHECK-NOT: Traceback
 ```
 

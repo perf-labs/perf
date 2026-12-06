@@ -5,5 +5,5 @@
 # CHECK-NEXT: endbr64
 # CHECK: mov rax, rdi
 # CHECK: {{(v?movdqu|v?movups|v?movdqa|v?movaps|rep movs)}}
-# CHECK: ret 0.00
+# CHECK: ret
 # CHECK-NOT: Traceback
