@@ -1,5 +1,5 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'imul rax, rbx' -e assembly,latency,throughput,uops,ports --config.arch=SKX 2>&1 | %FileCheck %s
+# RUN: perf analyze 'imul rax, rbx' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput uops ports
 # CHECK-NEXT: imul rax, rbx 3.00 1.00 1.00 1*p1

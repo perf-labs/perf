@@ -128,7 +128,8 @@ other commands produce.
 
 - Starts under `ptrace`, patches tracked addresses, and records `rdpmc`/`rdtsc` deltas
   through a shared ring buffer.
-- Targets are labels, functions, hex addresses, or `begin..end` regions.
+- Targets are labels, functions, hex addresses, or `begin..end` regions; endpoints
+  accept `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
 - CLI requires `--filter`; Python defaults to `main`.
 - The JSON envelope is in `df.attrs["payload"]`.
 
@@ -152,7 +153,8 @@ other commands produce.
   `none`.
 - `ci_low`/`ci_high` are BCa bootstrap intervals; `n_required` is the per-side count for
   80% power.
-- Runs match on `mode` and every `data.*` value, not on name or binary.
+- Runs match on `mode` and every `data.*` and `config.*` value, not on name or
+  binary.
 - Untestable groups stay as `inconclusive` rows with `NaN` statistics.
 
 ### system
@@ -206,8 +208,12 @@ perf.plot(new, type=["ecdf"], event=["cycles"])
 {"file": "foo.s", "symbol": "foo"}
 "a.out:func"
 "a.out:hot_begin..hot_end"
+"a.out:func..func+0x20"
 "a.out:0x401000..0x401020"
 ```
+
+Region endpoints accept `+OFFSET`/`-OFFSET` (`0x20` or `32`), so a function can
+be measured up to an interior address without a label.
 
 Raw snippets use Intel syntax. A bare file is not a target; list its symbols with
 `perf benchmark FILE --list`.

@@ -1,10 +1,10 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:memccpy -e index,assembly,latency --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.branch=predictable 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:memccpy -e index,assembly,latency,throughput,uops,ports --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.branch=predictable --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: ERROR
-# CHECK: index assembly latency
+# CHECK: index assembly latency throughput uops ports
 # CHECK-NEXT: endbr64
-# CHECK: call .L
-# CHECK: ret
+# CHECK: call .L{{.*}} 1.00 3.00 1*p06+1*p237+1*p4
+# CHECK: ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: Traceback
 # CHECK-NOT: ERROR

@@ -26,8 +26,9 @@ perf system test # measured vs documented
 ```sh
 perf benchmark 'mov rax, [rdi]' | perf plot
 perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot -t ecdf+hist
-perf benchmark /usr/bin/ls:main -m latency | perf view
-perf benchmark obj.o:func -e cycles,instructions | perf view -e instructions/cycles
+perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
+perf benchmark obj.o:begin..end -e cycles,instructions | perf view -e instructions/cycles
+perf benchmark /usr/bin/ls:main -m latency
 ```
 
 ```sh
@@ -53,8 +54,8 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 - [AMD](https://docs.amd.com) - Reference Manual
 - [ARM](https://developer.arm.com/documentation/ddi0487/latest) - Architecture Reference Manual
 - [Nvidia](https://docs.nvidia.com) - Reference Manual
-- [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Specs
+- [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Referenced Specifications
 
 ## License
 
-- [MIT](LICENSE)
+- [MIT](LICENSE) - Permissive License

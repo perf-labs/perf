@@ -66,7 +66,7 @@ from .core import (
 )
 from .data import region as _region
 from .exec import is_shared_library, resolve_exec
-from .info import functions, perf_labels
+from .info import _region_offset, functions, perf_labels
 
 _SIGSTOP = int(signal.SIGSTOP)
 _MASK64 = 0xFFFFFFFFFFFFFFFF
@@ -1095,7 +1095,14 @@ def _resolve_single_side(side, lbls, funcs=None, for_begin=True):
             except (TypeError, ValueError):
                 return None
             return {"name": s, "addr": addr, "kind": "label"}
-    return None
+    offset = _region_offset(s)
+    if offset is None:
+        return None
+    name, delta = offset
+    resolved = _resolve_single_side(name, lbls, funcs, for_begin=True)
+    if resolved is None:
+        return None
+    return {**resolved, "name": s, "addr": int(resolved["addr"]) + delta}
 
 
 def _resolve_track_points(exec_path, patterns):

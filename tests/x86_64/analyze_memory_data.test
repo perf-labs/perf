@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, [rdi]' --data.rdi=0x41000000000 --data[0x41000000000]=42 -e assembly,data.rdi 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov eax, [rdi]' --data.rdi=0x41000000000 --data[0x41000000000]=42 -e assembly,data.rdi,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly data.rdi
-# CHECK-NEXT: mov eax, dword ptr [rdi] [4466765987840]
+# CHECK: assembly data.rdi latency throughput uops ports
+# CHECK-NEXT: mov eax, dword ptr [rdi] [4466765987840] 5.00 0.50 1.00 1*p23
 # CHECK-NOT: 4466765987840.00
 # CHECK-NOT: Traceback

@@ -123,7 +123,8 @@ perf profile -f hot -e 'topdown-*' -- ./a.out
 ```
 
 - Patches labels, functions, hex addresses, and `begin..end` regions with `rdpmc`/`rdtsc`
-  detours; no recompilation and no syscall per hit.
+  detours; no recompilation and no syscall per hit. Endpoints accept
+  `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
 - `-e` defaults to `duration_time` (`rdtsc`); pass `-e cycles` for core-cycle counts
   (requires user-space `rdpmc`).
 - `-f` is required unless using `--list`.
@@ -138,6 +139,7 @@ perf benchmark 'imul eax, 0' -e cycles
 perf benchmark 'mov rax, [rdi]' --data.rdi=0x42000000000 '--data[0x42000000000]=123'
 perf benchmark a.out:func -e cycles,instructions
 perf benchmark a.out:hot_begin..hot_end
+perf benchmark a.out:func..func+0x20
 perf benchmark a.out:0x401000..0x401020
 perf benchmark foo.s:label -m latency
 perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder
@@ -316,7 +318,8 @@ perf compare --filter "mode == 'latency'" -- old.json new.json
 Welch t-tests (mean and geometric mean), permutation tests, and BCa bootstrap intervals.
 The verdict uses the intersection-union rule: every finite p-value must reject.
 `p_adjusted` applies `holm` (default), `bh`, or `none`. Runs match on `mode` and every
-`data.*` value, not on name or binary. `diff < 0` means the challenger is faster.
+`data.*` and `config.*` value, not on name or binary. `diff < 0` means the
+challenger is faster.
 
 ## perf optimize
 

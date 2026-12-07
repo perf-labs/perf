@@ -751,6 +751,7 @@ See [perf benchmark](bin/README.md#perf-benchmark) and
 | asm source region              | `perf benchmark fizz.s:fizz_buzz..fizz_end`    |
 | object / archive free function | `perf benchmark fizz_cpp.o:fizz_buzz`          |
 | binary region                  | `perf benchmark a.out:hot_begin..hot_end`      |
+| binary region with offset      | `perf benchmark a.out:func..func+0x20`         |
 | address range                  | `perf benchmark a.out:0x401000..0x401020`      |
 | shared library symbol          | `perf benchmark ./libhash_rust.so:hash_lookup` |
 | program entry point            | `perf benchmark /usr/bin/tree:main -- DIR`     |

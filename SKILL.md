@@ -395,7 +395,8 @@ perf profile --list -- ./a.out
 
 A target is one `CODE` argument: `FILE:SYMBOL` or `FILE:begin..end` for a binary,
 `FILE:LABEL` or `FILE:begin..end` for an assembly source, or a raw snippet when
-there is no `FILE:`. Put `PERF_LABEL(name)` around suspect regions
+there is no `FILE:`. Region endpoints accept `+OFFSET`/`-OFFSET`, e.g.
+`func..func+0x20`. Put `PERF_LABEL(name)` around suspect regions
 (`lib/perf/perf.h` for C/C++, `lib/perf/perf.rs`, `lib/perf/perf.zig`). Labels
 emit no instructions; `foo_begin..foo_end` is one region.
 

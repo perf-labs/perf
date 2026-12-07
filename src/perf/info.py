@@ -1150,6 +1150,20 @@ def _parse_region_addr(expr):
     return _to_int_or(str(expr).strip() if expr is not None else expr, None)
 
 
+def _region_offset(expr):
+    text = str(expr).strip()
+    name, sign, value = text.rpartition("+")
+    if not sign:
+        name, sign, value = text.rpartition("-")
+    if not sign:
+        return None
+    try:
+        offset = int(value.strip(), 0)
+    except ValueError:
+        return None
+    return name.strip(), offset if sign == "+" else -offset
+
+
 def _region_endpoint(expr, label_addrs, entries, is_begin):
     base = str(expr).strip()
     if not base:
@@ -1174,6 +1188,12 @@ def _region_endpoint(expr, label_addrs, entries, is_begin):
         }
         if len(cands) == 1:
             return next(iter(cands))[0 if is_begin else 1]
+    offset = _region_offset(base)
+    if offset is not None:
+        name, delta = offset
+        start = _region_endpoint(name, label_addrs, entries, True)
+        if start is not None:
+            return start + delta
     return None
 
 

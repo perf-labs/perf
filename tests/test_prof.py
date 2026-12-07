@@ -1634,6 +1634,12 @@ class TestResolveTrackPointsUnit(unittest.TestCase):
         shorthand = self._resolve(["lab_begin..lab_end"])
         self.assertEqual([p["name"] for p in shorthand], ["lab_begin", "lab_end"])
         self.assertEqual([p["pair_side"] for p in shorthand], ["begin", "end"])
+        offset = self._resolve(["fizz_buzz..fizz_buzz+0x20"])
+        self.assertEqual([p["addr"] for p in offset], [0x2000, 0x2020])
+
+    def test_region_function_offsets(self):
+        pts = self._resolve(["fizz_buzz+0x10..fizz_buzz+0x20"])
+        self.assertEqual([p["addr"] for p in pts], [0x2010, 0x2020])
 
     def test_hex_address_is_a_point(self):
         self.assertEqual(
@@ -2781,6 +2787,21 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         self.assertEqual(
             _resolve_single_side("fizz", [], self.FUNCS, for_begin=False)["addr"],
             0x3040,
+        )
+
+    def test_function_and_address_offsets(self):
+        from perf.prof import _resolve_single_side
+
+        self.assertEqual(
+            _resolve_single_side("fizz+0x20", [], self.FUNCS, for_begin=True)["addr"],
+            0x3020,
+        )
+        self.assertEqual(
+            _resolve_single_side("fizz+0x20", [], self.FUNCS, for_begin=False)["addr"],
+            0x3020,
+        )
+        self.assertEqual(
+            _resolve_single_side("0x5000-0x10", [], self.FUNCS)["addr"], 0x4FF0
         )
 
     def test_unknown_side_returns_none(self):

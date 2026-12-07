@@ -1,9 +1,9 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:memcpy -e index,assembly,latency 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:memcpy -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly latency
+# CHECK: index assembly latency throughput uops ports
 # CHECK-NEXT: endbr64
-# CHECK: mov rax, rdi
+# CHECK: mov rax, rdi 0.00 0.31 0.00
 # CHECK: {{(v?movdqu|v?movups|v?movdqa|v?movaps|rep movs)}}
-# CHECK: ret
+# CHECK: ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: Traceback

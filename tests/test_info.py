@@ -284,10 +284,24 @@ class TestTargets(unittest.TestCase):
         )
 
     @patch("perf.info.perf_labels", return_value=[])
-    def test_range_spec_offsets_unsupported(self, mock_labels):
+    def test_range_spec_offsets(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100), "foo": (0x2000, 0x2100)}
-        self.assertEqual(list(targets(None, "main+0x10..foo-0x10", funcs=funcs)), [])
-        self.assertEqual(list(targets(None, "0x1000+0x10..0x2000-16", funcs=funcs)), [])
+        self.assertEqual(
+            list(targets(None, "main+0x10..foo-0x10", funcs=funcs)),
+            [("main+0x10..foo-0x10", 0x1010, 0x1FF0)],
+        )
+        self.assertEqual(
+            list(targets(None, "0x1000+0x10..0x2000-16", funcs=funcs)),
+            [("0x1000+0x10..0x2000-16", 0x1010, 0x1FF0)],
+        )
+        self.assertEqual(
+            list(targets(None, "main..main+0x20", funcs=funcs)),
+            [("main..main+0x20", 0x1000, 0x1020)],
+        )
+        self.assertEqual(
+            list(targets(None, " main + 0x10 .. main + 0x20 ", funcs=funcs)),
+            [(" main + 0x10 .. main + 0x20 ", 0x1010, 0x1020)],
+        )
 
     @patch(
         "perf.info.perf_labels",
@@ -296,7 +310,8 @@ class TestTargets(unittest.TestCase):
     def test_range_spec_labels_kept_with_offsets_and_mixed_sides(self, mock_labels):
         funcs = {"foo": (0x3000, 0x3100)}
         self.assertEqual(
-            list(targets(None, "hot_begin+0x10..hot_end-16", funcs=funcs)), []
+            list(targets(None, "hot_begin+0x10..hot_end-16", funcs=funcs)),
+            [("hot_begin+0x10..hot_end-16", 0x1010, 0x1FF0)],
         )
         self.assertEqual(
             list(targets(None, "hot_begin..0x3000", funcs=funcs)),
@@ -1537,6 +1552,10 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_region_endpoint("ns::foo(...)", {}, entries, False), 0x4000)
         self.assertEqual(_region_endpoint("ns::foo", {}, {}, False), None)
         self.assertEqual(_region_endpoint("", {}, {}, False), None)
+        self.assertEqual(_region_endpoint("f+0x20", {}, entries, True), 0x1020)
+        self.assertEqual(_region_endpoint("f+0x20", {}, entries, False), 0x1020)
+        self.assertEqual(_region_endpoint("0x1234+0x10", {}, {}, True), 0x1244)
+        self.assertEqual(_region_endpoint("0x1234-16", {}, {}, False), 0x1224)
 
     def test_region_endpoint_rejects_ambiguous_short_names(self):
         from perf.info import _region_endpoint

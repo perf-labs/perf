@@ -1,9 +1,9 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' -e assembly,encoding > %t.log 2> %t.err
-# RUN: perf analyze 'mov eax, 42' -e assembly,data* >> %t.log 2>> %t.err
-# RUN: perf analyze 'mov eax, 42' -e '*' >> %t.log 2>> %t.err
-# RUN: perf analyze 'mov eax, 42' >> %t.log 2>> %t.err
-# RUN: perf analyze 'mov eax, 42' -e assembly --json %t.json 2>> %t.err
+# RUN: perf analyze 'mov eax, 42' -e assembly,encoding --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'mov eax, 42' -e assembly,data* --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'mov eax, 42' -e '*' --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'mov eax, 42' --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'mov eax, 42' -e assembly --json %t.json --arch=skylake 2>> %t.err
 # RUN: cat %t.log %t.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly encoding
@@ -15,8 +15,10 @@
 # CHECK-NOT: encoding
 # CHECK-NOT: Traceback
 # CHECK: index address encoding size latency throughput uops ports assembly file name
+# CHECK-NEXT: 0 0x1000000 b8 2a 00 00 00 5 0.33 1.00 1*p0156 mov eax, 0x2a
 # CHECK-NOT: Traceback
 # CHECK: index address encoding size latency throughput uops ports assembly
+# CHECK-NEXT: 0 0x1000000 b8 2a 00 00 00 5 0.33 1.00 1*p0156 mov eax, 0x2a
 # CHECK-NOT: mode
 # CHECK-NOT: Traceback
 # CHECK: "assembly": "mov eax, 0x2a"

@@ -51,6 +51,7 @@ _DEFAULT_PERMUTATIONS = 2000
 _EXACT_PERMUTATION_LIMIT = 20000
 _RESAMPLE_SEED = 0
 _DATA_PREFIX = "data."
+_CONFIG_PREFIX = "config."
 _MISSING_SENTINEL = "\x00__perf_missing__\x00"
 _MIN_SAMPLES = 2
 _CORRECTIONS = ("holm", "bh", "none")
@@ -391,7 +392,7 @@ def compare(
     all_variants = {_label(v): True for v in rec[variant].tolist()}
     base_label = _resolve_baseline(all_variants, baseline)
     if on is None:
-        for column in _data_columns(rec, exclude=[variant]):
+        for column in _param_columns(rec, exclude=[variant]):
             if column not in keys:
                 keys.append(column)
     if "mode" in keys and "mode" in rec.columns:
@@ -406,7 +407,7 @@ def compare(
     group_keys = list(keys)
     groups = _group_frames(rec, group_keys)
     try:
-        strata_cols = _data_columns(rec, exclude=list(group_keys) + [variant])
+        strata_cols = _param_columns(rec, exclude=list(group_keys) + [variant])
     except Exception:
         strata_cols = []
     try:
@@ -740,13 +741,19 @@ def compare(
     except Exception:
         effective_leading = []
     data_leading = [c for c in effective_leading if str(c).startswith(_DATA_PREFIX)]
-    identity_leading = [c for c in effective_leading if c not in data_leading]
+    config_leading = [c for c in effective_leading if str(c).startswith(_CONFIG_PREFIX)]
+    identity_leading = [
+        c
+        for c in effective_leading
+        if c not in data_leading and c not in config_leading
+    ]
     cols = [
         *identity_leading,
         "baseline",
         "challenger",
         "mode",
         "event",
+        *config_leading,
         *data_leading,
         *effective_strata,
         "ci_low",
@@ -1505,6 +1512,19 @@ def _data_columns(df, exclude=()):
         return []
     skip = set(exclude or ())
     return [c for c in cols if c not in skip]
+
+
+def _config_columns(df, exclude=()):
+    try:
+        cols = [c for c in df.columns if str(c).startswith(_CONFIG_PREFIX)]
+    except Exception:
+        return []
+    skip = set(exclude or ())
+    return [c for c in cols if c not in skip]
+
+
+def _param_columns(df, exclude=()):
+    return [*_config_columns(df, exclude), *_data_columns(df, exclude)]
 
 
 def _hashable_data_value(value):

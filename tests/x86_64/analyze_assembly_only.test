@@ -1,7 +1,13 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=COLUMNS
 # CHECK-NOT: Traceback
 # CHECK: .intel_syntax
 # CHECK-NEXT: mov eax, 0x2a
 # CHECK-NEXT: add eax, ebx
 # CHECK-NOT: Traceback
+# COLUMNS-NOT: Traceback
+# COLUMNS: assembly latency throughput uops ports
+# COLUMNS-NEXT: mov eax, 0x2a 0.33 1.00 1*p0156
+# COLUMNS-NEXT: add eax, ebx 1.00 0.31 1.00 1*p0156
+# COLUMNS-NOT: Traceback

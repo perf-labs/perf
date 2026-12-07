@@ -1,9 +1,9 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov rax, 42; add rax, rbx; imul rax, rbx; ret' -e index,address,assembly,latency,throughput 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov rax, 42; add rax, rbx; imul rax, rbx; ret' -e index,address,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index address assembly latency throughput
-# CHECK-NEXT: 0 0x1000000 mov rax, 0x2a
-# CHECK-NEXT: 1 0x1000007 add rax, rbx
-# CHECK-NEXT: 2 0x100000a imul rax, rbx
-# CHECK-NEXT: 3 0x100000e ret
+# CHECK: index address assembly latency throughput uops ports
+# CHECK-NEXT: 0 0x1000000 mov rax, 0x2a 0.44 1.00 1*p0156
+# CHECK-NEXT: 1 0x1000007 add rax, rbx 1.00 0.31 1.00 1*p0156
+# CHECK-NEXT: 2 0x100000a imul rax, rbx 3.00 1.00 1.00 1*p1
+# CHECK-NEXT: 3 0x100000e ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: Traceback

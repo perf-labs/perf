@@ -26,7 +26,8 @@ set -euo pipefail
 
 # info
 perf system info | tee "${PERF_SYSTEM_INFO_LOG:-/dev/null}"
-perf system info -e cpu,core,L1d
+perf system info -e cpu,core,L1d | tee system-info.log
+grep -q 'cpu.*core.*L1d' system-info.log
 
 perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=max --dry-run | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
 perf system tune --profile=throughput --dry-run | tee -a "${PERF_SYSTEM_TUNE_LOG:-/dev/null}"
@@ -46,7 +47,10 @@ perf benchmark 'imul eax, 42' -m latency -e cycles --backend unroll
 perf benchmark 'mov rax, [rdi]' -m throughput -e cycles --backend loop
 perf benchmark 'mov eax, ebx' --setup 'mov ebx, 1' -e cycles
 perf benchmark 'mov rax, [rdi]' -e cycles --data.rdi=0x42000000000 --data[0x42000000000]=123
-perf benchmark 'mov eax, 42' -e cycles --config.dcache=hot,cold
+perf benchmark 'mov eax, 42' -e cycles --config.dcache=hot,cold | tee dcache.log
+grep -q 'config.dcache' dcache.log
+grep -qw 'hot' dcache.log
+grep -qw 'cold' dcache.log
 perf benchmark 'mov eax, 42' -e cycles --config.branch=predictable,unpredictable
 perf benchmark 'mov eax, 42' -e cycles --config.code.align=1,16
 perf benchmark 'mov eax, 42' -e cycles --config.seed=123
@@ -90,10 +94,17 @@ g++ -O3 -I lib -c -o fizz.o fizz.cpp
 g++ -O3 -c -o fizz_main.o fizz_main.cpp
 g++ -o fizz fizz_main.o fizz.o
 
-perf benchmark fizz.o --list
+perf benchmark fizz.o --list | tee fizz-list.log
+grep -q 'label.*hot_begin' fizz-list.log
+grep -q 'label.*hot_end' fizz-list.log
+grep -q 'func.* func' fizz-list.log
 perf benchmark fizz.o:hot -m latency -e duration_time --data.arg0=100 --json hot.json
+grep -q '"name": "hot' hot.json
+grep -q '"duration_time"' hot.json
+grep -q '"config"' hot.json
 perf benchmark fizz.o:hot_begin..hot_end -m latency -e cycles --data.arg0=100
 perf benchmark fizz.o:func -m latency -e cycles --data.arg0=15
+perf benchmark fizz.o:func..func+0x20 -m latency -e cycles --data.arg0=15
 perf benchmark fizz.o:func -e cycles --data.arg0='[1,3,5]'
 
 cat > work.cpp <<'EOF'
@@ -117,6 +128,8 @@ g++ -O3 -c -o work.o work.cpp
 g++ -O3 -c -o work_main.o work_main.cpp
 g++ -o work work_main.o work.o
 perf benchmark work.o:work -m latency -e duration_time --data.rdi=100 --json work.json
+grep -q '"name": "work' work.json
+grep -q '"duration_time"' work.json
 perf benchmark work.o:work -m throughput -e cycles --data.rdi=100
 perf benchmark work.o:work -e cycles --data.rdi=100
 
@@ -178,19 +191,29 @@ perf benchmark $(whereis libc.so | awk '{print $2}'):strtol
 
 # profile
 perf profile -f hot -e cycles --json profile.json -- ./fizz
+grep -q '"name": "hot"' profile.json
+grep -q '"address"' profile.json
 perf profile -f func -f hot -e cycles --json profile-multi.json -- ./fizz
+grep -q '"name": "func"' profile-multi.json
+grep -q '"name": "hot"' profile-multi.json
 perf profile -f hot_begin..hot_end -e cycles --json profile-region.json -- ./fizz
+grep -q '"name": "hot_begin..hot_end"' profile-region.json
 perf profile -f hot -e cycles --buffer-size 1024 --json profile-buf.json -- ./fizz
 perf profile -f hot -e cycles --json /dev/null -- ./fizz
 perf profile -f work -e cycles --json profile-work.json -- ./work
+grep -q '"name": "work"' profile-work.json
 
 # view
-perf view -e 'duration_time/operations' -s min,median,max -- hot.json
+perf view -e 'duration_time/operations' -s min,median,max -- hot.json | tee view-table.log
+grep -q 'duration_time/operations' view-table.log
+grep -q 'median' view-table.log
 perf view -e 'duration_time/operations' -s min,median,p99 -- snippet.json
 perf view -f 'mode == "latency"' -- hot.json
 perf view -e 'data*' -s '' -- hot.json
 perf view -g '' -s '' -- work.json
 perf view --json view.json -- work.json
+grep -q '"stat": "median"' view.json
+grep -q '"duration_time/operations"' view.json
 perf view -- view.json
 perf view -- profile.json
 perf view -- profile-multi.json
@@ -211,15 +234,24 @@ perf plot --config.backend=ascii -t ecdf+hist+line -t bar -- hot.json
 perf plot --config.backend=ascii -t line -t scatter -t point -- hot.json
 perf plot --config.backend=ascii -e 'duration_time/operations' -x time -y 'duration_time/operations' --config.logx=true --config.logy=true -- hot.json
 perf plot --config.backend=ascii -g file,mode -f 'mode == "latency"' -- hot.json
-perf plot --config.backend=ascii -e 'duration_time/operations' -- hot.json > /dev/null
-perf plot -t boxen --config.backend=ascii -- hot.json > /dev/null
+perf plot --config.backend=ascii -e 'duration_time/operations' -- hot.json > plot-ascii.log
+grep -q 'fizz' plot-ascii.log
+perf plot -t boxen --config.backend=ascii -- hot.json > plot-boxen.log
+grep -q 'fizz' plot-boxen.log
 perf plot --json plot.json -- hot.json
+grep -q '"duration_time"' plot.json
+grep -q '"config.dcache"' plot.json
 perf plot --config.backend=ascii -- profile.json
 
 # compare
 perf benchmark 'mov eax, 42' -m latency -e duration_time -n base --json base.json
 perf benchmark 'mov eax, 42' -m latency -e duration_time -n cand --json cand.json
-perf compare --baseline base -- base.json cand.json
+perf compare --baseline base -- base.json cand.json | tee compare-table.log
+grep -q 'config.dcache' compare-table.log
+perf compare --json compare.json --baseline base -- base.json cand.json
+grep -q '"baseline": "base' compare.json
+grep -q '"challenger": "cand' compare.json
+grep -q '"config.dcache"' compare.json
 perf compare -e 'duration_time/operations' -f 'mode == "latency"' --alpha 0.01 -- base.json cand.json
 
 # analyze
@@ -227,6 +259,7 @@ perf analyze 'mov eax, 42' -e assembly,latency,throughput
 perf analyze 'mov eax, 42' -e assembly | llvm-mca
 perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput
 perf analyze fizz.o:hot_begin..hot_end --data.arg0=100
+perf analyze fizz.o:func..func+0x20 --data.arg0=15 -e assembly
 perf analyze fizz.o:func -e 'assembly,data*' --data.arg0=15
 perf analyze fizz.o:hot --filter 'latency > 1'
 perf analyze fizz.o:hot --data.arg0=100 --filter '100 in `data.rdi`'
@@ -235,6 +268,11 @@ perf analyze asm.s:asm_bench
 perf analyze fizz.o:hot -- profile.json
 perf analyze fizz.o:hot -- hot.json
 perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput --json analyze.json
+grep -q '"assembly"' analyze.json
+grep -q '"latency"' analyze.json
+grep -q '"throughput"' analyze.json
+perf analyze 'mov eax, 42' -e assembly,latency,throughput --json analyze-mov.json
+grep -q '"assembly": "mov eax, 0x2a"' analyze-mov.json
 perf analyze $(whereis libc.so | awk '{print $2}'):abs
 perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=disassemble
 perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=trace
@@ -263,8 +301,11 @@ perf record -e cycles:u -c 100000 -o perf.data -- ./work
 perf analyze work:work -- perf.data
 
 # optimize
-perf optimize work --list -- work.json
-perf optimize work --dry-run -- work.json
+perf optimize work --list -- work.json | tee optimize-list.log
+grep -q 'hotness' optimize-list.log
+grep -q 'work' optimize-list.log
+perf optimize work --dry-run -- work.json | tee optimize-dry.log
+grep -q 'peephole, branch, layout, align' optimize-dry.log
 perf optimize work --output work.opt -- work.json
 perf optimize work --output work.peephole --opt peephole -- work.json
 perf optimize work --output work.branch --opt branch -- work.json

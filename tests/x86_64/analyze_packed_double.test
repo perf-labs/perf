@@ -1,8 +1,8 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'addpd xmm0, xmm1; mulpd xmm0, xmm1; divpd xmm0, xmm1' -e assembly,latency,throughput 2>&1 | %FileCheck %s
+# RUN: perf analyze 'addpd xmm0, xmm1; mulpd xmm0, xmm1; divpd xmm0, xmm1' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput
-# CHECK-NEXT: addpd xmm0, xmm1
-# CHECK-NEXT: mulpd xmm0, xmm1
-# CHECK-NEXT: divpd xmm0, xmm1
+# CHECK: assembly latency throughput uops ports
+# CHECK-NEXT: addpd xmm0, xmm1 4.00 0.50 1.00 1*p01
+# CHECK-NEXT: mulpd xmm0, xmm1 4.00 0.50 1.00 1*p01
+# CHECK-NEXT: divpd xmm0, xmm1 15.00 4.03 1.00 1*p0
 # CHECK-NOT: Traceback

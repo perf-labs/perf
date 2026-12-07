@@ -604,6 +604,51 @@ class TestCompare(unittest.TestCase):
         self.assertIn("data.rsi", out.columns)
         self.assertEqual(out["data.rsi"].unique().tolist(), [64])
 
+    def test_config_values_are_grouped_and_shown(self):
+        rng = np.random.default_rng(42)
+        df = pd.DataFrame(
+            {
+                "file": ["a.out@hash"] * 200,
+                "name": ["base"] * 100 + ["fast"] * 100,
+                "mode": ["latency"] * 200,
+                "config.dcache": (["hot"] * 50 + ["cold"] * 50) * 2,
+                "samples": list(range(50)) * 4,
+                "cycles": np.concatenate(
+                    [
+                        rng.normal(100.0, 5.0, 50),
+                        rng.normal(200.0, 5.0, 50),
+                        rng.normal(80.0, 5.0, 50),
+                        rng.normal(160.0, 5.0, 50),
+                    ]
+                ),
+            }
+        )
+        out = compare(df, event=["cycles"], baseline="base")
+        self.assertIn("config.dcache", out.columns)
+        self.assertEqual(sorted(out["config.dcache"].tolist()), ["cold", "hot"])
+        self.assertEqual(out["baseline"].unique().tolist(), ["base"])
+        self.assertEqual(out["challenger"].unique().tolist(), ["fast"])
+        self.assertEqual(len(out), 2)
+
+    def test_mismatched_config_is_not_compared(self):
+        rng = np.random.default_rng(43)
+        df = pd.DataFrame(
+            {
+                "file": ["a.out@hash"] * 80,
+                "name": ["base"] * 40 + ["fast"] * 40,
+                "mode": ["latency"] * 80,
+                "config.dcache": ["hot"] * 40 + ["cold"] * 40,
+                "samples": list(range(40)) * 2,
+                "cycles": np.concatenate(
+                    [rng.normal(100.0, 5.0, 40), rng.normal(80.0, 5.0, 40)]
+                ),
+            }
+        )
+        out = compare(df, event=["cycles"], baseline="base")
+        self.assertEqual(out["challenger"].unique().tolist(), [""])
+        self.assertTrue(out["p_value"].isna().all())
+        self.assertFalse(out["significant"].any())
+
     def test_file_variant_unrelated_modes_never_compared(self):
         df = _file_df()
         df = df.copy()
@@ -998,6 +1043,25 @@ class TestCompareCmd(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["baseline"], "a.json")
         self.assertEqual(records[0]["challenger"], "b.json")
+
+    def test_envelope_config_is_matched(self):
+        rng = np.random.default_rng(14)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, config, values in (
+                ("a", "hot", rng.normal(100, 5, 60).tolist()),
+                ("b", "cold", rng.normal(80, 5, 60).tolist()),
+            ):
+                payload = self._envelope("a.out@hash", values, name="f")
+                payload["shared"] = {"config": {"dcache": config}}
+                Path(tmp, f"{name}.json").write_text(json.dumps(payload))
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(self._args(tmp, json=True))
+            records = json.loads(buf.getvalue())
+        self.assertEqual(len(records), 2)
+        self.assertEqual(sorted(r["config.dcache"] for r in records), ["cold", "hot"])
+        self.assertEqual({r["challenger"] for r in records}, {""})
+        self.assertFalse(any(r["significant"] for r in records))
 
     def test_distinct_file_labels_use_file_variant(self):
         rng = np.random.default_rng(12)

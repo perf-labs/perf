@@ -1,10 +1,10 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:puts -e index,assembly,latency 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:puts -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly latency
+# CHECK: index assembly latency throughput uops ports
 # CHECK-NEXT: endbr64
-# CHECK-DAG: push r14
-# CHECK-DAG: push r13
-# CHECK-DAG: push r12
-# CHECK-DAG: push rbx
+# CHECK-DAG: push r14 11.00 1.00 2.00 1*p237+1*p4
+# CHECK-DAG: push r13 11.00 1.00 2.00 1*p237+1*p4
+# CHECK-DAG: push r12 11.00 1.00 2.00 1*p237+1*p4
+# CHECK-DAG: push rbx 11.00 1.00 2.00 1*p237+1*p4
 # CHECK-NOT: Traceback

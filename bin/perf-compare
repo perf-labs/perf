@@ -225,7 +225,7 @@ def _format_cmp_table(df):
     for c in out.columns:
         if c in ("event", "baseline", "challenger", "name", "mode"):
             continue
-        if str(c).startswith("data."):
+        if str(c).startswith(("data.", "config.")):
             out[c] = [_format_data_value(v) for v in out[c]]
             continue
         if c == "p_value" or c == "p_adjusted":

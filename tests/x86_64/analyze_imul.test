@@ -1,5 +1,5 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'imul eax, ebx' -e assembly,latency,throughput,uops,ports --config.arch=haswell 2>&1 | %FileCheck %s
+# RUN: perf analyze 'imul eax, ebx' -e assembly,latency,throughput,uops,ports --arch=haswell 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput uops ports
 # CHECK-NEXT: imul eax, ebx 3.00 1.00 1.00 1*p1

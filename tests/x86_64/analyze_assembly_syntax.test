@@ -1,8 +1,9 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly 2>&1 | %FileCheck %s --check-prefix=INTEL
-# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --config.assembly.syntax=intel 2>&1 | %FileCheck %s --check-prefix=INTEL
-# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --config.assembly.syntax=att 2>&1 | %FileCheck %s --check-prefix=ATT
-# RUN: not perf analyze 'mov eax, 42' -e assembly --config.assembly.syntax=missing 2>&1 | %FileCheck %s --check-prefix=BAD
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --arch=skylake 2>&1 | %FileCheck %s --check-prefix=INTEL
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --config.assembly.syntax=intel --arch=skylake 2>&1 | %FileCheck %s --check-prefix=INTEL
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly --config.assembly.syntax=att --arch=skylake 2>&1 | %FileCheck %s --check-prefix=ATT
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=COLUMNS
+# RUN: not perf analyze 'mov eax, 42' -e assembly --config.assembly.syntax=missing --arch=skylake 2>&1 | %FileCheck %s --check-prefix=BAD
 
 # INTEL-NOT: Traceback
 # INTEL: .intel_syntax
@@ -15,5 +16,11 @@
 # ATT-NEXT: movl $0x2a, %eax
 # ATT-NEXT: addl %ebx, %eax
 # ATT-NOT: Traceback
+
+# COLUMNS-NOT: Traceback
+# COLUMNS: assembly latency throughput uops ports
+# COLUMNS-NEXT: mov eax, 0x2a 0.33 1.00 1*p0156
+# COLUMNS-NEXT: add eax, ebx 1.00 0.31 1.00 1*p0156
+# COLUMNS-NOT: Traceback
 
 # BAD: unknown assembly syntax

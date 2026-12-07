@@ -1,13 +1,13 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'addss xmm0, xmm1; mulss xmm0, xmm1' -e assembly,latency,throughput > %t.log 2> %t.err
-# RUN: perf analyze 'sqrtss xmm0, xmm1; rcpss xmm0, xmm1' -e assembly,latency,throughput >> %t.log 2>> %t.err
+# RUN: perf analyze 'addss xmm0, xmm1; mulss xmm0, xmm1' -e assembly,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'sqrtss xmm0, xmm1; rcpss xmm0, xmm1' -e assembly,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput
-# CHECK-NEXT: addss xmm0, xmm1
-# CHECK-NEXT: mulss xmm0, xmm1
+# CHECK: assembly latency throughput uops ports
+# CHECK-NEXT: addss xmm0, xmm1 4.00 0.50 1.00 1*p01
+# CHECK-NEXT: mulss xmm0, xmm1 4.00 0.50 1.00 1*p01
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput
-# CHECK-NEXT: sqrtss xmm0, xmm1
-# CHECK-NEXT: rcpss xmm0, xmm1
+# CHECK: assembly latency throughput uops ports
+# CHECK-NEXT: sqrtss xmm0, xmm1 13.00 3.00 1.00 1*p0
+# CHECK-NEXT: rcpss xmm0, xmm1 4.00 1.00 1.00 1*p0
 # CHECK-NOT: Traceback

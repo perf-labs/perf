@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'lea eax, [ebx+ecx*4+8]' -e assembly,latency,throughput 2>&1 | %FileCheck %s
+# RUN: perf analyze 'lea eax, [ebx+ecx*4+8]' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput
-# CHECK-NEXT: lea eax, [ebx + ecx*4 + 8]
+# CHECK: assembly latency throughput uops ports
+# CHECK-NEXT: lea eax, [ebx + ecx*4 + 8] 1.00 0.50 1.00 1*p15
 # CHECK-NOT: Traceback

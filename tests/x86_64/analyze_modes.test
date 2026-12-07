@@ -1,19 +1,19 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' --config.mode=disassemble -e index,assembly 2>&1 | %FileCheck %s --check-prefix=DISASSEMBLE
-# RUN: perf analyze 'mov eax, 42' --config.mode=trace -e index,assembly 2>&1 | %FileCheck %s --check-prefix=TRACE
-# RUN: perf analyze 'mov eax, 42' --config.mode=explore -e index,assembly 2>&1 | %FileCheck %s --check-prefix=EXPLORE
-# RUN: perf analyze 'mov eax, 42' --config.mode=auto --data.rdi=7 -e assembly,data.rdi 2>&1 | %FileCheck %s --check-prefix=AUTO
-# RUN: not perf analyze 'mov eax, 42' --config.mode=nope 2>&1 | %FileCheck %s --check-prefix=BAD
+# RUN: perf analyze 'mov eax, 42' --config.mode=disassemble -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=DISASSEMBLE
+# RUN: perf analyze 'mov eax, 42' --config.mode=trace -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=TRACE
+# RUN: perf analyze 'mov eax, 42' --config.mode=explore -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=EXPLORE
+# RUN: perf analyze 'mov eax, 42' --config.mode=auto --data.rdi=7 -e assembly,data.rdi,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=AUTO
+# RUN: not perf analyze 'mov eax, 42' --config.mode=nope --arch=skylake 2>&1 | %FileCheck %s --check-prefix=BAD
 # DISASSEMBLE-NOT: Traceback
-# DISASSEMBLE: index assembly
-# DISASSEMBLE-NEXT: mov eax, 0x2a
+# DISASSEMBLE: index assembly latency throughput uops ports
+# DISASSEMBLE-NEXT: mov eax, 0x2a 0.33 1.00 1*p0156
 # TRACE-NOT: Traceback
-# TRACE: index assembly
-# TRACE-NEXT: mov eax, 0x2a
+# TRACE: index assembly latency throughput uops ports
+# TRACE-NEXT: mov eax, 0x2a 0.33 1.00 1*p0156
 # EXPLORE-NOT: Traceback
-# EXPLORE: index assembly
-# EXPLORE-NEXT: mov eax, 0x2a
+# EXPLORE: index assembly latency throughput uops ports
+# EXPLORE-NEXT: mov eax, 0x2a 0.33 1.00 1*p0156
 # AUTO-NOT: Traceback
-# AUTO: assembly data.rdi
-# AUTO-NEXT: mov eax, 0x2a [7]
+# AUTO: assembly data.rdi latency throughput uops ports
+# AUTO-NEXT: mov eax, 0x2a [7] 0.33 1.00 1*p0156
 # BAD: unknown config mode 'nope'

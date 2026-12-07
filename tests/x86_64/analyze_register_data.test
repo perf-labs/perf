@@ -1,9 +1,9 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov rax, rdi; add rax, 1; ret' --data.rdi=15 -e assembly,data.rdi 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov rax, rdi; add rax, 1; ret' --data.rdi=15 -e assembly,data.rdi,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly data.rdi
-# CHECK-NEXT: mov rax, rdi [15]
-# CHECK: add rax, 1 [15]
-# CHECK: ret [15]
+# CHECK: assembly data.rdi latency throughput uops ports
+# CHECK-NEXT: mov rax, rdi [15] 0.00 0.31 0.00
+# CHECK: add rax, 1 [15] 1.00 0.25 1.00 1*p0156
+# CHECK: ret [15] 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: 15.00
 # CHECK-NOT: Traceback

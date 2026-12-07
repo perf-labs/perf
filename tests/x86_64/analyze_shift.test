@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'shr eax, 1' -e assembly,latency,throughput,uops,ports --config.arch=SKX > %t.log 2> %t.err
-# RUN: perf analyze 'sar eax, 1' -e assembly,latency,throughput,uops,ports --config.arch=SKX >> %t.log 2>> %t.err
+# RUN: perf analyze 'shr eax, 1' -e assembly,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'sar eax, 1' -e assembly,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly latency throughput uops ports

@@ -1,9 +1,9 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:qsort -e index,assembly 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:qsort -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly
+# CHECK: index assembly latency throughput uops ports
 # CHECK-NEXT: endbr64
-# CHECK: xor r8d, r8d
+# CHECK: xor r8d, r8d 1.00 0.31 1.00 1*p0156
 # CHECK: jmp .L{{[0-9a-f]+}}
 # CHECK-NEXT: endbr64
 # CHECK-NOT: Traceback
