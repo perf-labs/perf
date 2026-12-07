@@ -1162,6 +1162,9 @@ def _build_parser():
         help="config JSON file (merged over defaults, e.g. --config.stack.size=...); "
         "--config.* overrides win (e.g. --config.dcache=hot); "
         "--config.mode=auto|disassemble|trace|explore selects analysis work; "
+        "--config.arch=SKX pins the uops.info microarchitecture, using native "
+        "names (SKX, ADL-P, ZEN4), brand aliases (haswell, alderlake), or "
+        "native/auto for host detection (default: detected host); "
         "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
         "native option (e.g. --mode=auto)",
     )

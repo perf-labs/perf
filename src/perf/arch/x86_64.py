@@ -579,9 +579,9 @@ def att_disassembler():
 
 COLUMNS = ("latency", "throughput", "uops", "ports")
 _MISSING = (float("nan"), float("nan"), float("nan"), None)
-_UOPS_ARCH = "PERF_UOPS_ARCH"
 _CACHE_VERSION = 1
 _OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
+_NATIVE = frozenset({"", "auto", "host", "native"})
 
 _INTEL_MODELS = {
     0x1A: "NHM",
@@ -690,6 +690,27 @@ _BRANDS = (
     ("zen+", "ZEN+"),
 )
 
+
+def _arch_key(value):
+    return re.sub(r"[\s_-]+", "", str(value).strip().lower())
+
+
+def _arch_aliases():
+    aliases = {}
+    for needle, target in _BRANDS:
+        aliases.setdefault(_arch_key(needle), target)
+    for target in (
+        *_INTEL_MODELS.values(),
+        *(target for _, target in _BRANDS),
+        "ZEN",
+    ):
+        aliases.setdefault(_arch_key(target), target)
+    return aliases
+
+
+_ARCH_ALIASES = _arch_aliases()
+
+
 _COND = {
     "a": "NBE",
     "ae": "NB",
@@ -759,12 +780,12 @@ def reset():
     _parse.cache_clear()
 
 
-def costs(insns):
+def costs(insns, target=None):
     try:
         items = list(insns)
     except TypeError:
         return []
-    model = _model()
+    model = _model(target)
     if not model:
         return [_MISSING] * len(items)
     out = []
@@ -777,8 +798,8 @@ def costs(insns):
     return out
 
 
-def _model():
-    target = _target_arch()
+def _model(target=None):
+    target = _target_arch(target)
     if not target:
         return None
     path = _xml_path()
@@ -795,10 +816,14 @@ def _model():
         return None
 
 
-def _target_arch():
-    override = os.environ.get(_UOPS_ARCH)
-    if override is not None and override.strip().lower() not in _OFFLINE:
-        return override.strip() or None
+def _target_arch(target=None):
+    if target is not None:
+        text = str(target).strip()
+        lowered = text.lower()
+        if lowered in _OFFLINE:
+            return None
+        if lowered not in _NATIVE:
+            return _ARCH_ALIASES.get(_arch_key(text), text)
     try:
         info = cpuinfo.get_cpu_info() or {}
     except Exception:  # pragma: no cover - defensive

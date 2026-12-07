@@ -77,8 +77,8 @@ def arch(name=None):
     return arch
 
 
-def costs(insns, name=None):
-    return arch(name).costs(insns)
+def costs(insns, name=None, target=None):
+    return arch(name).costs(insns, target=target)
 
 
 def cache_dir():

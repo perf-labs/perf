@@ -1003,7 +1003,7 @@ def _build_parser():
 
 
 def _isolated_library_run(args):
-    if os.environ.get("PERF_BENCH_ISOLATED") == "1":
+    if os.environ.get("_PERF_BENCH_ISOLATED") == "1":
         return None
     if getattr(args, "interactive", False) or getattr(args, "list_targets", False):
         return None
@@ -1020,7 +1020,7 @@ def _isolated_library_run(args):
     except Exception:
         return None
     env = dict(os.environ)
-    env["PERF_BENCH_ISOLATED"] = "1"
+    env["_PERF_BENCH_ISOLATED"] = "1"
     done = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
         env=env,

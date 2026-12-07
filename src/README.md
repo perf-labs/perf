@@ -99,7 +99,9 @@ other commands produce.
 ### analyze
 
 - One row per instruction; `latency`/`throughput`/`uops`/`ports` come from
-  [uops.info](https://uops.info), not counters.
+  [uops.info](https://uops.info), not counters. `config.arch` selects the target
+  microarchitecture by native name or brand alias (default: detect the host,
+  e.g. `--config.arch=SKX` or `--config.arch=haswell`).
 - `config={"mode": "auto"}` is the default. `disassemble` lists target bytes
   only, `trace` follows jumps and direct calls, and `explore` traces control
   flow then performs symbolic exploration. `auto` explores only when the target

@@ -150,7 +150,12 @@ def uops_xml(tmp_path_factory):
 def uops_model(uops_xml, tmp_path, monkeypatch):
     monkeypatch.setenv("PERF_UOPS_XML", str(uops_xml))
     monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
-    monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
+    original = x86_64._target_arch
+    monkeypatch.setattr(
+        x86_64,
+        "_target_arch",
+        lambda target=None: original("TEST" if target is None else target),
+    )
     arch_mod.reset()
     yield uops_xml
     arch_mod.reset()
@@ -216,25 +221,28 @@ class TestUopsInfo:
     def test_missing_xml_is_skipped(self, uops_xml, tmp_path, monkeypatch):
         monkeypatch.setenv("PERF_UOPS_XML", str(tmp_path / "missing.xml"))
         monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
-        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
         arch_mod.reset()
-        assert math.isnan(arch_mod.costs(_uops_insns("mov eax, 42"))[0][0])
+        assert math.isnan(
+            arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][0]
+        )
 
     def test_offline_switch_is_skipped(self, uops_xml, tmp_path, monkeypatch):
         monkeypatch.setenv("PERF_UOPS_XML", "off")
         monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
-        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
         arch_mod.reset()
-        assert math.isnan(arch_mod.costs(_uops_insns("mov eax, 42"))[0][0])
+        assert math.isnan(
+            arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][0]
+        )
 
     def test_malformed_xml_is_skipped(self, tmp_path, monkeypatch):
         path = tmp_path / "broken.xml"
         path.write_text("<root><instruction>")
         monkeypatch.setenv("PERF_UOPS_XML", str(path))
         monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
-        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
         arch_mod.reset()
-        assert math.isnan(arch_mod.costs(_uops_insns("mov eax, 42"))[0][0])
+        assert math.isnan(
+            arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][0]
+        )
 
     def test_parse_cache_uses_the_file_fingerprint(self, uops_model):
         stamp = _uops_stamp(uops_model)
@@ -314,7 +322,6 @@ class TestUopsInfo:
         cache = tmp_path / "cache"
         monkeypatch.setenv("PERF_UOPS_XML", "https://example.invalid/x.xml")
         monkeypatch.setenv("PERF_UOPS_CACHE", str(cache))
-        monkeypatch.setenv("PERF_UOPS_ARCH", "TEST")
         arch_mod.reset()
 
         def download(_url, path):
@@ -329,9 +336,9 @@ class TestUopsInfo:
             "download",
             lambda url, path: calls.append(url) or download(url, path),
         )
-        assert arch_mod.costs(_uops_insns("mov eax, 42"))[0][1] == 0.2
+        assert arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][1] == 0.2
         arch_mod.reset()
-        assert arch_mod.costs(_uops_insns("mov eax, 42"))[0][1] == 0.2
+        assert arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][1] == 0.2
         assert len(calls) == 1
 
     @pytest.mark.parametrize(
@@ -380,16 +387,36 @@ class TestUopsInfo:
         ],
     )
     def test_arch_detection(self, monkeypatch, info, expected):
-        monkeypatch.delenv("PERF_UOPS_ARCH", raising=False)
         monkeypatch.setattr(x86_64.cpuinfo, "get_cpu_info", lambda: info)
         assert x86_64._target_arch() == expected
 
-    def test_arch_override(self, monkeypatch):
-        monkeypatch.setenv("PERF_UOPS_ARCH", "ADL-P")
+    def test_arch_argument_override(self, monkeypatch):
         monkeypatch.setattr(x86_64.cpuinfo, "get_cpu_info", lambda: {})
-        assert x86_64._target_arch() == "ADL-P"
-        monkeypatch.setenv("PERF_UOPS_ARCH", "off")
-        assert x86_64._target_arch() is None
+        assert x86_64._target_arch("ADL-P") == "ADL-P"
+        assert x86_64._target_arch("off") is None
+        for name in ("auto", "native", "host", ""):
+            assert x86_64._target_arch(name) is None
+
+    def test_arch_aliases_cover_brands_and_targets(self):
+        for needle, target in x86_64._BRANDS:
+            assert x86_64._target_arch(needle) == target
+            assert x86_64._target_arch(needle.replace(" ", "")) == target
+        targets = {
+            *x86_64._INTEL_MODELS.values(),
+            *(target for _, target in x86_64._BRANDS),
+            "ZEN",
+        }
+        for target in targets:
+            assert x86_64._target_arch(target.lower()) == target
+
+    def test_native_arch_uses_detection(self, monkeypatch):
+        monkeypatch.setattr(
+            x86_64.cpuinfo,
+            "get_cpu_info",
+            lambda: {"vendor_id_raw": "GenuineIntel", "family": 6, "model": 0x9E},
+        )
+        for name in ("native", "host", "auto", ""):
+            assert x86_64._target_arch(name) == "CFL"
 
     def test_register_classes(self):
         assert x86_64._reg_class("xmm0") == "xmm"

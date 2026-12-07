@@ -67,7 +67,7 @@ _BLANK = (float("nan"), float("nan"), float("nan"), None)
 
 @pytest.fixture(autouse=True)
 def _uops_info(monkeypatch):
-    def fake(insns):
+    def fake(insns, target=None):
         return [
             _MODEL.get(str(getattr(insn, "mnemonic", "")).lower(), _BLANK)
             for insn in insns
@@ -249,6 +249,17 @@ class TestAsm(unittest.TestCase):
             target={"asm": "mov eax, 42"}, event=["assembly,latency,uops,ports"]
         )
         self.assertEqual(_insn_columns(df)[-1], "ports")
+
+    def test_uops_arch_config_is_forwarded(self):
+        seen = []
+
+        def fake(insns, target=None):
+            seen.append(target)
+            return [(1.0, 0.5, 1.0, "1*p0") for _ in insns]
+
+        with patch.object(mca_mod, "_arch_costs", fake):
+            perf.analyze(target={"asm": "nop"}, config={"arch": "SKX"})
+        self.assertEqual(seen, ["SKX"])
 
     def test_name_defaults_to_normalized_code(self):
         df = perf.analyze(target={"asm": "mov eax, 42"}, event=["name"])
@@ -612,6 +623,12 @@ class TestCli(unittest.TestCase):
                 cli._build_parser(),
                 ["mov eax, 42", "--config", "/nonexistent/analyze.json"],
             )
+
+    def test_arch_config_is_accepted(self):
+        args = cli.parse_target_args(
+            cli._build_parser(), ["mov eax, 42", "--config.arch=SKX"]
+        )
+        self.assertEqual(args.config["arch"], "SKX")
 
     def test_debug_context_config_is_unknown(self):
         with self.assertRaises(SystemExit):

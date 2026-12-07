@@ -200,6 +200,7 @@ def analyze(
     backend, language = _source_backend(config)
     syntax = _assembly_syntax(config)
     indent = _assembly_indent(config)
+    target = _uops_target(config)
     strict = bool(columns)
     records = {}
     debug_map = {}
@@ -236,7 +237,7 @@ def analyze(
     decompile_info = None
     if isinstance(debug_map, dict):
         decompile_info = debug_map.pop(_DECOMPILE_KEY, None)
-    df = _instruction_frame(insns, records, syntax=syntax)
+    df = _instruction_frame(insns, records, syntax=syntax, target=target)
     df = _merge_args(df, args, file_label, label)
     df = _apply_filter(df, filter)
     if indent and "assembly" in df.columns:
@@ -784,6 +785,17 @@ def _assembly_indent(config):
         if raw == "" or raw.endswith((" ", "\t")):
             return raw
         return raw + " "
+
+
+def _uops_target(config):
+    if not isinstance(config, dict):
+        return None
+    value = config.get("arch")
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    if value is None:
+        return None
+    return str(value).strip() or None
 
 
 def _record_regs(records, solution, addrs, harness):
@@ -1609,7 +1621,7 @@ def _stack_mode(spec):
     return text if text in ("random", "zero", "fixed") else "random"
 
 
-def _instruction_frame(insns, records=None, syntax="intel"):
+def _instruction_frame(insns, records=None, syntax="intel", target=None):
     try:
         syntax = _bench._parse_assembly_syntax(syntax)
     except (AttributeError, ValueError):
@@ -1620,7 +1632,7 @@ def _instruction_frame(insns, records=None, syntax="intel"):
             )
         syntax = text
     labels = _branch_labels(get_arch(), insns)
-    costs = _arch_costs(insns)
+    costs = _arch_costs(insns, target=target)
     if syntax == "att":
         texts = _render_att_lines(insns, labels)
     else:
