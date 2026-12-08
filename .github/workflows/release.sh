@@ -206,7 +206,7 @@ write_report() {
     blob="$repo/blob/v$version"
 
     {
-        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- dependencies: pass\n\n'
+        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- pip-audit: pass\n\n'
         printf '### tests\n\n- [pytest](%s/tests): %s\n' \
             "$tree" "${pytest_summary:-n/a}"
         printf -- '- [coverage](%s/tests/README.md): %s\n' \
@@ -228,7 +228,9 @@ write_report() {
         cat "$work/system-status" 2>/dev/null || true
         printf '```\n\n### perf system test\n\n```\n'
         cat "$work/system-test" 2>/dev/null || true
-        printf '```\n\n### licenses\n\n'
+        printf '```\n\n### audit\n\n'
+        cat "$work/audit" 2>/dev/null || true
+        printf '\n### licenses\n\n'
         cat "$work/license" 2>/dev/null || true
     } >"$work/report"
 }
@@ -332,6 +334,12 @@ run "verify" smoke env \
     PERF_SYSTEM_TUNE_LOG="$work/system-tune" \
     PERF_SYSTEM_TEST_LOG="$work/system-test" \
     "$script_dir/verify.sh"
+
+say "audit"
+if ! "$script_dir/audit.sh" >"$work/audit" 2>"$work/audit-log"; then
+    cat "$work/audit" >&2
+    die "audit" "$work/audit-log"
+fi
 
 say "license"
 "$script_dir/license.sh" >"$work/license" 2>"$work/license-log" ||

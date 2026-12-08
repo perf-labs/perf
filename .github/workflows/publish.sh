@@ -56,7 +56,18 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$script_dir/../.."
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+
+cleanup() {
+    local status=$?
+    rm -rf -- "$work"
+    if [ "$status" -eq 0 ]; then
+        say "clean"
+        rm -rf -- dist build src/*.egg-info
+    else
+        say "keeping dist, build and src/*.egg-info for inspection"
+    fi
+}
+trap cleanup EXIT
 
 say() {
     printf '==> %s\n' "$*"
@@ -345,7 +356,6 @@ build_packages
 
 if [ "$dry_run" -eq 1 ]; then
     say "dry-run complete"
-    printf '  %s\n  %s\n' "$sdist" "$wheel"
     exit 0
 fi
 
