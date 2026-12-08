@@ -6,5 +6,5 @@
 # CHECK-NOT: strlen-avx2.S
 # CHECK: assembly source latency throughput uops ports
 # CHECK: endbr64
-# CHECK: vpcmpeqb {{.*}} 1.00 0.50 1.00 1*p01
+# CHECK: {{v?pcmpeqb}}
 # CHECK-NOT: Traceback

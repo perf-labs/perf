@@ -437,3 +437,24 @@ logx = true
 Keys are long options without `--`; dotted overrides are accepted. A repeated key is
 injected repeatedly, like a repeated CLI flag. Explicit CLI flags win. `#` and `;` start
 comments. Flag booleans accept `true`/`false`.
+
+Event group aliases use the Linux-perf-style `@name` syntax. Define them globally at
+the top of the file, then use them in config values or on the command line:
+
+```ini
+@core = cycles,instructions
+@frontend = @core,branch-misses
+@mem = cache-references,cache-misses
+
+[benchmark]
+event = @core
+```
+
+```sh
+perf benchmark a.out:func -e @frontend
+perf view -e @mem -- bench.json
+```
+
+Aliases can reference other aliases. A modifier applies to every expanded event, so
+`@core:u` becomes `cycles:u,instructions:u`. The shipped `.perfconfig` defines
+`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, and `@topdown`.

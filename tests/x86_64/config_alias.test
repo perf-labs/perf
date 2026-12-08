@@ -1,0 +1,11 @@
+# REQUIRES: x86_64
+# RUN: rm -rf %t.dir
+# RUN: mkdir -p %t.dir
+# RUN: bash -c 'printf "@cols=index,address\n@more=encoding,size\n[analyze]\nevent=@cols,@more\n" > %t.dir/.perfconfig'
+# RUN: cd %t.dir && perf analyze 'mov eax, 42' 2>&1 | %FileCheck %s --check-prefix=CONFIG
+# RUN: cd %t.dir && perf analyze -e @more 'mov eax, 42' 2>&1 | %FileCheck %s --check-prefix=CLI
+# CONFIG: index address encoding size
+# CONFIG-NOT: unknown columns
+# CLI: encoding size
+# CLI-NOT: index
+# CLI-NOT: unknown columns

@@ -26,6 +26,7 @@ from pathlib import Path
 
 _PERFCONFIG = ".perfconfig"
 _PERFCONFIG_COMMENTS = ("#", ";")
+_GLOBAL_ALIASES = "perfconfig.global-aliases"
 
 
 class _PerfconfigDict(dict):
@@ -65,10 +66,32 @@ def _perfconfig_path():
         current = current.parent
 
 
-def perfconfig_entries(section, path=None):
-    path = Path(path) if path is not None else _perfconfig_path()
-    if path is None or not path.is_file():
-        return {}
+def _hoist_top_level_aliases(text):
+    lines = text.splitlines(keepends=True)
+    aliases = []
+    out = []
+    in_section = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_section = True
+        if not in_section and stripped.startswith("@") and "=" in stripped:
+            alias = line.lstrip()
+            aliases.append(alias if alias.endswith("\n") else f"{alias}\n")
+            out.append("\n" if line.endswith("\n") else "")
+        else:
+            out.append(line)
+    if not aliases:
+        return text
+    return f"[{_GLOBAL_ALIASES}]\n" + "".join(aliases) + "".join(out)
+
+
+def _perfconfig_parser(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (UnicodeDecodeError, OSError):
+        return None
     parser = configparser.ConfigParser(
         interpolation=None,
         strict=False,
@@ -77,18 +100,29 @@ def perfconfig_entries(section, path=None):
         dict_type=_PerfconfigDict,
     )
     try:
-        with open(path, encoding="utf-8") as fh:
-            parser.read_file(fh, source=str(path))
-    except (configparser.Error, UnicodeDecodeError, OSError):
-        return {}
-    entries = {}
-    if not parser.has_section(section):
-        return entries
+        parser.read_string(_hoist_top_level_aliases(text), source=str(path))
+    except (configparser.Error, ValueError):
+        return None
+    return parser
+
+
+def _history(parser, section):
     node = parser._sections.get(section)
     history = getattr(node, "entries", None)
     if history is None:
         history = [(key, value) for key, value in parser.items(section)]
-    for key, raw in history:
+    return history
+
+
+def perfconfig_entries(section, path=None):
+    path = Path(path) if path is not None else _perfconfig_path()
+    if path is None or not path.is_file():
+        return {}
+    parser = _perfconfig_parser(path)
+    if parser is None or not parser.has_section(section):
+        return {}
+    entries = {}
+    for key, raw in _history(parser, section):
         value = _perfconfig_value(raw)
         if not key.strip() or not value:
             continue
@@ -100,6 +134,77 @@ def perfconfig_entries(section, path=None):
         else:
             entries[key] = value
     return entries
+
+
+def perfconfig_aliases(path=None):
+    path = Path(path) if path is not None else _perfconfig_path()
+    if path is None or not path.is_file():
+        return {}
+    parser = _perfconfig_parser(path)
+    if parser is None or not parser.has_section(_GLOBAL_ALIASES):
+        return {}
+    aliases = {}
+    for key, raw in _history(parser, _GLOBAL_ALIASES):
+        name = str(key).strip().removeprefix("@")
+        value = _perfconfig_value(raw)
+        if name and value:
+            aliases[name.lower()] = value
+    return aliases
+
+
+def _alias_events(value, aliases, seen):
+    out = []
+    for token in str(value).split(","):
+        token = token.strip()
+        if not token:
+            continue
+        name = sep = mods = ""
+        if token.startswith("@"):
+            name, sep, mods = token[1:].partition(":")
+        key = name.lower()
+        if key and key in aliases and key not in seen:
+            parts = _alias_events(aliases[key], aliases, seen | {key})
+            if sep:
+                parts = [f"{part}:{mods}" for part in parts]
+            out.extend(parts)
+        else:
+            out.append(token)
+    return out
+
+
+def expand_event_aliases(value, path=None, aliases=None):
+    if aliases is None:
+        aliases = perfconfig_aliases(path)
+    value = str(value)
+    if not aliases or "@" not in value:
+        return value
+    return ",".join(_alias_events(value, aliases, frozenset()))
+
+
+def _expand_cli_aliases(argv, aliases):
+    if not aliases or not argv:
+        return list(argv)
+    out = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        index += 1
+        if arg == "--":
+            out.append(arg)
+            out.extend(argv[index:])
+            break
+        if not isinstance(arg, str) or "@" not in arg:
+            out.append(arg)
+        elif arg.startswith("@"):
+            out.append(expand_event_aliases(arg, aliases=aliases))
+        elif "=" in arg:
+            key, value = arg.split("=", 1)
+            out.append(f"{key}={expand_event_aliases(value, aliases=aliases)}")
+        elif arg.startswith("-e") and len(arg) > 2:
+            out.append(f"-e{expand_event_aliases(arg[2:], aliases=aliases)}")
+        else:
+            out.append(arg)
+    return out
 
 
 def _known(parser, key, dotted_keys=()):
@@ -243,6 +348,8 @@ def apply_perfconfig(
     config_keys=None,
 ):
     options = options or parser
+    aliases = perfconfig_aliases(config_path)
+    argv = _expand_cli_aliases(argv, aliases)
     entries = perfconfig_entries(section or command, config_path)
     if not entries:
         return list(argv)
@@ -259,6 +366,8 @@ def apply_perfconfig(
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
                 continue
+            if key in ("event", "e") or _option_name(options, key) == "event":
+                value = expand_event_aliases(value, aliases=aliases)
             if not _known(options, key, dotted_keys):
                 if not config_fallback:
                     continue
@@ -405,6 +514,7 @@ __all__ = [
     "config_flag",
     "deep_merge",
     "dict_entries",
+    "expand_event_aliases",
     "flatten_config",
     "given_options",
     "has_dict",
@@ -413,6 +523,7 @@ __all__ = [
     "is_optional_value",
     "normalize_config",
     "option_name",
+    "perfconfig_aliases",
     "perfconfig_entries",
     "truthy",
 ]

@@ -1,5 +1,13 @@
 # See https://github.com/perf-labs/perf/blob/main/bin/README.md#perfconfig
 
+@core = cycles,instructions
+@cache = cache-references,cache-misses
+@branch = branch-instructions,branch-misses
+@memory = L1-dcache-loads,L1-dcache-load-misses,LLC-loads,LLC-load-misses
+@tlb = dTLB-loads,dTLB-load-misses,iTLB-loads,iTLB-load-misses
+@stalls = stalled-cycles-frontend,stalled-cycles-backend
+@topdown = topdown-*
+
 [profile]
 buffer-size = 65536
 

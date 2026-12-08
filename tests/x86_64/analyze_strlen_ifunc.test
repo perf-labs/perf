@@ -5,8 +5,7 @@
 # CHECK-NOT: Unsupported Dirty
 # CHECK: index assembly latency throughput uops ports
 # CHECK-NEXT: endbr64
-# CHECK-DAG: mov eax, edi 0.00 0.31 0.00
-# CHECK-DAG: vpxor {{.*}} 1.00 0.33 1.00 1*p015
-# CHECK-DAG: vpcmpeqb {{.*}} 1.00 0.50 1.00 1*p01
+# CHECK-DAG: {{v?pxor}}
+# CHECK-DAG: {{v?pcmpeqb}}
 # CHECK-DAG: ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: Traceback

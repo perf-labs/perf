@@ -134,6 +134,122 @@ class TestApplyPerfconfig(unittest.TestCase):
             cg.apply_perfconfig(parser, [], "view", path)
 
 
+class TestEventAliases(unittest.TestCase):
+    def _write(self, text):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".perfconfig", delete=False, encoding="utf-8"
+        )
+        with handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_shipped_perfconfig_defines_common_groups(self):
+        path = Path(__file__).resolve().parent.parent / ".perfconfig"
+        aliases = cg.perfconfig_aliases(path)
+        self.assertEqual(aliases["core"], "cycles,instructions")
+        for name in ("cache", "branch", "memory", "tlb", "stalls", "topdown"):
+            self.assertIn(name, aliases)
+
+    def test_aliases_are_read_from_the_global_section(self):
+        path = self._write(
+            "@core = cycles,instructions\n"
+            "@front = @core,branch-misses\n"
+            "@mem = cache-references,cache-misses\n"
+        )
+        self.assertEqual(
+            cg.perfconfig_aliases(path),
+            {
+                "core": "cycles,instructions",
+                "front": "@core,branch-misses",
+                "mem": "cache-references,cache-misses",
+            },
+        )
+
+    def test_alias_and_aliases_sections_are_ignored(self):
+        path = self._write(
+            "[aliases]\n@core = cycles,instructions\n[alias]\n@mem = LLC-loads\n"
+        )
+        self.assertEqual(cg.perfconfig_aliases(path), {})
+
+    def test_global_aliases_ignore_empty_values(self):
+        path = self._write("@core =\n@mem = LLC-loads\n")
+        self.assertEqual(cg.perfconfig_aliases(path), {"mem": "LLC-loads"})
+        self.assertEqual(cg.perfconfig_aliases("/does/not/exist"), {})
+
+    def test_expansion_is_recursive_and_handles_modifiers(self):
+        path = self._write(
+            "@core = cycles,instructions\n"
+            "@front = @core,branch-misses\n"
+            "@mem = cache-references,cache-misses\n"
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@front", path=path),
+            "cycles,instructions,branch-misses",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@core:u", path=path),
+            "cycles:u,instructions:u",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@mem,branch-misses", path=path),
+            "cache-references,cache-misses,branch-misses",
+        )
+        self.assertEqual(cg.expand_event_aliases("@missing", path=path), "@missing")
+        self.assertEqual(
+            cg.expand_event_aliases("cpu/foo/@bar/", path=path), "cpu/foo/@bar/"
+        )
+        self.assertEqual(cg.expand_event_aliases(7, path=path), "7")
+
+    def test_alias_cycles_are_left_unexpanded(self):
+        path = self._write("@a = @b\n@b = @a\n")
+        self.assertEqual(cg.expand_event_aliases("@a", path=path), "@a")
+
+    def test_apply_perfconfig_expands_config_and_cli_events(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-e", "--event", action="append")
+        parser.add_argument("target", nargs="*")
+        path = self._write(
+            "@core = cycles,instructions\n[analyze]\nevent = @core,branch-misses\n"
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["a.out:main"], "analyze", path),
+            ["--event=cycles,instructions,branch-misses", "a.out:main"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["-e", "@core", "a.out:main"], "analyze", path),
+            ["-e", "cycles,instructions", "a.out:main"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["-e@core:u", "a.out:main"], "analyze", path),
+            ["-ecycles:u,instructions:u", "a.out:main"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser, ["--event=@core", "a.out:main"], "analyze", path
+            ),
+            ["--event=cycles,instructions", "a.out:main"],
+        )
+
+    def test_cli_alias_expansion_stops_at_double_dash(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-e", "--event", action="append")
+        parser.add_argument("target", nargs="*")
+        path = self._write("@core = cycles,instructions\n")
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["--", "@core"], "analyze", path),
+            ["--", "@core"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(parser, [7, "@core"], "analyze", path),
+            [7, "cycles,instructions"],
+        )
+
+    def test_invalid_alias_file_returns_empty_aliases(self):
+        path = self._write("[aliases\n@core = cycles\n")
+        self.assertEqual(cg.perfconfig_aliases(path), {})
+
+
 class TestGenericConfig(unittest.TestCase):
     def test_normalize_flattens_dicts_and_alternatives(self):
         self.assertEqual(

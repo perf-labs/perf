@@ -11,7 +11,6 @@ pip install -e '.[test]' # installs the perf-* commands and test tools
 ## Run
 
 ```
-# tests
 pytest --cov
 coverage report
 coverage json --fail-under=90
@@ -19,17 +18,8 @@ lit -v -j2 --timeout 600 tests/x86_64
 ruff check src tests bin
 ruff format --check src tests bin
 deptry src
-```
-
-```
-# notebooks
+.github/workflows/verify.sh # smote tests
 find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | xargs -0 -I{} papermill {} /dev/null
-```
-
-```
-# release
-.github/workflows/verify.sh # smoke tests
-.github/workflows/release.sh v1.0.0 # semver
 ```
 
 > [!WARNING]
