@@ -295,10 +295,23 @@ auto func(int x) -> int {
 EOF
 g++ -O3 -g -c -o debug.o debug.cpp
 
-perf analyze debug.o:func -e index,assembly,source --config.source.backend=debug
-perf analyze debug.o:func -e index,assembly,source --config.source.backend=decompile
+perf analyze debug.o:func -e index,assembly,source-debug
+perf analyze debug.o:func -e index,assembly,source-decompile-c
 perf record -e cycles:u -c 100000 -o perf.data -- ./work
 perf analyze work:work -- perf.data
+
+perf analyze 'mov eax, 42' -e assembly --json analyze-a.json
+perf analyze 'mov eax, 42' -e assembly --json analyze-b.json
+perf compare -- analyze-a.json analyze-b.json | tee compare-analyze.log
+grep -q 'proven equivalent' compare-analyze.log
+perf compare --json compare-analyze.json -- analyze-a.json analyze-b.json
+grep -q '"proven": true' compare-analyze.json
+perf analyze 'mov eax, 43' -e assembly --json analyze-c.json
+perf compare -- analyze-a.json analyze-c.json | tee compare-analyze-diff.log
+grep -q 'not equivalent' compare-analyze-diff.log
+perf analyze 'mov eax, 42' -e assembly --json analyze-a.json --config.explore.steps=4096
+perf compare --config.explore.timeout=2 -- analyze-a.json analyze-b.json | tee compare-analyze-cfg.log
+grep -q 'proven equivalent' compare-analyze-cfg.log
 
 # optimize
 perf optimize work --list -- work.json | tee optimize-list.log

@@ -4615,7 +4615,7 @@ def _canonical_reg(NAME):
     return _SUBREG_TO_FULL.get(n, n)
 
 
-_DWARF_REGISTERS = {
+_REGISTERS_BY_NUMBER = {
     0: "rax",
     1: "rdx",
     2: "rcx",
@@ -4642,7 +4642,7 @@ def canonical_register(name):
 
 def register_name(number):
     try:
-        return _DWARF_REGISTERS.get(int(number))
+        return _REGISTERS_BY_NUMBER.get(int(number))
     except (TypeError, ValueError):
         return None
 

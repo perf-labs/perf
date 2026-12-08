@@ -178,6 +178,28 @@ _DEFAULT_ALIGN = 16
 _DEFAULT_STACK_SIZE = 0x200000
 _DEFAULT_ITER_MIN = 100
 _DEFAULT_ITER_MAX = 1_000_000
+_DEFAULT_EXPLORE = {
+    "steps": 4096,
+    "states": 512,
+    "branches": 12,
+    "timeout": 10.0,
+    "projects_max": 16,
+    "explore_cache_max": 32,
+    "solve_cache_max": 4,
+    "static_table_cache_max": 256,
+}
+_VALID_EXPLORE_KEYS = frozenset(
+    {
+        "steps",
+        "states",
+        "branches",
+        "timeout",
+        "projects_max",
+        "explore_cache_max",
+        "solve_cache_max",
+        "static_table_cache_max",
+    }
+)
 _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
 _MIN_GROUP_ITERATIONS = 512
@@ -235,29 +257,17 @@ _DEFAULT_BENCH = {
         "stdout": False,
         "stderr": False,
     },
-    "source": {
-        "backend": "auto",
-    },
     "assembly": {
         "syntax": "intel",
     },
+    "explore": dict(_DEFAULT_EXPLORE),
 }
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
 _ASSEMBLY_SYNTAXES = ("intel", "att")
-_SOURCE_BACKENDS = ("auto", "debug", "decompile")
-_SOURCE_LANGUAGES = ("c", "go", "rust")
-_SOURCE_LANGUAGE_ALIASES = {
-    "c": "c",
-    "go": "go",
-    "golang": "go",
-    "rs": "rust",
-    "rust": "rust",
-}
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
-_VALID_SOURCE_KEYS = frozenset({"backend"})
 _VALID_ASSEMBLY_KEYS = frozenset({"syntax", "indent"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "arch", "mode"})
@@ -505,8 +515,8 @@ def validate_spec(config, allow_mode=True):
                 f"iterations.min ({lo!r}) must be <= iterations.max ({hi!r})"
             )
     _validate_backend(config)
-    _validate_source(config)
     _validate_assembly(config)
+    _validate_explore(config)
     branch = config.get("branch", None)
     if branch is not None and not isinstance(branch, (list, str, bool, dict)):
         raise ValueError(
@@ -1097,52 +1107,6 @@ def _assembly_syntax(config):
     return _parse_assembly_syntax(assembly.get("syntax", "intel"))
 
 
-def _parse_source_backend(value):
-    text = str(value).strip().lower()
-    backend, dot, language = text.partition(".")
-    if backend not in _SOURCE_BACKENDS:
-        raise ValueError(
-            f"unknown source backend {value!r}; expected auto, debug, or "
-            "decompile, optionally followed by a language: .c, .go, or .rs"
-        )
-    if not dot:
-        return backend, "c"
-    if not language:
-        raise ValueError(
-            f"source backend {value!r} is missing its language; expected .c, "
-            ".go, or .rs"
-        )
-    canonical = _SOURCE_LANGUAGE_ALIASES.get(language)
-    if canonical is None:
-        raise ValueError(
-            f"unknown source language {language!r} in {value!r}; expected one "
-            f"of {', '.join(_SOURCE_LANGUAGES)} (.rs is an alias for rust)"
-        )
-    return backend, canonical
-
-
-def _validate_source(config):
-    source = (config or {}).get("source")
-    if source is None:
-        return
-    if not isinstance(source, dict):
-        raise ValueError(
-            f"unknown source config {source!r}; expected a dict like "
-            "{'backend': 'auto'}"
-        )
-    for key in source:
-        if key not in _VALID_SOURCE_KEYS:
-            raise ValueError(
-                f"unknown source key {key!r}; expected one of "
-                f"{', '.join(sorted(_VALID_SOURCE_KEYS))}"
-            )
-    backend = source.get("backend")
-    if backend is None:
-        return
-    for value in _nonempty_values("source.backend", backend):
-        _parse_source_backend(value)
-
-
 def _validate_assembly(config):
     assembly = (config or {}).get("assembly")
     if assembly is None:
@@ -1166,6 +1130,109 @@ def _validate_assembly(config):
     if indent is not None:
         for value in _nonempty_values("assembly.indent", indent):
             _parse_assembly_indent(value)
+
+
+def _parse_explore_int(path, value, minimum=1):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(f"{path} must be a single integer >= {minimum}, got {value!r}")
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(
+            f"{path} must be an integer >= {minimum}, got {value!r}"
+        ) from ex
+    if number < minimum:
+        raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
+    return value
+
+
+def _parse_explore_timeout(value):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(f"explore.timeout must be a single value > 0, got {value!r}")
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = float(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(f"explore.timeout must be > 0, got {value!r}") from ex
+    if not number > 0:
+        raise ValueError(f"explore.timeout must be > 0, got {value!r}")
+    return value
+
+
+def _validate_explore(config):
+    explore = (config or {}).get("explore")
+    if explore is None:
+        return
+    if not isinstance(explore, dict):
+        raise ValueError(
+            f"unknown explore config {explore!r}; expected a dict like "
+            f"{_DEFAULT_EXPLORE!r}"
+        )
+    for key in explore:
+        if key not in _VALID_EXPLORE_KEYS:
+            raise ValueError(
+                f"unknown explore key {key!r}; expected one of "
+                f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
+            )
+    for key in (
+        "steps",
+        "states",
+        "branches",
+        "projects_max",
+        "explore_cache_max",
+        "solve_cache_max",
+        "static_table_cache_max",
+    ):
+        value = explore.get(key)
+        if value is not None:
+            _parse_explore_int(f"explore.{key}", value, minimum=1)
+    timeout = explore.get("timeout")
+    if timeout is not None:
+        _parse_explore_timeout(timeout)
+
+
+def _explore_dict(config):
+    try:
+        spec = _merge_config(config)
+    except Exception:
+        spec = config if isinstance(config, dict) else {}
+    explore = (spec or {}).get("explore") or {}
+    if not isinstance(explore, dict):
+        return {}
+    merged = dict(_DEFAULT_EXPLORE)
+    merged.update(explore)
+    return merged
+
+
+def _explore_int_value(config, key, default):
+    try:
+        values = _explore_dict(config)
+        raw = values.get(key, default)
+        if isinstance(raw, bool):
+            raise TypeError
+        number = int(raw, 0) if isinstance(raw, str) else int(raw)
+    except (TypeError, ValueError):
+        return int(default)
+    if number < 1:
+        return int(default)
+    return number
+
+
+def _explore_float_value(config, key, default):
+    try:
+        values = _explore_dict(config)
+        raw = values.get(key, default)
+        if isinstance(raw, bool):
+            raise TypeError
+        number = float(raw)
+    except (TypeError, ValueError):
+        return float(default)
+    if not number > 0:
+        return float(default)
+    return number
 
 
 def _list_entry(key, value):
@@ -5716,7 +5783,7 @@ def _bench_measure(
             f"measuring {map_name or code[:40]!r} mode={mode} events={list(events)}"
         )
     if solutions:
-        models = _mca._models_cached(solutions, branch_cfg, arch)
+        models = _mca._models_cached(solutions, branch_cfg, arch, config=config)
         if debug:
             try:
                 _debug_json("synthesised data (models)", models)
@@ -6738,6 +6805,7 @@ def _bench_one(**kwargs):
                 _stack_align,
                 _stack_mode,
                 _config_seed_int(config),
+                config=config,
             )
         )
         _all_solutions = asm_solutions or []
@@ -6969,6 +7037,7 @@ def _bench_one(**kwargs):
                         _stack_align,
                         _stack_mode,
                         _config_seed_int(config),
+                        config=config,
                     )
                     if resolved is not None:
                         explore_start, explore_end = resolved
@@ -7108,7 +7177,7 @@ def _bench_one(**kwargs):
             _select_backend(config, backend)
             try:
                 _static_addrs = _mca._static_table_addrs(
-                    project, start, end, obj, solutions=solutions
+                    project, start, end, obj, solutions=solutions, config=config
                 )
                 _reserved = _mca._reserved_addresses(obj)
                 _static_addrs = [a for a in _static_addrs if a not in _reserved]

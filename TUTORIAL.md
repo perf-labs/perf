@@ -493,6 +493,7 @@ report 32 KiB L1d and 2048 KiB L2. Pin one CPU and stay there.
 
 ```py
 import perf
+
 perf.system.info(fields=["cpu", "core", "L1d", "L2", "L3"])
 ```
 
@@ -1535,19 +1536,20 @@ and the [Intel Instruction Reference](https://intel.github.io/SDM/sdm.html); the
 [Intel Intrinsics Guide](https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html)
 maps intrinsics to the same instructions.
 
-State and source. Use `--config.source.backend=auto` (DWARF when available; see
-[ABI, DWARF, ELF](https://refspecs.linuxbase.org)), otherwise decompiler,
-`debug`, or `decompile`. Add a language:
-`decompile.c`, `decompile.go`, `decompile.rs`; the decompiler can emit Rust
-pseudocode for a C++ binary:
+State and source. `source` uses DWARF when available (see
+[ABI, DWARF, ELF](https://refspecs.linuxbase.org)), otherwise the decompiler
+with the detected language. Use `source-debug` to force DWARF, or
+`source-decompile-c`, `source-decompile-go`, and `source-decompile-rust` to
+force a decompiler language; the decompiler can emit Rust pseudocode for a C++
+binary:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz -e index,assembly,source \
-  --config.source.backend=decompile --data.arg0=15
+perf analyze fizz_cpp.o:fizz_buzz -e index,assembly,source-decompile-rust \
+  --data.arg0=15
 ```
 
 ```text
-index assembly                  source
+index assembly                  source-decompile-rust
 0     endbr64                       if (a0 * 4008636143 + 143165576 > 286331152)
 1     imul eax, edi, 0xeeeeeeef
 2     mov edx, 3                    v1 = 3;
@@ -1556,10 +1558,8 @@ index assembly                  source
 12    ret                           return v1;
 ```
 
-`source` selected plainly is a column. Bracket it as `[source]`, for example
-`-e index,assembly,[source]`, to render the source lines between instructions
-instead. Repeated `-e` flags are combined, and any bracketed column is rendered on
-its own lines.
+A source event is a column, for example `-e index,assembly,source-decompile-rust`.
+Repeated `-e` flags are combined. Choose one source event at a time.
 
 Struct fields. With DWARF present, `field-name`, `field-offset`, and `field-size`
 name the field a memory operand touches, including nested structs and arrays:
@@ -1654,8 +1654,7 @@ print(disasm.head())
 
 with_source = perf.analyze(
     "fizz_cpp.o:fizz_buzz",
-    event=["source"],
-    config={"source": {"backend": "decompile.rs"}},
+    event=["source-decompile-rust"],
 )
 ```
 
@@ -1931,6 +1930,34 @@ report = perf.optimize(
 print(report[["name", "size", "new_size", "hotness", "moved"]])
 print(report.attrs["layout_skipped"])
 ```
+
+Each peephole/branch rewrite is proven equivalent before it is kept. The
+prover symbolically explores both versions from the same inputs and compares
+registers, flags, vectors, and memory:
+
+```py
+from perf.arch import arch as get_arch
+from perf.mca import prove
+
+arch = get_arch()
+before = arch.assemble("mov rax, rax", 0x400000)
+after = bytes(arch.optimal_nops(len(before)))
+
+proven = prove(before, after, base=0x400000)
+print(proven.status, proven.reason)  # proven all explored paths are equivalent
+assert proven  # the `mov_self` rewrite is kept
+
+bad_before = arch.assemble("mov eax, 1", 0x400000)
+bad_after = arch.assemble("mov eax, 2", 0x400000)
+disproven = prove(bad_before, bad_after, base=0x400000)
+print(disproven.status, disproven.detail)  # counterexample rax
+print(disproven.counterexample)  # {'regs': {...}} shows the differing input
+assert not disproven  # such a rewrite is reverted
+```
+
+`perf.optimize` records the outcome per function in `report.attrs["proof"]`
+(`checked`/`proven`/`failed`/`skipped`); a failed proof restores the original
+bytes.
 
 ### 8.2 Worked source optimization with a mechanism
 

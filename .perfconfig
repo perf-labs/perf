@@ -21,16 +21,31 @@ mode = latency,throughput
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
 arch = native ; auto|native|arch
-event = [source],index,address,encoding,size,latency,throughput,uops,ports,assembly,field-*,data.*
-source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*,source
 assembly.syntax = intel ; intel|att
-assembly.indent = ''
+assembly.indent = '|'
+explore.steps = 4096
+explore.states = 512
+explore.branches = 12
+explore.timeout = 10.0
+explore.projects_max = 16
+explore.explore_cache_max = 32
+explore.solve_cache_max = 4
+explore.static_table_cache_max = 256
 
 [compare]
 alpha = 0.05
 
 [optimize]
 opt = peephole,branch,layout,align
+explore.steps = 4096
+explore.states = 512
+explore.branches = 12
+explore.timeout = 2.0
+explore.projects_max = 16
+explore.explore_cache_max = 32
+explore.solve_cache_max = 4
+explore.static_table_cache_max = 256
 
 [view]
 group-by = file,name,mode,data.*

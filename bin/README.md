@@ -194,7 +194,6 @@ perf benchmark a.out:func --config.thread.affinity=0
 | `backend`                            | `loop`, `unroll`, per-mode map, or options                               |
 | `external.lib`                       | model shared libraries with angr (default `true`)                        |
 | `external.stdout`, `external.stderr` | pass target output through                                               |
-| `source.backend`                     | `auto`, `debug`, `decompile`, `decompile.c`, `decompile.go`, `.rs`       |
 | `assembly.syntax`                    | `intel` (default) or `att`                                               |
 | `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)                |
 
@@ -219,7 +218,6 @@ Default config:
   "func": [{"align": 16, "order": "as-is"}],
   "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
   "external": {"lib": true, "stdout": false, "stderr": false},
-  "source": {"backend": "auto"},
   "assembly": {"syntax": "intel"}
 }
 ```
@@ -274,7 +272,6 @@ perf analyze a.out:func
 perf analyze a.out:func -e index,assembly,latency
 perf analyze a.out:func -e assembly | llvm-mca
 perf analyze a.out:func -e assembly,source
-perf analyze a.out:func -e 'assembly,[source]'
 perf analyze a.out:func -e assembly,field-name,field-offset,field-size
 perf analyze a.out:func -e assembly -e latency
 perf analyze a.out:func --filter 'latency > 4'
@@ -300,16 +297,21 @@ perf analyze a.out:func -- per.data profile.json
   `catalog.items[1].pos.y`, with the field offset and declared size in bytes.
   They stay blank when the object carries no DWARF information or the operand
   cannot be tied to a field.
-- `source` uses DWARF when available, otherwise the angr decompiler. Selected
-  plainly it is a column; bracketed `[source]` puts the source lines on their own
-  lines between instructions in flow order (use `perf plot -t cfg` for the graph).
-  Repeated `-e` flags are combined, and any bracketed column is rendered on its
-  own lines.
+- `source` uses DWARF when available, otherwise the angr decompiler with the
+  detected language, and is shown as a column. Use `source-debug` for DWARF and
+  `source-decompile-c`, `source-decompile-go`, or `source-decompile-rust` to
+  force a decompiler language (use `perf plot -t cfg` for the graph). Repeated
+  `-e` flags are combined.
 - `args=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
 - `--config.assembly.syntax=intel|att` selects disassembly syntax.
 - `--config.assembly.indent` sets the per-level branch indent prefix (default `''`
   for no indent, e.g. `'| '`, `'  '` or `'|'` which becomes `'| '`); the same
   indent is used in tables and in `-e assembly` scripts.
+- `--config.explore.steps|states|branches|timeout` bounds symbolic exploration
+  (`steps` 4096, `states` 512, `branches` 12, `timeout` 10.0s); the `*_max`
+  cache keys (`projects_max`, `explore_cache_max`, `solve_cache_max`,
+  `static_table_cache_max`) bound shared caches. All are configurable via
+  config file or CLI.
 - With only `assembly` selected and the default empty indent, the header is a valid
   `.intel_syntax` script for `llvm-mca`.
 
@@ -329,6 +331,21 @@ The verdict uses the intersection-union rule: every finite p-value must reject.
 `p_adjusted` applies `holm` (default), `bh`, or `none`. Runs match on `mode` and every
 `data.*` and `config.*` value, not on name or binary. `diff < 0` means the
 challenger is faster.
+
+Analyze outputs are compared by proof, not statistics:
+
+```sh
+perf analyze a.out:func -e assembly --json a.json
+perf analyze b.out:func -e assembly --json b.json
+perf compare -- a.json b.json
+perf compare --json verdict.json -- a.json b.json
+perf compare --config.explore.timeout=2 -- a.json b.json
+```
+
+The two `analyze --json` envelopes are decoded to bytes (or assembly) and
+`perf.mca.prove` checks that every path has the same registers, flags,
+vectors, and memory. The table reports `equivalent`/`proven`/`status`/`reason`;
+`--json` writes the same verdict records.
 
 ## perf optimize
 
@@ -424,8 +441,11 @@ dcache = cold
 
 [analyze]
 mode = auto
-event = [source],index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*
-source.backend = auto
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*,source
+explore.steps = 4096
+explore.states = 512
+explore.branches = 12
+explore.timeout = 10.0
 
 [compare]
 alpha = 0.05
@@ -433,6 +453,7 @@ alpha = 0.05
 [optimize]
 opt = peephole,branch,layout,align
 layout.align = 64
+explore.timeout = 2.0
 
 [view]
 stat = min,median,p90,p99,max

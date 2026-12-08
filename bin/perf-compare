@@ -25,6 +25,7 @@
 import argparse
 import math
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -43,18 +44,21 @@ from perf.data import (
     format_number,
     is_duration_col,
     load as _data_load,
+    loads_json,
     metric_columns,
     parse,
+    parse_value,
     perfconfig_entries,
     split_after_dashes,
     split_spec,
     stdin_is_pipe,
+    strip_run_id,
     table_to_df as table_to_df,
     to_float,
 )
 
 _COMMAND = "compare"
-_DOTTED_KEYS = ()
+_DOTTED_KEYS = ("config.",)
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -110,10 +114,259 @@ def is_finite_number(value):
     return to_float(value) is not None
 
 
-def main(args):
+def _is_analyze_payload(payload):
+    try:
+        output = payload.get("output") if isinstance(payload, dict) else None
+    except Exception:
+        return False
+    if not isinstance(output, list) or not output:
+        return False
+    for row in output:
+        if not isinstance(row, dict):
+            continue
+        if "assembly" in row or "encoding" in row:
+            return True
+    return False
+
+
+def _analyze_payload_from_path(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError as ex:
+        raise SystemExit(f"cannot read {path!r}: {ex}")
+    try:
+        payload = loads_json(text)
+    except ValueError as ex:
+        raise SystemExit(f"invalid JSON in {path!r}: {ex}")
+    if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
+        return None
+    if not _is_analyze_payload(payload):
+        return None
+    return payload
+
+
+def _code_from_analyze_payload(payload):
+    try:
+        output = list(payload.get("output") or [])
+    except Exception:
+        output = []
+    rows = []
+    for row in output:
+        if not isinstance(row, dict):
+            continue
+        rows.append(row)
+    try:
+        rows.sort(
+            key=lambda r: (
+                int(r.get("index", r.get("address", 0)) or 0),
+                int(r.get("address", 0) or 0),
+            )
+        )
+    except Exception:
+        pass
+    enc_bytes = bytearray()
+    asm_parts = []
+    has_enc = False
+    for row in rows:
+        enc = row.get("encoding")
+        if isinstance(enc, str) and enc.strip():
+            try:
+                enc_bytes.extend(bytes(int(part, 16) for part in enc.strip().split()))
+                has_enc = True
+            except (TypeError, ValueError):
+                pass
+        asm = row.get("assembly")
+        if isinstance(asm, str) and asm.strip():
+            asm_parts.append(asm.strip())
+    if has_enc and enc_bytes:
+        return bytes(enc_bytes), "; ".join(asm_parts)
+    if asm_parts:
+        joined = "; ".join(asm_parts)
+        return joined, joined
+    raise SystemExit("cannot compare: no assembly/encoding in analyze output")
+
+
+def _analyze_names(payload, path):
+    try:
+        name = str(payload.get("name") or "").strip()
+    except Exception:
+        name = ""
+    if name:
+        return strip_run_id(name) or Path(str(path)).name
+    return Path(str(path)).name
+
+
+def _prove_analyze_files(paths, baseline=None, explore_config=None):
+    if len(paths) != 2:
+        raise SystemExit(
+            "cannot compare analyze outputs: expected exactly 2 JSON files, "
+            f"got {len(paths)} (e.g. `perf compare -- a.json b.json`)"
+        )
+    payloads = []
+    for path in paths:
+        payload = _analyze_payload_from_path(path)
+        if payload is None:
+            raise SystemExit(
+                f"cannot compare {path!r} as analyze output: missing "
+                "'assembly'/'encoding' (expected `perf analyze --json` output)"
+            )
+        payloads.append(payload)
+    left_bytes, _ = _code_from_analyze_payload(payloads[0])
+    right_bytes, _ = _code_from_analyze_payload(payloads[1])
+    try:
+        from perf.mca import prove as _prove
+    except Exception as ex:
+        raise SystemExit(f"cannot prove analyze outputs: {ex}")
+    explore = dict(explore_config or {})
+    prove_kwargs = {}
+    if explore:
+        prove_kwargs["config"] = {"explore": explore}
+        for key in ("steps", "states", "branches", "timeout"):
+            if key in explore:
+                prove_kwargs[key] = explore[key]
+    try:
+        result = _prove(left_bytes, right_bytes, **prove_kwargs)
+    except ValueError as ex:
+        raise SystemExit(str(ex))
+    except Exception as ex:
+        raise SystemExit(f"cannot prove analyze outputs: {ex}")
+    left_name = _analyze_names(payloads[0], paths[0])
+    right_name = _analyze_names(payloads[1], paths[1])
+    if baseline is not None and str(baseline).strip():
+        want = str(baseline).strip()
+        if want in (left_name, right_name):
+            if want == right_name:
+                left_name, right_name = right_name, left_name
+                result = _prove(right_bytes, left_bytes, **prove_kwargs)
+        else:
+            raise SystemExit(
+                f"baseline {baseline!r} not found; available: "
+                f"{left_name!r}, {right_name!r}"
+            )
+    row = {
+        "baseline": left_name,
+        "challenger": right_name,
+        "event": "prove",
+        "equivalent": bool(result),
+        "proven": bool(result.get("proven", False)),
+        "status": str(result.get("status", "")),
+        "reason": str(result.get("reason", "")),
+        "detail": str(result.get("detail") or ""),
+    }
+    out = pd.DataFrame([row])
+    out.attrs["alpha"] = float(
+        getattr(sys.modules.get("perf.cmp"), "_DEFAULT_ALPHA", 0.05)
+    )
+    return out, result
+
+
+def _explore_config_from_unknown(unknown):
+    explore = {}
+    remaining = []
+    for arg in list(unknown or []):
+        if not isinstance(arg, str) or not arg.startswith("--config."):
+            remaining.append(arg)
+            continue
+        body, _, _ = arg.partition("=")
+        key = body[len("--config.") :]
+        if not key.startswith("explore."):
+            remaining.append(arg)
+            continue
+        if "=" not in arg:
+            remaining.append(arg)
+            continue
+        leaf = key[len("explore.") :]
+        if not leaf or "." in leaf:
+            remaining.append(arg)
+            continue
+        _, _, value_text = arg.partition("=")
+        try:
+            value = parse_value(value_text)
+        except ValueError:
+            remaining.append(arg)
+            continue
+        explore[leaf] = value
+    return explore, remaining
+
+
+def _load_explore_file_config(path):
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            loaded = loads_json(fh.read())
+    except OSError as ex:
+        raise SystemExit(f"cannot read --config {path!r}: {ex}")
+    except ValueError as ex:
+        raise SystemExit(f"invalid JSON in --config {path!r}: {ex}")
+    if not isinstance(loaded, dict):
+        raise SystemExit("config file must contain a JSON object")
+    explore = loaded.get("explore")
+    if explore is None:
+        return {}
+    if not isinstance(explore, dict):
+        raise SystemExit(f"unknown explore config {explore!r}; expected a dict")
+    return dict(explore)
+
+
+def main(args, unknown=None):
+    explore_cli, _remaining = _explore_config_from_unknown(unknown or [])
+    try:
+        file_explore = _load_explore_file_config(getattr(args, "config", None))
+    except SystemExit:
+        raise
+    except Exception as ex:
+        raise SystemExit(str(ex))
+    explore_config = {**file_explore, **explore_cli}
+    if explore_config:
+        try:
+            from perf.bench import _validate_explore as _validate_explore_fn
+
+            _validate_explore_fn({"explore": explore_config})
+        except ValueError as ex:
+            raise SystemExit(str(ex))
     args.data = getattr(args, "paths", None) or getattr(args, "data", None) or []
     if not args.data and not stdin_is_pipe():
         args.data = ["."]
+    if len(args.data) == 2:
+        try:
+            maybe = [_analyze_payload_from_path(str(p)) for p in args.data]
+        except SystemExit:
+            maybe = [None, None]
+        except Exception:
+            maybe = [None, None]
+        if maybe[0] is not None and maybe[1] is not None:
+            try:
+                out, _result = _prove_analyze_files(
+                    [str(p) for p in args.data],
+                    baseline=getattr(args, "baseline", None),
+                    explore_config=explore_config or None,
+                )
+            except SystemExit:
+                raise
+            except Exception as ex:
+                raise SystemExit(str(ex))
+            if getattr(args, "json", False):
+                emit_json(out.to_dict(orient="records"), args.json)
+            else:
+                print(out.to_string(index=False))
+                try:
+                    status = str(out.iloc[0].get("status", ""))
+                    reason = str(out.iloc[0].get("reason", ""))
+                    equivalent = bool(out.iloc[0].get("equivalent", False))
+                    if equivalent:
+                        verdict = "proven equivalent"
+                    elif status == "counterexample":
+                        verdict = "not equivalent"
+                    else:
+                        verdict = "not proven"
+                    print(f"{verdict} ({status}: {reason})")
+                except Exception:
+                    pass
+            if getattr(args, "interactive", False):
+                embed({"perf": perf, "df": out})
+            return
     try:
         raw_alpha = getattr(args, "alpha", None)
         alpha = _DEFAULT_ALPHA if raw_alpha is None else float(raw_alpha)
@@ -296,7 +549,10 @@ def _build_parser():
     parser = argparse.ArgumentParser(
         prog="perf compare",
         description="compare benchmark names via Welch t-tests, permutation "
-        "tests, and bootstrap intervals (stdin or -- data paths)",
+        "tests, and bootstrap intervals (stdin or -- data paths); "
+        "analyze outputs (`perf analyze ... --json a.json` and "
+        "`perf analyze ... --json b.json`) are compared via symbolic proof "
+        "(`perf compare -- a.json b.json`)",
     )
     parser.add_argument(
         "-e",
@@ -347,6 +603,17 @@ def _build_parser():
         help="write JSON verdict records to FILE, or to stdout without FILE, "
         "instead of the table",
     )
+    parser.add_argument(
+        "--config",
+        dest="config",
+        default=None,
+        metavar="FILE",
+        help="config JSON file with an `explore` object for analyze-output "
+        "comparisons; `--config.explore.*` overrides win, e.g. "
+        "--config.explore.timeout=2 (steps, states, branches, timeout, "
+        "projects_max, explore_cache_max, solve_cache_max, "
+        "static_table_cache_max)",
+    )
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser
 
@@ -355,7 +622,8 @@ if __name__ == "__main__":
     _parser = _build_parser()
     _options, _paths = split_after_dashes(sys.argv[1:])
     _args, _unknown = _parser.parse_known_args(apply_perfconfig(_parser, _options))
-    if _unknown:
-        _parser.error(f"unknown argument: {_unknown[0]}")
+    _explore_cli, _still_unknown = _explore_config_from_unknown(_unknown)
+    if _still_unknown:
+        _parser.error(f"unknown argument: {_still_unknown[0]}")
     _args.paths = _paths
-    main(_args)
+    main(_args, unknown=_unknown)

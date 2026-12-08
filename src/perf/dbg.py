@@ -34,6 +34,7 @@ from __future__ import annotations
 import bisect
 import io
 import os
+import re
 from functools import lru_cache
 
 from elftools.dwarf.descriptions import describe_form_class
@@ -45,6 +46,7 @@ from .arch import arch as get_arch
 
 FIELD_COLUMNS = ("field-name", "field-offset", "field-size")
 _FIELD = (None, None, None)
+_RETURN_LINE = re.compile(r"\breturn\b")
 
 _STRUCT_TAGS = frozenset(
     {"DW_TAG_structure_type", "DW_TAG_union_type", "DW_TAG_class_type"}
@@ -954,7 +956,7 @@ def debug_entries(project):
             index -= 1
         return None
 
-    out = {}
+    entries_by_addr = {}
     cache = {}
     for addr, entries in items:
         try:
@@ -962,7 +964,7 @@ def debug_entries(project):
         except Exception:
             continue
         try:
-            candidates = sorted(entries, key=lambda entry: int(entry[1]), reverse=True)
+            candidates = sorted(entries, key=lambda entry: int(entry[1]))
         except Exception:
             continue
         picked = candidates[0] if candidates else None
@@ -974,9 +976,31 @@ def debug_entries(project):
         if picked is None:
             continue
         try:
-            out[at] = (_unit_path(at) or str(picked[0]), int(picked[1]))
+            src = _unit_path(at) or str(picked[0])
+            num = int(picked[1])
         except Exception:
             continue
+        entries_by_addr[at] = (src, num, source_text(src, num, cache))
+
+    out = {}
+    previous_return = None
+    anchor = None
+    for at in sorted(entries_by_addr):
+        src, num, text = entries_by_addr[at]
+        key = (src, num)
+        is_return = bool(_RETURN_LINE.search(text))
+        if is_return and previous_return is not None and key != previous_return:
+            if anchor is not None:
+                out[at] = anchor
+                continue
+        out[at] = key
+        if is_return:
+            previous_return = key
+            continue
+        previous_return = None
+        line = text.strip()
+        if line and line not in ("}", "};"):
+            anchor = key
     return out
 
 

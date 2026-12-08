@@ -1,0 +1,14 @@
+# REQUIRES: x86_64
+# RUN: perf analyze 'mov eax, 42' -e assembly --json %t.a.json
+# RUN: perf analyze 'mov eax, 42' -e assembly --json %t.b.json
+# RUN: perf compare -- %t.a.json %t.b.json 2>&1 | %FileCheck %s --check-prefix=SAME
+# RUN: perf compare --json %t.compare.json -- %t.a.json %t.b.json
+# RUN: python3 -c "import json; r = json.load(open('%t.compare.json')); assert len(r) == 1, r; row = r[0]; assert row['event'] == 'prove', row; assert row['equivalent'] is True, row; assert row['proven'] is True, row; print('COMPARE')" | %FileCheck %s --check-prefix=JSON
+# RUN: perf analyze 'mov eax, 43' -e assembly --json %t.c.json
+# RUN: perf compare -- %t.a.json %t.c.json 2>&1 | %FileCheck %s --check-prefix=DIFF
+# RUN: perf compare --config.explore.timeout=2 -- %t.a.json %t.b.json 2>&1 | %FileCheck %s --check-prefix=CFG
+# SAME: proven equivalent
+# DIFF-NOT: Traceback
+# DIFF: not equivalent
+# JSON: COMPARE
+# CFG: proven equivalent

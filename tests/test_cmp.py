@@ -1225,6 +1225,235 @@ class TestCompareCmd(unittest.TestCase):
             self.assertIn("challenger", buf.getvalue())
 
 
+class TestAnalyzeCompare(unittest.TestCase):
+    def _analyze_envelope(self, asm, event=None):
+        import perf
+
+        df = perf.analyze(
+            target={"asm": asm},
+            event=event or ["index", "assembly", "encoding", "address", "size"],
+        )
+        from perf.bench import _record_envelope
+
+        return _record_envelope(df)
+
+    def test_analyze_payload_detection(self):
+        payload = self._analyze_envelope("mov eax, 1")
+        self.assertTrue(cli._is_analyze_payload(payload))
+        self.assertFalse(cli._is_analyze_payload({"output": []}))
+        self.assertFalse(
+            cli._is_analyze_payload({"output": [{"mode": "latency", "cycles": 1.0}]})
+        )
+
+    def test_code_extraction_prefers_encoding(self):
+        payload = self._analyze_envelope("mov eax, 1")
+        code, asm = cli._code_from_analyze_payload(payload)
+        self.assertIsInstance(code, bytes)
+        self.assertIn("mov", asm)
+        from perf.arch import arch as get_arch
+
+        arch = get_arch()
+        self.assertEqual(code, arch.assemble("mov eax, 1", arch._SETUP_BASE))
+
+    def test_code_extraction_uses_assembly_without_encoding(self):
+        payload = self._analyze_envelope(
+            "mov eax, 1", event=["index", "assembly", "address", "size"]
+        )
+        code, asm = cli._code_from_analyze_payload(payload)
+        self.assertIsInstance(code, str)
+        self.assertIn("mov", code)
+        self.assertEqual(code, asm)
+        with self.assertRaises(SystemExit):
+            cli._code_from_analyze_payload({"output": [{"index": 0}]})
+
+    def test_analyze_payload_file_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            invalid = Path(tmp, "invalid.json")
+            invalid.write_text("{")
+            with self.assertRaises(SystemExit):
+                cli._analyze_payload_from_path(str(invalid))
+            other = Path(tmp, "other.json")
+            other.write_text(json.dumps({"output": [{"cycles": 1.0}]}))
+            self.assertIsNone(cli._analyze_payload_from_path(str(other)))
+            with self.assertRaises(SystemExit):
+                cli._analyze_payload_from_path(str(Path(tmp, "missing.json")))
+            valid = Path(tmp, "valid.json")
+            valid.write_text(json.dumps(self._analyze_envelope("mov eax, 1")))
+            self.assertIsNotNone(cli._analyze_payload_from_path(str(valid)))
+
+    def test_analyze_names_strip_run_id(self):
+        self.assertEqual(cli._analyze_names({"name": "f-12345678"}, "a.json"), "f")
+        self.assertEqual(cli._analyze_names({"name": ""}, "a.json"), "a.json")
+        self.assertEqual(cli._analyze_names({}, "a.json"), "a.json")
+
+    def test_explore_file_config_loader(self):
+        self.assertEqual(cli._load_explore_file_config(None), {})
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SystemExit):
+                cli._load_explore_file_config(str(Path(tmp, "missing.json")))
+            invalid = Path(tmp, "invalid.json")
+            invalid.write_text("{")
+            with self.assertRaises(SystemExit):
+                cli._load_explore_file_config(str(invalid))
+            not_dict = Path(tmp, "not-dict.json")
+            not_dict.write_text("[]")
+            with self.assertRaises(SystemExit):
+                cli._load_explore_file_config(str(not_dict))
+            bad_explore = Path(tmp, "bad-explore.json")
+            bad_explore.write_text(json.dumps({"explore": []}))
+            with self.assertRaises(SystemExit):
+                cli._load_explore_file_config(str(bad_explore))
+            empty = Path(tmp, "empty.json")
+            empty.write_text(json.dumps({"other": 1}))
+            self.assertEqual(cli._load_explore_file_config(str(empty)), {})
+            valid = Path(tmp, "valid.json")
+            valid.write_text(json.dumps({"explore": {"timeout": 2}}))
+            self.assertEqual(cli._load_explore_file_config(str(valid)), {"timeout": 2})
+
+    def test_prove_equivalent_analyze_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, asm in (
+                ("a.json", "mov eax, 1"),
+                ("b.json", "mov eax, 1"),
+            ):
+                Path(tmp, name).write_text(json.dumps(self._analyze_envelope(asm)))
+            out, result = cli._prove_analyze_files(
+                [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
+            )
+            self.assertTrue(bool(result))
+            self.assertTrue(out.iloc[0]["equivalent"])
+            self.assertEqual(out.iloc[0]["status"], "proven")
+
+    def test_prove_different_analyze_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "a.json").write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1"))
+            )
+            Path(tmp, "b.json").write_text(
+                json.dumps(self._analyze_envelope("mov eax, 2"))
+            )
+            out, result = cli._prove_analyze_files(
+                [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
+            )
+            self.assertFalse(bool(result))
+            self.assertEqual(out.iloc[0]["status"], "counterexample")
+            self.assertEqual(out.iloc[0]["detail"], "rax")
+
+    def test_prove_analyze_baseline_swaps_and_validates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
+            Path(paths[0]).write_text(json.dumps(self._analyze_envelope("mov eax, 1")))
+            Path(paths[1]).write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1; nop"))
+            )
+            right = json.loads(Path(paths[1]).read_text())
+            out, _ = cli._prove_analyze_files(
+                paths, baseline=cli._analyze_names(right, paths[1])
+            )
+            row = out.iloc[0]
+            self.assertEqual(row["baseline"], cli._analyze_names(right, paths[1]))
+            self.assertNotEqual(row["baseline"], row["challenger"])
+            self.assertTrue(row["equivalent"])
+            with self.assertRaises(SystemExit):
+                cli._prove_analyze_files(paths, baseline="missing-name")
+
+    def test_compare_cli_rejects_invalid_explore_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp, "config.json")
+            config.write_text(json.dumps({"explore": {"steps": 0}}))
+            args = SimpleNamespace(
+                paths=[],
+                data=None,
+                baseline=None,
+                json=True,
+                interactive=False,
+                config=str(config),
+            )
+            with self.assertRaises(SystemExit):
+                cli.main(args, unknown=[])
+
+    def test_compare_cli_reports_inconclusive(self):
+        out = pd.DataFrame(
+            [
+                {
+                    "baseline": "a",
+                    "challenger": "b",
+                    "event": "prove",
+                    "equivalent": False,
+                    "proven": False,
+                    "status": "inconclusive",
+                    "reason": "exploration was incomplete",
+                    "detail": "",
+                }
+            ]
+        )
+        args = SimpleNamespace(
+            paths=["a.json", "b.json"],
+            data=None,
+            baseline=None,
+            json=False,
+            interactive=False,
+            config=None,
+        )
+        buf = io.StringIO()
+        with (
+            patch.object(
+                cli,
+                "_analyze_payload_from_path",
+                return_value={"output": [{"assembly": "nop"}]},
+            ),
+            patch.object(cli, "_prove_analyze_files", return_value=(out, None)),
+            patch("sys.stdout", buf),
+        ):
+            cli.main(args, unknown=[])
+        self.assertIn("not proven", buf.getvalue())
+
+    def test_compare_cli_analyze_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "a.json").write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1"))
+            )
+            Path(tmp, "b.json").write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1"))
+            )
+            args = SimpleNamespace(
+                paths=[str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))],
+                data=None,
+                event=None,
+                filter=None,
+                baseline=None,
+                alpha=0.05,
+                correction="holm",
+                json=True,
+                interactive=False,
+                config=None,
+            )
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args, unknown=[])
+            records = json.loads(buf.getvalue())
+            self.assertEqual(records[0]["event"], "prove")
+            self.assertTrue(records[0]["equivalent"])
+
+    def test_compare_cli_analyze_needs_two_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "a.json").write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1"))
+            )
+            with self.assertRaises(SystemExit):
+                cli._prove_analyze_files([str(Path(tmp, "a.json"))])
+
+    def test_explore_config_parsing(self):
+        explore, remaining = cli._explore_config_from_unknown(
+            ["--config.explore.steps=10", "--unknown"]
+        )
+        self.assertEqual(explore, {"steps": 10})
+        self.assertEqual(remaining, ["--unknown"])
+        explore, remaining = cli._explore_config_from_unknown(["--config.other=1"])
+        self.assertEqual(explore, {})
+        self.assertEqual(remaining, ["--config.other=1"])
+
+
 class TestStratifiedHelpers(unittest.TestCase):
     def test_strip_run_id_non_hex_tail(self):
         from perf.cmp import _strip_run_id

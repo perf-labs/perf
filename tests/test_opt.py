@@ -325,6 +325,26 @@ class TestPlan(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge_config({"bogus": True})
 
+    def test_explore_config(self):
+        cfg = merge_config(None)
+        self.assertIn("explore", cfg)
+        self.assertEqual(cfg["explore"]["steps"], 4096)
+        cfg = merge_config({"explore": {"steps": 10, "timeout": 1.5}})
+        self.assertEqual(cfg["explore"]["steps"], 10)
+        self.assertEqual(cfg["explore"]["timeout"], 1.5)
+        with self.assertRaises(ValueError):
+            merge_config({"explore": {"bogus": 1}})
+        with self.assertRaises(ValueError):
+            merge_config({"explore": {"steps": 0}})
+        with self.assertRaises(ValueError):
+            merge_config({"explore": {"timeout": 0}})
+        with self.assertRaises(ValueError):
+            merge_config({"explore": {"steps": [1, 2]}})
+        with self.assertRaises(ValueError):
+            merge_config({"explore": {"timeout": [1, 2]}})
+        with self.assertRaises(ValueError):
+            merge_config({"explore": "bad"})
+
     def test_opt_override(self):
         selected, _, _ = plan({"opt": ["layout"]}, opt=["peephole"])
         self.assertEqual(selected, ["peephole"])
@@ -2379,6 +2399,53 @@ class TestOptimizeGuards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 optimize(exec=str(path), output="  ")
 
+    def test_prove_rewrite_uses_the_prover(self):
+        from perf.opt import _prove_rewrite
+
+        with patch("perf.mca.prove", return_value=True) as prove:
+            self.assertTrue(_prove_rewrite(b"\x90", b"\x90", 0x1000))
+            self.assertEqual(prove.call_args.kwargs["base"], 0x1000)
+        with patch("perf.mca.prove", side_effect=RuntimeError("boom")):
+            self.assertIsNone(_prove_rewrite(b"\x90", b"\x90", 0x1000))
+
+    def test_prove_rewrite_proven_and_disproven_example(self):
+        from perf.arch import arch as get_arch
+        from perf.mca import prove as _prove
+        from perf.opt import _prove_rewrite
+
+        arch = get_arch()
+        before = arch.assemble("mov rax, rax", 0x400000)
+        after = bytes(arch.optimal_nops(len(before)))
+        proven = _prove(before, after, base=0x400000)
+        self.assertTrue(proven)
+        self.assertEqual(proven.status, "proven")
+        kept = _prove_rewrite(before, after, 0x400000)
+        self.assertTrue(kept)
+        self.assertTrue(bool(kept))
+
+        bad_before = arch.assemble("mov eax, 1", 0x400000)
+        bad_after = arch.assemble("mov eax, 2", 0x400000)
+        disproven = _prove(bad_before, bad_after, base=0x400000)
+        self.assertFalse(disproven)
+        self.assertEqual(disproven.status, "counterexample")
+        self.assertEqual(disproven.detail, "rax")
+        self.assertIn("regs", disproven.counterexample)
+        reverted = _prove_rewrite(bad_before, bad_after, 0x400000)
+        self.assertFalse(reverted)
+        self.assertEqual(reverted.status, "counterexample")
+
+    def test_prove_rewrite_respects_explore_config(self):
+        from perf.opt import _prove_rewrite
+
+        with patch("perf.mca.prove", return_value=True) as prove:
+            _prove_rewrite(
+                b"\x90", b"\x90", 0x1000, config={"explore": {"timeout": 7.5}}
+            )
+            self.assertEqual(prove.call_args.kwargs["timeout"], 7.5)
+            self.assertEqual(
+                prove.call_args.kwargs["config"], {"explore": {"timeout": 7.5}}
+            )
+
     def test_no_functions_is_an_error(self):
         from perf.opt import optimize
 
@@ -2563,6 +2630,44 @@ class TestOptimizeMocked(unittest.TestCase):
             )
         self.assertEqual(df.attrs["peephole"]["mov_self"], 4)
         self.assertEqual(df.attrs["branch"]["jmp_next"], 2)
+
+    def test_proven_rewrites_are_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._run(
+                tmp,
+                opt=["peephole"],
+                pie=False,
+                _peephole_function=Mock(return_value=(b"\x90" * 8, {"mov_self": 1})),
+                _prove_rewrite=Mock(return_value=True),
+            )
+        self.assertEqual(df.attrs["proof"]["checked"], 1)
+        self.assertEqual(df.attrs["proof"]["proven"], 1)
+        self.assertEqual(df.attrs["peephole"]["mov_self"], 2)
+
+    def test_unproven_rewrites_are_reverted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._run(
+                tmp,
+                opt=["peephole"],
+                pie=False,
+                _peephole_function=Mock(return_value=(b"\x90" * 8, {"mov_self": 1})),
+                _prove_rewrite=Mock(return_value=False),
+            )
+        self.assertEqual(df.attrs["proof"]["checked"], 1)
+        self.assertEqual(df.attrs["proof"]["failed"], 1)
+        self.assertEqual(df["new_size"].tolist(), df["size"].tolist())
+
+    def test_skipped_proofs_are_reverted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._run(
+                tmp,
+                opt=["peephole"],
+                pie=False,
+                _peephole_function=Mock(return_value=(b"\x90" * 8, {"mov_self": 1})),
+                _prove_rewrite=Mock(return_value=None),
+            )
+        self.assertEqual(df.attrs["proof"]["checked"], 1)
+        self.assertEqual(df.attrs["proof"]["skipped"], 1)
 
     def test_restore_original_resets_peephole_and_branch_stats(self):
         with tempfile.TemporaryDirectory() as tmp:

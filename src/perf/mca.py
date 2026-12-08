@@ -112,6 +112,7 @@ _PAGE_MASK = 0xFFF
 _DECOMPILE_KEY = "__perf_decompile__"
 _FIELDS_KEY = "__perf_fields__"
 _DECOMPILE_LOCK = threading.RLock()
+_DETERMINISTIC_MEMORY_LOCK = threading.RLock()
 _DECOMPILER_PRESET = "basic"
 
 
@@ -154,8 +155,19 @@ def _fast_region_identification():
 
 
 _SOURCE = "source"
-_SOURCE_ANNOTATIONS = "source_annotations"
-_ANNOTATIONS = "annotations"
+_SOURCE_DEBUG = "source-debug"
+_SOURCE_DECOMPILE_C = "source-decompile-c"
+_SOURCE_DECOMPILE_GO = "source-decompile-go"
+_SOURCE_DECOMPILE_RUST = "source-decompile-rust"
+_SOURCE_EVENTS = {
+    _SOURCE: ("auto", None),
+    _SOURCE_DEBUG: ("debug", "c"),
+    _SOURCE_DECOMPILE_C: ("decompile", "c"),
+    _SOURCE_DECOMPILE_GO: ("decompile", "go"),
+    _SOURCE_DECOMPILE_RUST: ("decompile", "rust"),
+}
+_SOURCE_EVENT_NAMES = frozenset(_SOURCE_EVENTS)
+_SOURCE_COLUMN = "source_column"
 _DEFAULT_EVENTS = [
     *_INSN_COLUMNS,
     *_UOPS_COLUMNS,
@@ -184,6 +196,79 @@ _EXPLORE_BRANCHES = 12
 _EXPLORE_TIMEOUT = 10.0
 
 
+def _explore_steps(config=None):
+    try:
+        return int(_bench._explore_int_value(config, "steps", _EXPLORE_STEPS))
+    except Exception:
+        return int(_EXPLORE_STEPS)
+
+
+def _explore_states_limit(config=None):
+    try:
+        return int(_bench._explore_int_value(config, "states", _EXPLORE_STATES))
+    except Exception:
+        return int(_EXPLORE_STATES)
+
+
+def _explore_branches_limit(config=None):
+    try:
+        return int(_bench._explore_int_value(config, "branches", _EXPLORE_BRANCHES))
+    except Exception:
+        return int(_EXPLORE_BRANCHES)
+
+
+def _explore_timeout_value(config=None):
+    try:
+        return float(_bench._explore_float_value(config, "timeout", _EXPLORE_TIMEOUT))
+    except Exception:
+        return float(_EXPLORE_TIMEOUT)
+
+
+def _projects_max_value(config=None):
+    try:
+        return int(_bench._explore_int_value(config, "projects_max", _PROJECTS_MAX))
+    except Exception:
+        return int(_PROJECTS_MAX)
+
+
+def _explore_cache_max_value(config=None):
+    try:
+        return int(
+            _bench._explore_int_value(config, "explore_cache_max", _EXPLORE_CACHE_MAX)
+        )
+    except Exception:
+        return int(_EXPLORE_CACHE_MAX)
+
+
+def _solve_cache_max_value(config=None):
+    try:
+        return int(
+            _bench._explore_int_value(config, "solve_cache_max", _SOLVE_CACHE_MAX)
+        )
+    except Exception:
+        return int(_SOLVE_CACHE_MAX)
+
+
+def _static_table_cache_max_value(config=None):
+    try:
+        return int(
+            _bench._explore_int_value(
+                config, "static_table_cache_max", _STATIC_TABLE_CACHE_MAX
+            )
+        )
+    except Exception:
+        return int(_STATIC_TABLE_CACHE_MAX)
+
+
+def _explore_key(config=None):
+    return (
+        _explore_steps(config),
+        _explore_states_limit(config),
+        _explore_branches_limit(config),
+        _explore_timeout_value(config),
+    )
+
+
 def analyze(
     target=None,
     name=None,
@@ -200,20 +285,19 @@ def analyze(
     if data is not None:
         data = _bench._merge_data(None, data)
         _bench.check_data(data)
-    columns, column_source, annotate_source = _event_options(event)
-    annotations = _event_annotations(event)
-    fields_requested = _fields_requested([*columns, *annotations])
-    specified = bool(columns or annotations)
+    columns = _split_columns(event)
+    fields_requested = _fields_requested(columns)
+    specified = bool(columns)
+    source_event = _source_event(columns)
     if not specified:
         columns = list(_DEFAULT_EVENTS)
-        annotate_source = True
-    source_requested = bool(column_source or annotate_source)
+    source_requested = source_event is not None
     mode = _analyze_mode(config)
-    backend, language = _source_backend(config)
+    backend, language = _source_event_backend(source_event)
     syntax = _assembly_syntax(config)
     indent = _assembly_indent(config)
     target = _uops_target(config)
-    strict = bool(columns or annotations)
+    strict = bool(columns)
     records = {}
     debug_map = {}
     if snippet is not None:
@@ -275,24 +359,16 @@ def analyze(
         if decompile_info is not None
         else None
     )
-    if column_source:
+    if source_event is not None:
         rows = decompile_rows if decompile_info is not None else debug_rows
-        df[_SOURCE] = _source_values(rows, len(df))
-    annotation_columns = [name for name in annotations if name != _SOURCE]
-    annotation_values = {}
-    if annotation_columns:
-        annotation_frame = _select(df, annotation_columns, strict=strict)
-        annotation_values = {
-            str(column): annotation_frame[column].tolist()
-            for column in annotation_frame.columns
-        }
+        df[source_event] = _source_values(rows, len(df))
     df = _select(df, columns, strict=strict)
     df.attrs["file"] = file_label
     df.attrs["name"] = label
     df.attrs["code"] = code
     df.attrs["config"] = _bench._merge_config(config)
-    if annotation_values:
-        df.attrs[_ANNOTATIONS] = annotation_values
+    if source_event is not None:
+        df.attrs[_SOURCE_COLUMN] = source_event
     if data:
         df.attrs["data"] = data
         if data.get("chars"):
@@ -313,12 +389,6 @@ def analyze(
         df.attrs["decompile_source"] = decompile_info.get("source")
         if decompile_rows is not None:
             df.attrs["decompile_debug"] = decompile_rows
-    if source_requested:
-        annotate_debug = bool(
-            annotate_source and decompile_info is None and debug_rows is not None
-        )
-        annotate_decompile = bool(annotate_source and decompile_info is not None)
-        df.attrs[_SOURCE_ANNOTATIONS] = (annotate_debug, annotate_decompile)
     return df
 
 
@@ -336,6 +406,11 @@ def explore(
     stack_seed=None,
     teardown_asm=None,
     errors=False,
+    config=None,
+    steps=None,
+    states=None,
+    branches=None,
+    timeout=None,
 ):
     if funcs is None:
         funcs, _ = functions(proj)
@@ -413,7 +488,17 @@ def explore(
     world = _target_ranges(proj, _setup_ranges(setup_asm))
 
     def _run(state):
-        return _explore_states(proj, state, ret_addrs, world)
+        return _explore_states(
+            proj,
+            state,
+            ret_addrs,
+            world,
+            timeout=timeout,
+            config=config,
+            steps=steps,
+            states=states,
+            branches=branches,
+        )
 
     def _keep(found, name, sym):
         try:
@@ -460,38 +545,68 @@ def explore_asm(
     stack_seed=None,
     teardown_asm=None,
     errors=False,
+    pin=True,
+    keep_all=False,
+    symbolic_flags=False,
+    symbolic_vectors=False,
+    symbolic_memory=False,
+    explicit_names=False,
+    meta=None,
+    base=None,
+    timeout=None,
+    config=None,
+    steps=None,
+    states=None,
+    branches=None,
 ):
     if arch is None:
         arch = get_arch()
     if data is None:
         data = {"regs": {}, "mem": {}}
 
-    full = ""
-    if setup_asm:
-        full += setup_asm.rstrip("\n") + "\n"
-    full += (code or "").rstrip("\n") + "\n"
-    base = arch._SETUP_BASE
-    try:
-        encoding = arch.assemble(full, base)
-    except Exception:
-        return []
-    if not encoding:
-        return []
+    raw = bytes(code) if isinstance(code, (bytes, bytearray, memoryview)) else None
+    start = int(base) if base is not None else int(arch._SETUP_BASE)
+    setup_region = None
+    if raw is not None:
+        encoding = raw
+        if not encoding:
+            return []
+        full = ""
+        if setup_asm:
+            setup_addr = int(arch._SETUP_BASE)
+            if setup_addr == int(start):
+                setup_addr = int(start) - 0x10000
+            setup_full = arch.setup_jump_asm(setup_asm.rstrip("\n"), start)
+            setup_encoding = arch.assemble(setup_full, setup_addr)
+            if not setup_encoding:
+                return []
+            setup_region = (setup_addr, setup_encoding)
+    else:
+        full = ""
+        if setup_asm:
+            full += setup_asm.rstrip("\n") + "\n"
+        full += (code or "").rstrip("\n") + "\n"
+        try:
+            encoding = arch.assemble(full, start)
+        except Exception:
+            return []
+        if not encoding:
+            return []
 
     mode = stack_mode
     skip_stack_init = False
     if not teardown_asm and not _data_touches_stack(data, arch, stack_size):
         try:
-            skip_stack_init = not arch.uses_stack(encoding, base)
+            skip_stack_init = not arch.uses_stack(encoding, start)
         except Exception:  # pragma: no cover
             skip_stack_init = False
     if skip_stack_init and str(stack_mode).strip().lower() in ("random", "fixed"):
         mode = "zero"
 
     proj = angr.load_shellcode(
-        bytes(encoding), arch=arch._ANGR_ARCH_NAME, load_address=base
+        bytes(encoding), arch=arch._ANGR_ARCH_NAME, load_address=start
     )
-    state = proj.factory.blank_state(addr=base)
+    state = proj.factory.blank_state(addr=start)
     arch.map_stack(
         state,
         size=stack_size,
@@ -503,15 +618,39 @@ def explore_asm(
     try:
         state.memory.store(
             arch.stack_pointer(state),
-            claripy.BVV(base - 0x1000, 64),
+            claripy.BVV(start - 0x1000, 64),
             size=8,
             endness=state.arch.memory_endness,
         )
     except Exception:
         pass
 
+    if setup_region is not None:
+        try:
+            setup_addr, setup_encoding = setup_region
+            state.memory.map_region(
+                setup_addr, len(setup_encoding) + 256, 7, init_zero=True
+            )
+            state.memory.store(setup_addr, setup_encoding)
+            arch.set_ip(state, setup_addr)
+            state.memory.store(
+                arch.stack_pointer(state),
+                claripy.BVV(start - 0x1000, 64),
+                size=8,
+                endness=state.arch.memory_endness,
+            )
+        except Exception:
+            return []
+
     _symbolic_options(state)
-    sym_regs = _symbolic_regs(proj, state, prefix="asm_")
+    sym_regs = _symbolic_regs(proj, state, prefix="asm_", explicit_names=explicit_names)
+    if symbolic_flags:
+        _symbolic_flags(state, prefix="asm_", explicit_names=explicit_names)
+    vector_regs = (
+        _symbolic_vectors(proj, state, prefix="asm_", explicit_names=explicit_names)
+        if symbolic_vectors
+        else {}
+    )
 
     explicit_regs = (data or {}).get("regs") or {}
     explicit_canon = {}
@@ -541,12 +680,12 @@ def explore_asm(
             except Exception:
                 pass
 
-    pins = _pin_unknown_regs(state, sym_regs, explicit_canon, arch)
+    pins = _pin_unknown_regs(state, sym_regs, explicit_canon, arch) if pin else set()
     _map_state_mem_pages(state, (data or {}).get("mem"))
 
-    end = base + len(encoding)
+    end = start + len(encoding)
     td_base, td_size = _teardown_end(teardown_asm) if teardown_asm else (None, 0)
-    jump_to = base - 0x1000
+    jump_to = start - 0x1000
     if td_size:
         try:
             td = arch.assemble(arch.normalize_asm(f"{teardown_asm};"), td_base)
@@ -572,22 +711,48 @@ def explore_asm(
             except Exception:
                 pass
         except Exception:  # pragma: no cover
-            jump_to = base - 0x1000
+            jump_to = start - 0x1000
             td_size = 0
     try:
-        store_addr = end if not td_size else base + len(encoding)
+        store_addr = end if not td_size else start + len(encoding)
         state.memory.store(
             store_addr,
             arch.assemble(arch.jump_asm(jump_to), store_addr),
         )
     except Exception:
         pass
-    world = [(base, base + len(encoding) + 0x1000)]
+    world = [(start, start + len(encoding) + 0x1000)]
+    if setup_region is not None:
+        setup_addr, setup_encoding = setup_region
+        world.append((int(setup_addr), int(setup_addr) + len(setup_encoding) + 0x1000))
     if td_size:
         world.append((int(td_base), int(td_base) + int(td_size)))
     _nondet_options(state)
-
-    simgr = _explore_states(proj, state, {end}, world)
+    if symbolic_memory:
+        with _deterministic_memory(prefix="asm_mem"):
+            simgr = _explore_states(
+                proj,
+                state,
+                {end},
+                world,
+                timeout=timeout,
+                config=config,
+                steps=steps,
+                states=states,
+                branches=branches,
+            )
+    else:
+        simgr = _explore_states(
+            proj,
+            state,
+            {end},
+            world,
+            timeout=timeout,
+            config=config,
+            steps=steps,
+            states=states,
+            branches=branches,
+        )
 
     try:
         mem_bases = set(arch.mem_regs(full))
@@ -600,10 +765,484 @@ def explore_asm(
                 return False
         except Exception:
             return False
+        if keep_all:
+            return True
         cname = arch._canonical_reg(name)
         return cname in explicit_canon or cname in mem_bases or name in mem_bases
 
-    return _solution_records(_reached(simgr, errors), sym_regs, _keep, pins)
+    states = _reached(simgr, errors)
+    records = _solution_records(states, sym_regs, _keep, pins)
+    if meta is not None:
+        try:
+            meta.update(
+                {
+                    "simgr": simgr,
+                    "states": states,
+                    "records": records,
+                    "base": int(start),
+                    "end": int(end),
+                    "encoding": bytes(encoding),
+                    "sym_regs": dict(sym_regs),
+                    "vector_regs": dict(vector_regs),
+                    "pins": set(pins),
+                    "complete": not (
+                        simgr.active
+                        or getattr(simgr, "pruned", None)
+                        or getattr(simgr, "errored", None)
+                    ),
+                }
+            )
+        except Exception:
+            pass
+    return records
+
+
+class ProofResult(dict):
+    """Result of :func:`prove`. Truthy only when equivalence was proven."""
+
+    def __bool__(self):
+        return bool(self.get("equivalent"))
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __eq__(self, other):
+        if isinstance(other, bool):
+            return bool(self) == other
+        return super().__eq__(other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __repr__(self):
+        status = self.get("status", "unknown")
+        left = str(self.get("left", ""))[:40]
+        right = str(self.get("right", ""))[:40]
+        return f"ProofResult(status={status!r}, left={left!r}, right={right!r})"
+
+
+def prove(
+    left,
+    right,
+    *,
+    setup=None,
+    teardown=None,
+    data=None,
+    arch=None,
+    base=None,
+    stack_size=None,
+    stack_align=16,
+    stack_mode="zero",
+    stack_seed=0,
+    pin=False,
+    flags=True,
+    vectors=True,
+    memory=True,
+    errors=True,
+    timeout=None,
+    config=None,
+    steps=None,
+    states=None,
+    branches=None,
+):
+    """Prove that two assembly snippets have the same observable behavior.
+
+    Both snippets are explored symbolically from the same initial machine
+    state. Every reachable pair of terminal states is compared over the
+    general-purpose registers, condition flags, vector registers, memory read
+    addresses, and final memory at every address written by either snippet.
+    Inputs are the symbolic registers and memory described by ``data``; unknown
+    registers stay free by default, so a proof covers all of their values.
+
+    ``bytes`` inputs are treated as machine code and loaded at ``base``
+    (``arch._SETUP_BASE`` by default). ``str`` inputs are assembled as
+    snippets. The returned :class:`ProofResult` is truthy when the snippets
+    were proven equivalent. A counterexample model is included when one is
+    found.
+    """
+    if arch is None:
+        arch = get_arch()
+    if timeout is None:
+        timeout = _explore_timeout_value(config)
+    try:
+        left_code = _prove_code(left)
+        right_code = _prove_code(right)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(str(ex)) from ex
+
+    run_data = copy.deepcopy(data) if data is not None else {"regs": {}, "mem": {}}
+    if not isinstance(run_data, dict):
+        raise ValueError(f"data must be a dict, got {run_data!r}")
+    run_data.setdefault("regs", {})
+    run_data.setdefault("mem", {})
+
+    explore_kwargs = {
+        "setup_asm": setup,
+        "teardown_asm": teardown,
+        "data": run_data,
+        "arch": arch,
+        "stack_size": stack_size,
+        "stack_align": stack_align,
+        "stack_mode": stack_mode,
+        "stack_seed": stack_seed,
+        "pin": bool(pin),
+        "keep_all": True,
+        "symbolic_flags": bool(flags),
+        "symbolic_vectors": bool(vectors),
+        "symbolic_memory": True,
+        "explicit_names": True,
+        "errors": bool(errors),
+        "base": base,
+        "timeout": timeout,
+        "config": config,
+        "steps": steps,
+        "states": states,
+        "branches": branches,
+    }
+    left_meta, right_meta = {}, {}
+    try:
+        left_records = explore_asm(left_code, meta=left_meta, **explore_kwargs)
+    except Exception as ex:  # pragma: no cover - defensive
+        left_records = []
+        left_meta["error"] = repr(ex)
+    try:
+        right_records = explore_asm(right_code, meta=right_meta, **explore_kwargs)
+    except Exception as ex:  # pragma: no cover - defensive
+        right_records = []
+        right_meta["error"] = repr(ex)
+
+    payload = {
+        "equivalent": False,
+        "proven": False,
+        "status": "inconclusive",
+        "reason": "",
+        "left": left_code,
+        "right": right_code,
+        "counterexample": None,
+        "detail": None,
+        "paths": {"left": 0, "right": 0},
+    }
+
+    def _result():
+        return ProofResult(payload)
+
+    left_states = [
+        record.get("state")
+        for record in left_records or ()
+        if isinstance(record, dict) and record.get("state") is not None
+    ]
+    right_states = [
+        record.get("state")
+        for record in right_records or ()
+        if isinstance(record, dict) and record.get("state") is not None
+    ]
+    payload["paths"] = {"left": len(left_states), "right": len(right_states)}
+
+    if not left_states or not right_states:
+        payload["reason"] = "no terminal states were explored"
+        return _result()
+    if not left_meta.get("complete") or not right_meta.get("complete"):
+        payload["reason"] = "exploration was incomplete"
+        return _result()
+    constrained = bool(pin) or bool(run_data.get("mem"))
+    if not constrained:
+        for value in (run_data.get("regs") or {}).values():
+            if not isinstance(value, (list, tuple)):
+                constrained = True
+                break
+    if not constrained and (
+        (_prove_branchy(left_states) and not _prove_covers(left_states))
+        or (_prove_branchy(right_states) and not _prove_covers(right_states))
+    ):
+        payload["reason"] = "exploration did not cover every input"
+        return _result()
+
+    sym_regs = {
+        **dict(left_meta.get("sym_regs") or {}),
+        **dict(right_meta.get("sym_regs") or {}),
+    }
+    reg_names = sorted(sym_regs)
+    vector_names = []
+    if vectors:
+        vector_names = sorted(
+            {
+                *dict(left_meta.get("vector_regs") or {}),
+                *dict(right_meta.get("vector_regs") or {}),
+            }
+        )
+
+    for left_state in left_states:
+        for right_state in right_states:
+            status, detail = _prove_pair(
+                left_state,
+                right_state,
+                reg_names,
+                flags=flags,
+                vectors=vector_names,
+                memory=memory,
+            )
+            if status == "incomplete":
+                payload["reason"] = "state comparison was incomplete"
+                return _result()
+            if status != "mismatch":
+                continue
+            payload["status"] = "counterexample"
+            payload["reason"] = f"{detail.get('name') or 'state'} differs"
+            payload["detail"] = detail.get("name")
+            payload["counterexample"] = _prove_counterexample(
+                detail.get("solver"), detail.get("diff"), sym_regs
+            )
+            return _result()
+
+    payload.update(
+        {
+            "equivalent": True,
+            "proven": True,
+            "status": "proven",
+            "reason": "all explored paths are equivalent",
+        }
+    )
+    return _result()
+
+
+def _prove_code(value):
+    if isinstance(value, dict):
+        for key in ("asm", "code", "bytes", "blob"):
+            if key in value:
+                return _prove_code(value[key])
+        raise ValueError("asm input must contain 'asm' or 'bytes'")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value)
+    raise TypeError(f"asm input must be a string or bytes, got {type(value).__name__}")
+
+
+def _prove_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(value.args[0])
+    except Exception:
+        return None
+
+
+def _prove_branchy(states):
+    for state in states or ():
+        try:
+            if int(state.globals.get("branches", 0) or 0) > 0:
+                return True
+        except (AttributeError, TypeError, ValueError):
+            return True
+    return False
+
+
+def _prove_covers(states):
+    if not states:
+        return False
+    terms = []
+    for state in states:
+        try:
+            constraints = list(state.solver.constraints)
+        except Exception:
+            return False
+        if not constraints:
+            return True
+        try:
+            terms.append(claripy.And(*constraints))
+        except Exception:
+            return False
+    solver = claripy.Solver()
+    try:
+        solver.add(claripy.Not(claripy.Or(*terms)))
+        return not solver.satisfiable()
+    except Exception:
+        return False
+
+
+def _prove_window_equality(expr):
+    if getattr(expr, "op", None) != "__eq__":
+        return False
+    try:
+        first, second = expr.args
+    except (TypeError, ValueError):
+        return False
+    for value, other in ((first, second), (second, first)):
+        if getattr(value, "op", None) != "BVV":
+            continue
+        try:
+            number = int(value.args[0])
+        except (IndexError, TypeError, ValueError):
+            continue
+        if not (_ADDRESS_WINDOW[0] <= number < _ADDRESS_WINDOW[1]):
+            continue
+        try:
+            names = getattr(other, "variables", ()) or ()
+        except Exception:
+            names = ()
+        if any(str(name).startswith("asm_") for name in names):
+            return True
+    return False
+
+
+def _prove_pair(left, right, reg_names, *, flags=False, vectors=(), memory=True):
+    try:
+        constraints = list(left.solver.constraints) + list(right.solver.constraints)
+        sanitized = [
+            constraint
+            for constraint in constraints
+            if not _prove_window_equality(constraint)
+        ]
+    except Exception:
+        return "incomplete", {}
+    solver = claripy.Solver()
+    read_solver = claripy.Solver()
+    try:
+        solver.add(list(constraints))
+        read_solver.add(list(sanitized))
+        if not solver.satisfiable():
+            return None, {}
+        if not read_solver.satisfiable():
+            return None, {}
+    except Exception:
+        return "incomplete", {}
+
+    names = list(reg_names)
+    if flags:
+        names.append("eflags")
+    names.extend(vectors)
+    seen = set()
+    for name in names:
+        if name in seen:
+            continue
+        seen.add(name)
+        try:
+            left_value = left.registers.load(name)
+            right_value = right.registers.load(name)
+        except Exception:
+            return "incomplete", {}
+        try:
+            diff = left_value != right_value
+        except Exception:
+            return "incomplete", {}
+        sat = _prove_sat(solver, diff)
+        if sat is None:
+            return "incomplete", {}
+        if sat:
+            return "mismatch", {"name": name, "diff": diff, "solver": solver}
+
+    if memory:
+        status, detail = _prove_memory(left, right, solver, read_solver=read_solver)
+        if status is not None:
+            return status, detail
+    return None, {}
+
+
+def _prove_reads(left, right, solver):
+    try:
+        left_reads = list(left.globals.get("reads") or ())
+        right_reads = list(right.globals.get("reads") or ())
+    except Exception:
+        return "incomplete", {}
+    if len(left_reads) != len(right_reads):
+        return "mismatch", {
+            "name": "memory",
+            "diff": claripy.BoolV(True),
+            "solver": solver,
+        }
+    for left_entry, right_entry in zip(left_reads, right_reads):
+        try:
+            left_addr, left_len, _left_value = left_entry
+            right_addr, right_len, _right_value = right_entry
+        except (TypeError, ValueError):
+            return "incomplete", {}
+        if _prove_int(left_len) != _prove_int(right_len):
+            return "mismatch", {
+                "name": "memory",
+                "diff": claripy.BoolV(True),
+                "solver": solver,
+            }
+        try:
+            diff = left_addr != right_addr
+        except Exception:
+            return "incomplete", {}
+        sat = _prove_sat(solver, diff)
+        if sat is None:
+            return "incomplete", {}
+        if sat:
+            return "mismatch", {
+                "name": "memory",
+                "diff": diff,
+                "solver": solver,
+            }
+    return None, {}
+
+
+def _prove_memory(left, right, solver, read_solver=None):
+    status, detail = _prove_reads(
+        left, right, solver if read_solver is None else read_solver
+    )
+    if status is not None:
+        return status, detail
+    for state in (left, right):
+        try:
+            writes = state.globals.get("writes") or ()
+        except Exception:
+            return "incomplete", {}
+        for entry in writes:
+            try:
+                address, length, _value = entry
+            except (TypeError, ValueError):
+                return "incomplete", {}
+            size = _prove_int(length)
+            if size is None or size <= 0 or size > 64:
+                return "incomplete", {}
+            try:
+                left_value = left.memory.load(address, size)
+                right_value = right.memory.load(address, size)
+                diff = left_value != right_value
+            except Exception:
+                return "incomplete", {}
+            sat = _prove_sat(solver, diff)
+            if sat is None:
+                return "incomplete", {}
+            if sat:
+                return "mismatch", {
+                    "name": "memory",
+                    "diff": diff,
+                    "solver": solver,
+                }
+    return None, {}
+
+
+def _prove_sat(solver, diff):
+    try:
+        return bool(solver.satisfiable(extra_constraints=(diff,)))
+    except Exception:
+        return None
+
+
+def _prove_counterexample(solver, diff, sym_regs):
+    if solver is None or diff is None:
+        return None
+    regs = {}
+    for name, sym in sym_regs.items():
+        try:
+            values = solver.eval(sym, 1, extra_constraints=(diff,))
+        except Exception:
+            continue
+        if not values:
+            continue
+        try:
+            regs[str(name)] = int(values[0]) & 0xFFFFFFFFFFFFFFFF
+        except Exception:  # pragma: no cover
+            continue
+    return {"regs": regs}
 
 
 def solve(solutions, branch_cfg=None, arch=None):
@@ -728,42 +1367,40 @@ def _event_groups(event):
     return groups
 
 
-def _event_entries(event):
-    entries = []
-    for group in _event_groups(event):
-        for token in group:
-            annotation = (
-                len(token) > 1 and token.startswith("[") and token.endswith("]")
-            )
-            name = token[1:-1].strip() if annotation else token
-            if name:
-                entries.append((name, annotation))
-    return entries
-
-
 def _split_columns(event):
-    return list(dict.fromkeys(name for name, _annotation in _event_entries(event)))
+    columns = []
+    for group in _event_groups(event):
+        for name in group:
+            if (
+                name.startswith(f"{_SOURCE}-")
+                and name not in _SOURCE_EVENT_NAMES
+                and not any(wildcard in name for wildcard in _WILDCARDS)
+            ):
+                raise ValueError(
+                    f"unknown source event {name!r}; expected one of "
+                    f"{', '.join(_SOURCE_EVENTS)}"
+                )
+            if name and name not in columns:
+                columns.append(name)
+    return columns
 
 
 def _source_event_names(columns):
-    return [name for name in columns or () if str(name) == _SOURCE]
+    return [name for name in columns or () if str(name) in _SOURCE_EVENT_NAMES]
 
 
-def _event_annotations(event):
-    return list(
-        dict.fromkeys(name for name, annotation in _event_entries(event) if annotation)
-    )
-
-
-def _event_options(event):
-    entries = _event_entries(event)
-    columns = []
-    annotations = []
-    for name, annotation in entries:
-        target = annotations if annotation else columns
-        if name not in target:
-            target.append(name)
-    return columns, _SOURCE in columns, _SOURCE in annotations
+def _source_event(columns):
+    found = []
+    for name in columns or ():
+        text = str(name)
+        if text in _SOURCE_EVENT_NAMES and text not in found:
+            found.append(text)
+    if len(found) > 1:
+        raise ValueError(
+            "choose one source event, got: "
+            f"{', '.join(found)} (expected {' or '.join(_SOURCE_EVENTS)})"
+        )
+    return found[0] if found else None
 
 
 def _fields_requested(columns):
@@ -803,10 +1440,8 @@ def _add_field_columns(df, insns, rows):
     return df
 
 
-def _source_backend(config):
-    spec = _bench._merge_config(config)
-    source = (spec or {}).get("source") or {}
-    return _bench._parse_source_backend(source.get("backend", "auto"))
+def _source_event_backend(source_event):
+    return _SOURCE_EVENTS.get(source_event or _SOURCE, ("auto", None))
 
 
 def _assembly_syntax(config):
@@ -1224,6 +1859,7 @@ def _explored_asm_addrs(
             stack_seed=_bench._config_seed_int(config),
             teardown_asm=teardown,
             errors=True,
+            config=config,
         )
     except Exception as ex:
         _warn_records(code, ex)
@@ -1316,6 +1952,7 @@ def _binary_instructions(
                 16,
                 "zero",
                 _bench._config_seed_int(spec),
+                config=spec,
             )
             if resolved is not None:
                 start, end = resolved
@@ -1370,6 +2007,7 @@ def _binary_instructions(
     if backend == "auto":
         want_decompile = not _debug_sources_available(debug_map, addresses)
     if want_decompile:
+        language = language or _auto_source_language(project)
         try:
             info = _decompile_info(project, label, start, insns, language=language)
         except Exception as ex:
@@ -1630,6 +2268,7 @@ def _explored_range(
             stack_seed=_bench._config_seed_int(spec),
             teardown_asm=teardown,
             errors=True,
+            config=spec,
         )
     except Exception:
         try:
@@ -1652,6 +2291,7 @@ def _explored_range(
                 stack_seed=_bench._config_seed_int(spec),
                 teardown_asm=teardown,
                 errors=True,
+                config=spec,
             )
         except Exception as ex:
             _warn_records(label, ex)
@@ -1761,6 +2401,17 @@ def _decompile_function(cfg, label, start):
         return funcs.floor_func(int(start))
     except Exception:
         return None
+
+
+def _auto_source_language(project):
+    try:
+        if getattr(project, "is_go_binary", False):
+            return "go"
+        if getattr(project, "is_rust_binary", False):
+            return "rust"
+    except Exception:
+        pass
+    return "c"
 
 
 def _decompile_info(project, label, start, insns, language="c"):
@@ -2337,17 +2988,54 @@ def _unmapped_fault(error):
     return "unmapped" in text or "non-readable" in text or "non-writable" in text
 
 
-def _explore_states(proj, state, find, world=()):
+def _explore_states(
+    proj,
+    state,
+    find,
+    world=(),
+    timeout=None,
+    config=None,
+    steps=None,
+    states=None,
+    branches=None,
+):
     simgr = proj.factory.simgr(state)
     wanted = {int(addr) for addr in find or ()}
     ranges = tuple(world or ())
     simgr.stashes.setdefault("found", [])
     simgr.stashes.setdefault("pruned", [])
-    deadline = time.monotonic() + _EXPLORE_TIMEOUT
-    for _ in range(_EXPLORE_STEPS):
+    if timeout is not None:
+        try:
+            budget = float(timeout)
+        except (TypeError, ValueError):
+            budget = _explore_timeout_value(config)
+    else:
+        budget = _explore_timeout_value(config)
+    try:
+        total_steps = int(steps) if steps is not None else _explore_steps(config)
+    except (TypeError, ValueError):
+        total_steps = _explore_steps(config)
+    try:
+        max_states = (
+            int(states) if states is not None else _explore_states_limit(config)
+        )
+    except (TypeError, ValueError):
+        max_states = _explore_states_limit(config)
+    try:
+        max_branches = (
+            int(branches) if branches is not None else _explore_branches_limit(config)
+        )
+    except (TypeError, ValueError):
+        max_branches = _explore_branches_limit(config)
+    deadline = time.monotonic() + budget
+    for _ in range(max(1, int(total_steps))):
         if time.monotonic() >= deadline:
             break
-        simgr.move(from_stash="active", to_stash="pruned", filter_func=_over_budget)
+        simgr.move(
+            from_stash="active",
+            to_stash="pruned",
+            filter_func=lambda s, _limit=int(max_branches): _is_over_budget(s, _limit),
+        )
         simgr.move(
             from_stash="active",
             to_stash="found",
@@ -2355,7 +3043,7 @@ def _explore_states(proj, state, find, world=()):
         )
         if not simgr.active:
             break
-        if len(simgr.found) + len(simgr.active) > _EXPLORE_STATES:
+        if len(simgr.found) + len(simgr.active) > int(max_states):
             break
         try:
             simgr.step()
@@ -2440,6 +3128,17 @@ def _over_budget(state):
         return False
 
 
+def _is_over_budget(state, limit=None):
+    try:
+        threshold = int(limit) if limit is not None else int(_EXPLORE_BRANCHES)
+    except (TypeError, ValueError):
+        threshold = int(_EXPLORE_BRANCHES)
+    try:
+        return int(state.globals.get("branches", 0) or 0) > threshold
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def _state_addr(state):
     try:
         return int(state.addr)
@@ -2476,7 +3175,7 @@ def _pinned_branch_addrs(branch_cfg):
 
 
 @_locked
-def _models_cached(solutions, branch_cfg, arch):
+def _models_cached(solutions, branch_cfg, arch, config=None):
     solutions = solutions if solutions is not None else []
 
     def _solution_key(solution):
@@ -2515,14 +3214,14 @@ def _models_cached(solutions, branch_cfg, arch):
     except TypeError:
         solutions = []
     models = solve(solutions, branch_cfg=branch_cfg, arch=arch)
-    if len(_MODEL_CACHE) >= _SOLVE_CACHE_MAX:
+    if len(_MODEL_CACHE) >= _solve_cache_max_value(config):
         _MODEL_CACHE.clear()
     _MODEL_CACHE[key] = copy.deepcopy(models)
     return models
 
 
 @_locked
-def _explore_cached(key, factory):
+def _explore_cached(key, factory, config=None):
     try:
         if key in _EXPLORE_CACHE:
             return _EXPLORE_CACHE[key]
@@ -2530,7 +3229,7 @@ def _explore_cached(key, factory):
         return factory()
     out = factory()
     try:
-        if len(_EXPLORE_CACHE) >= _EXPLORE_CACHE_MAX:
+        if len(_EXPLORE_CACHE) >= _explore_cache_max_value(config):
             _EXPLORE_CACHE.clear()
         _EXPLORE_CACHE[key] = out
     except TypeError:
@@ -2603,6 +3302,7 @@ def _explore_asm_cached(
     stack_align,
     stack_mode="random",
     stack_seed=None,
+    config=None,
 ):
     key = (
         "asm",
@@ -2615,6 +3315,7 @@ def _explore_asm_cached(
         _explore_asm_seed_key(
             code, setup_asm, arch, stack_seed, data=data, stack_size=stack_size
         ),
+        _explore_key(config),
     )
 
     def _run():
@@ -2628,12 +3329,13 @@ def _explore_asm_cached(
                 stack_align=stack_align,
                 stack_mode=stack_mode,
                 stack_seed=stack_seed,
+                config=config,
             )
         except Exception as ex:  # pragma: no cover
             _warn_exploration(code, ex)
             return []
 
-    return _explore_cached(key, _run)
+    return _explore_cached(key, _run, config=config)
 
 
 def _explore_target_seed_key(start, funcs, stack_seed):
@@ -2661,6 +3363,7 @@ def _explore_target_cached(
     stack_align,
     stack_mode="random",
     stack_seed=None,
+    config=None,
 ):
     key = (
         "file",
@@ -2674,6 +3377,7 @@ def _explore_target_cached(
         int(stack_align or 0),
         str(stack_mode or "random"),
         _explore_target_seed_key(start, funcs, stack_seed),
+        _explore_key(config),
     )
     return _explore_cached(
         key,
@@ -2689,7 +3393,9 @@ def _explore_target_cached(
             stack_align=stack_align,
             stack_mode=stack_mode,
             stack_seed=stack_seed,
+            config=config,
         ),
+        config=config,
     )
 
 
@@ -2771,6 +3477,7 @@ def _ifunc_impl_cached(
     stack_align,
     stack_mode="random",
     stack_seed=None,
+    config=None,
 ):
     key = (
         "ifunc",
@@ -2783,6 +3490,7 @@ def _ifunc_impl_cached(
         int(stack_size or 0),
         int(stack_align or 0),
         str(stack_mode or "random"),
+        _explore_key(config),
     )
     with _IFUNC_LOCK:
         if key in _IFUNC_TARGETS:
@@ -2828,6 +3536,7 @@ def _ifunc_impl_cached(
             stack_align=stack_align,
             stack_mode=stack_mode,
             stack_seed=stack_seed,
+            config=config,
         )
     except Exception as ex:  # pragma: no cover
         _debug_log(f"cannot resolve indirect function {label!r}: {ex!r}")
@@ -2963,6 +3672,7 @@ def _target_features(file, target, code, config, data, setup=None):
             align,
             mode,
             seed,
+            config=config,
         )
     else:
         binary = resolve_exec(file) if file else None
@@ -2994,6 +3704,7 @@ def _target_features(file, target, code, config, data, setup=None):
                     align,
                     mode,
                     seed,
+                    config=config,
                 )
                 if resolved is not None:
                     explore_start, explore_end = resolved
@@ -3015,6 +3726,7 @@ def _target_features(file, target, code, config, data, setup=None):
             align,
             mode,
             seed,
+            config=config,
         )
     return {
         "branches": _branches_seen(solutions),
@@ -3398,7 +4110,7 @@ def _recorded_data_addrs(solutions):
 
 @_locked
 def _static_table_addrs(
-    project, start, end, elf_obj=None, max_addrs=64, solutions=None
+    project, start, end, elf_obj=None, max_addrs=64, solutions=None, config=None
 ):
     data, _control = _recorded_data_addrs(solutions)
     key = _static_table_key(project, start, end, elf_obj, max_addrs, data)
@@ -3406,7 +4118,7 @@ def _static_table_addrs(
         return list(_STATIC_TABLE_CACHE[key])
     found = _scan_table_addrs(project, start, end, elf_obj, max_addrs, data)
     if key is not None:
-        if len(_STATIC_TABLE_CACHE) >= _STATIC_TABLE_CACHE_MAX:
+        if len(_STATIC_TABLE_CACHE) >= _static_table_cache_max_value(config):
             _STATIC_TABLE_CACHE.clear()
         _STATIC_TABLE_CACHE[key] = list(found)
     return found
@@ -3538,7 +4250,7 @@ def _address_window_class():
     return _ADDRESS_WINDOW_CLASS
 
 
-def _symbolic_regs(proj, state, prefix=""):
+def _symbolic_regs(proj, state, prefix="", explicit_names=False):
 
     sym_regs = {}
     ip_name = proj.arch.register_names.get(proj.arch.ip_offset)
@@ -3546,10 +4258,72 @@ def _symbolic_regs(proj, state, prefix=""):
     for reg in proj.arch.register_list:
         if not reg.general_purpose or reg.name == ip_name or reg.name == sp_name:
             continue
-        sym = claripy.BVS(f"{prefix}{reg.name}", reg.size * 8)
+        sym = claripy.BVS(
+            f"{prefix}{reg.name}",
+            reg.size * 8,
+            explicit_name=explicit_names,
+        )
         state.registers.store(reg.name, sym)
         sym_regs[reg.name] = sym
     return sym_regs
+
+
+def _symbolic_flags(state, prefix="", explicit_names=False):
+    for name in ("cc_dep1", "cc_dep2", "cc_ndep"):
+        try:
+            state.registers.store(
+                name,
+                claripy.BVS(f"{prefix}{name}", 64, explicit_name=explicit_names),
+            )
+        except Exception:  # pragma: no cover
+            continue
+
+
+def _symbolic_vectors(proj, state, prefix="", explicit_names=False):
+    syms = {}
+    for reg in proj.arch.register_list:
+        if not str(reg.name).startswith(("xmm", "ymm", "zmm")):
+            continue
+        try:
+            sym = claripy.BVS(
+                f"{prefix}{reg.name}",
+                reg.size * 8,
+                explicit_name=explicit_names,
+            )
+            state.registers.store(reg.name, sym)
+            syms[reg.name] = sym
+        except Exception:  # pragma: no cover
+            continue
+    return syms
+
+
+@contextlib.contextmanager
+def _deterministic_memory(prefix="asm_mem"):
+    from angr.storage.memory_mixins.default_filler_mixin import (
+        DefaultFillerMixin,
+    )
+
+    with _DETERMINISTIC_MEMORY_LOCK:
+        original = DefaultFillerMixin._default_value
+
+        def _default_value(memory, address, size, **kwargs):
+            if getattr(memory, "category", None) == "mem" and not kwargs.get("name"):
+                try:
+                    key = f"{int(address):x}" if type(address) is int else str(address)
+                    return claripy.BVS(
+                        f"{prefix}_{key}_{size}",
+                        size * memory.state.arch.byte_width,
+                        explicit_name=True,
+                    )
+                except Exception:  # pragma: no cover
+                    pass
+            return original(memory, address, size, **kwargs)
+
+        DefaultFillerMixin._default_value = _default_value
+        try:
+            yield
+        finally:
+            DefaultFillerMixin._default_value = original
 
 
 def _track_mem_access(state):
@@ -3813,7 +4587,7 @@ def _bench_project(file, config, stack, func):
         _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
 
     entry = (project, obj, funcs, prototypes)
-    if len(_PROJECTS) >= _PROJECTS_MAX:
+    if len(_PROJECTS) >= _projects_max_value(config):
         _PROJECTS.pop(next(iter(_PROJECTS)))
     _PROJECTS[key] = entry
     return entry

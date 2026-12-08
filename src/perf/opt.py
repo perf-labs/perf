@@ -40,9 +40,32 @@ from .data import loads_json, strip_run_id as _strip_run_id
 from .exec import _relr_relocations, resolve_exec
 
 _PASSES = ("peephole", "branch", "layout", "align")
+_DEFAULT_EXPLORE = {
+    "steps": 4096,
+    "states": 512,
+    "branches": 12,
+    "timeout": 2.0,
+    "projects_max": 16,
+    "explore_cache_max": 32,
+    "solve_cache_max": 4,
+    "static_table_cache_max": 256,
+}
+_VALID_EXPLORE_KEYS = frozenset(
+    {
+        "steps",
+        "states",
+        "branches",
+        "timeout",
+        "projects_max",
+        "explore_cache_max",
+        "solve_cache_max",
+        "static_table_cache_max",
+    }
+)
 _DEFAULT_OPTIMIZE = {
     "opt": list(_PASSES),
     "layout": {"align": 16, "order": "hot-first"},
+    "explore": dict(_DEFAULT_EXPLORE),
 }
 _VALID_OPTIMIZE_KEYS = frozenset(_DEFAULT_OPTIMIZE)
 _VALID_LAYOUT_KEYS = frozenset({"align", "order"})
@@ -242,6 +265,12 @@ def merge_config(config=None):
     layout = merged.get("layout")
     if not isinstance(layout, dict):
         raise ValueError(f"layout config must be a dict, got {layout!r}")
+    explore = merged.get("explore")
+    if explore is not None and not isinstance(explore, dict):
+        raise ValueError(
+            f"unknown explore config {explore!r}; expected a dict like "
+            f"{_DEFAULT_EXPLORE!r}"
+        )
     for key in merged:
         if key not in _VALID_OPTIMIZE_KEYS:
             raise ValueError(
@@ -254,6 +283,54 @@ def merge_config(config=None):
                 f"unknown layout config key {key!r}; expected one of "
                 f"{', '.join(sorted(_VALID_LAYOUT_KEYS))}"
             )
+    if explore is not None:
+        for key in explore:
+            if key not in _VALID_EXPLORE_KEYS:
+                raise ValueError(
+                    f"unknown explore key {key!r}; expected one of "
+                    f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
+                )
+        for key in (
+            "steps",
+            "states",
+            "branches",
+            "projects_max",
+            "explore_cache_max",
+            "solve_cache_max",
+            "static_table_cache_max",
+        ):
+            value = explore.get(key)
+            if value is not None:
+                if isinstance(value, (list, tuple)):
+                    raise ValueError(
+                        f"explore.{key} must be a single integer >= 1, got {value!r}"
+                    )
+                try:
+                    if isinstance(value, bool):
+                        raise TypeError
+                    number = int(value, 0) if isinstance(value, str) else int(value)
+                except (TypeError, ValueError) as ex:
+                    raise ValueError(
+                        f"explore.{key} must be an integer >= 1, got {value!r}"
+                    ) from ex
+                if number < 1:
+                    raise ValueError(f"explore.{key} must be >= 1, got {value!r}")
+        timeout = explore.get("timeout")
+        if timeout is not None:
+            if isinstance(timeout, (list, tuple)):
+                raise ValueError(
+                    f"explore.timeout must be a single value > 0, got {timeout!r}"
+                )
+            try:
+                if isinstance(timeout, bool):
+                    raise TypeError
+                number = float(timeout)
+            except (TypeError, ValueError) as ex:
+                raise ValueError(
+                    f"explore.timeout must be > 0, got {timeout!r}"
+                ) from ex
+            if not number > 0:
+                raise ValueError(f"explore.timeout must be > 0, got {timeout!r}")
 
     opt = _parse_opt(merged.get("opt"))
     align = layout.get("align", 16)
@@ -275,7 +352,14 @@ def merge_config(config=None):
     order = layout.get("order", "hot-first")
     if order not in _ORDERS:
         raise ValueError(f"order must be 'hot-first' or 'as-is', got {order!r}")
-    return {"opt": opt, "layout": {"align": align, "order": order}}
+    explore_cfg = dict(_DEFAULT_EXPLORE)
+    if isinstance(explore, dict):
+        explore_cfg.update(explore)
+    return {
+        "opt": opt,
+        "layout": {"align": align, "order": order},
+        "explore": explore_cfg,
+    }
 
 
 def plan(config=None, opt=None):
@@ -297,7 +381,9 @@ def optimize(
     config=None,
     dry_run=False,
 ):
+    merged_cfg = merge_config(config)
     selected, align, order = plan(config, opt)
+    explore_cfg = dict(merged_cfg.get("explore") or {})
 
     if exec is None:
         raise ValueError("an input binary is required, e.g. 'a.out'")
@@ -365,6 +451,24 @@ def optimize(
         "jcc_fold": 0,
         "jcc_invert": 0,
     }
+    proof_stats = {"checked": 0, "proven": 0, "failed": 0, "skipped": 0}
+
+    def _apply_verified(name, before, after):
+        if before == after:
+            return after
+        proof_stats["checked"] += 1
+        result = _prove_rewrite(
+            before, after, all_funcs[name][0], config={"explore": explore_cfg}
+        )
+        if result is None:
+            proof_stats["skipped"] += 1
+        elif bool(result):
+            proof_stats["proven"] += 1
+            return after
+        else:
+            proof_stats["failed"] += 1
+        return before
+
     protected = (
         _branch_targets(all_funcs, blobs)
         if "peephole" in selected or "branch" in selected
@@ -372,16 +476,16 @@ def optimize(
     )
     if "peephole" in selected:
         for name, (start, _end) in funcs.items():
-            new_blob, stats = _peephole_function(
-                blobs[name], start, protected=protected
-            )
-            blobs[name] = new_blob
+            before = blobs[name]
+            new_blob, stats = _peephole_function(before, start, protected=protected)
+            blobs[name] = _apply_verified(name, before, new_blob)
             for key, value in stats.items():
                 peephole_stats[key] = peephole_stats.get(key, 0) + value
     if "branch" in selected:
         for name, (start, _end) in funcs.items():
-            new_blob, stats = _branch_function(blobs[name], start, protected=protected)
-            blobs[name] = new_blob
+            before = blobs[name]
+            new_blob, stats = _branch_function(before, start, protected=protected)
+            blobs[name] = _apply_verified(name, before, new_blob)
             for key, value in stats.items():
                 branch_stats[key] = branch_stats.get(key, 0) + value
 
@@ -538,7 +642,7 @@ def optimize(
     }
 
     def _verified(image, text, mapping):
-        if bytes(text) == bytes(text_bytes):
+        if bytes(text) == bytes(text_bytes) and not proof_stats["failed"]:
             return True
         try:
             _verify_text(
@@ -615,6 +719,7 @@ def optimize(
     result.attrs["opt"] = list(selected)
     result.attrs["peephole"] = dict(peephole_stats)
     result.attrs["branch"] = dict(branch_stats)
+    result.attrs["proof"] = dict(proof_stats)
     result.attrs["fixups"] = dict(fixup_stats)
     result.attrs["layout"] = bool(layout_applied)
     result.attrs["layout_skipped"] = str(layout_skipped)
@@ -652,6 +757,7 @@ def report_json(df):
         "opt": attrs.get("opt", []),
         "peephole": attrs.get("peephole", {}),
         "branch": attrs.get("branch", {}),
+        "proof": attrs.get("proof", {}),
         "fixups": attrs.get("fixups", {}),
         "layout": bool(attrs.get("layout", False)),
         "layout_skipped": attrs.get("layout_skipped", ""),
@@ -921,6 +1027,40 @@ def _branch_targets(funcs, blobs):
 
 def _branch_function(blob, base, protected=None):
     return get_arch().branch_function(blob, base, protected=protected)
+
+
+def _prove_rewrite(before, after, base, config=None):
+    try:
+        from . import mca as _mca
+    except Exception:  # pragma: no cover - angr is a hard dependency
+        return None
+    try:
+        explore = {}
+        if isinstance(config, dict):
+            candidate = config.get("explore")
+            if isinstance(candidate, dict):
+                explore = candidate
+        timeout = explore.get("timeout", 2.0)
+        try:
+            if isinstance(timeout, bool):
+                raise TypeError
+            timeout = float(timeout)
+        except (TypeError, ValueError):
+            timeout = 2.0
+        if not timeout > 0:
+            timeout = 2.0
+        return _mca.prove(
+            bytes(before),
+            bytes(after),
+            base=int(base),
+            timeout=timeout,
+            config={"explore": explore} if explore else None,
+            steps=explore.get("steps"),
+            states=explore.get("states"),
+            branches=explore.get("branches"),
+        )
+    except Exception:  # pragma: no cover - defensive
+        return None
 
 
 def _strip_trailing_nops(blob):

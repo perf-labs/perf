@@ -896,9 +896,7 @@ class TestDebugLoad(unittest.TestCase):
 
     def test_with_debug_loads_debug_info_for_the_target(self):
         exe = _debug_exe(self)
-        seen, _ = _debug_seen(
-            self, exe, event=["source"], config={"source": {"backend": "debug"}}
-        )
+        seen, _ = _debug_seen(self, exe, event=["source-debug"])
         self.assertIn(True, seen)
 
     def test_snippet_never_loads_debug_info(self):
@@ -914,8 +912,7 @@ class TestDebugLoad(unittest.TestCase):
         with patch("angr.Project", side_effect=wrap):
             perf.analyze(
                 target={"asm": "mov eax, 42"},
-                event=["source"],
-                config={"source": {"backend": "debug"}},
+                event=["source-debug"],
             )
         self.assertEqual(seen, [])
 
@@ -924,8 +921,7 @@ class TestDebugColumns(unittest.TestCase):
     def test_debug_adds_no_line_or_code_columns(self):
         df = perf.analyze(
             target={"asm": "mov eax, 42"},
-            event=["source"],
-            config={"source": {"backend": "debug"}},
+            event=["source-debug"],
         )
         self.assertNotIn("line", df.columns)
         self.assertNotIn("code", df.columns)
@@ -934,13 +930,12 @@ class TestDebugColumns(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "debug"}},
+            event=["source-debug"],
         )
         self.assertNotIn("line", df.columns)
         self.assertNotIn("code", df.columns)
-        self.assertEqual(df.columns.tolist(), ["source"])
-        self.assertTrue(any(value for value in df["source"].tolist()))
+        self.assertEqual(df.columns.tolist(), ["source-debug"])
+        self.assertTrue(any(value for value in df["source-debug"].tolist()))
 
     def test_line_and_code_are_unknown_columns(self):
         with self.assertRaises(ValueError) as ctx:
@@ -1213,8 +1208,7 @@ class TestDebugTable(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "debug"}},
+            event=["source-debug"],
         )
         debug = df.attrs.get("debug")
         self.assertIsNotNone(debug)
@@ -1237,33 +1231,32 @@ class TestDebugTable(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "debug"}},
+            event=["source-debug"],
         )
-        self.assertEqual(df.columns.tolist(), ["source"])
+        self.assertEqual(df.columns.tolist(), ["source-debug"])
         text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[0].split(), ["source"])
+        self.assertEqual(text.splitlines()[0].split(), ["source-debug"])
         debug = df.attrs["debug"]
         for entry in debug:
             if entry is not None:
                 self.assertNotIn(f"{entry[0]}:{entry[1]}", text)
-        values = _nonempty(df, "source")
+        values = _nonempty(df, "source-debug")
         self.assertTrue(values)
         for value in values:
             self.assertIn(value, text)
         self.assertTrue(any("sum" in value for value in values))
 
-    def test_source_is_interleaved_when_combined_with_assembly(self):
+    def test_source_is_a_column_when_combined_with_assembly(self):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["index", "assembly", "[source]"],
-            config={"source": {"backend": "debug"}},
+            event=["index", "assembly", "source-debug"],
         )
-        self.assertEqual(df.columns.tolist(), ["index", "assembly"])
+        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source-debug"])
         text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[0].split(), ["index", "assembly"])
-        self.assertNotIn("source", text.splitlines()[0])
+        self.assertEqual(
+            text.splitlines()[0].split(), ["index", "assembly", "source-debug"]
+        )
         self.assertIn("long sum = 0;", text)
 
     def test_source_is_interleaved_without_context(self):
@@ -1446,87 +1439,95 @@ class TestSourceEvents(unittest.TestCase):
         args = cli.parse_target_args(parser, ["a.out:main", "-e", "source"])
         self.assertEqual(args.event, ["source"])
 
-    def test_old_source_events_are_rejected(self):
-        for name in ("source-debug", "source-decompile"):
+    def test_unknown_source_events_are_rejected(self):
+        for name in ("source-decompile", "source-decompile-python"):
             with self.subTest(name=name):
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, "unknown source event"):
                     perf.analyze(
                         target={"asm": "mov eax, 42"},
                         event=[name],
                     )
 
-    def test_source_backend_selects_debug_or_decompile(self):
+    def test_multiple_source_events_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "choose one source event"):
+            perf.analyze(
+                target={"asm": "mov eax, 42"},
+                event=["source", "source-debug"],
+            )
+
+    def test_source_events_select_debug_or_decompile(self):
         exe = _debug_exe(self)
         debug = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "debug"}},
+            event=["source-debug"],
         )
-        self.assertEqual(debug.columns.tolist(), ["source"])
-        self.assertIn("long sum = 0;", "\n".join(_nonempty(debug, "source")))
+        self.assertEqual(debug.columns.tolist(), ["source-debug"])
+        self.assertIn("long sum = 0;", "\n".join(_nonempty(debug, "source-debug")))
         self.assertNotIn("decompile", debug.attrs)
 
         decompiled = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "decompile"}},
+            event=["source-decompile-c"],
         )
-        self.assertEqual(decompiled.columns.tolist(), ["source"])
-        self.assertTrue(_nonempty(decompiled, "source"))
+        self.assertEqual(decompiled.columns.tolist(), ["source-decompile-c"])
+        self.assertTrue(_nonempty(decompiled, "source-decompile-c"))
         self.assertIn("decompile", decompiled.attrs)
 
-    def test_source_backend_defaults_to_auto(self):
+    def test_source_defaults_to_auto(self):
         exe = _debug_exe(self)
         df = perf.analyze(target=f"{exe}:myfunc", event=["source"])
         self.assertEqual(df.columns.tolist(), ["source"])
         self.assertIn("long sum = 0;", "\n".join(_nonempty(df, "source")))
-        annotated = perf.analyze(target=f"{exe}:myfunc", event=["assembly", "[source]"])
-        self.assertEqual(annotated.attrs["source_annotations"], (True, False))
 
-    def test_source_rejects_an_unknown_backend(self):
-        with self.assertRaises(ValueError):
-            perf.analyze(
-                target={"asm": "mov eax, 42"},
-                event=["source"],
-                config={"source": {"backend": "missing"}},
-            )
+    def test_source_events_map_to_backends(self):
+        from perf.mca import _source_event_backend
 
-    def test_source_backend_languages_are_parsed(self):
-        from perf.mca import _source_backend
-
-        for backend, expected in (
-            ("auto", ("auto", "c")),
-            ("auto.c", ("auto", "c")),
-            ("auto.go", ("auto", "go")),
-            ("auto.rs", ("auto", "rust")),
-            ("auto.rust", ("auto", "rust")),
-            ("decompile", ("decompile", "c")),
-            ("decompile.c", ("decompile", "c")),
-            ("decompile.go", ("decompile", "go")),
-            ("decompile.rs", ("decompile", "rust")),
+        for event, expected in (
+            ("source", ("auto", None)),
+            ("source-debug", ("debug", "c")),
+            ("source-decompile-c", ("decompile", "c")),
+            ("source-decompile-go", ("decompile", "go")),
+            ("source-decompile-rust", ("decompile", "rust")),
         ):
-            with self.subTest(backend=backend):
-                self.assertEqual(
-                    _source_backend({"source": {"backend": backend}}), expected
-                )
-        for backend in ("auto.", "auto.python", "decompile."):
-            with self.subTest(backend=backend):
-                with self.assertRaises(ValueError):
-                    _source_backend({"source": {"backend": backend}})
+            with self.subTest(event=event):
+                self.assertEqual(_source_event_backend(event), expected)
 
-    def test_cli_accepts_source_backend_languages(self):
+    def test_auto_source_language_detection(self):
+        from perf.mca import _auto_source_language
+
+        self.assertEqual(
+            _auto_source_language(
+                SimpleNamespace(is_go_binary=True, is_rust_binary=False)
+            ),
+            "go",
+        )
+        self.assertEqual(
+            _auto_source_language(
+                SimpleNamespace(is_go_binary=False, is_rust_binary=True)
+            ),
+            "rust",
+        )
+        self.assertEqual(_auto_source_language(SimpleNamespace()), "c")
+
+    def test_cli_accepts_source_events(self):
         parser = cli._build_parser()
-        for backend in ("auto.go", "auto.rs", "decompile.go", "decompile.rs"):
-            with self.subTest(backend=backend):
-                args = cli.parse_target_args(
-                    parser,
-                    ["a.out:main", f"--config.source.backend={backend}"],
-                )
-                self.assertEqual(args.config["source"]["backend"], backend)
+        for name in (
+            "source",
+            "source-debug",
+            "source-decompile-c",
+            "source-decompile-go",
+            "source-decompile-rust",
+        ):
+            with self.subTest(name=name):
+                args = cli.parse_target_args(parser, ["a.out:main", "-e", name])
+                self.assertEqual(args.event, [name])
+
+    def test_source_config_is_rejected(self):
+        parser = cli._build_parser()
         with self.assertRaises(SystemExit):
             cli.parse_target_args(
                 parser,
-                ["a.out:main", "--config.source.backend=decompile.python"],
+                ["a.out:main", "--config.source.backend=debug"],
             )
 
     def test_source_auto_falls_back_to_decompile_without_debug_info(self):
@@ -1549,23 +1550,18 @@ class TestSourceEvents(unittest.TestCase):
             df = perf.analyze(
                 target=f"{exe}:myfunc",
                 event=["source"],
-                config={"source": {"backend": "auto"}},
-            )
-            annotated = perf.analyze(
-                target=f"{exe}:myfunc",
-                event=["assembly", "[source]"],
-                config={"source": {"backend": "auto"}},
             )
         self.assertTrue(_nonempty(df, "source"))
         self.assertIn("decompile", df.attrs)
-        self.assertEqual(annotated.attrs["source_annotations"], (False, True))
 
-    def test_default_cli_adds_source_on_its_own_line(self):
+    def test_default_cli_uses_default_columns(self):
         exe = _debug_exe(self)
         parser = cli._build_parser()
         args = cli.parse_target_args(parser, [f"{exe}:myfunc"])
-        cli.main(args, [])
-        self.assertIsNone(parser.parse_args([f"{exe}:myfunc"]).event)
+        self.assertIsNone(args.event)
+        text = _run(args)
+        self.assertNotIn("source", text.splitlines()[0].split())
+        self.assertIn("assembly", text.splitlines()[0].split())
 
     def test_cli_rejects_removed_flags(self):
         parser = cli._build_parser()
@@ -1577,15 +1573,6 @@ class TestSourceEvents(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(target=f"{exe}:myfunc", event=["source"])
         self.assertEqual(df.columns.tolist(), ["source"])
-
-    def test_source_is_interleaved_with_other_columns(self):
-        exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly", "[source]"])
-        self.assertEqual(df.columns.tolist(), ["index", "assembly"])
-        text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[0].split(), ["index", "assembly"])
-        self.assertIn("long sum = 0;", text)
-        self.assertNotIn("source", text.splitlines()[0])
 
     def test_source_is_a_column_in_a_comma_group(self):
         exe = _debug_exe(self)
@@ -1602,46 +1589,20 @@ class TestSourceEvents(unittest.TestCase):
         df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly", "source"])
         self.assertEqual(df.columns.tolist(), ["index", "assembly", "source"])
 
-    def test_bracketed_source_is_annotated(self):
+    def test_bracketed_events_are_rejected(self):
         exe = _debug_exe(self)
-        df = perf.analyze(
-            target=f"{exe}:myfunc", event=["index", "assembly", "[source]"]
-        )
-        self.assertEqual(df.columns.tolist(), ["index", "assembly"])
-        rendered = cli.format_analyze_table(df)
-        self.assertEqual(rendered.splitlines()[0].split(), ["index", "assembly"])
-        self.assertIn("long sum = 0;", rendered)
-        self.assertNotIn("source", rendered.splitlines()[0])
-
-    def test_bracketed_source_selected_alone_is_a_listing(self):
-        exe = _debug_exe(self)
-        df = perf.analyze(
-            target=f"{exe}:myfunc",
-            event=["[source]"],
-            config={"source": {"backend": "decompile"}},
-        )
-        self.assertEqual(df.columns.tolist(), [])
-        rendered = cli.format_analyze_table(df)
-        self.assertNotIn("Empty DataFrame", rendered)
-        self.assertIn("return", rendered)
-
-    def test_any_bracketed_event_is_annotated(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["index", "[assembly]"])
-        self.assertEqual(df.columns.tolist(), ["index"])
-        self.assertEqual(df.attrs["annotations"]["assembly"], ["mov eax, 0x2a"])
-        rendered = cli.format_analyze_table(df)
-        self.assertEqual(rendered.splitlines()[0].split(), ["index"])
-        self.assertIn("mov eax, 0x2a", rendered)
-        self.assertNotIn("assembly", rendered.splitlines()[0])
+        for event in (["index", "assembly", "[source]"], ["[assembly]"]):
+            with self.subTest(event=event):
+                with self.assertRaisesRegex(ValueError, "unknown columns"):
+                    perf.analyze(target=f"{exe}:myfunc", event=event)
 
     def test_source_debug_values_are_source_lines(self):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "debug"}},
+            event=["source-debug"],
         )
-        values = _nonempty(df, "source")
+        values = _nonempty(df, "source-debug")
         self.assertTrue(values)
         self.assertTrue(any("sum" in value for value in values))
 
@@ -1687,8 +1648,7 @@ class TestDecompile(unittest.TestCase):
     def test_snippet_ignores_source_decompile(self):
         df = perf.analyze(
             target={"asm": "mov eax, 42"},
-            event=["source"],
-            config={"source": {"backend": "decompile"}},
+            event=["source-decompile-c"],
         )
         self.assertNotIn("decompile", df.attrs)
         self.assertNotIn("debug", df.attrs)
@@ -1697,54 +1657,35 @@ class TestDecompile(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "decompile"}},
+            event=["source-decompile-c"],
         )
         text = df.attrs["decompile"]
         self.assertEqual(text, df.attrs["decompiled"])
         self.assertIn("myfunc", text)
         self.assertIn("return", text)
-        self.assertEqual(df.columns.tolist(), ["source"])
+        self.assertEqual(df.columns.tolist(), ["source-decompile-c"])
         self.assertEqual(len(df.attrs["debug"]), len(df))
         self.assertEqual(df.attrs["debug"], df.attrs["decompile_debug"])
         self.assertTrue(any(entry is not None for entry in df.attrs["debug"]))
-        values = _nonempty(df, "source")
+        values = _nonempty(df, "source-decompile-c")
         self.assertTrue(values)
         rendered = cli.format_analyze_table(df)
-        self.assertIn("source", rendered)
+        self.assertIn("source-decompile-c", rendered)
         self.assertIn(values[0], rendered)
-
-    def test_decompile_is_interleaved_with_assembly(self):
-        exe = _debug_exe(self)
-        df = perf.analyze(
-            target=f"{exe}:myfunc",
-            event=["index", "assembly", "[source]"],
-            config={"source": {"backend": "decompile"}},
-        )
-        self.assertEqual(df.columns.tolist(), ["index", "assembly"])
-        rendered = cli.format_analyze_table(df)
-        self.assertEqual(rendered.splitlines()[0].split(), ["index", "assembly"])
-        values = [
-            str(value)
-            for value in df.attrs.get("decompile_debug") or ()
-            if value is not None
-        ]
-        self.assertTrue(values)
-        self.assertIn("return", rendered)
-        self.assertNotIn("source", rendered.splitlines()[0])
 
     def test_decompile_is_a_column_in_a_comma_group(self):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["index,assembly,source"],
-            config={"source": {"backend": "decompile"}},
+            event=["index,assembly,source-decompile-c"],
         )
-        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source"])
+        self.assertEqual(
+            df.columns.tolist(), ["index", "assembly", "source-decompile-c"]
+        )
         rendered = cli.format_analyze_table(df)
         self.assertEqual(
             rendered.splitlines()[0].split(),
-            ["index", "assembly", "source"],
+            ["index", "assembly", "source-decompile-c"],
         )
         self.assertIn("return", rendered)
 
@@ -1759,23 +1700,24 @@ class TestDecompile(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["source"],
-            config={"source": {"backend": "decompile.c"}},
+            event=["source-decompile-c"],
         )
         self.assertEqual(df.attrs["decompile_language"], "c")
-        self.assertTrue(_nonempty(df, "source"))
+        self.assertTrue(_nonempty(df, "source-decompile-c"))
 
     def test_decompile_go_and_rust_suffixes_are_accepted(self):
         exe = _debug_exe(self)
-        for backend, language in (("decompile.go", "go"), ("decompile.rs", "rust")):
-            with self.subTest(backend=backend):
+        for event, language in (
+            ("source-decompile-go", "go"),
+            ("source-decompile-rust", "rust"),
+        ):
+            with self.subTest(event=event):
                 df = perf.analyze(
                     target=f"{exe}:myfunc",
-                    event=["source"],
-                    config={"source": {"backend": backend}},
+                    event=[event],
                 )
                 self.assertEqual(df.attrs["decompile_language"], language)
-                self.assertTrue(_nonempty(df, "source"))
+                self.assertTrue(_nonempty(df, event))
 
     def test_decompile_language_suffixes_pass_the_angr_flavor(self):
         seen = []
@@ -2266,20 +2208,10 @@ class TestMcaParsingHelpers(unittest.TestCase):
             _split_columns("assembly, encoding,assembly"), ["assembly", "encoding"]
         )
         self.assertEqual(_split_columns(["a,b", "", None, "b"]), ["a", "b"])
-        self.assertEqual(_split_columns(["a", "b", "[source]"]), ["a", "b", "source"])
-
-    def test_event_options_combine_repeated_events_and_split_annotations(self):
-        from perf.mca import _event_annotations, _event_options
-
+        self.assertEqual(_split_columns(["a", "b", "[source]"]), ["a", "b", "[source]"])
         self.assertEqual(
-            _event_options(["latency", "assembly", "[source]"]),
-            (["latency", "assembly"], False, True),
+            _split_columns(["[source-decompile-go]"]), ["[source-decompile-go]"]
         )
-        self.assertEqual(
-            _event_options(["latency,source", "assembly"]),
-            (["latency", "source", "assembly"], True, False),
-        )
-        self.assertEqual(_event_annotations(["latency,[source],assembly"]), ["source"])
 
     def test_memory_image_parses_keys_and_first_values(self):
         from perf.mca import _memory_image
@@ -2631,17 +2563,45 @@ class TestMcaDebugHelpers(unittest.TestCase):
         )
         self.assertEqual(debug_entries(project), {})
 
-    def test_debug_entries_use_the_last_source_line_at_an_address(self):
+    def test_debug_entries_use_the_first_source_line_at_an_address(self):
         from perf.dbg import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
                 main_object=SimpleNamespace(
-                    addr_to_line={0x1000: {("a.c", 2), ("a.c", 9)}}
+                    addr_to_line={0x1000: {("a.c", 7), ("a.c", 15)}}
                 )
             )
         )
-        self.assertEqual(debug_entries(project), {0x1000: ("a.c", 9)})
+        self.assertEqual(debug_entries(project), {0x1000: ("a.c", 7)})
+
+    def test_debug_entries_skip_a_repeated_return_line(self):
+        from perf.dbg import debug_entries
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "a.c"
+            source.write_text("if (x) {\n  return 1;\n} else {\n  return 2;\n}\n")
+            project = SimpleNamespace(
+                loader=SimpleNamespace(
+                    main_object=SimpleNamespace(
+                        addr_to_line={
+                            0x1000: {(str(source), 1)},
+                            0x1004: {(str(source), 2)},
+                            0x1008: {(str(source), 4)},
+                            0x100C: {(str(source), 1)},
+                        }
+                    )
+                )
+            )
+            self.assertEqual(
+                debug_entries(project),
+                {
+                    0x1000: (str(source), 1),
+                    0x1004: (str(source), 2),
+                    0x1008: (str(source), 1),
+                    0x100C: (str(source), 1),
+                },
+            )
 
     def test_debug_entries_skip_a_closing_brace_when_possible(self):
         from perf.dbg import debug_entries
@@ -3581,6 +3541,511 @@ class TestExploreAsm(unittest.TestCase):
         self.assertTrue(sols)
 
 
+class TestProve(unittest.TestCase):
+    def test_equal_snippets_are_proven(self):
+        result = mca_mod.prove("mov eax, 1; lea eax, [eax + 2]", "mov eax, 3")
+        self.assertTrue(result)
+        self.assertTrue(result.equivalent)
+        self.assertTrue(result.proven)
+        self.assertTrue(result["equivalent"])
+        self.assertEqual(result.status, "proven")
+        self.assertIsNone(result.counterexample)
+
+    def test_different_snippets_have_a_counterexample(self):
+        result = mca_mod.prove("mov rax, rdi", "mov rax, rsi")
+        self.assertFalse(result)
+        self.assertEqual(result, False)
+        self.assertEqual(result.status, "counterexample")
+        self.assertEqual(result.detail, "rax")
+        self.assertIn("rdi", result.counterexample["regs"])
+        self.assertNotEqual(
+            result.counterexample["regs"]["rdi"],
+            result.counterexample["regs"]["rsi"],
+        )
+
+    def test_flags_are_part_of_the_state(self):
+        result = mca_mod.prove("cmp rax, rbx", "cmp rbx, rax")
+        self.assertFalse(result)
+        self.assertEqual(result.detail, "eflags")
+        self.assertTrue(mca_mod.prove("add rax, rbx", "add rax, rbx", flags=False))
+
+    def test_memory_effects_are_compared(self):
+        self.assertTrue(mca_mod.prove("mov [rdi], rax", "mov [rdi], rax"))
+        result = mca_mod.prove("mov [rdi], eax", "mov [rdi], rax")
+        self.assertFalse(result)
+        self.assertEqual(result.detail, "memory")
+        self.assertTrue(mca_mod.prove("mov [rdi], rax", "mov [rdi], rax", memory=False))
+
+    def test_memory_reads_use_the_same_symbolic_cells(self):
+        self.assertTrue(mca_mod.prove("mov rax, [rdi]", "mov rax, [rdi]"))
+        result = mca_mod.prove("mov rax, [rdi]", "mov rax, [rsi]")
+        self.assertFalse(result)
+        self.assertEqual(result.detail, "memory")
+        self.assertFalse(mca_mod.prove("mov rax, [rdi]", "xor rax, rax"))
+        self.assertTrue(
+            mca_mod.prove(
+                "mov rax, rdi",
+                "mov rax, 0x4100010000",
+                data={"regs": {"rdi": 0x4100010000}},
+            )
+        )
+
+    def test_branches_are_explored(self):
+        code = "test rdi, rdi; jz 0x100000a; mov eax, 1; ret"
+        self.assertTrue(mca_mod.prove(code, code))
+        result = mca_mod.prove(code, "test rdi, rdi; jnz 0x100000a; mov eax, 1; ret")
+        self.assertFalse(result)
+        self.assertEqual(result.status, "counterexample")
+
+    def test_data_constrains_the_inputs(self):
+        self.assertTrue(
+            mca_mod.prove(
+                "cmp rdi, 1; ret",
+                "cmp rdi, 1; ret",
+                data={"regs": {"rdi": 1}},
+            )
+        )
+        result = mca_mod.prove("mov eax, edi", "mov eax, 1", data={"regs": {"rdi": 1}})
+        self.assertTrue(result)
+
+    def test_bytes_inputs_use_the_base_address(self):
+        arch = get_arch()
+        left = arch.assemble("mov eax, 1; ret", 0x400000)
+        right = arch.assemble("mov eax, 1; nop; ret", 0x400000)
+        self.assertTrue(mca_mod.prove(left, right, base=0x400000))
+        self.assertTrue(
+            mca_mod.prove(
+                {"bytes": left},
+                {"asm": "mov eax, 1; ret"},
+                base=0x400000,
+            )
+        )
+        self.assertFalse(
+            mca_mod.prove(
+                left,
+                arch.assemble("mov eax, 2; ret", 0x400000),
+                base=0x400000,
+            )
+        )
+
+    def test_bytes_support_setup_and_empty_code(self):
+        arch = get_arch()
+        code = arch.assemble("mov eax, 1; ret", 0x400000)
+        result = mca_mod.prove(code, code, base=0x400000, setup="mov rdi, 1")
+        self.assertTrue(result)
+        result = mca_mod.prove(b"", b"", base=0x400000)
+        self.assertFalse(result)
+        self.assertEqual(result.status, "inconclusive")
+
+    def test_invalid_inputs_are_inconclusive_or_rejected(self):
+        self.assertEqual(
+            mca_mod.prove("not_an_instruction", "nop").status, "inconclusive"
+        )
+        with self.assertRaises(ValueError):
+            mca_mod.prove({"nope": 1}, "nop")
+        with self.assertRaises(ValueError):
+            mca_mod.prove("nop", "nop", data=[])
+        with self.assertRaises(ValueError):
+            mca_mod.prove(1, "nop")
+
+    def test_result_behaves_like_a_mapping(self):
+        result = mca_mod.prove("nop", "nop")
+        self.assertEqual(result["status"], "proven")
+        self.assertEqual(result.get("proven"), True)
+        self.assertIn("proven", repr(result))
+        with self.assertRaises(AttributeError):
+            _ = result.missing
+
+    def test_helpers(self):
+        import angr
+        from angr import claripy
+
+        from perf.mca import (
+            _ADDRESS_WINDOW,
+            _prove_branchy,
+            _prove_code,
+            _prove_covers,
+            _prove_int,
+            _prove_sat,
+            _prove_window_equality,
+        )
+
+        self.assertEqual(_prove_code({"asm": "nop"}), "nop")
+        self.assertEqual(_prove_code({"blob": b"\x90"}), b"\x90")
+        self.assertEqual(_prove_int(claripy.BVV(7, 64)), 7)
+        self.assertIsNone(_prove_int(object()))
+        window = claripy.BVS("asm_window", 64, explicit_name=True)
+        self.assertTrue(
+            _prove_window_equality(window == claripy.BVV(_ADDRESS_WINDOW[0], 64))
+        )
+        self.assertFalse(_prove_window_equality(window == claripy.BVV(1, 64)))
+        self.assertFalse(_prove_window_equality(claripy.BoolV(True)))
+
+        proj = angr.load_shellcode(b"\x90", arch="AMD64", load_address=0x1000)
+        state = proj.factory.blank_state(addr=0x1000)
+        self.assertFalse(_prove_branchy([state]))
+        self.assertTrue(_prove_covers([state]))
+        state.globals["branches"] = 1
+        self.assertTrue(_prove_branchy([state]))
+        state.solver.add(claripy.BVS("x", 8) == 0)
+        self.assertFalse(_prove_covers([state]))
+
+        solver = claripy.Solver()
+        self.assertTrue(_prove_sat(solver, claripy.BoolV(True)))
+        self.assertFalse(_prove_sat(solver, claripy.BoolV(False)))
+        self.assertIsNone(_prove_sat(object(), object()))
+
+    def test_inconclusive_guards(self):
+        code = "test rdi, rdi; jz 0x100000a; mov eax, 1; ret"
+
+        with patch.object(mca_mod, "_prove_covers", return_value=False):
+            result = mca_mod.prove(code, code)
+        self.assertEqual(result.status, "inconclusive")
+        self.assertIn("cover every input", result.reason)
+
+        with patch.object(mca_mod, "_prove_pair", return_value=("incomplete", {})):
+            result = mca_mod.prove("nop", "nop")
+        self.assertEqual(result.status, "inconclusive")
+        self.assertIn("state comparison", result.reason)
+
+        def _fake(_code, **kw):
+            meta = kw.get("meta")
+            if meta is not None:
+                meta["complete"] = False
+            return [{"state": object()}]
+
+        with patch.object(mca_mod, "explore_asm", side_effect=_fake):
+            result = mca_mod.prove("nop", "nop")
+        self.assertEqual(result.status, "inconclusive")
+        self.assertIn("incomplete", result.reason)
+
+    def test_comparison_error_paths(self):
+        import angr
+        from angr import claripy
+
+        proj = angr.load_shellcode(b"\x90", arch="AMD64", load_address=0x1000)
+        state = proj.factory.blank_state(addr=0x1000)
+        other = state.copy()
+        symbol = claripy.BVS("x_compare", 8, explicit_name=True)
+        state.solver.add(symbol == 0)
+        other.solver.add(symbol == 1)
+        self.assertEqual(mca_mod._prove_pair(state, other, ["rax"]), (None, {}))
+
+        left = Mock()
+        left.solver.constraints = []
+        left.registers.load.side_effect = RuntimeError("bad register")
+        right = Mock()
+        right.solver.constraints = []
+        self.assertEqual(mca_mod._prove_pair(left, right, ["rax"])[0], "incomplete")
+
+        with patch.object(mca_mod, "_prove_sat", return_value=None):
+            self.assertEqual(
+                mca_mod._prove_pair(state, state, ["rax"])[0], "incomplete"
+            )
+
+    def test_memory_error_paths(self):
+        solver = Mock()
+
+        left = Mock()
+        left.globals.get.side_effect = RuntimeError("bad globals")
+        self.assertEqual(mca_mod._prove_memory(left, Mock(), solver)[0], "incomplete")
+
+        def _globals(writes):
+            return lambda key: writes if key == "writes" else []
+
+        for writes in ([("bad",)], [(0, 0, 0)]):
+            left = Mock()
+            left.globals.get.side_effect = _globals(writes)
+            right = Mock()
+            right.globals.get.side_effect = _globals([])
+            self.assertEqual(
+                mca_mod._prove_memory(left, right, solver)[0], "incomplete"
+            )
+
+        left = Mock()
+        left.globals.get.side_effect = _globals([(0x1000, 8, 1)])
+        left.memory.load.side_effect = RuntimeError("bad load")
+        right = Mock()
+        right.globals.get.side_effect = _globals([])
+        self.assertEqual(mca_mod._prove_memory(left, right, solver)[0], "incomplete")
+
+        left = Mock()
+        left.globals.get.side_effect = _globals([(0x1000, 8, 1)])
+        left.memory.load.return_value = 1
+        right = Mock()
+        right.globals.get.side_effect = _globals([])
+        right.memory.load.return_value = 1
+        solver.satisfiable.return_value = False
+        self.assertEqual(mca_mod._prove_memory(left, right, solver), (None, {}))
+
+    def test_explore_asm_symbols_and_meta(self):
+        meta = {}
+        records = mca_mod.explore_asm(
+            "mov rax, rdi",
+            pin=False,
+            keep_all=True,
+            symbolic_flags=True,
+            symbolic_vectors=True,
+            explicit_names=True,
+            meta=meta,
+            stack_mode="zero",
+            stack_seed=0,
+            timeout=1,
+        )
+        self.assertTrue(records)
+        self.assertTrue(meta["complete"])
+        self.assertIn("rdi", meta["sym_regs"])
+        self.assertIn("zmm0", meta["vector_regs"])
+        self.assertIn("pins", meta)
+        self.assertEqual(meta["end"], meta["base"] + len(meta["encoding"]))
+        self.assertTrue(records[0]["reg"])
+
+
+class TestExploreConfig(unittest.TestCase):
+    def test_explore_limits_from_config(self):
+        from perf.mca import (
+            _explore_branches_limit,
+            _explore_states_limit,
+            _explore_steps,
+            _explore_timeout_value,
+            _is_over_budget,
+            _over_budget,
+        )
+
+        self.assertEqual(_explore_steps(None), 4096)
+        self.assertEqual(_explore_steps({"explore": {"steps": 77}}), 77)
+        self.assertEqual(_explore_states_limit({"explore": {"states": 33}}), 33)
+        self.assertEqual(_explore_branches_limit({"explore": {"branches": 5}}), 5)
+        self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2.5}}), 2.5)
+        self.assertEqual(_explore_timeout_value(None), 10.0)
+
+        class _State:
+            def __init__(self, branches):
+                self.globals = {"branches": branches}
+
+        self.assertFalse(_over_budget(_State(12)))
+        self.assertTrue(_over_budget(_State(13)))
+        self.assertFalse(_is_over_budget(_State(5), 10))
+        self.assertTrue(_is_over_budget(_State(11), 10))
+        self.assertFalse(_is_over_budget(_State(0), None))
+
+    def test_explore_key_uses_all_limits(self):
+        self.assertEqual(
+            mca_mod._explore_key(
+                {"explore": {"steps": 7, "states": 8, "branches": 9, "timeout": 1.5}}
+            ),
+            (7, 8, 9, 1.5),
+        )
+        self.assertEqual(mca_mod._explore_key(None), (4096, 512, 12, 10.0))
+
+    def test_explore_helpers_fall_back_to_defaults(self):
+        from perf.mca import (
+            _explore_branches_limit,
+            _explore_cache_max_value,
+            _explore_states_limit,
+            _explore_steps,
+            _explore_timeout_value,
+            _projects_max_value,
+            _solve_cache_max_value,
+            _static_table_cache_max_value,
+        )
+
+        with patch("perf.bench._explore_int_value", side_effect=RuntimeError("boom")):
+            self.assertEqual(_explore_steps({"explore": {"steps": 2}}), 4096)
+            self.assertEqual(_explore_states_limit({"explore": {"states": 2}}), 512)
+            self.assertEqual(_explore_branches_limit({"explore": {"branches": 2}}), 12)
+            self.assertEqual(_projects_max_value({"explore": {"projects_max": 2}}), 16)
+            self.assertEqual(
+                _explore_cache_max_value({"explore": {"explore_cache_max": 2}}), 32
+            )
+            self.assertEqual(
+                _solve_cache_max_value({"explore": {"solve_cache_max": 2}}), 4
+            )
+            self.assertEqual(
+                _static_table_cache_max_value(
+                    {"explore": {"static_table_cache_max": 2}}
+                ),
+                256,
+            )
+        with patch("perf.bench._explore_float_value", side_effect=RuntimeError("boom")):
+            self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2}}), 10.0)
+
+    def test_explore_limits_are_part_of_cache_keys(self):
+        from perf.mca import _EXPLORE_CACHE, _explore_asm_cached, _explore_target_cached
+
+        _EXPLORE_CACHE.clear()
+        self.addCleanup(_EXPLORE_CACHE.clear)
+        arch = get_arch()
+        configs = ({"explore": {"steps": 1}}, {"explore": {"steps": 2}})
+        with patch.object(mca_mod, "explore_asm", return_value=[]) as explored:
+            for config in (*configs, configs[0]):
+                _explore_asm_cached(
+                    "nop",
+                    None,
+                    {"regs": {}, "mem": {}},
+                    arch,
+                    16,
+                    16,
+                    "zero",
+                    0,
+                    config=config,
+                )
+        self.assertEqual(explored.call_count, 2)
+
+        _EXPLORE_CACHE.clear()
+        funcs = {"f": (0x1000, 0x1010)}
+        with patch.object(mca_mod, "explore", return_value=[]) as explored:
+            for config in configs:
+                _explore_target_cached(
+                    None,
+                    "id",
+                    "f",
+                    0x1000,
+                    0x1010,
+                    None,
+                    funcs,
+                    None,
+                    None,
+                    0,
+                    16,
+                    "random",
+                    0,
+                    config=config,
+                )
+        self.assertEqual(explored.call_count, 2)
+
+    def test_cache_limits_from_config(self):
+        from perf.mca import (
+            _EXPLORE_CACHE,
+            _MODEL_CACHE,
+            _explore_cached,
+            _models_cached,
+        )
+
+        _EXPLORE_CACHE.clear()
+        _MODEL_CACHE.clear()
+        self.addCleanup(_EXPLORE_CACHE.clear)
+        self.addCleanup(_MODEL_CACHE.clear)
+        with patch.object(mca_mod, "solve", return_value=[]):
+            for key in ("a", "b"):
+                _models_cached(
+                    [{"key": key}],
+                    None,
+                    None,
+                    config={"explore": {"solve_cache_max": 1}},
+                )
+        self.assertEqual(len(_MODEL_CACHE), 1)
+        for key in ("a", "b"):
+            _explore_cached(
+                key,
+                lambda: [],
+                config={"explore": {"explore_cache_max": 1}},
+            )
+        self.assertEqual(list(_EXPLORE_CACHE), ["b"])
+
+    def test_ifunc_exploration_uses_config(self):
+        from perf.mca import _IFUNC_TARGETS, _ifunc_impl_cached
+
+        _IFUNC_TARGETS.clear()
+        self.addCleanup(_IFUNC_TARGETS.clear)
+        project = SimpleNamespace(
+            loader=SimpleNamespace(main_object=SimpleNamespace(binary="a.out"))
+        )
+        with (
+            patch.object(mca_mod, "host_symbol_offset", side_effect=OSError("no")),
+            patch.object(mca_mod, "explore", return_value=[]) as explored,
+        ):
+            for steps in (1, 2):
+                _ifunc_impl_cached(
+                    project,
+                    "id",
+                    "f",
+                    0x1000,
+                    0x1010,
+                    {},
+                    None,
+                    None,
+                    16,
+                    16,
+                    "zero",
+                    0,
+                    config={"explore": {"steps": steps}},
+                )
+        self.assertEqual(explored.call_count, 2)
+        self.assertEqual(explored.call_args.kwargs["config"], {"explore": {"steps": 2}})
+
+    def test_explore_states_respects_config(self):
+        import angr
+
+        proj = angr.load_shellcode(b"\x90", arch="AMD64", load_address=0x1000)
+        state = proj.factory.blank_state(addr=0x1000)
+        simgr = mca_mod._explore_states(
+            proj, state, {0x1001}, (), timeout=1, config={"explore": {"steps": 1}}
+        )
+        self.assertIsNotNone(simgr)
+
+    def test_prove_respects_config_steps(self):
+        code = "test rdi, rdi; jz 0x100000a; mov eax, 1; ret"
+        result = mca_mod.prove(code, code, config={"explore": {"steps": 1}})
+        self.assertFalse(result)
+        self.assertEqual(result.status, "inconclusive")
+        result = mca_mod.prove(
+            "mov eax, 1", "mov eax, 1", config={"explore": {"timeout": 5.0}}
+        )
+        self.assertTrue(result)
+
+    def test_prove_vectors_flag(self):
+        self.assertTrue(
+            mca_mod.prove("movaps xmm0, xmm1", "movaps xmm0, xmm1", vectors=True)
+        )
+        self.assertTrue(
+            mca_mod.prove("movaps xmm0, xmm1", "movaps xmm0, xmm1", vectors=False)
+        )
+        result = mca_mod.prove("movaps xmm0, xmm1", "movaps xmm0, xmm2")
+        self.assertFalse(result)
+        self.assertIn(result.detail, ("xmm0", "ymm0", "zmm0"))
+
+    def test_prove_pin_and_teardown(self):
+        result = mca_mod.prove(
+            "mov eax, edi", "mov eax, 1", data={"regs": {"rdi": 1}}, pin=True
+        )
+        self.assertTrue(result)
+        result = mca_mod.prove(
+            "mov eax, 1; ret",
+            "mov eax, 1; ret",
+            teardown="ret",
+        )
+        self.assertTrue(result)
+
+    def test_bytes_setup_without_base_does_not_collide(self):
+        from perf.arch import arch as get_arch
+
+        arch = get_arch()
+        code = arch.assemble("mov eax, 1; ret", arch._SETUP_BASE)
+        result = mca_mod.prove(code, code, setup="mov rdi, 1")
+        self.assertTrue(result)
+        self.assertEqual(result.status, "proven")
+
+    def test_explore_cache_max_from_config(self):
+        from perf.mca import (
+            _explore_cache_max_value,
+            _projects_max_value,
+            _solve_cache_max_value,
+            _static_table_cache_max_value,
+        )
+
+        self.assertEqual(_explore_cache_max_value(None), 32)
+        self.assertEqual(
+            _explore_cache_max_value({"explore": {"explore_cache_max": 7}}), 7
+        )
+        self.assertEqual(_projects_max_value({"explore": {"projects_max": 9}}), 9)
+        self.assertEqual(_solve_cache_max_value({"explore": {"solve_cache_max": 3}}), 3)
+        self.assertEqual(
+            _static_table_cache_max_value({"explore": {"static_table_cache_max": 11}}),
+            11,
+        )
+
+
 class TestSolveSignature(unittest.TestCase):
     def test_no_unused_rng_params(self):
         from perf.mca import solve
@@ -4372,6 +4837,10 @@ class TestMcaPure(unittest.TestCase):
         from perf.mca import _source_event_names
 
         self.assertEqual(_source_event_names(["a", "source"]), ["source"])
+        self.assertEqual(
+            _source_event_names(["a", "source-debug", "source-decompile-c"]),
+            ["source-debug", "source-decompile-c"],
+        )
         self.assertEqual(_source_event_names([]), [])
         self.assertEqual(_source_event_names(None), [])
 

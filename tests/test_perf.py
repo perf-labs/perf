@@ -2878,10 +2878,10 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "analyze",
             ["nop"],
-            "[analyze]\nmode=auto\nsource.backend=debug\n",
+            "[analyze]\nmode=auto\nassembly.syntax=att\n",
         )
         self.assertEqual(
-            argv, ["--config.mode=auto", "--config.source.backend=debug", "nop"]
+            argv, ["--config.mode=auto", "--config.assembly.syntax=att", "nop"]
         )
 
     def test_unprefixed_config_applies_for_plot(self):

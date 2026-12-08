@@ -25,20 +25,21 @@ perf system test # measured vs documented
 
 ```sh
 perf benchmark 'mov rax, [rdi]' | perf plot
-perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot -t ecdf+hist
+perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
 perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
-perf benchmark obj.o:begin..end -e cycles,instructions | perf view -e instructions/cycles
+perf benchmark obj.o:begin..end -e @core | perf view -e instructions/cycles
 perf benchmark /usr/bin/ls:main -m latency
 ```
 
 ```sh
-perf profile -f func -e cycles --json func.json -- ./a.out
+perf record -o perf.data -- ./a.out
+perf profile -f func -e cycles --json profile.json -- ./a.out
 perf benchmark a.out:func_v1 --json v1.json
 perf benchmark a.out:func_v2 --json v2.json
-perf analyze a.out:func_v1 -e assembly | llvm-mca
-perf analyze a.out:func_v2 | perf plot
 perf compare --baseline func_v1 -- v1.json v2.json
-perf optimize a.out -- func.json v2.json # a.out.opt
+perf analyze a.out:func_v2 -e assembly | llvm-mca
+perf optimize a.out -o a.out.opt -- profile.json v2.json perf.data
+perf stat -- ./a.out.opt
 ```
 
 See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).

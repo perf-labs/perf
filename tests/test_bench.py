@@ -11278,57 +11278,18 @@ class TestByteRangeRegression(unittest.TestCase):
 
 
 class TestSourceConfig(unittest.TestCase):
-    def test_source_backend_validation(self):
+    def test_source_config_is_rejected(self):
         from perf.bench import validate_spec
 
-        validate_spec({"source": {"backend": "auto"}})
-        validate_spec({"source": {"backend": "debug"}})
-        validate_spec({"source": {"backend": "decompile"}})
-        validate_spec({"source": {"backend": "auto.c"}})
-        validate_spec({"source": {"backend": "auto.go"}})
-        validate_spec({"source": {"backend": "auto.rs"}})
-        validate_spec({"source": {"backend": "auto.rust"}})
-        validate_spec({"source": {"backend": "decompile.c"}})
-        validate_spec({"source": {"backend": "decompile.go"}})
-        validate_spec({"source": {"backend": "decompile.rs"}})
-        validate_spec({"source": {}})
-        with self.assertRaises(ValueError):
-            validate_spec({"source": "auto"})
-        with self.assertRaises(ValueError):
-            validate_spec({"source": {"backend": "missing"}})
-        with self.assertRaises(ValueError):
-            validate_spec({"source": {"backend": "auto.python"}})
-        with self.assertRaises(ValueError):
-            validate_spec({"source": {"backend": "decompile."}})
-        with self.assertRaises(ValueError):
-            validate_spec({"source": {"unknown": "auto"}})
-        with self.assertRaises(ValueError):
-            validate_spec({"source": []})
-
-    def test_source_backend_parses_languages(self):
-        from perf.bench import _parse_source_backend
-
-        for value, expected in (
-            ("auto", ("auto", "c")),
-            ("auto.c", ("auto", "c")),
-            ("auto.go", ("auto", "go")),
-            ("auto.golang", ("auto", "go")),
-            ("auto.rs", ("auto", "rust")),
-            ("auto.rust", ("auto", "rust")),
-            (" Auto.GO ", ("auto", "go")),
-            ("debug", ("debug", "c")),
-            ("debug.go", ("debug", "go")),
-            ("decompile", ("decompile", "c")),
-            ("decompile.c", ("decompile", "c")),
-            ("decompile.go", ("decompile", "go")),
-            ("decompile.rs", ("decompile", "rust")),
+        for config in (
+            {"source": "auto"},
+            {"source": {}},
+            {"source": {"backend": "auto"}},
+            {"source": {"backend": "debug"}},
         ):
-            with self.subTest(value=value):
-                self.assertEqual(_parse_source_backend(value), expected)
-        for value in ("", "missing", "auto.", "auto..go", "auto.python"):
-            with self.subTest(value=value):
+            with self.subTest(config=config):
                 with self.assertRaises(ValueError):
-                    _parse_source_backend(value)
+                    validate_spec(config)
 
     def test_config_validation_edges(self):
         from perf.bench import validate_spec
@@ -11376,8 +11337,8 @@ class TestSourceConfig(unittest.TestCase):
         with patch.object(bench, "_stable", side_effect=RuntimeError("bad")):
             self.assertEqual(data_param_columns({"regs": {"rdi": 1}}), {"data.rdi": 1})
             self.assertEqual(
-                config_param_columns({"source": {"backend": "auto"}}),
-                {"config.source.backend": "auto"},
+                config_param_columns({"assembly": {"syntax": "intel"}}),
+                {"config.assembly.syntax": "intel"},
             )
 
     def test_validate_branch_and_list_edges(self):
@@ -11392,6 +11353,98 @@ class TestSourceConfig(unittest.TestCase):
         self.assertEqual(asm_source_target(["a"]), "a")
         self.assertEqual(asm_source_target(["a", "b"]), "a..b")
         self.assertEqual(asm_source_target(["a", ""]), "")
+
+
+class TestExploreConfig(unittest.TestCase):
+    def test_explore_defaults(self):
+        from perf.bench import _DEFAULT_EXPLORE, _merge_config
+
+        merged = _merge_config(None)
+        for key, value in _DEFAULT_EXPLORE.items():
+            self.assertEqual(merged["explore"][key], value)
+        merged = _merge_config({"explore": {"steps": 100}})
+        self.assertEqual(merged["explore"]["steps"], 100)
+        self.assertEqual(merged["explore"]["states"], _DEFAULT_EXPLORE["states"])
+
+    def test_explore_validation(self):
+        from perf.bench import validate_spec
+
+        validate_spec({"explore": {"steps": 10}})
+        validate_spec({"explore": {"states": 10}})
+        validate_spec({"explore": {"branches": 2}})
+        validate_spec({"explore": {"timeout": 1.5}})
+        validate_spec({"explore": {"timeout": "2"}})
+        validate_spec({"explore": {}})
+        validate_spec({})
+        for key in (
+            "steps",
+            "states",
+            "branches",
+            "projects_max",
+            "explore_cache_max",
+            "solve_cache_max",
+            "static_table_cache_max",
+        ):
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError):
+                    validate_spec({"explore": {key: 0}})
+                with self.assertRaises(ValueError):
+                    validate_spec({"explore": {key: -1}})
+                with self.assertRaises(ValueError):
+                    validate_spec({"explore": {key: "bad"}})
+                with self.assertRaises(ValueError):
+                    validate_spec({"explore": {key: True}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": {"timeout": 0}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": {"timeout": -1}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": {"timeout": "bad"}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": {"steps": [1, 2]}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": {"timeout": [1, 2]}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": {"bogus": 1}})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": "bad"})
+        with self.assertRaises(ValueError):
+            validate_spec({"explore": []})
+
+    def test_explore_helpers(self):
+        from perf.bench import (
+            _explore_float_value,
+            _explore_int_value,
+        )
+
+        self.assertEqual(_explore_int_value(None, "steps", 4096), 4096)
+        self.assertEqual(
+            _explore_int_value({"explore": {"steps": 123}}, "steps", 4096), 123
+        )
+        self.assertEqual(
+            _explore_int_value({"explore": {"steps": "100"}}, "steps", 4096), 100
+        )
+        self.assertEqual(_explore_int_value({"explore": {"steps": 0}}, "steps", 7), 7)
+        self.assertEqual(
+            _explore_float_value({"explore": {"timeout": 1.5}}, "timeout", 10.0),
+            1.5,
+        )
+        self.assertEqual(_explore_float_value(None, "timeout", 10.0), 10.0)
+        self.assertEqual(
+            _explore_float_value({"explore": {"timeout": 0}}, "timeout", 10.0), 10.0
+        )
+
+    @patch("perf.bench._measure_group")
+    @patch("perf.mca._explore_asm_cached", return_value=[])
+    def test_benchmark_passes_explore_config(self, explored, _group):
+        _group.return_value = (pd.Series([1.0]), 100)
+        benchmark(
+            target={"asm": "nop"},
+            mode=["throughput"],
+            event=["cycles"],
+            config={"samples": 1, "explore": {"steps": 3}},
+        )
+        self.assertEqual(explored.call_args.kwargs["config"]["explore"]["steps"], 3)
 
 
 class TestAssemblyConfig(unittest.TestCase):

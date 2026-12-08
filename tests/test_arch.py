@@ -4548,6 +4548,25 @@ class TestDebugArchHelpers(unittest.TestCase):
         self.assertTrue(x86_64.is_flow(self._insn("ret")))
         self.assertTrue(x86_64.is_flow(self._insn("jmp 0x401000")))
 
+    def test_no_dwarf_naming_but_arch_specific_helpers(self):
+        import inspect
+
+        source = inspect.getsource(x86_64)
+        self.assertNotIn("dwarf", source.lower())
+        self.assertNotIn("DWARF", source)
+        self.assertTrue(hasattr(x86_64, "_REGISTERS_BY_NUMBER"))
+        self.assertFalse(hasattr(x86_64, "_DWARF_REGISTERS"))
+        self.assertEqual(x86_64._REGISTERS_BY_NUMBER[5], "rdi")
+        for name in (
+            "canonical_register",
+            "register_name",
+            "instruction_operands",
+            "destination_register",
+            "move_source",
+            "is_flow",
+        ):
+            self.assertTrue(callable(getattr(x86_64, name)), name)
+
 
 if __name__ == "__main__":
     unittest.main()

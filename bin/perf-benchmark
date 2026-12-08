@@ -37,12 +37,12 @@ from perf.arch import arch as get_arch
 from perf.bench import (
     _BACKEND_OPTION_KEYS,
     _BACKENDS,
+    _BENCH_CONFIG_KEYS,
     _BRANCH_CHOICES,
     _CACHE_KEYS,
     _DEFAULT_BENCH,
     _LIST_TOPS,
     _MODES,
-    _BENCH_CONFIG_KEYS,
     _as_records,
     _backend_mode_map,
     _benchmark_frame,
@@ -376,8 +376,17 @@ def parse_target_args(parser, argv):
             "heap": ("size", "mode"),
             "iterations": ("min", "max"),
             "external": ("lib", "stdout", "stderr"),
-            "source": ("backend",),
             "assembly": ("syntax", "indent"),
+            "explore": (
+                "steps",
+                "states",
+                "branches",
+                "timeout",
+                "projects_max",
+                "explore_cache_max",
+                "solve_cache_max",
+                "static_table_cache_max",
+            ),
         }.get(top)
         if expected is not None and leaf not in expected:
             parser.error(

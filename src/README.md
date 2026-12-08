@@ -7,7 +7,7 @@ The `bin/` layer parses arguments, prints tables, and writes JSON; most behavior
 flowchart TD
     cli["bin/ - argument parsing and formatting"] --> api["perf - src/perf/"]
     api --> bench["bench.py<br/>harness / measure / rdpmc"]
-    api --> mca["mca.py<br/>analyze / explore / solve / disassemble / decompile"]
+    api --> mca["mca.py<br/>analyze / prove / explore / solve / disassemble / decompile"]
     api --> opt["opt.py<br/>hotness / optimize"]
     api --> prof["prof.py<br/>ptrace"]
     api --> cmp["cmp.py<br/>statistical tests"]
@@ -109,23 +109,35 @@ other commands produce.
   flow then performs symbolic exploration. `auto` explores only when the target
   has calls, branches, memory access, setup/teardown, or a faulting instruction.
 - Default columns: `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `uops`, `ports`, `assembly`, and `data.*`; `[source]` is annotated
-  on its own lines.
-- `event=["source"]` adds a source column; `event=["assembly", "[source]"]` groups
-  instructions under source lines. Repeated events are combined, and any bracketed
-  name is rendered on its own lines.
+  `throughput`, `uops`, `ports`, `assembly`, and `data.*`.
+- `event=["source"]` adds a source column; repeated events are combined.
 - `event=["field-name", "field-offset", "field-size"]` names the DWARF struct
   field a memory operand touches, with its byte offset and declared size.
-- Source backend: `auto` (DWARF when readable, else decompile), `debug`, `decompile`.
-  Language suffixes: `.c`, `.go`, `.rs`.
+- `source` picks DWARF when readable, otherwise decompiles with the detected
+  language. `source-debug`, `source-decompile-c`, `source-decompile-go`, and
+  `source-decompile-rust` force one backend.
 - `args=` joins benchmark/profile/perf.data frames by address.
+
+### prove
+
+- `prove(left, right)` symbolically explores two asm snippets from the same
+  initial machine state and proves that every path has the same registers,
+  flags, vector registers, and memory effects.
+- Inputs are symbolic by default. Pass `data={"regs": ..., "mem": ...}` to
+  constrain them, `flags=False`/`vectors=False` to narrow the observable state,
+  and `base=` for `bytes` inputs.
+- The result is truthy only when equivalence is proven. A counterexample model
+  is available in `result.counterexample`, and inconclusive runs report
+  `result.status == "inconclusive"`.
 
 ### optimize
 
 - Passes: `peephole`, `branch`, `layout`, `align`.
 - Data is required; missing or unusable data raises an error.
-- Peephole/branch keep function size. Layout/align move whole functions and fix
-  references.
+- Peephole/branch keep function size. Each changed function is proven
+  equivalent to its original with symbolic exploration before it is kept;
+  unproven rewrites fall back to the original bytes.
+- Layout/align move whole functions and fix references.
 - Non-PIE binaries and unsafe images keep their original layout.
 - Output defaults to `EXEC.opt<EXT>`.
 
@@ -188,6 +200,7 @@ perf.plot(new, type=["ecdf"], event=["cycles"])
 | ---------------- | --------------------------------------------- |
 | `perf.benchmark` | measure a snippet, function, or region        |
 | `perf.analyze`   | disassemble, model cost, join measurements    |
+| `perf.prove`     | prove two snippets equivalent symbolically    |
 | `perf.profile`   | trace labels and functions in a live process  |
 | `perf.compare`   | test whether result sets differ significantly |
 | `perf.optimize`  | rewrite an ELF using measured hotness         |
@@ -269,7 +282,6 @@ Default config, before the target prunining:
   "heap": [{"size": "auto", "mode": "random"}],
   "func": [{"align": 16, "order": "as-is"}],
   "external": {"lib": true, "stdout": false, "stderr": false},
-  "source": {"backend": "auto"},
   "assembly": {"syntax": "intel"}
 }
 ```
@@ -289,7 +301,6 @@ Default config, before the target prunining:
 | `func`                   | `align` (power of two) and `order` (`as-is`, `random`) for binary functions                                      |
 | `backend`                | `loop`/`unroll`, a per-mode map, or options `count`, `probes`, `runs`, `target`                                  |
 | `external`               | `lib` (model shared libraries), `stdout`/`stderr` (pass target output through)                                   |
-| `source`                 | `backend`: `auto`, `debug`, or `decompile`, optionally `.c`, `.go`, `.rs`                                        |
 | `assembly`               | `syntax`: `intel`/`att`; `indent`: branch prefix (default `""`)                                                  |
 
 ```py
@@ -375,8 +386,7 @@ disasm = perf.analyze("a.out:func", args=bench, filter="cycles > 100")
 disasm = perf.analyze("a.out:func", filter="15 in `data.rdi`")
 disasm = perf.analyze(
     "a.out:func",
-    event=["assembly", "[source]"],
-    config={"source": {"backend": "decompile.go"}},
+    event=["assembly", "source-decompile-go"],
 )
 ```
 

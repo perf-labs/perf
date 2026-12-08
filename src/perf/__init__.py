@@ -32,7 +32,7 @@ from . import plot as _plot  # noqa: E402
 from .bench import benchmark  # noqa: E402
 from .cmp import compare  # noqa: E402
 from .info import cpuinfo as _cpuinfo  # noqa: E402
-from .mca import analyze  # noqa: E402
+from .mca import analyze, prove  # noqa: E402
 from .opt import optimize  # noqa: E402
 from .prof import profile  # noqa: E402
 from .tune import (  # noqa: E402
@@ -47,6 +47,7 @@ __all__ = [
     "benchmark",
     "profile",
     "analyze",
+    "prove",
     "compare",
     "optimize",
     "plot",
