@@ -4615,6 +4615,109 @@ def _canonical_reg(NAME):
     return _SUBREG_TO_FULL.get(n, n)
 
 
+_DWARF_REGISTERS = {
+    0: "rax",
+    1: "rdx",
+    2: "rcx",
+    3: "rbx",
+    4: "rsi",
+    5: "rdi",
+    6: "rbp",
+    7: "rsp",
+    8: "r8",
+    9: "r9",
+    10: "r10",
+    11: "r11",
+    12: "r12",
+    13: "r13",
+    14: "r14",
+    15: "r15",
+    16: "rip",
+}
+
+
+def canonical_register(name):
+    return _canonical_reg(name)
+
+
+def register_name(number):
+    try:
+        return _DWARF_REGISTERS.get(int(number))
+    except (TypeError, ValueError):
+        return None
+
+
+def instruction_operands(insn):
+    """Return syntax-neutral instruction operands.
+
+    Each operand is one of `("reg", name)`, `("mem", base, index, disp,
+    size, ip_relative, segment)`, `("imm", value)` or `("other",)`.
+    Register names are canonical 64-bit names.
+    """
+    out = []
+    try:
+        operands = insn.operands
+    except Exception:
+        return ()
+    for operand in operands or ():
+        try:
+            kind = operand.type
+            if kind == capstone.x86.X86_OP_REG:
+                out.append(("reg", _canonical_reg(insn.reg_name(operand.reg))))
+            elif kind == capstone.x86.X86_OP_MEM:
+                memory = operand.mem
+                base = _canonical_reg(insn.reg_name(memory.base)) if memory.base else ""
+                index = (
+                    _canonical_reg(insn.reg_name(memory.index)) if memory.index else ""
+                )
+                try:
+                    segment = int(memory.segment or 0)
+                except (TypeError, ValueError):
+                    segment = 0
+                out.append(
+                    (
+                        "mem",
+                        base,
+                        index,
+                        int(memory.disp),
+                        int(operand.size or 0),
+                        memory.base == capstone.x86.X86_REG_RIP,
+                        segment,
+                    )
+                )
+            elif kind == capstone.x86.X86_OP_IMM:
+                out.append(("imm", int(operand.imm)))
+            else:
+                out.append(("other",))
+        except Exception:  # pragma: no cover - defensive
+            out.append(("other",))
+    return tuple(out)
+
+
+def destination_register(insn):
+    operands = instruction_operands(insn)
+    if operands and operands[0][0] == "reg":
+        return operands[0][1]
+    return None
+
+
+def move_source(insn):
+    mnemonic = str(getattr(insn, "mnemonic", "") or "").strip().lower()
+    if not mnemonic.startswith("mov"):
+        return None
+    operands = instruction_operands(insn)
+    return operands[1] if len(operands) > 1 else None
+
+
+def is_flow(insn):
+    mnemonic = str(getattr(insn, "mnemonic", "") or "").strip().lower()
+    return (
+        is_branch_mnemonic(mnemonic)
+        or is_return_mnemonic(mnemonic)
+        or mnemonic in ("syscall", "sysret", "sysretq", "hlt", "ud2", "int3")
+    )
+
+
 def _is_pow2(n):
     try:
         n = int(n)

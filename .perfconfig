@@ -21,8 +21,7 @@ mode = latency,throughput
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
 arch = native ; auto|native|arch
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*
-event = source
+event = [source],index,address,encoding,size,latency,throughput,uops,ports,assembly,field-*,data.*
 source.backend = auto ; auto|debug|decompile[.c|.go|.rs]
 assembly.syntax = intel ; intel|att
 assembly.indent = ''

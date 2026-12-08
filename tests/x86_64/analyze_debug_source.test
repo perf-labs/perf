@@ -3,7 +3,7 @@
 # RUN: perf analyze %t:myfunc -e index,assembly,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: perf analyze %t:myfunc -e assembly,source,latency,throughput,uops,ports --config.source.backend=debug --arch=skylake >> %t.log 2>> %t.err
 # RUN: not perf analyze %t:myfunc --arch=skylake -- /nope/x.json >> %t.log 2>> %t.err
-# RUN: perf analyze %t:myfunc -e index,assembly,latency,throughput,uops,ports -e source --config.source.backend=debug --arch=skylake > %t.annot 2>> %t.err
+# RUN: perf analyze %t:myfunc -e 'index,assembly,latency,throughput,uops,ports,[source]' --config.source.backend=debug --arch=skylake > %t.annot 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # RUN: cat %t.annot | %FileCheck %s --check-prefix=INTERLEAVED
 # CHECK-NOT: Traceback

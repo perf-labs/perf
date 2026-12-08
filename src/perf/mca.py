@@ -40,7 +40,6 @@ from angr.analyses.decompiler import decompiler as _angr_decompiler
 from angr.analyses.decompiler.region_identifier import (
     RegionIdentifier as _AngrRegionIdentifier,
 )
-from elftools.elf.elffile import ELFFile
 
 from . import bench as _bench
 from .arch import COLUMNS as _UOPS_COLUMNS, arch as get_arch, costs as _arch_costs
@@ -62,6 +61,14 @@ from .data import (
     _match,
     query,
     quote_columns,
+)
+from .dbg import (
+    FIELD_COLUMNS as _FIELD_COLUMNS,
+    debug_entries as _debug_entries,
+    debug_rows as _debug_rows,
+    debug_sources_available as _debug_sources_available,
+    field_rows as _field_rows,
+    has_embedded_debug_info as _has_embedded_debug_info,
 )
 from .exec import (
     Elf,
@@ -103,6 +110,7 @@ _DATA_PREFIX = "data."
 _WILDCARDS = ("*", "?")
 _PAGE_MASK = 0xFFF
 _DECOMPILE_KEY = "__perf_decompile__"
+_FIELDS_KEY = "__perf_fields__"
 _DECOMPILE_LOCK = threading.RLock()
 _DECOMPILER_PRESET = "basic"
 
@@ -147,6 +155,7 @@ def _fast_region_identification():
 
 _SOURCE = "source"
 _SOURCE_ANNOTATIONS = "source_annotations"
+_ANNOTATIONS = "annotations"
 _DEFAULT_EVENTS = [
     *_INSN_COLUMNS,
     *_UOPS_COLUMNS,
@@ -192,7 +201,10 @@ def analyze(
         data = _bench._merge_data(None, data)
         _bench.check_data(data)
     columns, column_source, annotate_source = _event_options(event)
-    if not columns:
+    annotations = _event_annotations(event)
+    fields_requested = _fields_requested([*columns, *annotations])
+    specified = bool(columns or annotations)
+    if not specified:
         columns = list(_DEFAULT_EVENTS)
         annotate_source = True
     source_requested = bool(column_source or annotate_source)
@@ -201,7 +213,7 @@ def analyze(
     syntax = _assembly_syntax(config)
     indent = _assembly_indent(config)
     target = _uops_target(config)
-    strict = bool(columns)
+    strict = bool(columns or annotations)
     records = {}
     debug_map = {}
     if snippet is not None:
@@ -222,6 +234,7 @@ def analyze(
             source=backend if source_requested else None,
             language=language,
             mode=mode,
+            fields=fields_requested,
         )
         label = name or label
         code = raw
@@ -235,9 +248,13 @@ def analyze(
         if int(address) in keep
     }
     decompile_info = None
+    field_values = None
     if isinstance(debug_map, dict):
         decompile_info = debug_map.pop(_DECOMPILE_KEY, None)
+        field_values = debug_map.pop(_FIELDS_KEY, None)
     df = _instruction_frame(insns, records, syntax=syntax, target=target)
+    if fields_requested:
+        _add_field_columns(df, insns, field_values)
     df = _merge_args(df, args, file_label, label)
     df = _apply_filter(df, filter)
     if indent and "assembly" in df.columns:
@@ -261,11 +278,21 @@ def analyze(
     if column_source:
         rows = decompile_rows if decompile_info is not None else debug_rows
         df[_SOURCE] = _source_values(rows, len(df))
+    annotation_columns = [name for name in annotations if name != _SOURCE]
+    annotation_values = {}
+    if annotation_columns:
+        annotation_frame = _select(df, annotation_columns, strict=strict)
+        annotation_values = {
+            str(column): annotation_frame[column].tolist()
+            for column in annotation_frame.columns
+        }
     df = _select(df, columns, strict=strict)
     df.attrs["file"] = file_label
     df.attrs["name"] = label
     df.attrs["code"] = code
     df.attrs["config"] = _bench._merge_config(config)
+    if annotation_values:
+        df.attrs[_ANNOTATIONS] = annotation_values
     if data:
         df.attrs["data"] = data
         if data.get("chars"):
@@ -701,36 +728,79 @@ def _event_groups(event):
     return groups
 
 
+def _event_entries(event):
+    entries = []
+    for group in _event_groups(event):
+        for token in group:
+            annotation = (
+                len(token) > 1 and token.startswith("[") and token.endswith("]")
+            )
+            name = token[1:-1].strip() if annotation else token
+            if name:
+                entries.append((name, annotation))
+    return entries
+
+
 def _split_columns(event):
-    names = [name for group in _event_groups(event) for name in group]
-    return list(dict.fromkeys(names))
+    return list(dict.fromkeys(name for name, _annotation in _event_entries(event)))
 
 
 def _source_event_names(columns):
     return [name for name in columns or () if str(name) == _SOURCE]
 
 
-def _event_options(event):
-    groups = _event_groups(event)
-    source_only = bool(groups) and all(
-        group and all(str(name) == _SOURCE for name in group) for group in groups
+def _event_annotations(event):
+    return list(
+        dict.fromkeys(name for name, annotation in _event_entries(event) if annotation)
     )
+
+
+def _event_options(event):
+    entries = _event_entries(event)
     columns = []
-    column_source = False
-    annotate_source = False
-    for group in groups:
-        in_columns = source_only or len(group) > 1
-        for name in group:
-            if str(name) != _SOURCE:
-                columns.append(name)
-                continue
-            if in_columns:
-                columns.append(name)
-                column_source = True
-            else:
-                annotate_source = True
-    columns = list(dict.fromkeys(columns))
-    return columns, column_source, annotate_source
+    annotations = []
+    for name, annotation in entries:
+        target = annotations if annotation else columns
+        if name not in target:
+            target.append(name)
+    return columns, _SOURCE in columns, _SOURCE in annotations
+
+
+def _fields_requested(columns):
+    for name in columns or ():
+        text = str(name)
+        if text in _FIELD_COLUMNS:
+            return True
+        if text in _WILDCARDS or not any(w in text for w in _WILDCARDS):
+            continue
+        if any(_match(text, field) for field in _FIELD_COLUMNS):
+            return True
+    return False
+
+
+def _add_field_columns(df, insns, rows):
+    by_address = {}
+    for insn, row in zip(insns or (), rows or ()):
+        try:
+            by_address[int(insn.address)] = row or (None, None, None)
+        except (AttributeError, TypeError, ValueError):
+            continue
+    names = []
+    offsets = []
+    sizes = []
+    try:
+        addresses = [int(address) for address in df["address"].tolist()]
+    except (KeyError, TypeError, ValueError):
+        addresses = []
+    for address in addresses:
+        name, offset, size = by_address.get(address, (None, None, None))
+        names.append(name)
+        offsets.append(offset)
+        sizes.append(size)
+    df["field-name"] = pd.Series(names, index=df.index, dtype="object")
+    df["field-offset"] = pd.Series(offsets, index=df.index, dtype="object")
+    df["field-size"] = pd.Series(sizes, index=df.index, dtype="object")
+    return df
 
 
 def _source_backend(config):
@@ -1173,16 +1243,18 @@ def _explored_asm_addrs(
     return keep, _data_records(arch, solutions, executed, data)
 
 
-def _has_embedded_debug_info(path):
+def _field_values(project, path, insns):
     try:
-        with open(path, "rb") as handle:
-            elf = ELFFile(handle)
-            return any(
-                elf.get_section_by_name(name) is not None
-                for name in (".debug_info", ".debug_line")
-            )
+        obj = project.loader.main_object
+        bias = int(getattr(obj, "mapped_base", 0) or 0) - int(
+            getattr(obj, "linked_base", 0) or 0
+        )
     except Exception:
-        return False
+        bias = 0
+    try:
+        return _field_rows(path, insns, bias)
+    except Exception:
+        return None
 
 
 def _binary_instructions(
@@ -1196,6 +1268,7 @@ def _binary_instructions(
     source=None,
     language="c",
     mode="explore",
+    fields=False,
 ):
     backend = source
     spec = _bench._merge_config(config)
@@ -1291,6 +1364,8 @@ def _binary_instructions(
         if records is not None:
             records.update(data_records)
     debug_map = _debug_entries(project) if want_debug else {}
+    if fields:
+        debug_map[_FIELDS_KEY] = _field_values(project, path, insns)
     addresses = {int(insn.address) for insn in insns}
     if backend == "auto":
         want_decompile = not _debug_sources_available(debug_map, addresses)
@@ -1832,166 +1907,6 @@ def _source_values(rows, count):
         out.append(text)
     out.extend([None] * max(0, int(count) - len(out)))
     return out[: int(count)]
-
-
-def _debug_units(project):
-    try:
-        obj = project.loader.main_object
-        units = list(obj.compilation_units or ())
-    except Exception:
-        return []
-    try:
-        base = int(getattr(obj, "mapped_base", 0) or 0)
-    except (TypeError, ValueError):
-        base = 0
-    out = []
-    for unit in units:
-        try:
-            path = getattr(unit, "file_path", None) or getattr(unit, "name", None)
-        except Exception:
-            path = None
-        if not path:
-            continue
-        path = str(path)
-        if not os.path.isabs(path):
-            try:
-                comp_dir = getattr(unit, "comp_dir", None)
-            except Exception:
-                comp_dir = None
-            if comp_dir:
-                path = os.path.join(str(comp_dir), path)
-        try:
-            lo, hi = int(unit.min_addr), int(unit.max_addr)
-        except (TypeError, ValueError):
-            lo = hi = 0
-        if hi <= lo:
-            try:
-                ranges = [(int(lo), int(hi)) for lo, hi in unit.ranges]
-            except Exception:
-                ranges = []
-            if base:
-                ranges = [
-                    (lo + base, hi + base) if hi <= base else (lo, hi)
-                    for lo, hi in ranges
-                ]
-            for lo, hi in ranges:
-                if hi > lo:
-                    out.append((lo, hi, path))
-        else:
-            out.append((lo, hi, path))
-    return sorted(out)
-
-
-def _debug_sources_available(table, addresses):
-    paths = set()
-    for address in addresses or ():
-        try:
-            entry = (table or {}).get(int(address))
-        except (TypeError, ValueError):
-            continue
-        if not entry:
-            continue
-        try:
-            paths.add(str(entry[0]))
-        except Exception:
-            continue
-    if not paths:
-        return False
-    return all(os.path.isfile(path) for path in paths)
-
-
-def _debug_entries(project):
-    try:
-        table = project.loader.main_object.addr_to_line
-    except Exception:
-        return {}
-    try:
-        items = list(table.items())
-    except Exception:
-        return {}
-    units = _debug_units(project)
-    starts = [lo for lo, _hi, _path in units]
-    max_ends = []
-    reach = 0
-    for _lo, hi, _path in units:
-        reach = max(reach, hi)
-        max_ends.append(reach)
-
-    def _unit_path(at):
-        index = bisect.bisect_right(starts, at) - 1
-        while index >= 0 and max_ends[index] > at:
-            lo, hi, path = units[index]
-            if lo <= at < hi:
-                return path
-            index -= 1
-        return None
-
-    out = {}
-    cache = {}
-    for addr, entries in items:
-        try:
-            at = int(addr)
-        except Exception:
-            continue
-        try:
-            candidates = sorted(entries, key=lambda entry: int(entry[1]), reverse=True)
-        except Exception:
-            continue
-        picked = candidates[0] if candidates else None
-        for candidate in candidates or ():
-            text = _source_text(candidate[0], candidate[1], cache).strip()
-            if text not in ("}", "};"):
-                picked = candidate
-                break
-        if picked is None:
-            continue
-        try:
-            out[at] = (_unit_path(at) or str(picked[0]), int(picked[1]))
-        except Exception:
-            continue
-    return out
-
-
-def _source_text(path, number, cache):
-    try:
-        num = int(number)
-    except Exception:
-        return ""
-    if num <= 0:
-        return ""
-    try:
-        lines = cache.get(path)
-        if lines is None:
-            with open(path, encoding="utf-8", errors="ignore") as fh:
-                lines = fh.read().splitlines()
-            cache[path] = lines
-    except Exception:
-        return ""
-    try:
-        return lines[num - 1].rstrip()
-    except Exception:
-        return ""
-
-
-def _debug_rows(addresses, table):
-    cache = {}
-    out = []
-    for addr in addresses or ():
-        try:
-            at = int(addr)
-        except Exception:
-            out.append(None)
-            continue
-        entry = (table or {}).get(at)
-        if entry is None:
-            out.append(None)
-            continue
-        try:
-            src, num = entry
-            out.append((str(src), int(num), _source_text(src, num, cache)))
-        except Exception:
-            out.append(None)
-    return out
 
 
 def _target_lowmap(addresses):

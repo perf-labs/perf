@@ -83,7 +83,9 @@ from perf.data import (
     table_to_df,
     target_text,
 )
+from perf.dbg import source_code, source_lines
 from perf.mca import (
+    _ANNOTATIONS,
     _DEFAULT_EVENTS,
     _SOURCE,
     _SOURCE_ANNOTATIONS,
@@ -607,8 +609,6 @@ def parse_target_args(parser, argv):
 
 def format_analyze_table(df):
     out = df.copy()
-    if out.empty:
-        return str(out)
     attrs = getattr(df, "attrs", {}) if hasattr(df, "attrs") else {}
     try:
         assembly_cfg = (attrs.get("config") or {}).get("assembly") or {}
@@ -622,10 +622,13 @@ def format_analyze_table(df):
     decompile = attrs.get("decompile") or attrs.get("decompiled")
     decompile_debug = attrs.get("decompile_debug")
     annotations = attrs.get(_SOURCE_ANNOTATIONS)
+    outlines = attrs.get(_ANNOTATIONS) or {}
     source_rows = decompile_debug if decompile and decompile_debug else debug
     outline = []
     if _SOURCE in out.columns or annotations is not None:
         outline = _source_outline(source_rows, decompile)
+    if len(out) == 0 and annotations is None and not outlines:
+        return str(out)
     if list(out.columns) == [_SOURCE]:
         if outline:
             return "\n".join([_SOURCE, *(text for _key, text in outline)])
@@ -636,6 +639,14 @@ def format_analyze_table(df):
             handled = True
         elif annotations is not None:
             annotated = handled = True
+    if len(out.columns) == 0:
+        merged = []
+        if annotated:
+            merged.extend(
+                str(text).rstrip() for _key, text in outline if str(text).strip()
+            )
+        merged.extend(_annotation_lines(outlines, len(out)))
+        return "\n".join(merged)
     table = perf.info.hex_addresses(format_table(out), columns=("address",))
     table = table.astype(str)
     lines = _fixed_width_table(table)
@@ -650,8 +661,13 @@ def format_analyze_table(df):
             lines[0] = arch.asm_syntax(syntax)
         except TypeError:
             lines[0] = arch.asm_syntax()
-    if annotated:
-        lines = _with_source(lines, source_rows, outline)
+    if annotated or outlines:
+        lines = _with_annotations(
+            lines,
+            source_rows if annotated else None,
+            outline if annotated else None,
+            outlines,
+        )
     if not handled:
         text = str(decompile).splitlines() if decompile else []
         if text:
@@ -668,7 +684,7 @@ def main(args, paths):
         _list_targets(args)
         return
     if getattr(args, "event", None) is None:
-        args.event = [",".join(_DEFAULT_EVENTS), _SOURCE]
+        args.event = [f"[{_SOURCE}],{','.join(_DEFAULT_EVENTS)}"]
     file, target, asm = bench_code(getattr(args, "code", None))
     args.setup = bench_snippet(getattr(args, "setup", None), file, "--setup")
     args.teardown = bench_snippet(getattr(args, "teardown", None), file, "--teardown")
@@ -890,34 +906,6 @@ def _is_asm_script(table):
     return list(table.columns) == ["assembly"]
 
 
-def _debug_source_lines(path, cache):
-    lines = cache.get(path)
-    if lines is None:
-        try:
-            with open(path, encoding="utf-8", errors="ignore") as fh:
-                lines = fh.read().splitlines()
-        except Exception:
-            lines = []
-        cache[path] = lines
-    return lines or []
-
-
-def _debug_code(path, num, cache, fallback=""):
-    if fallback:
-        return str(fallback).rstrip()
-    try:
-        at = int(num)
-    except Exception:
-        return ""
-    if at <= 0:
-        return ""
-    lines = _debug_source_lines(path, cache)
-    try:
-        return str(lines[at - 1]).rstrip()
-    except Exception:
-        return ""
-
-
 def _emit_debug(out, text):
     if text is None:
         return
@@ -956,7 +944,7 @@ def _source_outline(rows, decompile=None):
     for src, lines in found.items():
         nums = sorted(lines)
         lo, hi = nums[0], nums[-1]
-        text = _debug_source_lines(src, cache)
+        text = source_lines(src, cache)
         if text and 0 < lo <= len(text) and hi <= len(text):
             out.extend(((src, n), text[n - 1].rstrip()) for n in range(lo, hi + 1))
         else:
@@ -1010,25 +998,60 @@ def _row_source_code(entry, key):
     return None
 
 
-def _with_source(lines, rows, outline):
-    if not lines or not rows or len(lines) - 1 != len(rows):
+def _annotation_lines(annotations, count):
+    merged = []
+    previous = {}
+    for index in range(max(0, int(count))):
+        for name, values in (annotations or {}).items():
+            try:
+                value = values[index]
+            except (IndexError, TypeError):
+                continue
+            text = _list_cell(value)
+            if text and text != previous.get(name):
+                _emit_debug(merged, text)
+                previous[name] = text
+    return merged
+
+
+def _with_annotations(lines, rows, outline, annotations=None):
+    if not lines:
         return lines
-    mapping = _outline_text_map(outline)
+    count = len(lines) - 1
+    source = bool(rows) and bool(outline) and len(rows or ()) == count
+    generic = {
+        name: values
+        for name, values in (annotations or {}).items()
+        if values is not None and len(values) == count
+    }
+    if not source and not generic:
+        return lines
+    mapping = _outline_text_map(outline) if source else {}
+    previous = {}
     merged = [lines[0]]
-    prev = None
     for index, line in enumerate(lines[1:]):
-        key = _source_key(rows[index]) if index < len(rows or ()) else None
-        if key is not None and key != prev:
-            text = mapping.get(key)
-            if text is None:
-                try:
-                    text = _row_source_code(rows[index], key)
-                except Exception:
-                    text = None
-            _emit_debug(merged, text)
-            prev = key
+        if source:
+            key = _source_key(rows[index])
+            if key is not None and key != previous.get(_SOURCE):
+                text = mapping.get(key)
+                if text is None:
+                    try:
+                        text = _row_source_code(rows[index], key)
+                    except Exception:
+                        text = None
+                _emit_debug(merged, text)
+                previous[_SOURCE] = key
+        for name, values in generic.items():
+            text = _list_cell(values[index])
+            if text and text != previous.get(name):
+                _emit_debug(merged, text)
+                previous[name] = text
         merged.append(line)
     return merged
+
+
+def _with_source(lines, rows, outline):
+    return _with_annotations(lines, rows, outline)
 
 
 def _source_presentation(out, rows, outline):
@@ -1085,7 +1108,7 @@ def _with_debug(lines, debug):
             if num in seen:
                 continue
             seen.add(num)
-            _emit_debug(out, _debug_code(src, num, cache, code))
+            _emit_debug(out, source_code(src, num, cache, code))
         out.append(row)
     return out
 
@@ -1182,17 +1205,20 @@ def _build_parser():
         dest="event",
         action="append",
         default=None,
-        help="columns to show, comma-separated or repeatable, with `*` expanding a "
-        f"pattern (e.g. -e 'data*') (default: {','.join(_DEFAULT_EVENTS)} and "
-        "`source` on its own line); every name given must "
-        "exist in the result, so any column of it can be picked: the "
-        "instruction's own (assembly,encoding,size,latency,throughput), the "
-        "identity (file,name), the state (data.rdi, data.0x42000000000 or its "
-        "--data form data[0x42000000000]), a joined counter per ip (cycles, from "
-        "-- perf.data) or an expression over them (instructions/cycles); "
-        "`source` is a column when comma-separated with other columns "
-        "(`-e assembly,source`) and a repeated -e puts the source lines on their "
-        "own lines instead (`-e assembly -e source`); "
+        help="columns to show, comma-separated and repeatable; repeated flags are "
+        "combined, with `*` expanding a pattern (e.g. -e 'data*') (default: "
+        f"[{_SOURCE}],{','.join(_DEFAULT_EVENTS)}); wrap a name in brackets to "
+        "render it on its own lines instead of as a column (e.g. "
+        "-e latency,[source],assembly); every name given must exist in the "
+        "result, so any column of it can be picked: the instruction's own "
+        "(assembly,encoding,size,latency,throughput), the identity (file,name), "
+        "the state (data.rdi, data.0x42000000000 or its --data form "
+        "data[0x42000000000]), the DWARF struct field a memory operand touches "
+        "(field-name, field-offset, field-size, e.g. field-name=record.value), a "
+        "joined counter per ip (cycles, from -- perf.data) or an expression over "
+        "them (instructions/cycles); "
+        f"{_SOURCE} is a column when selected plainly (`-e assembly,{_SOURCE}`) "
+        f"and is rendered on its own lines when bracketed (`-e assembly,[{_SOURCE}]`); "
         "`--config.source.backend` selects auto, debug, or decompile, optionally "
         "with a language: auto.c, auto.go, auto.rs, decompile.c, decompile.go, or "
         "decompile.rs (auto defaults to auto.c); `--config.assembly.syntax` "

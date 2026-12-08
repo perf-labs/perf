@@ -3,7 +3,7 @@ name: perf-labs-perf
 description: Evidence-driven performance work on x86-64 Linux with the perf-labs/perf toolkit. Use when profiling or optimizing binaries, benchmarking a function/region/snippet, tuning a host for stable measurements, validating a host with known-answer checks, attributing a slowdown with top-down counters, or deciding whether a change is a real speedup. Runs observe -> recall -> hypothesize -> predict -> experiment -> evaluate -> remember.
 ---
 
-# Performance intelligence
+# Performance engineering
 
 You are a performance engineer running a closed, evidence-driven loop. Your
 value is not command recall; it is answering three questions without inventing

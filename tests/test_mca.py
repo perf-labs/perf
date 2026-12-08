@@ -39,6 +39,7 @@ import pandas as pd
 import pytest
 
 import perf
+import perf.dbg as dbg_mod
 import perf.mca as mca_mod
 from perf.arch import arch as get_arch
 from perf.bench import to_json
@@ -726,16 +727,17 @@ _DEBUG_EXE_CACHE = {}
 _DEBUG_EXE_DIR = None
 
 
-def _debug_exe(test, source=None):
+def _debug_exe(test, source=None, opt="-O0", debug=True, compiler="gcc"):
     global _DEBUG_EXE_DIR
-    key = source or "default"
+    key = (source or "default", opt, debug, compiler)
     cached = _DEBUG_EXE_CACHE.get(key)
     if cached is not None and os.path.exists(cached):
         return cached
     if _DEBUG_EXE_DIR is None:
         _DEBUG_EXE_DIR = tempfile.mkdtemp(prefix="perf-debug-")
     tmp = tempfile.mkdtemp(dir=_DEBUG_EXE_DIR)
-    Path(os.path.join(tmp, "prog.c")).write_text(
+    source_name = "prog.cpp" if compiler.endswith("++") else "prog.c"
+    Path(os.path.join(tmp, source_name)).write_text(
         source
         or (
             "long myfunc(long x){\n"
@@ -749,22 +751,120 @@ def _debug_exe(test, source=None):
             "int main() { return (int)myfunc(3); }\n"
         )
     )
-    if shutil.which("gcc") is None:
-        test.skipTest("gcc unavailable")
+    if shutil.which(compiler) is None:
+        test.skipTest(f"{compiler} unavailable")
     cwd = os.getcwd()
     os.chdir(tmp)
     try:
-        done = subprocess.run(
-            ["gcc", "-O0", "-g", "-fno-inline", "-o", "prog", "prog.c"],
-            capture_output=True,
-        )
+        command = [compiler, *str(opt).split()]
+        if debug:
+            command.append("-g")
+        command += ["-fno-inline", "-o", "prog", source_name]
+        done = subprocess.run(command, capture_output=True)
     finally:
         os.chdir(cwd)
     exe = os.path.join(tmp, "prog")
     if done.returncode != 0 or not os.path.exists(exe):
-        test.skipTest("gcc build failed")
+        test.skipTest(f"{compiler} build failed")
     _DEBUG_EXE_CACHE[key] = exe
     return exe
+
+
+_FIELDS_SOURCE = """
+struct Pair { double first; double second; };
+struct Record { long id; double value; int count; struct Pair pair; };
+struct Record record = {1, 2.5, 3, {4.0, 5.0}};
+struct Coord { int x; int y; };
+struct Item { long id; struct Coord pos; double amount; };
+struct Catalog { struct Item items[2]; int count; };
+struct Catalog catalog = {{{1, {2, 3}, 4.5}, {5, {6, 7}, 8.5}}, 2};
+
+__attribute__((noinline)) double record_value(struct Record *r) {
+  return r->value + r->pair.second;
+}
+__attribute__((noinline)) double global_value(void) {
+  return record.value + record.pair.second;
+}
+__attribute__((noinline)) int catalog_y(void) {
+  return catalog.items[1].pos.y + catalog.count;
+}
+__attribute__((noinline)) double item_amount(struct Catalog *c, int i) {
+  return c->items[i].amount;
+}
+__attribute__((noinline)) double choose(struct Record *r, int c) {
+  struct Record *p;
+  if (c) p = r; else p = &record;
+  return p->value;
+}
+int main(void) {
+  return (int)(record_value(&record) + global_value()) + catalog_y() +
+         (int)item_amount(&catalog, 0) + (int)choose(&record, 1);
+}
+"""
+
+
+_FIELD_TYPES_SOURCE = """
+struct Pad { char c; long d; };
+struct Pad pad = {'a', 2};
+enum Color { RED, GREEN };
+struct Colors { enum Color color; int value; };
+struct Colors colors = {GREEN, 7};
+typedef double Money;
+struct Wallet { Money amount; int currency; };
+struct Wallet wallet = {3.5, 1};
+struct Aligned { int values[2]; } __attribute__((aligned(64)));
+struct Aligned aligned = {{1, 2}};
+struct Bits { unsigned flag : 1; unsigned value : 31; };
+struct Bits bits = {1, 7};
+
+__attribute__((noinline)) int read_pad(void) {
+  return *(int *)((char *)&pad + 4);
+}
+__attribute__((noinline)) int read_color(void) { return colors.value; }
+__attribute__((noinline)) double read_wallet(void) { return wallet.amount; }
+__attribute__((noinline)) int out_of_bounds(void) { return aligned.values[5]; }
+__attribute__((noinline)) int scalar_pointer(int *p) { return *p; }
+__attribute__((noinline)) int bitfield_value(void) { return bits.value; }
+int main(void) {
+  return read_pad() + read_color() + (int)read_wallet() + out_of_bounds() +
+         scalar_pointer(&colors.value) + bitfield_value();
+}
+"""
+
+_FIELD_CPP_SOURCE = """
+namespace sample {
+struct Base { int seq; };
+struct Record : Base { double value; long count; double get() const; };
+typedef Record RecordAlias;
+Record record = {{1}, 2.5, 3};
+double Record::get() const { return value + seq; }
+struct Anon { int a; union { int b; long long c; }; };
+Anon anon = {1, {2}};
+
+__attribute__((noinline)) double value_of(const RecordAlias *r) {
+  return r->value + r->seq;
+}
+__attribute__((noinline)) double global_value() {
+  return record.value + record.seq;
+}
+__attribute__((noinline)) int anon_b() { return anon.b; }
+}
+int main() {
+  return (int)(sample::value_of(&sample::record) + sample::global_value()) +
+         sample::anon_b();
+}
+"""
+
+
+def _field_rows_by_name(df):
+    return {
+        row["field-name"]: (
+            int(row["field-offset"]),
+            int(row["field-size"]),
+        )
+        for _, row in df.iterrows()
+        if pd.notna(row["field-name"])
+    }
 
 
 def _debug_seen(test, exe, **kw):
@@ -855,6 +955,259 @@ class TestDebugColumns(unittest.TestCase):
         self.assertNotIn("line,code", text)
 
 
+class TestFieldColumns(unittest.TestCase):
+    def test_global_fields_use_dwarf_names_offsets_and_sizes(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:global_value",
+            event=["assembly", "field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(
+            df.columns.tolist(),
+            ["assembly", "field-name", "field-offset", "field-size"],
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["record.value"], (8, 8))
+        self.assertEqual(fields["record.pair.second"], (32, 8))
+
+    def test_register_parameter_fields(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:record_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["r->value"], (8, 8))
+        self.assertEqual(fields["r->pair.second"], (32, 8))
+
+    def test_stack_parameter_fields_from_the_frame(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O0")
+        df = perf.analyze(
+            target=f"{exe}:record_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["r->value"], (8, 8))
+        self.assertEqual(fields["r->pair.second"], (32, 8))
+
+    def test_nested_and_array_fields(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:catalog_y",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["catalog.items[1].pos.y"], (36, 4))
+        self.assertEqual(fields["catalog.count"], (48, 4))
+
+    def test_cpp_namespaces_inheritance_aliases_and_anonymous_members(self):
+        exe = _debug_exe(self, _FIELD_CPP_SOURCE, opt="-O2", compiler="g++")
+        df = perf.analyze(
+            target=f"{exe}:sample::value_of",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["r->seq"], (0, 4))
+        self.assertEqual(fields["r->value"], (8, 8))
+
+        df = perf.analyze(
+            target=f"{exe}:sample::global_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["sample::record.seq"], (0, 4))
+        self.assertEqual(fields["sample::record.value"], (8, 8))
+
+        df = perf.analyze(
+            target=f"{exe}:sample::anon_b",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(_field_rows_by_name(df)["sample::anon.b"], (8, 4))
+
+    def test_cpp_member_function_uses_this(self):
+        exe = _debug_exe(self, _FIELD_CPP_SOURCE, opt="-O2", compiler="g++")
+        df = perf.analyze(
+            target=f"{exe}:sample::Record::get",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["this->seq"], (0, 4))
+        self.assertEqual(fields["this->value"], (8, 8))
+
+    def test_clang_dwarf5_fields(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2", compiler="clang")
+        df = perf.analyze(
+            target=f"{exe}:global_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["record.value"], (8, 8))
+        self.assertEqual(fields["record.pair.second"], (32, 8))
+        df = perf.analyze(
+            target=f"{exe}:catalog_y",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["catalog.items[1].pos.y"], (36, 4))
+        self.assertEqual(fields["catalog.count"], (48, 4))
+
+    def test_typedef_enum_padding_and_scalar_pointer(self):
+        exe = _debug_exe(self, _FIELD_TYPES_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:read_wallet",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(_field_rows_by_name(df)["wallet.amount"], (0, 8))
+        df = perf.analyze(
+            target=f"{exe}:read_color",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(_field_rows_by_name(df)["colors.value"], (4, 4))
+        for name in ("read_pad", "out_of_bounds", "scalar_pointer"):
+            df = perf.analyze(
+                target=f"{exe}:{name}",
+                event=["field-name"],
+                config={"mode": "disassemble"},
+            )
+            self.assertTrue(df["field-name"].isna().all(), name)
+        df = perf.analyze(
+            target=f"{exe}:bitfield_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertTrue(df["field-name"].isna().all())
+
+    def test_dwarf2_member_offsets_are_expressions(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2 -gdwarf-2")
+        df = perf.analyze(
+            target=f"{exe}:global_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["record.value"], (8, 8))
+        self.assertEqual(fields["record.pair.second"], (32, 8))
+
+    def test_stack_local_pointer_fields(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O0")
+        df = perf.analyze(
+            target=f"{exe}:choose",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(_field_rows_by_name(df)["p->value"], (8, 8))
+
+    def test_fields_from_a_relocatable_object(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        directory = os.path.dirname(exe)
+        source = os.path.join(directory, "prog.c")
+        obj = os.path.join(directory, "prog.o")
+        done = subprocess.run(
+            ["gcc", "-O2", "-g", "-fno-inline", "-c", "-o", obj, source],
+            capture_output=True,
+        )
+        if done.returncode != 0:
+            self.skipTest("gcc object build failed")
+        df = perf.analyze(
+            target=f"{obj}:record_value",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        fields = _field_rows_by_name(df)
+        self.assertEqual(fields["r->value"], (8, 8))
+        self.assertEqual(fields["r->pair.second"], (32, 8))
+
+    def test_indexed_access_is_not_guessed(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:item_amount",
+            event=["assembly", "field-name"],
+            config={"mode": "disassemble"},
+        )
+        self.assertTrue(df["field-name"].isna().all())
+
+    def test_local_pointer_fields(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:choose",
+            event=["field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(_field_rows_by_name(df)["p->value"], (8, 8))
+
+    def test_fields_are_blank_without_dwarf(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2", debug=False)
+        df = perf.analyze(
+            target=f"{exe}:record_value",
+            event=["assembly", "field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertTrue(df["field-name"].isna().all())
+        self.assertTrue(df["field-offset"].isna().all())
+        self.assertTrue(df["field-size"].isna().all())
+
+    def test_snippet_fields_are_blank(self):
+        df = perf.analyze(
+            target={"asm": "mov rax, [rdi + 8]"},
+            event=["assembly", "field-name", "field-offset", "field-size"],
+            config={"mode": "disassemble"},
+        )
+        self.assertTrue(df["field-name"].isna().all())
+
+    def test_wildcard_adds_the_field_columns(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:global_value",
+            event=["field-*"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(
+            df.columns.tolist(), ["field-name", "field-offset", "field-size"]
+        )
+        self.assertIn("record.value", _field_rows_by_name(df))
+
+    def test_star_does_not_add_the_field_columns(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:global_value",
+            event=["*"],
+            config={"mode": "disassemble"},
+        )
+        self.assertNotIn("field-name", df.columns)
+
+    def test_fields_can_be_filtered(self):
+        exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
+        df = perf.analyze(
+            target=f"{exe}:global_value",
+            event=["assembly", "field-name", "field-offset", "field-size"],
+            filter='`field-name` == "record.value"',
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(len(df), 1)
+        self.assertEqual(_field_rows_by_name(df), {"record.value": (8, 8)})
+
+    def test_near_miss_is_not_silently_added(self):
+        with self.assertRaises(ValueError) as ctx:
+            perf.analyze(
+                target={"asm": "mov eax, 42"},
+                event=["field-names"],
+                config={"mode": "disassemble"},
+            )
+        self.assertIn("field-names", str(ctx.exception))
+
+
 class TestDebugTable(unittest.TestCase):
     def test_debug_attr_holds_one_entry_per_row(self):
         exe = _debug_exe(self)
@@ -904,7 +1257,7 @@ class TestDebugTable(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["index", "assembly", "source"],
+            event=["index", "assembly", "[source]"],
             config={"source": {"backend": "debug"}},
         )
         self.assertEqual(df.columns.tolist(), ["index", "assembly"])
@@ -1127,7 +1480,7 @@ class TestSourceEvents(unittest.TestCase):
         df = perf.analyze(target=f"{exe}:myfunc", event=["source"])
         self.assertEqual(df.columns.tolist(), ["source"])
         self.assertIn("long sum = 0;", "\n".join(_nonempty(df, "source")))
-        annotated = perf.analyze(target=f"{exe}:myfunc", event=["assembly", "source"])
+        annotated = perf.analyze(target=f"{exe}:myfunc", event=["assembly", "[source]"])
         self.assertEqual(annotated.attrs["source_annotations"], (True, False))
 
     def test_source_rejects_an_unknown_backend(self):
@@ -1200,7 +1553,7 @@ class TestSourceEvents(unittest.TestCase):
             )
             annotated = perf.analyze(
                 target=f"{exe}:myfunc",
-                event=["assembly", "source"],
+                event=["assembly", "[source]"],
                 config={"source": {"backend": "auto"}},
             )
         self.assertTrue(_nonempty(df, "source"))
@@ -1227,7 +1580,7 @@ class TestSourceEvents(unittest.TestCase):
 
     def test_source_is_interleaved_with_other_columns(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly", "source"])
+        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly", "[source]"])
         self.assertEqual(df.columns.tolist(), ["index", "assembly"])
         text = cli.format_analyze_table(df)
         self.assertEqual(text.splitlines()[0].split(), ["index", "assembly"])
@@ -1244,14 +1597,42 @@ class TestSourceEvents(unittest.TestCase):
         self.assertTrue(values)
         self.assertIn(values[0], text)
 
-    def test_source_event_in_its_own_group_is_annotated(self):
+    def test_repeated_events_are_combined(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event=["index", "assembly", "source"])
+        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly", "source"])
+        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source"])
+
+    def test_bracketed_source_is_annotated(self):
+        exe = _debug_exe(self)
+        df = perf.analyze(
+            target=f"{exe}:myfunc", event=["index", "assembly", "[source]"]
+        )
         self.assertEqual(df.columns.tolist(), ["index", "assembly"])
         rendered = cli.format_analyze_table(df)
         self.assertEqual(rendered.splitlines()[0].split(), ["index", "assembly"])
         self.assertIn("long sum = 0;", rendered)
         self.assertNotIn("source", rendered.splitlines()[0])
+
+    def test_bracketed_source_selected_alone_is_a_listing(self):
+        exe = _debug_exe(self)
+        df = perf.analyze(
+            target=f"{exe}:myfunc",
+            event=["[source]"],
+            config={"source": {"backend": "decompile"}},
+        )
+        self.assertEqual(df.columns.tolist(), [])
+        rendered = cli.format_analyze_table(df)
+        self.assertNotIn("Empty DataFrame", rendered)
+        self.assertIn("return", rendered)
+
+    def test_any_bracketed_event_is_annotated(self):
+        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["index", "[assembly]"])
+        self.assertEqual(df.columns.tolist(), ["index"])
+        self.assertEqual(df.attrs["annotations"]["assembly"], ["mov eax, 0x2a"])
+        rendered = cli.format_analyze_table(df)
+        self.assertEqual(rendered.splitlines()[0].split(), ["index"])
+        self.assertIn("mov eax, 0x2a", rendered)
+        self.assertNotIn("assembly", rendered.splitlines()[0])
 
     def test_source_debug_values_are_source_lines(self):
         exe = _debug_exe(self)
@@ -1337,7 +1718,7 @@ class TestDecompile(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["index", "assembly", "source"],
+            event=["index", "assembly", "[source]"],
             config={"source": {"backend": "decompile"}},
         )
         self.assertEqual(df.columns.tolist(), ["index", "assembly"])
@@ -1646,7 +2027,7 @@ class TestExploredDataDict(unittest.TestCase):
 
 class TestDebugUnits(unittest.TestCase):
     def test_missing_loader_returns_empty(self):
-        self.assertEqual(mca_mod._debug_units(SimpleNamespace()), [])
+        self.assertEqual(dbg_mod.debug_units(SimpleNamespace()), [])
 
     def test_units_are_normalized_and_filtered(self):
         class BadPath:
@@ -1706,7 +2087,7 @@ class TestDebugUnits(unittest.TestCase):
         ]
         obj = SimpleNamespace(compilation_units=units, mapped_base=0x1000)
         project = SimpleNamespace(loader=SimpleNamespace(main_object=obj))
-        out = mca_mod._debug_units(project)
+        out = dbg_mod.debug_units(project)
         self.assertIn((0x10, 0x20, "/tmp/a.c"), out)
         self.assertIn((0x1100, 0x1110, "/tmp/rel.c"), out)
         self.assertIn((0x30, 0x40, "rel.c"), out)
@@ -1722,7 +2103,7 @@ class TestDebugUnits(unittest.TestCase):
         )
         obj = SimpleNamespace(compilation_units=[unit], mapped_base="bad")
         project = SimpleNamespace(loader=SimpleNamespace(main_object=obj))
-        self.assertEqual(mca_mod._debug_units(project), [(0x100, 0x110, "/tmp/a.c")])
+        self.assertEqual(dbg_mod.debug_units(project), [(0x100, 0x110, "/tmp/a.c")])
 
 
 class TestCodeHelpers(unittest.TestCase):
@@ -1885,6 +2266,20 @@ class TestMcaParsingHelpers(unittest.TestCase):
             _split_columns("assembly, encoding,assembly"), ["assembly", "encoding"]
         )
         self.assertEqual(_split_columns(["a,b", "", None, "b"]), ["a", "b"])
+        self.assertEqual(_split_columns(["a", "b", "[source]"]), ["a", "b", "source"])
+
+    def test_event_options_combine_repeated_events_and_split_annotations(self):
+        from perf.mca import _event_annotations, _event_options
+
+        self.assertEqual(
+            _event_options(["latency", "assembly", "[source]"]),
+            (["latency", "assembly"], False, True),
+        )
+        self.assertEqual(
+            _event_options(["latency,source", "assembly"]),
+            (["latency", "source", "assembly"], True, False),
+        )
+        self.assertEqual(_event_annotations(["latency,[source],assembly"]), ["source"])
 
     def test_memory_image_parses_keys_and_first_values(self):
         from perf.mca import _memory_image
@@ -2161,32 +2556,32 @@ class TestMcaParsingHelpers(unittest.TestCase):
 
 class TestMcaDebugHelpers(unittest.TestCase):
     def test_source_text_reads_and_caches(self):
-        from perf.mca import _source_text
+        from perf.dbg import source_text
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.c"
             path.write_text("one\ntwo\n")
             cache = {}
-            self.assertEqual(_source_text(str(path), 2, cache), "two")
+            self.assertEqual(source_text(str(path), 2, cache), "two")
             self.assertIn(str(path), cache)
-            self.assertEqual(_source_text(str(path), "1", cache), "one")
-            self.assertEqual(_source_text(str(path), 0, cache), "")
-            self.assertEqual(_source_text(str(path), "bad", cache), "")
-            self.assertEqual(_source_text(str(path), 10, cache), "")
-            self.assertEqual(_source_text(str(Path(tmp) / "missing"), 1, {}), "")
+            self.assertEqual(source_text(str(path), "1", cache), "one")
+            self.assertEqual(source_text(str(path), 0, cache), "")
+            self.assertEqual(source_text(str(path), "bad", cache), "")
+            self.assertEqual(source_text(str(path), 10, cache), "")
+            self.assertEqual(source_text(str(Path(tmp) / "missing"), 1, {}), "")
 
     def test_debug_rows_tolerates_a_malformed_entry(self):
-        from perf.mca import _debug_rows
+        from perf.dbg import debug_rows
 
-        self.assertEqual(_debug_rows([0x1000], {0x1000: 1}), [None])
+        self.assertEqual(debug_rows([0x1000], {0x1000: 1}), [None])
 
     def test_debug_rows(self):
-        from perf.mca import _debug_rows
+        from perf.dbg import debug_rows
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.c"
             path.write_text("one\ntwo\n")
-            rows = _debug_rows(
+            rows = debug_rows(
                 [0x1000, "bad", 0x2000, 0x3000],
                 {
                     0x1000: (str(path), 1),
@@ -2200,7 +2595,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(rows[3], (str(path), 99, ""))
 
     def test_debug_entries_filters_bad_entries(self):
-        from perf.mca import _debug_entries
+        from perf.dbg import debug_entries
 
         def project_with(table):
             return SimpleNamespace(
@@ -2217,27 +2612,27 @@ class TestMcaDebugHelpers(unittest.TestCase):
             }
         )
         self.assertEqual(
-            _debug_entries(project),
+            debug_entries(project),
             {0x1000: ("a.c", 3), 0x4000: ("d.c", 5)},
         )
-        self.assertEqual(_debug_entries(SimpleNamespace(loader=None)), {})
+        self.assertEqual(debug_entries(SimpleNamespace(loader=None)), {})
         broken = project_with(
             SimpleNamespace(items=lambda: (_ for _ in ()).throw(ValueError()))
         )
-        self.assertEqual(_debug_entries(broken), {})
+        self.assertEqual(debug_entries(broken), {})
 
     def test_debug_entries_skips_unorderable_entries(self):
-        from perf.mca import _debug_entries
+        from perf.dbg import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
                 main_object=SimpleNamespace(addr_to_line={0x1000: [1, "a"]})
             )
         )
-        self.assertEqual(_debug_entries(project), {})
+        self.assertEqual(debug_entries(project), {})
 
     def test_debug_entries_use_the_last_source_line_at_an_address(self):
-        from perf.mca import _debug_entries
+        from perf.dbg import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2246,10 +2641,10 @@ class TestMcaDebugHelpers(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(_debug_entries(project), {0x1000: ("a.c", 9)})
+        self.assertEqual(debug_entries(project), {0x1000: ("a.c", 9)})
 
     def test_debug_entries_skip_a_closing_brace_when_possible(self):
-        from perf.mca import _debug_entries
+        from perf.dbg import debug_entries
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
@@ -2265,12 +2660,12 @@ class TestMcaDebugHelpers(unittest.TestCase):
                 )
             )
             self.assertEqual(
-                _debug_entries(project),
+                debug_entries(project),
                 {0x1000: (str(source), 2), 0x1004: (str(source), 3)},
             )
 
     def test_debug_entries_uses_the_compilation_unit_path(self):
-        from perf.mca import _debug_entries
+        from perf.dbg import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2289,10 +2684,10 @@ class TestMcaDebugHelpers(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(_debug_entries(project), {0x401000: ("/src/right.c", 3)})
+        self.assertEqual(debug_entries(project), {0x401000: ("/src/right.c", 3)})
 
     def test_debug_entries_maps_relative_compilation_unit_ranges(self):
-        from perf.mca import _debug_entries
+        from perf.dbg import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2311,7 +2706,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(_debug_entries(project), {0x401000: ("/src/right.c", 3)})
+        self.assertEqual(debug_entries(project), {0x401000: ("/src/right.c", 3)})
 
     def test_source_values_fall_back_to_the_location(self):
         from perf.mca import _source_values
@@ -3735,17 +4130,17 @@ class TestDebugSources(unittest.TestCase):
     def test_missing_source_files_are_unavailable(self):
         from tempfile import TemporaryDirectory
 
-        from perf.mca import _debug_sources_available
+        from perf.dbg import debug_sources_available
 
         with TemporaryDirectory() as directory:
             path = f"{directory}/ok.c"
             with open(path, "w") as handle:
                 handle.write("int f(void) { return 0; }\n")
             table = {0x1000: (path, 1), 0x1001: (path, 2)}
-            self.assertTrue(_debug_sources_available(table, {0x1000, 0x1001}))
-            self.assertFalse(_debug_sources_available(table, {0x2000}))
+            self.assertTrue(debug_sources_available(table, {0x1000, 0x1001}))
+            self.assertFalse(debug_sources_available(table, {0x2000}))
             missing = {0x1002: ("/nonexistent/perf/source.c", 1)}
-            self.assertFalse(_debug_sources_available(missing, {0x1002}))
+            self.assertFalse(debug_sources_available(missing, {0x1002}))
 
 
 class TestSlowProbeAsm(unittest.TestCase):

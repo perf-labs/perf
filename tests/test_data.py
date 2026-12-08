@@ -907,6 +907,19 @@ class TestTableFixedWidth(unittest.TestCase):
         self.assertEqual(df["name"].tolist(), ["fizz_buzz"] * 20)
         self.assertEqual(df["cycles"].tolist(), [10.0] * 20)
 
+    def test_annotated_analyze_table_keeps_full_addresses(self):
+        text = (
+            "index address  encoding       size latency throughput uops ports"
+            "        assembly           field-name field-offset field-size data.rdi\n"
+            "    if (a0 > 2)\n"
+            "2     0x401148 7e 26          2            0.50       "
+            "1.00 1*p06        jle .L401170                                          "
+            "[1, 3]\n"
+        )
+        df = pr.table_to_df(text)
+        self.assertIn("0x401148", df["address"].tolist())
+        self.assertIn("jle .L401170", df["assembly"].tolist())
+
     def test_leading_and_trailing_blank_lines(self):
         df = pr.table_to_df("\n\nname  cycles\nfunc      10\n\n")
         self.assertEqual(df["name"].tolist(), ["func"])

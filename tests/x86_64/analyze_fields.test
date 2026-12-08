@@ -1,0 +1,34 @@
+# REQUIRES: x86_64, gcc
+# RUN: mkdir -p %t.d && cp %S/analyze_fields.c %t.d/ && cd %t.d && gcc -O2 -g -fno-inline -o %t.opt analyze_fields.c && gcc -O0 -g -fno-inline -o %t.debug analyze_fields.c && gcc -O2 -fno-inline -o %t.nodbg analyze_fields.c
+# RUN: perf analyze %t.opt:record_value -e assembly,field-name,field-offset,field-size --config.mode=disassemble --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze %t.opt:global_value -e assembly,field-name,field-offset,field-size --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze %t.debug:record_value -e assembly,field-name,field-offset,field-size --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze %t.nodbg:record_value -e assembly,field-name --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze %t.opt:global_value -e 'field-*' --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze %t.opt:global_value -e field-name --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze %t.opt:global_value -e assembly,field-name,field-offset,field-size -f '`field-name` == "record.value"' --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze %t.opt:global_value -e assembly,field-name --json %t.json --config.mode=disassemble --arch=skylake 2>> %t.err
+# RUN: cat %t.log %t.json %t.err | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK: assembly field-name field-offset field-size
+# CHECK: r->value 8 8
+# CHECK: r->pair.second 32 8
+# CHECK: record.value 8 8
+# CHECK: record.pair.second 32 8
+# CHECK: push rbp
+# CHECK: r->value 8 8
+# CHECK: r->pair.second 32 8
+# CHECK: assembly field-name
+# CHECK-NOT: record.value
+# CHECK-NOT: r->value
+# CHECK: field-name field-offset field-size
+# CHECK: record.value 8 8
+# CHECK: record.pair.second 32 8
+# CHECK: field-name
+# CHECK: record.value
+# CHECK: record.pair.second
+# CHECK: assembly field-name field-offset field-size
+# CHECK-NEXT: movsd xmm0, qword ptr [rip + {{0x[0-9a-f]+}}] record.value 8 8
+# CHECK-NOT: record.pair.second
+# CHECK: "field-name": "record.value"
+# CHECK-NOT: Traceback

@@ -1401,10 +1401,10 @@ def _read_fixed(lines, header):
         sample_lines = _sample_rows(data, _LAYOUT_SAMPLE)
         right_rows = [_spans_row(line, right) for line in sample_lines]
         left_rows = [_spans_row(line, left) for line in sample_lines]
-        right_score = _layout_score(right_rows)
-        left_score = _layout_score(left_rows)
         right_dropped = _layout_dropped(sample_lines, right)
         left_dropped = _layout_dropped(sample_lines, left)
+        right_score = _layout_score(right_rows) - right_dropped
+        left_score = _layout_score(left_rows) - left_dropped
         if left_score > right_score or (
             left_score == right_score and left_dropped < right_dropped
         ):

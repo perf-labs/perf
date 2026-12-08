@@ -274,7 +274,9 @@ perf analyze a.out:func
 perf analyze a.out:func -e index,assembly,latency
 perf analyze a.out:func -e assembly | llvm-mca
 perf analyze a.out:func -e assembly,source
-perf analyze a.out:func -e assembly -e source
+perf analyze a.out:func -e 'assembly,[source]'
+perf analyze a.out:func -e assembly,field-name,field-offset,field-size
+perf analyze a.out:func -e assembly -e latency
 perf analyze a.out:func --filter 'latency > 4'
 perf analyze a.out:func --filter '15 in `data.rdi`'
 perf analyze a.out:func --config.mode=disassemble
@@ -293,9 +295,16 @@ perf analyze a.out:func -- per.data profile.json
   (`haswell`, `alderlake`); `auto`/`native` detects the host. The XML is
   downloaded and cached on first use; unavailable entries stay blank.
 - `data.*` columns come from the same exploration as `perf benchmark`.
-- `source` uses DWARF when available, otherwise the angr decompiler. Combined with
-  `assembly` it annotates each instruction in flow order (use `perf plot -t cfg`
-  for the graph).
+- `field-name`, `field-offset` and `field-size` map a memory operand to the DWARF
+  struct field it touches, e.g. `record.value`, `item->pair.second` or
+  `catalog.items[1].pos.y`, with the field offset and declared size in bytes.
+  They stay blank when the object carries no DWARF information or the operand
+  cannot be tied to a field.
+- `source` uses DWARF when available, otherwise the angr decompiler. Selected
+  plainly it is a column; bracketed `[source]` puts the source lines on their own
+  lines between instructions in flow order (use `perf plot -t cfg` for the graph).
+  Repeated `-e` flags are combined, and any bracketed column is rendered on its
+  own lines.
 - `args=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
 - `--config.assembly.syntax=intel|att` selects disassembly syntax.
 - `--config.assembly.indent` sets the per-level branch indent prefix (default `''`
@@ -415,8 +424,7 @@ dcache = cold
 
 [analyze]
 mode = auto
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*
-event = source
+event = [source],index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*
 source.backend = auto
 
 [compare]

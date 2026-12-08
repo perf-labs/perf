@@ -2,7 +2,7 @@
 # RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O2 -g -fno-inline -o %t analyze_debug.c
 # RUN: perf analyze %t:myfunc -e index,assembly,source,latency,throughput,uops,ports --config.source.backend=decompile --arch=skylake > %t.log 2> %t.err
 # RUN: perf analyze %t:myfunc -e assembly,source,latency,throughput,uops,ports --config.source.backend=decompile --arch=skylake >> %t.log 2>> %t.err
-# RUN: perf analyze %t:myfunc -e index,assembly,latency,throughput,uops,ports -e source --config.source.backend=decompile --arch=skylake > %t.annot 2>> %t.err
+# RUN: perf analyze %t:myfunc -e 'index,assembly,latency,throughput,uops,ports,[source]' --config.source.backend=decompile --arch=skylake > %t.annot 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # RUN: cat %t.annot | %FileCheck %s --check-prefix=INTERLEAVED
 # CHECK-NOT: Traceback

@@ -28,6 +28,7 @@ flowchart TD
     mca --> arch
     mca --> elf
     mca --> data
+    mca --> dbg["dbg.py<br/>DWARF fields / source lines"]
     mca --> info
     plot --> bench
     plot --> cfg
@@ -48,6 +49,7 @@ flowchart TD
 | ---------- | ------------------------------------------------------------ |
 | `bench.py` | defaults, validation, config expansion, harness, measurement |
 | `mca.py`   | symbolic exploration, solving, disassembly                   |
+| `dbg.py`   | DWARF fields, source lines, debug-info detection             |
 | `core.py`  | events, paging, JIT, process primitives                      |
 
 Benchmark pipeline:
@@ -107,10 +109,13 @@ other commands produce.
   flow then performs symbolic exploration. `auto` explores only when the target
   has calls, branches, memory access, setup/teardown, or a faulting instruction.
 - Default columns: `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `uops`, `ports`, `assembly`, and `data.*`; `source` is annotated
+  `throughput`, `uops`, `ports`, `assembly`, and `data.*`; `[source]` is annotated
   on its own lines.
-- `event=["source"]` adds a source listing; `event=["assembly", "source"]` groups
-  instructions under source lines.
+- `event=["source"]` adds a source column; `event=["assembly", "[source]"]` groups
+  instructions under source lines. Repeated events are combined, and any bracketed
+  name is rendered on its own lines.
+- `event=["field-name", "field-offset", "field-size"]` names the DWARF struct
+  field a memory operand touches, with its byte offset and declared size.
 - Source backend: `auto` (DWARF when readable, else decompile), `debug`, `decompile`.
   Language suffixes: `.c`, `.go`, `.rs`.
 - `args=` joins benchmark/profile/perf.data frames by address.
@@ -363,11 +368,14 @@ perf.analyze(
 ```py
 disasm = perf.analyze("a.out:func")
 disasm = perf.analyze("a.out:func", event=["index", "assembly", "latency"])
+disasm = perf.analyze(
+    "a.out:func", event=["assembly", "field-name", "field-offset", "field-size"]
+)
 disasm = perf.analyze("a.out:func", args=bench, filter="cycles > 100")
 disasm = perf.analyze("a.out:func", filter="15 in `data.rdi`")
 disasm = perf.analyze(
     "a.out:func",
-    event=["assembly", "source"],
+    event=["assembly", "[source]"],
     config={"source": {"backend": "decompile.go"}},
 )
 ```

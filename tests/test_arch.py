@@ -4510,5 +4510,44 @@ class TestDataSetupByteRangeRegression(unittest.TestCase):
             x86_64.data_setup_asm({"mem": {"0x1000:": [0x1234]}})
 
 
+class TestDebugArchHelpers(unittest.TestCase):
+    @staticmethod
+    def _insn(asm, base=0x401000):
+        blob = x86_64.assemble(asm, base)
+        return next(x86_64.detailed_disassembler().disasm(blob, base))
+
+    def test_register_names_and_aliases(self):
+        self.assertEqual(x86_64.register_name(5), "rdi")
+        self.assertEqual(x86_64.register_name(16), "rip")
+        self.assertIsNone(x86_64.register_name("bad"))
+        self.assertIsNone(x86_64.register_name(None))
+        self.assertEqual(x86_64.canonical_register("EAX"), "rax")
+        self.assertEqual(x86_64.canonical_register("r9d"), "r9")
+        self.assertEqual(x86_64.canonical_register("rip"), "rip")
+        self.assertEqual(x86_64.canonical_register(""), "")
+
+    def test_instruction_operands_and_flow(self):
+        insn = self._insn("mov rax, [rdi + 8]")
+        operands = x86_64.instruction_operands(insn)
+        self.assertEqual(operands[0], ("reg", "rax"))
+        self.assertEqual(operands[1][0], "mem")
+        self.assertEqual(operands[1][1], "rdi")
+        self.assertEqual(operands[1][3], 8)
+        self.assertFalse(operands[1][5])
+        self.assertEqual(x86_64.destination_register(insn), "rax")
+        self.assertEqual(x86_64.move_source(insn), operands[1])
+
+        insn = self._insn("mov eax, [rip + 8]")
+        self.assertTrue(x86_64.instruction_operands(insn)[1][5])
+
+        insn = self._insn("mov eax, 1")
+        self.assertEqual(x86_64.instruction_operands(insn)[1], ("imm", 1))
+
+        self.assertIsNone(x86_64.move_source(self._insn("add rax, 1")))
+        self.assertFalse(x86_64.is_flow(self._insn("mov eax, 1")))
+        self.assertTrue(x86_64.is_flow(self._insn("ret")))
+        self.assertTrue(x86_64.is_flow(self._insn("jmp 0x401000")))
+
+
 if __name__ == "__main__":
     unittest.main()

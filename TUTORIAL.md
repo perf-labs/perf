@@ -1556,6 +1556,26 @@ index assembly                  source
 12    ret                           return v1;
 ```
 
+`source` selected plainly is a column. Bracket it as `[source]`, for example
+`-e index,assembly,[source]`, to render the source lines between instructions
+instead. Repeated `-e` flags are combined, and any bracketed column is rendered on
+its own lines.
+
+Struct fields. With DWARF present, `field-name`, `field-offset`, and `field-size`
+name the field a memory operand touches, including nested structs and arrays:
+
+```sh
+perf analyze a.out:global_price -e index,assembly,field-name,field-offset,field-size
+```
+
+```text
+index assembly                             field-name       field-offset field-size
+1     movsd xmm0, qword ptr [rip + 0x2eac] record.value     8            8
+2     addsd xmm0, qword ptr [rip + 0x2eb4] record.pair.second 32           8
+```
+
+Columns stay blank without DWARF or when the operand cannot be tied to a field.
+
 Filter the instruction list:
 
 ```sh
