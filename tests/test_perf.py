@@ -3120,6 +3120,7 @@ class TestSystemTune(unittest.TestCase):
             "profile": None,
             "profile_overrides": None,
             "dry_run": True,
+            "user": False,
             "json": False,
             "interactive": False,
             "event": None,
@@ -3149,6 +3150,43 @@ class TestSystemTune(unittest.TestCase):
         self.assertEqual(args.profile, "latency")
         self.assertTrue(args.dry_run)
         self.assertTrue(args.json)
+
+    def test_parser_accepts_user_for_tune_and_status(self):
+        parser = cli.s._build_parser()
+        args = parser.parse_args(["tune", "--user"])
+        self.assertEqual(args.command, "tune")
+        self.assertTrue(args.user)
+        args = parser.parse_args(["tune", "--user", "--dry-run"])
+        self.assertTrue(args.user)
+        self.assertTrue(args.dry_run)
+        args = parser.parse_args(["status", "--user"])
+        self.assertEqual(args.command, "status")
+        self.assertTrue(args.user)
+
+    def test_tune_user_passes_user(self):
+        df = pd.DataFrame(
+            {
+                "setting": ["aslr"],
+                "path": ["/proc/sys/kernel/randomize_va_space"],
+                "before": ["on"],
+                "after": ["on"],
+                "status": ["planned"],
+            }
+        )
+        with patch.object(cli.perf.system, "tune", return_value=df) as tune:
+            with patch("sys.stdout", new=io.StringIO()):
+                cli.s.main(self.args(user=True))
+        tune.assert_called_once_with(
+            profile=None, overrides=None, dry_run=True, user=True
+        )
+
+    def test_status_user_passes_user(self):
+        with patch.object(
+            cli.perf.system, "status", return_value=self.status_df()
+        ) as status:
+            with patch("sys.stdout", new=io.StringIO()):
+                cli.s.main(self.args(command="status", user=True))
+        status.assert_called_once_with(profile=None, overrides=None, user=True)
 
     def test_status_command_accepts_profile_without_applying(self):
         parser = cli.s._build_parser()
@@ -3315,6 +3353,7 @@ class TestSystemTune(unittest.TestCase):
             profile=None,
             overrides=None,
             dry_run=False,
+            user=False,
         )
         self.assertIn("aslr", buf.getvalue())
 
@@ -3348,6 +3387,7 @@ class TestSystemTune(unittest.TestCase):
         status.assert_called_once_with(
             profile="latency",
             overrides={"aslr": False},
+            user=False,
         )
         out = buf.getvalue()
         self.assertIn("setting", out)
@@ -3432,7 +3472,9 @@ class TestSystemTune(unittest.TestCase):
     def test_bare_status_checks_the_performance_profile(self):
         with patch.object(tune_mod, "_status", return_value=self.status_df()) as status:
             out = cli.perf.system.status()
-        status.assert_called_once_with(profile="performance", overrides=None)
+        status.assert_called_once_with(
+            profile="performance", overrides=None, user=False
+        )
         self.assertEqual(
             list(out.columns),
             ["setting", "path", "status"],
@@ -3466,6 +3508,7 @@ class TestSystemTune(unittest.TestCase):
             profile="latency",
             overrides={"aslr": False},
             dry_run=True,
+            user=False,
         )
         out = buf.getvalue()
         self.assertIn("setting", out)
@@ -3544,7 +3587,7 @@ class TestSystemTune(unittest.TestCase):
         with patch.object(tune_mod, "_tune", return_value=df) as tune:
             out = cli.perf.system.tune()
         tune.assert_called_once_with(
-            profile="performance", overrides=None, dry_run=False
+            profile="performance", overrides=None, dry_run=False, user=False
         )
         self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
         self.assertEqual(out["after"].tolist(), ["off", "performance"])
@@ -3573,7 +3616,7 @@ class TestSystemTune(unittest.TestCase):
                 cli.s.main(self.args())
         self.assertEqual(
             tune.call_args.kwargs,
-            {"profile": None, "overrides": None, "dry_run": True},
+            {"profile": None, "overrides": None, "dry_run": True, "user": False},
         )
 
     def test_sudo_command_preserves_user_perf_install(self):

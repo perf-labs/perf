@@ -275,8 +275,9 @@ def _info(args):
 def _status(args):
     profile = getattr(args, "profile", None)
     overrides = getattr(args, "profile_overrides", None)
+    user = bool(getattr(args, "user", False))
     try:
-        df = perf.system.status(profile=profile, overrides=overrides)
+        df = perf.system.status(profile=profile, overrides=overrides, user=user)
         payload = None
         if getattr(args, "json", False):
             if profile is not None or overrides:
@@ -294,8 +295,11 @@ def _tune(args):
     profile = getattr(args, "profile", None)
     overrides = getattr(args, "profile_overrides", None)
     dry_run = bool(getattr(args, "dry_run", False))
+    user = bool(getattr(args, "user", False))
     try:
-        df = perf.system.tune(profile=profile, overrides=overrides, dry_run=dry_run)
+        df = perf.system.tune(
+            profile=profile, overrides=overrides, dry_run=dry_run, user=user
+        )
     except SystemExit:
         raise
     except (ValueError, OSError) as ex:
@@ -417,6 +421,11 @@ def _build_parser():
         help="write the current values as a JSON tuning profile to FILE, or to "
         "stdout without FILE; with --profile, write that resolved profile",
     )
+    status.add_argument(
+        "--user",
+        action="store_true",
+        help="show only settings available without sudo (never escalates)",
+    )
     status.add_argument("-i", "--interactive", action="store_true")
     tune = sub.add_parser(
         "tune",
@@ -437,6 +446,12 @@ def _build_parser():
         dest="dry_run",
         action="store_true",
         help="show what `perf system tune` would change without writing anything",
+    )
+    tune.add_argument(
+        "--user",
+        action="store_true",
+        help="apply only settings available without sudo (never escalates "
+        "through sudo and shows only user-available settings)",
     )
     tune.add_argument(
         "--json",
@@ -473,7 +488,9 @@ if __name__ == "__main__":
         _parser.error(f"unknown argument: {(_unknown or _paths)[0]}")
     _args.profile_overrides = _overrides
     _cmd = (getattr(_args, "command", None) or "").strip()
-    _read_only = bool(getattr(_args, "dry_run", False))
+    _read_only = bool(getattr(_args, "dry_run", False)) or bool(
+        getattr(_args, "user", False)
+    )
     if _cmd == "tune" and not _read_only:
         _command = sudo_command(sys.argv[1:])
         if _command is not None:

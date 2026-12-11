@@ -24,11 +24,15 @@
 # RUN: %FileCheck %s --check-prefix=CURRENT-JSON < %t.current.json
 # RUN: perf system tune --dry-run --profile=%t.current.json --json %t.current_tune.out 2> %t.current_tune.err
 # RUN: %FileCheck %s --check-prefix=CURRENT-TUNE < %t.current_tune.out
+# RUN: perf system tune --dry-run --user > %t.user.out 2> %t.user.err
+# RUN: %FileCheck %s --check-prefix=USER < %t.user.out
+# RUN: perf system status --user > %t.user_status.out 2> %t.user_status.err
+# RUN: %FileCheck %s --check-prefix=USER-STATUS < %t.user_status.out
 # RUN: not perf system status --profile=nope > %t.status_nope.out 2> %t.status_nope.err
 # RUN: not perf system tune --status > %t.status_flag.out 2> %t.status_flag.err
 # RUN: not perf system tune --reset > %t.reset_flag.out 2> %t.reset_flag.err
 # RUN: not perf system tune --dry-run --profile=nope > %t.nope.out 2> %t.nope.err
-# RUN: cat %t.performance.err %t.performance_json.err %t.latency.err %t.override.err %t.file.err %t.throughput.err %t.powersave.err %t.nope.err %t.status.err %t.status_latency.err %t.status_override.err %t.current.err %t.current_tune.err %t.status_nope.err %t.status_flag.err %t.reset_flag.err | %FileCheck %s --check-prefix=ERR
+# RUN: cat %t.performance.err %t.performance_json.err %t.latency.err %t.override.err %t.file.err %t.throughput.err %t.powersave.err %t.nope.err %t.status.err %t.status_latency.err %t.status_override.err %t.current.err %t.current_tune.err %t.user.err %t.user_status.err %t.status_nope.err %t.status_flag.err %t.reset_flag.err | %FileCheck %s --check-prefix=ERR
 # PERFORMANCE: setting
 # PERFORMANCE: path
 # PERFORMANCE: before
@@ -93,6 +97,18 @@
 # STATUS-OVERRIDE: "aslr": true
 # CURRENT-JSON: "aslr":
 # CURRENT-TUNE: "setting": "aslr"
+# USER: setting
+# USER: before
+# USER: after
+# USER: {{aslr|governor|energy_performance_preference|cpu_frequency|turbo|rdpmc|smt|nmi_watchdog|watchdog|numa_balancing|thp|thp_defrag|khugepaged_defrag|ksm|swappiness|stat_interval|timer_migration|perf_event_max_sample_rate|perf_event_mlock_kb|perf_event_paranoid|kptr_restrict|sched_autogroup_enabled|sched_rt_runtime_us|irqbalance|irq_affinity|power_supply|rcu_nocbs|isolcpus|nohz_full}}
+# USER-STATUS: setting
+# USER-STATUS: path
+# USER-STATUS: status
+# USER-STATUS-NOT: unavailable
+# USER-STATUS-NOT: unsupported
+# USER-STATUS-NOT: denied
+# USER-STATUS-NOT: failed
+# USER-STATUS: {{aslr|governor|energy_performance_preference|cpu_frequency|turbo|rdpmc|smt|nmi_watchdog|watchdog|numa_balancing|thp|thp_defrag|khugepaged_defrag|ksm|swappiness|stat_interval|timer_migration|perf_event_max_sample_rate|perf_event_mlock_kb|perf_event_paranoid|kptr_restrict|sched_autogroup_enabled|sched_rt_runtime_us|irqbalance|irq_affinity|power_supply|rcu_nocbs|isolcpus|nohz_full}}
 # ERR-NOT: Traceback
 # ERR: unknown profile 'nope'
 # ERR-NOT: Traceback

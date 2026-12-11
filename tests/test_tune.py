@@ -194,21 +194,23 @@ class TestTuneDefaults(unittest.TestCase):
         with patch.object(tune_mod, "_tune", return_value=self.frame()) as run:
             out = tune_mod.tune()
         run.assert_called_once_with(
-            profile="performance", overrides=None, dry_run=False
+            profile="performance", overrides=None, dry_run=False, user=False
         )
         self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
 
     def test_dry_run_tunes_performance_without_applying(self):
         with patch.object(tune_mod, "_tune", return_value=self.frame()) as run:
             out = tune_mod.tune(dry_run=True)
-        run.assert_called_once_with(profile="performance", overrides=None, dry_run=True)
+        run.assert_called_once_with(
+            profile="performance", overrides=None, dry_run=True, user=False
+        )
         self.assertEqual(list(out.columns), ["setting", "path", "before", "after"])
 
     def test_explicit_performance_profile(self):
         with patch.object(tune_mod, "_tune", return_value=self.frame()) as run:
             tune_mod.tune(profile="performance")
         run.assert_called_once_with(
-            profile="performance", overrides=None, dry_run=False
+            profile="performance", overrides=None, dry_run=False, user=False
         )
 
     def test_default_profile_is_unknown(self):
@@ -283,7 +285,7 @@ class TestStatus(unittest.TestCase):
         )
         with patch.object(tune_mod, "_status", return_value=frame) as run:
             out = tune_mod.status()
-        run.assert_called_once_with(profile="performance", overrides=None)
+        run.assert_called_once_with(profile="performance", overrides=None, user=False)
         self.assertEqual(list(out.columns), list(tune_mod._STATUS_COLUMNS))
 
     def test_status_rejects_the_default_profile(self):
@@ -2138,6 +2140,68 @@ class TestSystemTestExit(unittest.TestCase):
         self.assertEqual(module._st_compare(125.1, 100.0)[0], "fail")
         self.assertEqual(module._st_compare(1.9, 1.0)[0], "ok")
         self.assertEqual(module._st_compare(2.1, 1.0)[0], "fail")
+
+
+class TestUser(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_user_filters_unavailable_and_unsupported(self):
+        self.write("proc/sys/kernel/randomize_va_space", "0\n")
+        self.write("proc/cmdline", "isolcpus=1\n")
+        df = tune_mod._tune(
+            profile="performance", root=self.root, dry_run=True, user=True
+        )
+        self.assertGreater(len(df), 0)
+        self.assertIn("aslr", df["setting"].tolist())
+        self.assertNotIn("nohz_full", df["setting"].tolist())
+        self.assertNotIn("isolcpus", df["setting"].tolist())
+
+    def test_user_keeps_readonly_and_unchanged(self):
+        self.write("proc/sys/kernel/randomize_va_space", "0\n")
+        self.write("proc/cmdline", "quiet\n")
+        self.write("sys/class/power_supply/AC/type", "Mains\n")
+        self.write("sys/class/power_supply/AC/online", "1\n")
+        df = tune_mod._tune(
+            profile="performance", root=self.root, dry_run=True, user=True
+        )
+        self.assertGreater(len(df), 0)
+        self.assertIn("power_supply", df["setting"].tolist())
+        self.assertIn("rcu_nocbs", df["setting"].tolist())
+
+    def test_user_status_excludes_reasons(self):
+        self.write("proc/sys/kernel/randomize_va_space", "0\n")
+        df = tune_mod._status(profile="performance", root=self.root, user=True)
+        self.assertGreater(len(df), 0)
+        for status in df["status"].tolist():
+            self.assertNotIn(status, tune_mod._STATUS_REASONS)
+
+    def test_user_is_more_than_zero(self):
+        self.write("proc/sys/kernel/randomize_va_space", "0\n")
+        self.write(
+            "sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "performance\n"
+        )
+        df = tune_mod._tune(
+            profile="performance", root=self.root, dry_run=True, user=True
+        )
+        self.assertGreater(len(df), 0)
+
+    def test_tune_and_status_accept_user(self):
+        with patch.object(tune_mod, "_tune", return_value=pd.DataFrame()) as run:
+            tune_mod.tune(user=True)
+        run.assert_called_once_with(
+            profile="performance", overrides=None, dry_run=False, user=True
+        )
+        with patch.object(tune_mod, "_status", return_value=pd.DataFrame()) as run:
+            tune_mod.status(user=True)
+        run.assert_called_once_with(profile="performance", overrides=None, user=True)
 
 
 if __name__ == "__main__":

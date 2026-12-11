@@ -19,7 +19,7 @@ See [Development](tests/README.md).
 
 ```sh
 perf system info # --cpu
-perf system tune # --dry-run
+perf system tune # --user --dry-run
 perf system test # measured vs documented
 ```
 
@@ -28,7 +28,7 @@ perf benchmark 'mov rax, [rdi]' | perf plot
 perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
 perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
 perf benchmark obj.o:begin..end -e @core | perf view -e instructions/cycles
-perf benchmark /usr/bin/ls:main -m latency
+perf benchmark /usr/bin/ls:main -m latency --json
 ```
 
 ```sh

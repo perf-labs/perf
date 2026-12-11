@@ -518,8 +518,8 @@ perf.plot.config = {"style": "dark_background", "figure.figsize": [12, 6]}
 
 ```py
 perf.system.info(fields=None)
-perf.system.status(profile=None, *, overrides=None)
-perf.system.tune(profile=None, *, overrides=None, dry_run=False)
+perf.system.status(profile=None, *, overrides=None, user=False)
+perf.system.tune(profile=None, *, overrides=None, dry_run=False, user=False)
 perf.system.test(cpu=None, iterations=20, samples=1)
 ```
 

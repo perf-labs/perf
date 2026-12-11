@@ -79,10 +79,13 @@ CPU topology, pinned frequency, and cache sizes.
 ### perf system status
 
 Checks a profile without writing; `status` is the value `tune` would set.
+`--user` shows only settings available without sudo (never escalates).
 
 ### perf system tune
 
 Applies `performance` by default; `--dry-run` shows the plan.
+`--user` applies only settings available without sudo (never re-execs
+through sudo and shows only user-available settings).
 
 ### perf system test
 

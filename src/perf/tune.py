@@ -48,6 +48,7 @@ _FREQ_MIN = "/sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq"
 _TURBO_PATH = "/sys/devices/system/cpu/intel_pstate/no_turbo"
 _MSR_ENABLE = 0x1A0
 _MSR_TURBO_BIT = 38
+_READONLY_KINDS = ("power", "kernel_arg")
 _TUNABLE = (
     "aslr",
     "governor",
@@ -406,31 +407,102 @@ class Tuner:
             return [path for pair in self._freq_pairs() for path in pair]
         return self._glob(_SETTINGS[name]["path"])
 
+    def _is_writable_path(self, name):
+        kind = _SETTINGS.get(name, {}).get("kind")
+        if kind in _READONLY_KINDS:
+            return True
+        if name == "irqbalance":
+            return False
+        try:
+            targets = self.paths(name)
+        except OSError:
+            return False
+        if not targets:
+            return False
+        if self.root != Path("/"):
+            try:
+                return all(os.access(str(path), os.W_OK) for path in targets)
+            except OSError:
+                return False
+        try:
+            return all(os.access(str(path), os.W_OK) for path in targets)
+        except OSError:
+            return False
+
+    def _user_includes(self, name, value):
+        kind = _SETTINGS.get(name, {}).get("kind")
+        if kind in _READONLY_KINDS:
+            return True
+        if self._is_writable_path(name):
+            return True
+        try:
+            current = self._current_value(name)
+        except Exception:
+            return False
+        if current is None:
+            return False
+        try:
+            return _display(name, current) == _display(name, value)
+        except Exception:
+            return current == value
+
+    def _user_names(self, resolved):
+        return [name for name in _TUNABLE if self._user_includes(name, resolved[name])]
+
     @_serialized
-    def apply(self, profile=_TUNE_PROFILE, overrides=None, dry_run=False):
+    def apply(self, profile=_TUNE_PROFILE, overrides=None, dry_run=False, user=False):
         resolved = resolve_profile(profile, overrides)
-        rows = [self._row(name, resolved[name], dry_run) for name in _TUNABLE]
+        names = self._user_names(resolved) if user else list(_TUNABLE)
+        rows = [self._row(name, resolved[name], dry_run) for name in names]
+        if user:
+            rows = [
+                row
+                for row in rows
+                if row.get("status") not in ("unavailable", "unsupported")
+            ]
         frame = pd.DataFrame(rows, columns=list(_COLUMNS))
         warnings = self._compat_warnings(resolved)
         if warnings:
             frame.attrs["warnings"] = list(warnings)
+        if user:
+            frame.attrs["user"] = True
         return frame
 
     @_serialized
-    def status(self, profile=_TUNE_PROFILE, overrides=None):
+    def status(self, profile=_TUNE_PROFILE, overrides=None, user=False):
         resolved = resolve_profile(profile, overrides)
-        rows = [self._status_row(name, resolved[name]) for name in _TUNABLE]
+        names = self._user_names(resolved) if user else list(_TUNABLE)
+        rows = [self._status_row(name, resolved[name]) for name in names]
+        if user:
+            rows = [row for row in rows if row.get("status") not in _STATUS_REASONS]
         frame = pd.DataFrame(rows, columns=list(_STATUS_COLUMNS))
         warnings = self._compat_warnings(resolved)
         if warnings:
             frame.attrs["warnings"] = list(warnings)
-        frame.attrs["profile"] = self.current()
+        profile_values = self.current(user=user)
+        frame.attrs["profile"] = profile_values
+        if user:
+            frame.attrs["user"] = True
         return frame
 
     @_serialized
-    def current(self):
+    def current(self, user=False):
         profile = {}
-        for name in _TUNABLE:
+        names = list(_TUNABLE)
+        if user:
+            try:
+                resolved = resolve_profile()
+            except Exception:
+                resolved = {}
+            if resolved:
+                names = self._user_names(resolved)
+            else:
+                names = [
+                    n
+                    for n in _TUNABLE
+                    if _SETTINGS.get(n, {}).get("kind") in _READONLY_KINDS
+                ]
+        for name in names:
             value = self._current_value(name)
             if value is not None:
                 profile[name] = value
@@ -1328,10 +1400,10 @@ class Tuner:
         }
 
 
-def tune(profile=None, *, overrides=None, dry_run=False):
+def tune(profile=None, *, overrides=None, dry_run=False, user=False):
     if profile is None:
         profile = _TUNE_PROFILE
-    frame = _tune(profile=profile, overrides=overrides, dry_run=dry_run)
+    frame = _tune(profile=profile, overrides=overrides, dry_run=dry_run, user=user)
     if "status" in frame.columns:
         try:
             frame = frame.drop(columns=["status"])
@@ -1340,10 +1412,10 @@ def tune(profile=None, *, overrides=None, dry_run=False):
     return frame
 
 
-def status(profile=None, *, overrides=None):
+def status(profile=None, *, overrides=None, user=False):
     if profile is None:
         profile = _TUNE_PROFILE
-    return _status(profile=profile, overrides=overrides)
+    return _status(profile=profile, overrides=overrides, user=user)
 
 
 def test(cpu=None, iterations=20, samples=1):
@@ -1360,13 +1432,15 @@ def test(cpu=None, iterations=20, samples=1):
 
 
 @_serialized
-def _tune(profile=_TUNE_PROFILE, overrides=None, root="/", dry_run=False):
-    return Tuner(root).apply(profile=profile, overrides=overrides, dry_run=dry_run)
+def _tune(profile=_TUNE_PROFILE, overrides=None, root="/", dry_run=False, user=False):
+    return Tuner(root).apply(
+        profile=profile, overrides=overrides, dry_run=dry_run, user=user
+    )
 
 
 @_serialized
-def _status(profile=_TUNE_PROFILE, overrides=None, root="/"):
-    return Tuner(root).status(profile=profile, overrides=overrides)
+def _status(profile=_TUNE_PROFILE, overrides=None, root="/", user=False):
+    return Tuner(root).status(profile=profile, overrides=overrides, user=user)
 
 
 def _system_test_arch():
