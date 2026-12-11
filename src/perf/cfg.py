@@ -362,6 +362,8 @@ def apply_perfconfig(
         if not isinstance(values, list):
             values = [values]
         for value in values:
+            if str(key).startswith("config."):
+                continue
             if skip is not None and skip(key, value, command, given):
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
@@ -464,9 +466,6 @@ def normalize_config(config):
     return _flatten_config("", config, {})
 
 
-_normalize_config = normalize_config
-
-
 def _deep_merge(base, override):
     if not isinstance(base, dict) or not isinstance(override, dict):
         return override
@@ -491,39 +490,25 @@ def _config_flag(config, name):
     return bool(getattr(config, name, False))
 
 
-config_backend = _config_backend
-config_flag = _config_flag
-add_flat = _add_flat
-aliases = _aliases
-deep_merge = _deep_merge
-dict_entries = _dict_entries
-flatten_config = _flatten_config
-given_options = _given
-has_dict = _has_dict
-is_flag_only = _flag_only
-is_known = _known
-is_optional_value = _optional_value
-option_name = _option_name
-truthy = _truthy
-
 __all__ = [
-    "add_flat",
-    "aliases",
+    "_add_flat",
+    "_aliases",
+    "_config_backend",
+    "_config_flag",
+    "_deep_merge",
+    "_dict_entries",
+    "_flag_only",
+    "_flatten_config",
+    "_given",
+    "_has_dict",
+    "_known",
+    "_optional_value",
+    "_option_name",
+    "_truthy",
     "apply_perfconfig",
-    "config_backend",
-    "config_flag",
-    "deep_merge",
-    "dict_entries",
+    "expand_config_args",
     "expand_event_aliases",
-    "flatten_config",
-    "given_options",
-    "has_dict",
-    "is_flag_only",
-    "is_known",
-    "is_optional_value",
     "normalize_config",
-    "option_name",
     "perfconfig_aliases",
     "perfconfig_entries",
-    "truthy",
 ]

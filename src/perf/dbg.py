@@ -20,15 +20,6 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""DWARF debug information helpers.
-
-`perf analyze -e field-name,field-offset,field-size` uses this module to name
-the struct field a memory operand touches (`record.value`, `item->pair.other`,
-...). It also provides the source line lookup used by `-e source` and the
-debug-info detection used by the analyzer. Columns stay blank when the object
-carries no DWARF information or when an operand cannot be tied to a field.
-"""
-
 from __future__ import annotations
 
 import bisect
@@ -76,7 +67,6 @@ _BASE_ADDRESS = -1
 
 
 def field_rows(path, insns, bias=0):
-    """Return `(name, offset, size)` for every instruction in `insns`."""
     index = _field_index(str(path), int(bias or 0))
     if index is None:
         return [_FIELD] * len(insns or ())
@@ -98,7 +88,7 @@ class _FieldIndex:
             elf = ELFFile(io.BytesIO(handle.read()))
         if not elf.has_dwarf_info(strict=True):
             raise ValueError(f"{path!r} has no DWARF information")
-        self._elf = elf  # keeps the DWARF streams alive
+        self._elf = elf
         self._dwarf = elf.get_dwarf_info()
         self._bias = int(bias or 0)
         self._arch = get_arch()
@@ -117,8 +107,6 @@ class _FieldIndex:
         self._env_size = 0
         self._env_function = None
         self._collect()
-
-    # -- collection ------------------------------------------------------
 
     def _collect(self):
         for cu in self._dwarf.iter_CUs():
@@ -273,8 +261,6 @@ class _FieldIndex:
                 return None
             return displacement - cfa[1]
         return None  # pragma: no cover - only cfa frames are tracked
-
-    # -- type helpers ----------------------------------------------------
 
     def _name(self, die):
         if die is None:  # pragma: no cover - defensive
@@ -510,8 +496,6 @@ class _FieldIndex:
                     continue
         return offset
 
-    # -- locations -------------------------------------------------------
-
     def _parser(self, cu):
         parser = self._parsers.get(cu.cu_offset)
         if parser is None:
@@ -606,8 +590,6 @@ class _FieldIndex:
             return None, None
         return lo, hi
 
-    # -- resolution ------------------------------------------------------
-
     def resolve(self, insn):
         try:
             address = int(insn.address)
@@ -651,8 +633,6 @@ class _FieldIndex:
             )
         self._update_env(insn, lva)
         return result
-
-    # -- lightweight register tracking -----------------------------------
 
     def reset(self):
         self._env.clear()

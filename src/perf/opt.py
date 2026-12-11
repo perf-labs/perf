@@ -47,7 +47,7 @@ _DEFAULT_EXPLORE = {
     "timeout": 2.0,
     "projects_max": 16,
     "explore_cache_max": 32,
-    "solve_cache_max": 4,
+    "solve_cache_max": 16,
     "static_table_cache_max": 256,
 }
 _VALID_EXPLORE_KEYS = frozenset(

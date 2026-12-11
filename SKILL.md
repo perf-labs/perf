@@ -410,7 +410,7 @@ function.
 ### `perf profile`, `benchmark`, `analyze`, `optimize`
 
 ```sh
-# live: --filter is required; repeat it for several targets
+# live: --filter defaults to main; repeat it for several targets
 # profile defaults to duration_time (rdtsc); -e cycles needs user-space rdpmc
 perf profile -f hot -e cycles,branch-misses -- ./a.out --work 100
 perf profile -f hot -f cold -e cycles --json profile.json -- ./a.out

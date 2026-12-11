@@ -2,7 +2,7 @@
 # RUN: gcc -O2 -fno-inline -fPIE -pie -I%S/../../lib -o %t %S/profile_labels.c
 # RUN: perf profile -f work -e duration_time --json %t.func.json -- %t 2> %t.err
 # RUN: perf profile -f loop_begin..loop_end -e duration_time --json %t.region.json -- %t 2>> %t.err
-# RUN: perf profile -f main -e duration_time --json %t.main.json -- %t 2>> %t.err
+# RUN: perf profile -e duration_time --json %t.main.json -- %t 2>> %t.err
 # RUN: cat %t.func.json %t.region.json %t.main.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: "name": "work"

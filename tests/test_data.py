@@ -1051,6 +1051,39 @@ class TestTableInvalidInput(unittest.TestCase):
             pr.table_to_df("not a perf table at all")
 
 
+class TestFilterListVectorized(unittest.TestCase):
+    def test_multiple_patterns_and_invalid(self):
+        import perf.data as pr
+
+        df = pd.DataFrame(
+            {"name": ["hot", "cold", "hot_begin", "lukewarm"], "v": [1, 2, 3, 4]}
+        )
+        out = pr._filter_list_df(df, ["hot", "warm"])
+        self.assertEqual(out["name"].tolist(), ["hot", "hot_begin", "lukewarm"])
+        out = pr._filter_list_df(df, [])
+        self.assertIs(out, df)
+        out = pr._filter_list_df(None, ["hot"])
+        self.assertIsNone(out)
+        with self.assertRaises(SystemExit):
+            pr._filter_list_df(df, ["(["])
+
+    def test_patterns_are_independent(self):
+        import perf.data as pr
+
+        df = pd.DataFrame({"name": ["HOT", "cold", "hot_begin"]})
+        out = pr._filter_list_df(df, ["(?i)hot"])
+        self.assertEqual(out["name"].tolist(), ["HOT", "hot_begin"])
+        df = pd.DataFrame({"name": ["aa", "bb", "ab"]})
+        out = pr._filter_list_df(df, [r"(a)\1", r"(b)\1"])
+        self.assertEqual(out["name"].tolist(), ["aa", "bb"])
+
+    def test_no_name_column(self):
+        import perf.data as pr
+
+        df = pd.DataFrame({"v": [1, 2]})
+        self.assertIs(pr._filter_list_df(df, ["hot"]), df)
+
+
 if __name__ == "__main__":
     unittest.main()
 

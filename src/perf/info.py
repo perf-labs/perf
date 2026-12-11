@@ -362,9 +362,21 @@ def asm_labels(file):
     return out
 
 
-def cpuinfo(fields=None):
-    cols = list(fields) if fields is not None else list(_CPUINFO_FIELDS)
-    return _CpuInfoFrame(_cpuinfo_rows()).reindex(columns=cols)
+def cpuinfo(event=None):
+    cols = list(_CPUINFO_FIELDS)
+    frame = _CpuInfoFrame(_cpuinfo_rows()).reindex(columns=cols)
+    if event is None:
+        return frame
+    from .data import expand_names, split_spec
+
+    spec = expand_names(frame, split_spec(event))
+    unknown = [c for c in spec if c not in frame.columns]
+    if unknown:
+        raise ValueError(
+            f"unknown columns: {', '.join(unknown)}; "
+            f"available: {', '.join(str(c) for c in frame.columns)}"
+        )
+    return frame[spec] if spec else frame
 
 
 @functools.lru_cache(maxsize=1)

@@ -289,11 +289,28 @@ class TestProfileCmd(unittest.TestCase):
             paths=kw.get("command", []),
         )
 
-    def test_filter_is_required(self):
-        args = self._args(command=["/bin/true"], filter=None)
-        with self.assertRaises(SystemExit) as ctx:
+    def test_filter_defaults_to_main(self):
+        for value in (None, []):
+            args = self._args(command=["/bin/true"], filter=value)
+            with (
+                patch.object(
+                    cli, "profile", return_value=SimpleNamespace(attrs={})
+                ) as profile,
+                patch.object(cli, "format_trace_table", return_value=""),
+            ):
+                cli.main(args)
+            self.assertEqual(profile.call_args.kwargs["filter"], ["main"])
+
+    def test_explicit_filter_is_passed_through(self):
+        args = self._args(command=["/bin/true"], filter=["hot"])
+        with (
+            patch.object(
+                cli, "profile", return_value=SimpleNamespace(attrs={})
+            ) as profile,
+            patch.object(cli, "format_trace_table", return_value=""),
+        ):
             cli.main(args)
-        self.assertIn("--filter", str(ctx.exception))
+        self.assertEqual(profile.call_args.kwargs["filter"], ["hot"])
 
     def test_parser_uses_filter(self):
         parser = cli._build_parser()

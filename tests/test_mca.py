@@ -99,7 +99,7 @@ def _args(**kw):
         code = f"{file}:{target}" if file and target else (file or target)
     base = dict(
         code=code,
-        analyze_name=kw.get("name", None),
+        name=kw.get("name", None),
         config=kw.get("config", None),
         data=kw.get("data", None),
         event=kw.get("event", None),
@@ -687,7 +687,7 @@ class TestPerfConfig(unittest.TestCase):
         os.chdir(self._tmp)
         Path(".perfconfig").write_text(
             "; a comment\n"
-            "[analyze]\nfilter = analyze\nconfig.func.align = 32 # inline\n"
+            "[analyze]\nfilter = analyze\nfunc.align = 32 # inline\n"
             "[view]\nstat = p50\n"
         )
         self.entries = cli._config_entries()
@@ -704,7 +704,7 @@ class TestPerfConfig(unittest.TestCase):
         return analyze
 
     def test_only_the_own_section_is_read(self):
-        self.assertEqual(self.entries, {"filter": "analyze", "config.func.align": "32"})
+        self.assertEqual(self.entries, {"filter": "analyze", "func.align": "32"})
 
     def test_dotted_config_and_data_keys_apply(self):
         sub = self._subparser()
@@ -2140,13 +2140,13 @@ class TestAnalyzeJoins(unittest.TestCase):
         out = _merge_args(self._df(), [first, second], "prog@1", "myfunc")
         self.assertEqual(out["uops"].iloc[0], 3.0)
 
-    def test_analyze_joins_args_frames(self):
+    def test_analyze_joins_inputs_frames(self):
         plain = perf.analyze(target={"asm": "mov eax, 42; ret"})
         frame = pd.DataFrame({"ip": plain["address"], "cycles": [1.0, 2.0]})
         out = perf.analyze(
             target={"asm": "mov eax, 42; ret"},
             event=["address", "cycles"],
-            args=[frame],
+            inputs=[frame],
         )
         self.assertEqual(out["cycles"].tolist(), [1.0, 2.0])
 
@@ -3859,7 +3859,7 @@ class TestExploreConfig(unittest.TestCase):
                 _explore_cache_max_value({"explore": {"explore_cache_max": 2}}), 32
             )
             self.assertEqual(
-                _solve_cache_max_value({"explore": {"solve_cache_max": 2}}), 4
+                _solve_cache_max_value({"explore": {"solve_cache_max": 2}}), 16
             )
             self.assertEqual(
                 _static_table_cache_max_value(
@@ -5030,7 +5030,7 @@ class TestAssemblySyntax(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / "analyze.perfconfig"
-        path.write_text("[analyze]\nconfig.assembly.syntax = att\n")
+        path.write_text("[analyze]\nassembly.syntax = att\n")
         parser = cli._build_parser()
         argv = cli.apply_perfconfig(parser, ["a.out:main"], config_path=str(path))
         args = cli.parse_target_args(parser, argv)
@@ -5043,6 +5043,54 @@ class TestAssemblySyntax(unittest.TestCase):
         self.assertEqual(arch.asm_syntax("intel"), ".intel_syntax")
         self.assertEqual(arch.asm_syntax("att"), ".att_syntax")
         self.assertEqual(arch.asm_syntax("ATT"), ".att_syntax")
+
+
+class TestAnalyzeInputsParam(unittest.TestCase):
+    def test_inputs_param_exists_and_defaults(self):
+        import inspect
+
+        from perf.mca import analyze
+
+        sig = inspect.signature(analyze)
+        self.assertIn("inputs", sig.parameters)
+        self.assertNotIn("args", sig.parameters)
+        self.assertIsNone(sig.parameters["inputs"].default)
+
+
+class TestMcaCaches(unittest.TestCase):
+    def test_solution_key_content_based(self):
+        from perf import mca as mca_mod
+
+        mca_mod._MODEL_CACHE.clear()
+        sols = [{"a": 1}, {"b": 2}]
+        with patch.object(mca_mod, "solve", return_value=[{"m": 1}]) as mock_solve:
+            out1 = mca_mod._models_cached(sols, {}, mca_mod.get_arch(), None)
+            out2 = mca_mod._models_cached(sols, {}, mca_mod.get_arch(), None)
+            self.assertEqual(mock_solve.call_count, 1)
+            self.assertEqual(out1, out2)
+
+    def test_lru_eviction_keeps_newest(self):
+        from perf import mca as mca_mod
+
+        mca_mod._EXPLORE_CACHE.clear()
+        with patch.object(mca_mod, "_explore_cache_max_value", return_value=2):
+            mca_mod._explore_cached("k1", lambda: "v1")
+            mca_mod._explore_cached("k2", lambda: "v2")
+            mca_mod._explore_cached("k3", lambda: "v3")
+            self.assertNotIn("k1", mca_mod._EXPLORE_CACHE)
+            self.assertIn("k2", mca_mod._EXPLORE_CACHE)
+            self.assertIn("k3", mca_mod._EXPLORE_CACHE)
+        mca_mod._EXPLORE_CACHE.clear()
+
+    def test_solve_cache_default_is_16(self):
+        from perf import mca as mca_mod
+
+        self.assertEqual(mca_mod._SOLVE_CACHE_MAX, 16)
+        self.assertEqual(mca_mod._solve_cache_max_value(None), 16)
+        self.assertEqual(
+            mca_mod._solve_cache_max_value({"explore": {"solve_cache_max": 3}}),
+            3,
+        )
 
 
 if __name__ == "__main__":

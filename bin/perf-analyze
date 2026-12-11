@@ -695,11 +695,11 @@ def main(args, paths):
     try:
         df = perf.analyze(
             target=getattr(args, "code", None),
-            name=getattr(args, "analyze_name", None),
+            name=getattr(args, "name", None),
             config=args.config,
             data=getattr(args, "data", None),
             event=getattr(args, "event", None),
-            args=load_paths(paths) if paths else None,
+            inputs=load_paths(paths) if paths else None,
             setup=getattr(args, "setup", None),
             teardown=getattr(args, "teardown", None),
             filter=getattr(args, "filter", None),
@@ -1093,7 +1093,7 @@ def _build_parser():
     parser.add_argument(
         "-n",
         "--name",
-        dest="analyze_name",
+        dest="name",
         default=None,
         help="label of the result 'name' column (default: symbol or snippet)",
     )

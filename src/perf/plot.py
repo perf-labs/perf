@@ -827,7 +827,8 @@ def _empty_flow(name=""):
 
 
 def _asm_parts(asm):
-    parts = str(asm or "").strip().split(None, 1)
+    text = str(asm or "").strip().lstrip("| ").strip()
+    parts = text.split(None, 1)
     if not parts:
         return "", ""
     return parts[0].strip().lower(), (parts[1].strip() if len(parts) > 1 else "")
@@ -942,14 +943,16 @@ def _flow_from_frame(df):
     if addr_col is None or size_col is None or asm_col is None:
         return _empty_flow()
     records = {}
-    for _, row in df.iterrows():
+    try:
+        addr_vals = df[addr_col].tolist()
+        size_vals = df[size_col].tolist()
+        asm_vals = df[asm_col].tolist()
+    except Exception:
+        return _empty_flow()
+    for addr_raw, size_raw, asm_raw in zip(addr_vals, size_vals, asm_vals):
         try:
-            addr = (
-                int(row[addr_col], 0)
-                if isinstance(row[addr_col], str)
-                else int(row[addr_col])
-            )
-            size = int(row[size_col])
+            addr = int(addr_raw, 0) if isinstance(addr_raw, str) else int(addr_raw)
+            size = int(size_raw)
         except (TypeError, ValueError):
             continue
         if addr in records:
@@ -957,7 +960,7 @@ def _flow_from_frame(df):
         records[addr] = {
             "address": addr,
             "size": max(0, size),
-            "asm": str(row[asm_col]),
+            "asm": str(asm_raw),
         }
     items = list(records.values())
     if not items:

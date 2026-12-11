@@ -1,11 +1,11 @@
 ## Release
 
 ```
-.github/workflows/release.sh v1.0.0 # semver
+./release.sh v1.0.0 # semver
 ```
 
 ## Publish
 
 ```
-.github/workflows/publish.sh
+./publish.sh # https://pypi.org/project/perf-labs
 ```

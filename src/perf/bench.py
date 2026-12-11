@@ -47,7 +47,7 @@ from types import MethodType
 import numpy as np
 import pandas as pd
 
-from . import cfg as _cfg, core, mca as _mca
+from . import core, mca as _mca
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config
 from .core import (
@@ -185,7 +185,7 @@ _DEFAULT_EXPLORE = {
     "timeout": 10.0,
     "projects_max": 16,
     "explore_cache_max": 32,
-    "solve_cache_max": 4,
+    "solve_cache_max": 16,
     "static_table_cache_max": 256,
 }
 _VALID_EXPLORE_KEYS = frozenset(
@@ -204,10 +204,6 @@ _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
 _MIN_GROUP_ITERATIONS = 512
 _FUNC_ORDERS = ("as-is", "random")
-_add_flat = _cfg._add_flat
-_dict_entries = _cfg._dict_entries
-_flatten_config = _cfg._flatten_config
-_has_dict = _cfg._has_dict
 _DEFAULT_BENCH = {
     "seed": 0,
     "thread": [
@@ -317,7 +313,6 @@ _REG_LEVEL_WINDOW = 0x1000
 _HEAP_RANDOM_LIMIT = 0x1000
 _HEAP_RANDOM_LIMIT_MAX = 0x10000
 _HEAP_SEED_SALT = 0x9E3779B97F4A7C15
-_ASM_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*|#[^\n]*", re.S)
 _MEASURE_BARRIER_TIMEOUT = 30
 _MEASURE_JOIN_TIMEOUT = 3600
 _RUNTABLE_MODELS_MAX = 16
@@ -3589,9 +3584,10 @@ def _asm_region(file, target):
 def _asm_body(text):
     out, returned = [], False
     arch = get_arch()
+    comment = arch._ASM_COMMENT
     for raw in str(text or "").splitlines():
         for statement in raw.split(";"):
-            line = " ".join(_ASM_COMMENT.sub(" ", statement).split())
+            line = " ".join(comment.sub(" ", statement).split())
             if not line:
                 continue
             head, colon, rest = line.partition(":")
@@ -3887,7 +3883,12 @@ def add_param_columns(df, data):
     try:
         const = pd.DataFrame(
             {
-                c: pd.Series([copy.deepcopy(v) for _ in range(len(df))], index=df.index)
+                c: pd.Series(
+                    [v] * len(df)
+                    if isinstance(v, (str, int, float, bool, type(None)))
+                    else [copy.deepcopy(v) for _ in range(len(df))],
+                    index=df.index,
+                )
                 for c, v in new_cols.items()
             }
         )

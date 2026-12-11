@@ -4655,5 +4655,23 @@ class TestPlotPure(unittest.TestCase):
             self.assertEqual(pl._window_backend(mpl), "agg")
 
 
+class TestFlowFromFrame(unittest.TestCase):
+    def test_empty_and_invalid(self):
+        from perf.plot import _empty_flow, _flow_from_frame
+
+        self.assertEqual(_flow_from_frame(None), _empty_flow())
+        self.assertEqual(_flow_from_frame(pd.DataFrame()), _empty_flow())
+        df = pd.DataFrame(
+            {
+                "address": ["0x1000", "bad", "0x1000"],
+                "size": [4, 4, 8],
+                "assembly": ["mov eax, 1", "nop", "mov eax, 2"],
+            }
+        )
+        flow = _flow_from_frame(df)
+        self.assertEqual(len(flow["nodes"]), 1)
+        self.assertEqual(flow["nodes"][0]["address"], 0x1000)
+
+
 if __name__ == "__main__":
     unittest.main()

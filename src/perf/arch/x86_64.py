@@ -542,6 +542,26 @@ _ASM_SEMI_NL = re.compile(r"[;\n]")
 _STEER_PRESERVE_REGS = ("rax", "r12")
 
 
+def _thread_tool(local, factory):
+    tool = getattr(local, "tool", None)
+    if tool is None:
+        tool = factory()
+        local.tool = tool
+    return tool
+
+
+def _make_assembler():
+    return keystone.Ks(keystone.KS_ARCH_X86, keystone.KS_MODE_64)
+
+
+def _make_disassembler(syntax=None):
+    tool = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    if syntax is not None:
+        tool.syntax = syntax
+    tool.detail = True
+    return tool
+
+
 def tlb_inval_asm(page, pages=1, prot=_PROT_RW, prologue=True, toggle=True):
     return _mprotect_asm(page, pages, prot, toggle, prologue)
 
@@ -551,30 +571,18 @@ def tlb_restore_call(page, pages=1, prologue=True):
 
 
 def assembler():
-    tool = getattr(_ASSEMBLER_LOCAL, "tool", None)
-    if tool is None:
-        tool = keystone.Ks(keystone.KS_ARCH_X86, keystone.KS_MODE_64)
-        _ASSEMBLER_LOCAL.tool = tool
-    return tool
+    return _thread_tool(_ASSEMBLER_LOCAL, _make_assembler)
 
 
 def disassembler():
-    tool = getattr(_DISASSEMBLER_LOCAL, "tool", None)
-    if tool is None:
-        tool = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-        tool.detail = True
-        _DISASSEMBLER_LOCAL.tool = tool
-    return tool
+    return _thread_tool(_DISASSEMBLER_LOCAL, _make_disassembler)
 
 
 def att_disassembler():
-    tool = getattr(_ATT_DISASSEMBLER_LOCAL, "tool", None)
-    if tool is None:
-        tool = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-        tool.syntax = capstone.CS_OPT_SYNTAX_ATT
-        tool.detail = True
-        _ATT_DISASSEMBLER_LOCAL.tool = tool
-    return tool
+    return _thread_tool(
+        _ATT_DISASSEMBLER_LOCAL,
+        lambda: _make_disassembler(capstone.CS_OPT_SYNTAX_ATT),
+    )
 
 
 COLUMNS = ("latency", "throughput", "uops", "ports")
@@ -1558,8 +1566,16 @@ def nop_asm():
     return "nop;"
 
 
+def _mnemonic(mnemonic):
+    return str(mnemonic or "").strip().lower()
+
+
+def _mnemonic_in(mnemonic, names):
+    return _mnemonic(mnemonic) in names
+
+
 def is_unconditional_jump(mnemonic):
-    return str(mnemonic or "").strip().lower() in ("jmp", "jmpq", "ljmp")
+    return _mnemonic_in(mnemonic, ("jmp", "jmpq", "ljmp"))
 
 
 def contains_call(code):
@@ -1758,57 +1774,7 @@ def validate_cache_key(key, value):
 
 
 def data_cache_levels(config):
-    cache_cfg = (config or {}).get("dcache", {})
-    if isinstance(cache_cfg, str):
-        levels = _memory_shortcut(cache_cfg)
-        if levels is None:
-            raise ValueError(
-                f"unknown cache shortcut {cache_cfg!r}; "
-                "expected one of 'hot', 'warm', 'cool', 'cold'"
-            )
-        return dict(levels)
-    if isinstance(cache_cfg, (int, float)) and not isinstance(cache_cfg, bool):
-        rate = _rate(cache_cfg)
-        if rate is None:
-            raise ValueError(f"unknown dcache hit rate {cache_cfg!r}")
-        levels = {tier: 0 for tier in _DATA_TIERS}
-        levels[_DATA_TIERS[0]] = rate
-        return levels
-
-    cache = {}
-    for _cd in _collect_cache_dicts(config, keys=("dcache",)):
-        cache.update(_cd)
-    if not cache:
-        return None
-    if any(k in ("mem", "memory") for k in cache):
-        raise ValueError(
-            "unknown cache key 'mem'; use 'dcache' directly "
-            "(e.g. {'dcache': {'L1': {'hit_rate': 100}}})"
-        )
-
-    levels = {tier: None for tier in _DATA_TIERS}
-    if "hit_rate" in cache:
-        rate = _rate(cache["hit_rate"])
-        if rate is not None:
-            levels[_DATA_TIERS[0]] = rate
-            for tier_name in _DATA_TIERS[1:]:
-                levels[tier_name] = 0
-    for key, value in cache.items():
-        error = _tier_key_error("dcache", key, _DATA_TIERS)
-        if error is not None:
-            raise error
-        if str(key) == "hit_rate":
-            continue
-        tier = _config_tier("dcache", key)
-        if tier is None:
-            continue
-        rate = _entry_rate(tier, value)
-        if rate is not None:
-            levels[tier] = rate
-
-    if all(v is None for v in levels.values()):
-        return None
-    return levels
+    return _tier_levels(config, "dcache", _DATA_TIERS)
 
 
 def instruction_cache_levels(config):
@@ -1821,6 +1787,13 @@ def data_tlb_levels(config):
 
 def instruction_tlb_levels(config):
     return _tier_levels(config, "itlb", _CACHE_TIERS_BY_KEY["itlb"])
+
+
+def cache_levels(config, kind):
+    tiers = _CACHE_TIERS_BY_KEY.get(kind)
+    if tiers is None:
+        raise ValueError(f"unknown cache kind {kind!r}")
+    return _tier_levels(config, kind, tiers)
 
 
 def normalize_cache_spec(spec, tiers=_DATA_TIERS):
@@ -2575,7 +2548,6 @@ def build_profile_detour(
     save_flags=True,
     tid_off=None,
 ):
-
     events = list(events or [])
     indices = list(indices or [])
     layout = dict(layout or profile_ring_layout(len(events)))
@@ -2585,21 +2557,16 @@ def build_profile_detour(
         assemble(
             "\n".join(
                 _detour_prefix_lines(
-                    point_id,
-                    events,
-                    indices,
-                    buf_base,
-                    layout,
-                    save_flags,
-                    tid_off,
+                    point_id, events, indices, buf_base, layout, save_flags, tid_off
                 )
             ),
             tramp_addr,
         )
     )
     exec_addr = tramp_addr + len(prefix)
-    jmp = _assemble_jmp(exec_addr + len(fixed), ret_addr)
-    return bytes(prefix) + bytes(fixed) + bytes(jmp)
+    return (
+        bytes(prefix) + fixed + bytes(_assemble_jmp(exec_addr + len(fixed), ret_addr))
+    )
 
 
 def build_profile_detour_raw(
@@ -2615,19 +2582,14 @@ def build_profile_detour_raw(
     save_flags=True,
     tid_off=None,
 ):
-
-    layout = dict(layout or profile_ring_layout(len(list(events or []))))
-    tramp_addr, patch_addr, patch_len = (
-        int(tramp_addr),
-        int(patch_addr),
-        int(patch_len),
+    events = list(events or [])
+    indices = list(indices or [])
+    layout = dict(layout or profile_ring_layout(len(events)))
+    tramp_addr, patch_addr, patch_len = int(tramp_addr), int(patch_addr), int(patch_len)
+    lines = _detour_prefix_lines(
+        point_id, events, indices, buf_base, layout, save_flags, tid_off
     )
-    exec_addr = tramp_addr + _prefix_len(
-        _detour_prefix_lines(
-            point_id, events, indices, buf_base, layout, save_flags, tid_off
-        ),
-        tramp_addr,
-    )
+    exec_addr = tramp_addr + _prefix_len(lines, tramp_addr)
     fixed = relocate_detour_bytes(bytes(live_bytes)[:patch_len], patch_addr, exec_addr)
     return build_profile_detour(
         point_id,
@@ -2656,7 +2618,6 @@ def build_profile_func_entry(
     exit_addr=0,
     tid_off=None,
 ):
-
     events = list(events or [])
     indices = list(indices or [])
     layout = dict(layout or profile_ring_layout(len(events)))
@@ -2680,8 +2641,9 @@ def build_profile_func_entry(
         )
     )
     exec_addr = tramp_addr + len(prefix)
-    jmp = _assemble_jmp(exec_addr + len(fixed), ret_addr)
-    return bytes(prefix) + bytes(fixed) + bytes(jmp)
+    return (
+        bytes(prefix) + fixed + bytes(_assemble_jmp(exec_addr + len(fixed), ret_addr))
+    )
 
 
 def build_profile_func_entry_raw(
@@ -2698,18 +2660,14 @@ def build_profile_func_entry_raw(
     exit_addr=0,
     tid_off=None,
 ):
-    layout = dict(layout or profile_ring_layout(len(list(events or []))))
-    tramp_addr, patch_addr, patch_len = (
-        int(tramp_addr),
-        int(patch_addr),
-        int(patch_len),
+    events = list(events or [])
+    indices = list(indices or [])
+    layout = dict(layout or profile_ring_layout(len(events)))
+    tramp_addr, patch_addr, patch_len = int(tramp_addr), int(patch_addr), int(patch_len)
+    lines = _func_entry_prefix_lines(
+        point_id, events, indices, buf_base, layout, shadow_top, exit_addr, tid_off
     )
-    exec_addr = tramp_addr + _prefix_len(
-        _func_entry_prefix_lines(
-            point_id, events, indices, buf_base, layout, shadow_top, exit_addr, tid_off
-        ),
-        tramp_addr,
-    )
+    exec_addr = tramp_addr + _prefix_len(lines, tramp_addr)
     fixed = relocate_detour_bytes(bytes(live_bytes)[:patch_len], patch_addr, exec_addr)
     return build_profile_func_entry(
         point_id,
@@ -2796,22 +2754,23 @@ def build_profile_func_exit(
 
 
 def is_branch_mnemonic(mnemonic):
-    m = str(mnemonic or "").strip().lower()
+    m = _mnemonic(mnemonic)
     return m in ("call", "jmp") or m.startswith("j") or m.startswith("loop")
 
 
 def is_return_mnemonic(mnemonic):
-    m = str(mnemonic or "").strip().lower()
-    return m in ("ret", "retf", "retn", "retq", "iret", "iretd", "iretq")
+    return _mnemonic_in(
+        mnemonic, ("ret", "retf", "retn", "retq", "iret", "iretd", "iretq")
+    )
 
 
 def is_branch(mnemonic):
-    m = str(mnemonic or "").strip().lower()
+    m = _mnemonic(mnemonic)
     return m not in ("call", "callq") and is_branch_mnemonic(m)
 
 
 def is_terminator(mnemonic):
-    m = str(mnemonic or "").strip().lower()
+    m = _mnemonic(mnemonic)
     return (
         is_return_mnemonic(m)
         or is_unconditional_jump(m)
@@ -4388,8 +4347,16 @@ def _tier_levels(config, key, tiers):
         return shortcut
     if not isinstance(spec, dict):
         rate = _rate(spec)
-        return {tier: rate} if rate is not None else None
-
+        if rate is None:
+            return None
+        if len(tiers) == 1:
+            return {tier: rate}
+        return {t: rate if t == tier else 0 for t in tiers}
+    if any(k in ("mem", "memory") for k in spec):
+        raise ValueError(
+            f"unknown cache key 'mem'; use {key!r} directly "
+            f"(e.g. {{{key!r}: {{'L1': {{'hit_rate': 100}}}}}})"
+        )
     out = {t: None for t in tiers}
     for name, value in spec.items():
         error = _tier_key_error(key, name, tiers)
@@ -4405,6 +4372,9 @@ def _tier_levels(config, key, tiers):
             rate = _rate(value)
             if rate is not None:
                 out[tier] = rate
+                for other in tiers[1:]:
+                    if out[other] is None:
+                        out[other] = 0
     if all(v is None for v in out.values()):
         return None
     return out
@@ -4648,12 +4618,6 @@ def register_name(number):
 
 
 def instruction_operands(insn):
-    """Return syntax-neutral instruction operands.
-
-    Each operand is one of `("reg", name)`, `("mem", base, index, disp,
-    size, ip_relative, segment)`, `("imm", value)` or `("other",)`.
-    Register names are canonical 64-bit names.
-    """
     out = []
     try:
         operands = insn.operands
@@ -4710,7 +4674,7 @@ def move_source(insn):
 
 
 def is_flow(insn):
-    mnemonic = str(getattr(insn, "mnemonic", "") or "").strip().lower()
+    mnemonic = _mnemonic(getattr(insn, "mnemonic", ""))
     return (
         is_branch_mnemonic(mnemonic)
         or is_return_mnemonic(mnemonic)

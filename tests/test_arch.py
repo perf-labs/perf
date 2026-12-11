@@ -4568,5 +4568,84 @@ class TestDebugArchHelpers(unittest.TestCase):
             self.assertTrue(callable(getattr(x86_64, name)), name)
 
 
+class TestUnifiedCacheLevels(unittest.TestCase):
+    def test_cache_levels_unified_entry(self):
+        self.assertEqual(
+            x86_64.cache_levels({"dcache": "hot"}, "dcache"),
+            x86_64.data_cache_levels({"dcache": "hot"}),
+        )
+        self.assertEqual(
+            x86_64.cache_levels({"icache": "hot"}, "icache"),
+            x86_64.instruction_cache_levels({"icache": "hot"}),
+        )
+        self.assertEqual(
+            x86_64.cache_levels({"dtlb": "hot"}, "dtlb"),
+            x86_64.data_tlb_levels({"dtlb": "hot"}),
+        )
+        self.assertEqual(
+            x86_64.cache_levels({"itlb": "hot"}, "itlb"),
+            x86_64.instruction_tlb_levels({"itlb": "hot"}),
+        )
+        with self.assertRaises(ValueError):
+            x86_64.cache_levels({"bogus": "hot"}, "bogus")
+
+    def test_data_cache_numeric_and_hit_rate_fill_rest(self):
+        self.assertEqual(
+            x86_64.data_cache_levels({"dcache": 50}),
+            {"L1d": 50, "L2": 0, "L3": 0},
+        )
+        self.assertEqual(
+            x86_64.data_cache_levels({"dcache": {"hit_rate": 50}}),
+            {"L1d": 50, "L2": 0, "L3": 0},
+        )
+        self.assertIsNone(x86_64.data_cache_levels({}))
+        self.assertIsNone(x86_64.data_cache_levels({"dcache": {}}))
+
+    def test_data_cache_rejects_mem_key(self):
+        with self.assertRaises(ValueError):
+            x86_64.data_cache_levels({"dcache": {"mem": 50}})
+        with self.assertRaises(ValueError):
+            x86_64.data_cache_levels({"dcache": {"memory": 50}})
+
+    def test_single_tier_numeric(self):
+        self.assertEqual(x86_64.data_tlb_levels({"dtlb": 50}), {"TLBd": 50})
+        self.assertEqual(x86_64.instruction_cache_levels({"icache": 25}), {"L1i": 25})
+
+
+class TestUnifiedCanonical(unittest.TestCase):
+    def test_canonical_data_reg_handles_args_only(self):
+        self.assertEqual(x86_64.canonical_data_reg("eax"), "eax")
+        self.assertEqual(x86_64.canonical_data_reg("r8d"), "r8d")
+        self.assertEqual(x86_64.canonical_data_reg("arg0"), "rdi")
+        self.assertEqual(x86_64.canonical_data_reg("arg5"), "r9")
+        self.assertEqual(x86_64.canonical_data_reg("rax"), "rax")
+
+    def test_canonical_wrappers_agree(self):
+        for name in ("eax", "r8d", "eflags", "rax"):
+            self.assertEqual(
+                x86_64._canonical_reg(name), x86_64.canonical_register(name)
+            )
+        self.assertEqual(x86_64._canonical_reg("r8d"), "r8")
+        self.assertEqual(x86_64.canonical_data_reg("arg0"), "rdi")
+
+    def test_mnemonic_helpers(self):
+        self.assertTrue(x86_64.is_unconditional_jump("jmp"))
+        self.assertTrue(x86_64.is_unconditional_jump("  JMPQ "))
+        self.assertFalse(x86_64.is_unconditional_jump("je"))
+        self.assertTrue(x86_64.is_branch_mnemonic("loopne"))
+        self.assertTrue(x86_64.is_return_mnemonic("retq"))
+        self.assertFalse(x86_64.is_branch("call"))
+        self.assertTrue(x86_64.is_branch("jmp"))
+        self.assertTrue(x86_64.is_terminator("hlt"))
+
+
+class TestThreadTools(unittest.TestCase):
+    def test_assembler_disassembler_singletons(self):
+        self.assertIs(x86_64.assembler(), x86_64.assembler())
+        self.assertIs(x86_64.disassembler(), x86_64.disassembler())
+        self.assertIs(x86_64.att_disassembler(), x86_64.att_disassembler())
+        self.assertIsNot(x86_64.disassembler(), x86_64.att_disassembler())
+
+
 if __name__ == "__main__":
     unittest.main()

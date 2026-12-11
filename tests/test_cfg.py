@@ -262,30 +262,30 @@ class TestGenericConfig(unittest.TestCase):
             {"figure.figsize": [6, 4], "cache.hit_rate": [50, 100]},
         )
         out = {}
-        self.assertEqual(cg.flatten_config("", {"a": 1}, out), {"a": 1})
-        self.assertEqual(cg.add_flat(out, "a", 2), None)
+        self.assertEqual(cg._flatten_config("", {"a": 1}, out), {"a": 1})
+        self.assertEqual(cg._add_flat(out, "a", 2), None)
         self.assertEqual(out, {"a": [1, 2]})
-        self.assertTrue(cg.has_dict([1, {"a": 1}]))
-        self.assertFalse(cg.has_dict([1, 2]))
-        self.assertEqual(cg.dict_entries([[{"a": 1}], {"b": 2}]), [{"a": 1}, {"b": 2}])
+        self.assertTrue(cg._has_dict([1, {"a": 1}]))
+        self.assertFalse(cg._has_dict([1, 2]))
+        self.assertEqual(cg._dict_entries([[{"a": 1}], {"b": 2}]), [{"a": 1}, {"b": 2}])
 
     def test_deep_merge_replaces_scalars_and_merges_dicts(self):
         base = {"a": {"b": 1, "c": 2}, "d": 3}
         self.assertEqual(
-            cg.deep_merge(base, {"a": {"c": 4}, "d": 5}),
+            cg._deep_merge(base, {"a": {"c": 4}, "d": 5}),
             {"a": {"b": 1, "c": 4}, "d": 5},
         )
-        self.assertEqual(cg.deep_merge({"a": 1}, 2), 2)
-        self.assertEqual(cg.deep_merge(1, {"a": 2}), {"a": 2})
+        self.assertEqual(cg._deep_merge({"a": 1}, 2), 2)
+        self.assertEqual(cg._deep_merge(1, {"a": 2}), {"a": 2})
 
     def test_config_backend_and_flag_accept_dicts_and_objects(self):
         obj = argparse.Namespace(backend="sixel", logx=True)
-        self.assertEqual(cg.config_backend({"backend": "agg"}), "agg")
-        self.assertIsNone(cg.config_backend({}))
-        self.assertEqual(cg.config_backend(obj), "sixel")
-        self.assertTrue(cg.config_flag({"logx": 1}, "logx"))
-        self.assertFalse(cg.config_flag({}, "logx"))
-        self.assertTrue(cg.config_flag(obj, "logx"))
+        self.assertEqual(cg._config_backend({"backend": "agg"}), "agg")
+        self.assertIsNone(cg._config_backend({}))
+        self.assertEqual(cg._config_backend(obj), "sixel")
+        self.assertTrue(cg._config_flag({"logx": 1}, "logx"))
+        self.assertFalse(cg._config_flag({}, "logx"))
+        self.assertTrue(cg._config_flag(obj, "logx"))
 
 
 class TestOptionHelpers(unittest.TestCase):
@@ -293,19 +293,19 @@ class TestOptionHelpers(unittest.TestCase):
         parser = argparse.ArgumentParser()
         parser.add_argument("--json", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
-        self.assertTrue(cg.is_known(parser, "json"))
-        self.assertTrue(cg.is_known(parser, "config.style", ("config.",)))
-        self.assertFalse(cg.is_known(parser, "config.style"))
-        self.assertEqual(cg.aliases(parser, "dry_run"), {"dry-run", "dry_run"})
-        self.assertTrue(cg.is_flag_only(parser, "dry-run"))
-        self.assertTrue(cg.is_flag_only(parser, "json"))
+        self.assertTrue(cg._known(parser, "json"))
+        self.assertTrue(cg._known(parser, "config.style", ("config.",)))
+        self.assertFalse(cg._known(parser, "config.style"))
+        self.assertEqual(cg._aliases(parser, "dry_run"), {"dry-run", "dry_run"})
+        self.assertTrue(cg._flag_only(parser, "dry-run"))
+        self.assertTrue(cg._flag_only(parser, "json"))
         self.assertEqual(
-            cg.given_options(["-m", "latency", "--event=cycles", "--", "--quiet"]),
+            cg._given(["-m", "latency", "--event=cycles", "--", "--quiet"]),
             {"m", "event"},
         )
-        self.assertTrue(cg.truthy("ON"))
-        self.assertFalse(cg.truthy("off"))
-        self.assertIsNone(cg.truthy("sometimes"))
+        self.assertTrue(cg._truthy("ON"))
+        self.assertFalse(cg._truthy("off"))
+        self.assertIsNone(cg._truthy("sometimes"))
 
 
 class TestCoverageGaps(unittest.TestCase):
@@ -395,3 +395,65 @@ class TestCoverageGaps(unittest.TestCase):
             skip=lambda key, value, cmd, given: True,
         )
         self.assertEqual(argv, ["a.out:main"])
+
+
+class TestCfgNoCompatPrefix(unittest.TestCase):
+    def _write(self, text):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".perfconfig", delete=False, encoding="utf-8"
+        )
+        with handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_config_prefixed_keys_are_ignored(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--event", action="append", default=None)
+        parser.add_argument("target", nargs="*")
+        path = self._write("[analyze]\nconfig.event = assembly\n")
+        argv = cg.apply_perfconfig(
+            parser,
+            ["a.out:main"],
+            "analyze",
+            path,
+            dotted_keys=("config.", "data."),
+        )
+        self.assertEqual(argv, ["a.out:main"])
+
+    def test_unprefixed_keys_still_work(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--event", action="append", default=None)
+        parser.add_argument("target", nargs="*")
+        path = self._write("[analyze]\nevent = assembly\n")
+        argv = cg.apply_perfconfig(
+            parser,
+            ["a.out:main"],
+            "analyze",
+            path,
+            dotted_keys=("config.", "data."),
+        )
+        self.assertEqual(argv, ["--event=assembly", "a.out:main"])
+
+    def test_only_underscore_helpers_exposed(self):
+        for name in (
+            "config_backend",
+            "config_flag",
+            "deep_merge",
+            "flatten_config",
+            "given_options",
+            "truthy",
+        ):
+            self.assertFalse(hasattr(cg, name), name)
+        for name in (
+            "_config_backend",
+            "_config_flag",
+            "_deep_merge",
+            "_flatten_config",
+            "_given",
+            "_truthy",
+            "normalize_config",
+            "apply_perfconfig",
+            "expand_config_args",
+        ):
+            self.assertTrue(hasattr(cg, name), name)

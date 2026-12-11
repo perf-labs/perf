@@ -30,7 +30,7 @@ explore.branches = 12
 explore.timeout = 10.0
 explore.projects_max = 16
 explore.explore_cache_max = 32
-explore.solve_cache_max = 4
+explore.solve_cache_max = 16
 explore.static_table_cache_max = 256
 
 [compare]
@@ -44,7 +44,7 @@ explore.branches = 12
 explore.timeout = 2.0
 explore.projects_max = 16
 explore.explore_cache_max = 32
-explore.solve_cache_max = 4
+explore.solve_cache_max = 16
 explore.static_table_cache_max = 256
 
 [view]

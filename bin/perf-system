@@ -44,13 +44,10 @@ from perf.data import (
     _truthy as _truthy,
     apply_perfconfig as _data_apply,
     emit_json,
-    expand_names,
     format_trace_table,
-    is_numeric as is_numeric,
     parse_option_value as _profile_value,
     perfconfig_entries,
     split_after_dashes,
-    split_spec,
 )
 from perf.tune import _system_test_script, resolve_profile
 
@@ -242,25 +239,13 @@ def _subparser(parser, command):
     return None
 
 
-def _resolve_columns(df, events):
-    spec = expand_names(df, split_spec(events))
-    unknown = [c for c in spec if c not in df.columns]
-    if unknown:
-        raise SystemExit(
-            f"unknown columns: {', '.join(unknown)}; "
-            f"available: {', '.join(str(c) for c in df.columns)}"
-        )
-    return df[spec] if spec else df
-
-
 def _info(args):
     try:
-        df = perf.system.info()
+        df = perf.system.info(event=getattr(args, "event", None))
     except SystemExit:
         raise
     except Exception as ex:
         raise SystemExit(str(ex).splitlines()[0] or "cannot inspect cpu")
-    df = _resolve_columns(df, getattr(args, "event", None))
     if getattr(args, "json", False):
         emit_json(_json_records(df), args.json)
     else:

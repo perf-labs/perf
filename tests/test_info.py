@@ -2179,5 +2179,21 @@ class TestCpuInfoErrorPaths(unittest.TestCase):
             self.assertIsNotNone(project)
 
 
+class TestCpuinfoEvent(unittest.TestCase):
+    def test_event_none_string_list(self):
+        from perf.info import cpuinfo
+
+        full = cpuinfo()
+        self.assertGreater(len(full.columns), 0)
+        subset = cpuinfo(event="cpu,freq")
+        self.assertEqual(list(subset.columns), ["cpu", "freq"])
+        subset2 = cpuinfo(event=["cpu", "freq"])
+        self.assertEqual(list(subset2.columns), ["cpu", "freq"])
+        subset3 = cpuinfo(event=["cpu,freq"])
+        self.assertEqual(list(subset3.columns), ["cpu", "freq"])
+        empty = cpuinfo(event=[])
+        self.assertEqual(list(empty.columns), list(full.columns))
+
+
 if __name__ == "__main__":
     unittest.main()

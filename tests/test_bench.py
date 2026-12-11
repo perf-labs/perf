@@ -11579,5 +11579,16 @@ class TestBenchPure(unittest.TestCase):
             _resolve_mode(123, "x")
 
 
+class TestBenchConstColumns(unittest.TestCase):
+    def test_immutable_broadcast(self):
+        from perf import bench as bn
+
+        df = pd.DataFrame({"a": [1, 2]})
+        out = bn.add_param_columns(df, {"regs": {"rdi": [1, 2], "rsi": 7}})
+        self.assertEqual(out["data.rdi"].tolist(), [[1, 2], [1, 2]])
+        self.assertEqual(out["data.rsi"].tolist(), [7, 7])
+        self.assertIsNot(out["data.rdi"].iloc[0], out["data.rdi"].iloc[1])
+
+
 if __name__ == "__main__":
     unittest.main()

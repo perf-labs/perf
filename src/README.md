@@ -116,7 +116,7 @@ other commands produce.
 - `source` picks DWARF when readable, otherwise decompiles with the detected
   language. `source-debug`, `source-decompile-c`, `source-decompile-go`, and
   `source-decompile-rust` force one backend.
-- `args=` joins benchmark/profile/perf.data frames by address.
+- `inputs=` joins benchmark/profile/perf.data frames by address.
 
 ### prove
 
@@ -147,7 +147,8 @@ other commands produce.
   through a shared ring buffer.
 - Targets are labels, functions, hex addresses, or `begin..end` regions; endpoints
   accept `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
-- CLI requires `--filter`; Python defaults to `main`.
+- The CLI and Python API default to `main`; pass `-f`/`filter=` to track
+  other symbols.
 - The JSON envelope is in `df.attrs["payload"]`.
 
 ### view and plot
@@ -191,7 +192,7 @@ import perf
 old = perf.benchmark("a.old:func", name="old", mode=["latency"], event=["cycles"])
 new = perf.benchmark("a.new:func", name="new", mode=["latency"], event=["cycles"])
 
-disasm = perf.analyze("a.new:func", args=new)
+disasm = perf.analyze("a.new:func", inputs=new)
 perf.compare(pd.concat([old, new]), baseline="old")
 perf.plot(new, type=["ecdf"], event=["cycles"])
 ```
@@ -367,7 +368,7 @@ perf.analyze(
     name=None,
     *,
     event=None,
-    args=None,
+    inputs=None,
     config=None,
     data=None,
     setup=None,
@@ -382,7 +383,7 @@ disasm = perf.analyze("a.out:func", event=["index", "assembly", "latency"])
 disasm = perf.analyze(
     "a.out:func", event=["assembly", "field-name", "field-offset", "field-size"]
 )
-disasm = perf.analyze("a.out:func", args=bench, filter="cycles > 100")
+disasm = perf.analyze("a.out:func", inputs=bench, filter="cycles > 100")
 disasm = perf.analyze("a.out:func", filter="15 in `data.rdi`")
 disasm = perf.analyze(
     "a.out:func",
@@ -524,7 +525,7 @@ perf.system.test(cpu=None, iterations=20, samples=1)
 ```
 
 ```py
-info = perf.system.info(fields=["cpu", "freq", "L1d", "L2", "L3"])
+info = perf.system.info(event=["cpu", "freq", "L1d", "L2", "L3"])
 perf.system.status("latency")
 perf.system.status(overrides={"swappiness": 0})
 perf.system.tune(dry_run=True)
@@ -539,7 +540,7 @@ assert checks.attrs["ok"]
 | -------------------------------- | --------------------------------------------------------- |
 | `perf.info.metadata(file)`       | `kind`, `begin`, `end`, `size`, `name` per label/function |
 | `perf.info.asm_labels(file)`     | `(name, offset, size)` tuples for asm source              |
-| `perf.info.cpuinfo(fields=None)` | CPU table used by `system.info`                           |
+| `perf.info.cpuinfo(event=None)`  | CPU table used by `system.info`                           |
 | `perf.info.format_hz(hz)`        | short frequency string such as `2.7Ghz`                   |
 | `perf.info.hostname()`           | host name                                                 |
 

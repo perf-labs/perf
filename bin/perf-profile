@@ -91,12 +91,7 @@ def main(args):
         raise SystemExit("--buffer-size must be an integer")
     if slots <= 0:
         raise SystemExit("--buffer-size must be > 0")
-    raw_filter = getattr(args, "filter", None)
-    if raw_filter is None or not str(raw_filter).strip():
-        raise SystemExit(
-            "perf profile requires --filter, e.g. "
-            "`perf profile --filter main -- ./a.out`"
-        )
+    raw_filter = getattr(args, "filter", None) or ["main"]
     try:
         df = profile(
             cmd,
@@ -210,7 +205,7 @@ def _build_parser():
         dest="filter",
         action="append",
         default=None,
-        help="track these symbols (repeatable, required unless --list): "
+        help="track these symbols (repeatable; default: main unless --list): "
         "PERF_LABEL names, function names (entry/exit via return-address "
         "interception, e.g. -f fizz_buzz), hex addresses, or begin..end "
         "regions (sides may mix)",

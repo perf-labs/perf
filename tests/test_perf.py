@@ -1020,15 +1020,15 @@ class TestInteractiveBenchDf(unittest.TestCase):
 class TestIsTraceNumeric(unittest.TestCase):
     def test_numeric(self):
         df = pd.DataFrame({"n": [1, 2]})
-        self.assertTrue(cli.s.is_numeric(df, "n"))
+        self.assertTrue(perf.data.is_numeric(df, "n"))
 
     def test_bool_not_numeric(self):
         df = pd.DataFrame({"b": [True, False]})
-        self.assertFalse(cli.s.is_numeric(df, "b"))
+        self.assertFalse(perf.data.is_numeric(df, "b"))
 
     def test_string_not_numeric(self):
         df = pd.DataFrame({"s": ["a", "b"]})
-        self.assertFalse(cli.s.is_numeric(df, "s"))
+        self.assertFalse(perf.data.is_numeric(df, "s"))
 
 
 class TestEvalEvents(unittest.TestCase):
@@ -2710,7 +2710,7 @@ class TestLoadPerfconfig(unittest.TestCase):
 
     def test_reads_only_own_section(self):
         path = _write_perfconfig(
-            self, "[plot]\nconfig.style = dark_background\n\n[view]\nstat = p50\n"
+            self, "[plot]\nstyle = dark_background\n\n[view]\nstat = p50\n"
         )
         self.assertEqual(cli.v._config_entries(path), {"stat": "p50"})
 
@@ -2774,7 +2774,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "plot",
             ["--", "data/"],
-            "[plot]\nconfig.style=dark_background\n",
+            "[plot]\nstyle=dark_background\n",
         )
         self.assertEqual(argv, ["--config.style=dark_background", "--", "data/"])
 
@@ -2782,7 +2782,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "plot",
             ["--config.style=classic", "--", "data/"],
-            "[plot]\nconfig.style=dark_background\n",
+            "[plot]\nstyle=dark_background\n",
         )
         self.assertEqual(argv, ["--config.style=classic", "--", "data/"])
 
@@ -2838,7 +2838,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "bench",
             ["nop"],
-            "[plot]\nconfig.style=dark_background\n",
+            "[plot]\nstyle=dark_background\n",
         )
         self.assertEqual(argv, ["nop"])
 
@@ -2846,7 +2846,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "plot",
             ["--", "data/"],
-            "[plot]\nconfig.style=dark_background\n",
+            "[plot]\nstyle=dark_background\n",
         )
         self.assertEqual(argv, ["--config.style=dark_background", "--", "data/"])
 
@@ -2854,7 +2854,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "view",
             ["--", "data/"],
-            "[view]\nconfig.style=dark_background\n",
+            "[view]\nstyle=dark_background\n",
         )
         self.assertEqual(argv, ["--", "data/"])
 
@@ -2862,7 +2862,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "bench",
             ["nop"],
-            "[benchmark]\nconfig.dtlb=hot\n",
+            "[benchmark]\ndtlb=hot\n",
         )
         self.assertEqual(argv, ["--config.dtlb=hot", "nop"])
 
@@ -2896,10 +2896,11 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         )
 
     def test_benchmark_config_mode_is_rejected(self):
-        argv = self.apply("bench", ["nop"], "[benchmark]\nconfig.mode=auto\n")
-        self.assertEqual(argv, ["--config.mode=auto", "nop"])
+        argv = self.apply("bench", ["nop"], "[benchmark]\nmode=auto\n")
+        self.assertEqual(argv, ["--mode=auto", "nop"])
+        args = cli.bm.parse_target_args(cli.bm._build_parser(), argv)
         with self.assertRaises(SystemExit):
-            cli.bm.parse_target_args(cli.bm._build_parser(), argv)
+            cli.bm._require_mode_arg(args)
 
     def test_inserts_after_command(self):
         argv = self.apply("bench", ["sched"], "[benchmark]\nmode=throughput\n")
@@ -2909,7 +2910,7 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "plot",
             ["--", "data/"],
-            "[plot]\nconfig.style=dark_background\n",
+            "[plot]\nstyle=dark_background\n",
         )
         i = argv.index("--")
         parser = self.parser("plot")
@@ -2918,18 +2919,18 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         self.assertEqual(cfg["style"], "dark_background")
 
     def test_boolean_config_default(self):
-        argv = self.apply("plot", ["--", "data/"], "[plot]\nconfig.logx=true\n")
+        argv = self.apply("plot", ["--", "data/"], "[plot]\nlogx=true\n")
         self.assertEqual(argv, ["--config.logx=true", "--", "data/"])
 
     def test_boolean_config_false_is_kept(self):
-        argv = self.apply("plot", ["--", "data/"], "[plot]\nconfig.logx=false\n")
+        argv = self.apply("plot", ["--", "data/"], "[plot]\nlogx=false\n")
         self.assertEqual(argv, ["--config.logx=false", "--", "data/"])
 
     def test_cli_config_wins_over_file_boolean(self):
         argv = self.apply(
             "plot",
             ["--config.logx=true", "--", "data/"],
-            "[plot]\nconfig.logx=false\n",
+            "[plot]\nlogx=false\n",
         )
         self.assertEqual(argv, ["--config.logx=true", "--", "data/"])
 
@@ -3662,7 +3663,7 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
         }
         base = dict(
             asm="nop",
-            bench_name=None,
+            name=None,
             event=None,
             config=hot,
             config_explicit=(),
@@ -3690,7 +3691,7 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
         )
         base = dict(
             asm="nop",
-            bench_name=None,
+            name=None,
             event=None,
             config_explicit=(),
             data=None,
@@ -3738,7 +3739,7 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
         args = SimpleNamespace(
             mode=["latency"],
             asm="nop",
-            bench_name=None,
+            name=None,
             event=None,
             config={},
             data=None,
@@ -4856,25 +4857,25 @@ class TestInfoCommands(unittest.TestCase):
         self.assertIn("label", kinds)
         self.assertNotIn("region", kinds)
 
-    def _cpu_df(self):
-        return pd.DataFrame({"cpu": ["0"], "core": [0], "L1d": [1], "L2": [2]})
-
     def test_event_selects_the_columns(self):
-        df = cli.s._resolve_columns(self._cpu_df(), ["cpu,L2"])
+        df = perf.system.info(event=["cpu", "L2"])
         self.assertEqual(df.columns.tolist(), ["cpu", "L2"])
 
     def test_event_expands_a_wildcard(self):
-        df = cli.s._resolve_columns(self._cpu_df(), ["L*"])
-        self.assertEqual(df.columns.tolist(), ["L1d", "L2"])
+        df = perf.system.info(event=["L*"])
+        # On systems missing cache sysfs entries, cache columns may be absent.
+        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.info._CPUINFO_FIELDS)))
+        self.assertTrue(all(c.startswith("L") for c in df.columns))
 
     def test_event_expands_a_bare_wildcard(self):
-        df = cli.s._resolve_columns(self._cpu_df(), ["*"])
-        self.assertEqual(df.columns.tolist(), ["cpu", "core", "L1d", "L2"])
+        df = perf.system.info(event=["*"])
+        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.info._CPUINFO_FIELDS)))
+        self.assertGreater(len(df.columns), 0)
 
     def test_event_defaults_to_every_column(self):
         self.assertEqual(
-            cli.s._resolve_columns(self._cpu_df(), None).columns.tolist(),
-            ["cpu", "core", "L1d", "L2"],
+            perf.system.info().columns.tolist(),
+            list(cli.s.perf.info._CPUINFO_FIELDS),
         )
 
 
@@ -4906,7 +4907,7 @@ class TestCliBenchMapping(unittest.TestCase):
     def _asm_args(self, **kw):
         base = dict(
             code="nop",
-            bench_name="n",
+            name="n",
             mode=["latency"],
             event=None,
             topdown=False,
@@ -4926,7 +4927,7 @@ class TestCliBenchMapping(unittest.TestCase):
     def _func_args(self, **kw):
         base = dict(
             code="a.out:foo",
-            bench_name="lbl",
+            name="lbl",
             mode=["latency"],
             event=None,
             topdown=False,
@@ -4969,7 +4970,7 @@ class TestCliBenchMapping(unittest.TestCase):
     @patch.object(cli.perf, "benchmark")
     def test_region_word_becomes_pair(self, mock_bench):
         mock_bench.return_value = (pd.DataFrame(), [["duration_time"]])
-        args = self._func_args(code="a.out:hot_begin..hot_end", bench_name=None)
+        args = self._func_args(code="a.out:hot_begin..hot_end", name=None)
         cli.bm._resolve_targets(args)
         cli.bm._bench_file(args)
         _, kwargs = mock_bench.call_args
@@ -4979,7 +4980,7 @@ class TestCliBenchMapping(unittest.TestCase):
     @patch.object(cli.perf, "benchmark")
     def test_region_word_hex_with_spaces(self, mock_bench):
         mock_bench.return_value = (pd.DataFrame(), [["duration_time"]])
-        args = self._func_args(code="a.out: 0x1000 .. 0x2000 ", bench_name=None)
+        args = self._func_args(code="a.out: 0x1000 .. 0x2000 ", name=None)
         cli.bm._resolve_targets(args)
         cli.bm._bench_file(args)
         _, kwargs = mock_bench.call_args

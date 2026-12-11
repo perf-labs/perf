@@ -182,7 +182,7 @@ _BRANCH_JUMPKINDS = frozenset({"ijk_boring", "ijk_indirect"})
 _EXPLORE_CACHE = {}
 _EXPLORE_CACHE_MAX = 32
 _MODEL_CACHE = {}
-_SOLVE_CACHE_MAX = 4
+_SOLVE_CACHE_MAX = 16
 _STATIC_TABLE_CACHE = {}
 _STATIC_TABLE_CACHE_MAX = 256
 _NONDET_BASE = _ASM_SCRATCH_BASE
@@ -274,7 +274,7 @@ def analyze(
     name=None,
     *,
     event=None,
-    args=None,
+    inputs=None,
     config=None,
     data=None,
     setup=None,
@@ -339,7 +339,7 @@ def analyze(
     df = _instruction_frame(insns, records, syntax=syntax, target=target)
     if fields_requested:
         _add_field_columns(df, insns, field_values)
-    df = _merge_args(df, args, file_label, label)
+    df = _merge_args(df, inputs, file_label, label)
     df = _apply_filter(df, filter)
     if indent and "assembly" in df.columns:
         levels_by_addr = dict(
@@ -798,8 +798,6 @@ def explore_asm(
 
 
 class ProofResult(dict):
-    """Result of :func:`prove`. Truthy only when equivalence was proven."""
-
     def __bool__(self):
         return bool(self.get("equivalent"))
 
@@ -848,21 +846,6 @@ def prove(
     states=None,
     branches=None,
 ):
-    """Prove that two assembly snippets have the same observable behavior.
-
-    Both snippets are explored symbolically from the same initial machine
-    state. Every reachable pair of terminal states is compared over the
-    general-purpose registers, condition flags, vector registers, memory read
-    addresses, and final memory at every address written by either snippet.
-    Inputs are the symbolic registers and memory described by ``data``; unknown
-    registers stay free by default, so a proof covers all of their values.
-
-    ``bytes`` inputs are treated as machine code and loaded at ``base``
-    (``arch._SETUP_BASE`` by default). ``str`` inputs are assembled as
-    snippets. The returned :class:`ProofResult` is truthy when the snippets
-    were proven equivalent. A counterexample model is included when one is
-    found.
-    """
     if arch is None:
         arch = get_arch()
     if timeout is None:
@@ -3185,9 +3168,17 @@ def _models_cached(solutions, branch_cfg, arch, config=None):
             state = None
         if state is not None:
             try:
-                return ("state", id(state), int(state.addr))
+                addr = int(getattr(state, "addr", 0))
             except Exception:
-                return ("state", id(state))
+                addr = 0
+            try:
+                rest = {k: v for k, v in dict(solution).items() if k != "state"}
+                return ("state", addr, _stable(rest))
+            except Exception:
+                try:
+                    return ("state", addr)
+                except Exception:
+                    return ("state", 0)
         try:
             return ("data", _stable(solution))
         except Exception:
@@ -3214,8 +3205,15 @@ def _models_cached(solutions, branch_cfg, arch, config=None):
     except TypeError:
         solutions = []
     models = solve(solutions, branch_cfg=branch_cfg, arch=arch)
-    if len(_MODEL_CACHE) >= _solve_cache_max_value(config):
-        _MODEL_CACHE.clear()
+    try:
+        limit = int(_solve_cache_max_value(config))
+    except Exception:
+        limit = int(_SOLVE_CACHE_MAX)
+    if limit > 0 and len(_MODEL_CACHE) >= limit:
+        try:
+            _MODEL_CACHE.pop(next(iter(_MODEL_CACHE)))
+        except Exception:
+            pass
     _MODEL_CACHE[key] = copy.deepcopy(models)
     return models
 
@@ -3229,8 +3227,15 @@ def _explore_cached(key, factory, config=None):
         return factory()
     out = factory()
     try:
-        if len(_EXPLORE_CACHE) >= _explore_cache_max_value(config):
-            _EXPLORE_CACHE.clear()
+        limit = int(_explore_cache_max_value(config))
+    except Exception:
+        limit = int(_EXPLORE_CACHE_MAX)
+    if limit > 0 and len(_EXPLORE_CACHE) >= limit:
+        try:
+            _EXPLORE_CACHE.pop(next(iter(_EXPLORE_CACHE)))
+        except Exception:
+            pass
+    try:
         _EXPLORE_CACHE[key] = out
     except TypeError:
         pass
@@ -4118,8 +4123,15 @@ def _static_table_addrs(
         return list(_STATIC_TABLE_CACHE[key])
     found = _scan_table_addrs(project, start, end, elf_obj, max_addrs, data)
     if key is not None:
-        if len(_STATIC_TABLE_CACHE) >= _static_table_cache_max_value(config):
-            _STATIC_TABLE_CACHE.clear()
+        try:
+            limit = int(_static_table_cache_max_value(config))
+        except Exception:
+            limit = int(_STATIC_TABLE_CACHE_MAX)
+        if limit > 0 and len(_STATIC_TABLE_CACHE) >= limit:
+            try:
+                _STATIC_TABLE_CACHE.pop(next(iter(_STATIC_TABLE_CACHE)))
+            except Exception:
+                pass
         _STATIC_TABLE_CACHE[key] = list(found)
     return found
 

@@ -130,7 +130,8 @@ perf profile -f hot -e 'topdown-*' -- ./a.out
   `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
 - `-e` defaults to `duration_time` (`rdtsc`); pass `-e cycles` for core-cycle counts
   (requires user-space `rdpmc`).
-- `-f` is required unless using `--list`.
+- `-f` defaults to `main`; repeat it for several targets (`--list` without `-f`
+  lists everything).
 - A function target patches its entry and uses a shadow stack for returns.
 - Hits record `tid`; group with `tid` or use `cycles/operations/threads`.
 - `--buffer-size N` sets ring slots (default `65536`).
@@ -305,7 +306,7 @@ perf analyze a.out:func -- per.data profile.json
   `source-decompile-c`, `source-decompile-go`, or `source-decompile-rust` to
   force a decompiler language (use `perf plot -t cfg` for the graph). Repeated
   `-e` flags are combined.
-- `args=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
+- `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
 - `--config.assembly.syntax=intel|att` selects disassembly syntax.
 - `--config.assembly.indent` sets the per-level branch indent prefix (default `''`
   for no indent, e.g. `'| '`, `'  '` or `'|'` which becomes `'| '`); the same
@@ -434,7 +435,7 @@ no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optim
 The nearest `.perfconfig` from the current directory up to the home directory is read.
 Sections are command names: `benchmark`, `analyze`, `optimize`, `view`, `plot`, `compare`,
 `system`, `profile`. Config keys use their unprefixed names (`dcache`, `mode`,
-`layout.align`); the old `config.` prefix is still accepted.
+`layout.align`).
 
 ```ini
 [benchmark]

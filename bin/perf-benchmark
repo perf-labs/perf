@@ -804,7 +804,7 @@ def _bench_asm(args):
         args,
         lambda: perf.benchmark(
             target={"asm": snippet},
-            name=getattr(args, "bench_name", None) or snippet,
+            name=getattr(args, "name", None) or snippet,
             mode=args.mode,
             config=args.config,
             data=getattr(args, "data", None),
@@ -838,7 +838,7 @@ def _bench_file(args):
         args,
         lambda: perf.benchmark(
             target=getattr(args, "code", None),
-            name=getattr(args, "bench_name", None),
+            name=getattr(args, "name", None),
             config=args.config,
             data=getattr(args, "data", None),
             event=event_groups,
@@ -900,7 +900,7 @@ def _build_parser():
     parser.add_argument(
         "-n",
         "--name",
-        dest="bench_name",
+        dest="name",
         default=None,
         help="benchmark name; labels the result 'name' column",
     )

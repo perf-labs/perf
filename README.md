@@ -33,7 +33,7 @@ perf benchmark /usr/bin/ls:main -m latency --json
 
 ```sh
 perf record -o perf.data -- ./a.out
-perf profile -f func -e cycles --json profile.json -- ./a.out
+perf profile -e cycles --json profile.json -- ./a.out
 perf benchmark a.out:func_v1 --json v1.json
 perf benchmark a.out:func_v2 --json v2.json
 perf compare --baseline func_v1 -- v1.json v2.json

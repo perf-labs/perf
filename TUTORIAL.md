@@ -1469,7 +1469,7 @@ region = perf.profile(
 )
 ```
 
-- `-f` is required on the CLI; Python defaults to `main`.
+- The CLI and Python API default to `main`; pass `-f` to track other targets.
 - The default event is `duration_time` (`rdtsc`, reported in ns); pass
   `-e cycles` for core-cycle counts, which requires user-space `rdpmc`.
 - A function filter patches entry and intercepts returns through a shadow

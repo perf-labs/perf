@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import threading
+import warnings
 from pathlib import Path
 
 import orjson
@@ -2042,20 +2043,39 @@ def _list_patterns(target):
 def _filter_list_df(df, pats):
     if not pats or df is None or "name" not in df.columns:
         return df
-    names = df["name"].astype(str).tolist()
-    keep = []
-    for name in names:
-        hit = False
-        for pat in pats:
-            try:
-                if re.search(pat, name):
-                    hit = True
-                    break
-            except re.error as ex:
-                raise SystemExit(f"invalid --list pattern {pat!r}: {ex}")
-        keep.append(hit)
     try:
-        return df[keep].reset_index(drop=True)
+        names = df["name"].astype(str)
+    except Exception:
+        return df
+    mask = None
+    try:
+        for pat in pats:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                hit = names.str.contains(pat, regex=True, na=False)
+            mask = hit if mask is None else mask | hit
+    except re.error as ex:
+        raise SystemExit(f"invalid --list pattern {pat!r}: {ex}")
+    except Exception:
+        mask = None
+    if mask is None:
+        keep = []
+        for name in names.tolist():
+            hit = False
+            for pat in pats:
+                try:
+                    if re.search(pat, name):
+                        hit = True
+                        break
+                except re.error as ex:
+                    raise SystemExit(f"invalid --list pattern {pat!r}: {ex}")
+            keep.append(hit)
+        try:
+            return df[keep].reset_index(drop=True)
+        except Exception:
+            return df
+    try:
+        return df[mask.to_numpy(dtype=bool, na_value=False)].reset_index(drop=True)
     except Exception:
         return df
 
