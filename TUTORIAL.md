@@ -1509,13 +1509,13 @@ register-only code.
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz \
-  -e index,address,size,latency,throughput,uops,ports,assembly --data.arg0=15
+  -e index,address,size,latency,throughput,uops,ports,assembly-intel --data.arg0=15
 perf analyze 'mov eax, 42; add eax, 0x8888888; ret'
 perf analyze fizz.s:fizz_buzz..fizz_end
 ```
 
 ```text
-index address   encoding       size latency throughput uops ports        assembly
+index address   encoding       size latency throughput uops ports        assembly-intel
 0     0x1000000 b8 2a 00 00 00 5            0.20       1.00 1*p0156B     mov eax, 0x2a
 1     0x1000005 05 88 88 88 08 5    1.00    0.20       1.00 1*p0156B     add eax, 0x8888888
 2     0x100000a c3             1            2.25       2.00 1*p06+1*p23A ret
@@ -1544,12 +1544,12 @@ force a decompiler language; the decompiler can emit Rust pseudocode for a C++
 binary:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz -e index,assembly,source-decompile-rust \
+perf analyze fizz_cpp.o:fizz_buzz -e index,assembly-intel,source-decompile-rust \
   --data.arg0=15
 ```
 
 ```text
-index assembly                  source-decompile-rust
+index assembly-intel                  source-decompile-rust
 0     endbr64                       if (a0 * 4008636143 + 143165576 > 286331152)
 1     imul eax, edi, 0xeeeeeeef
 2     mov edx, 3                    v1 = 3;
@@ -1558,23 +1558,35 @@ index assembly                  source-decompile-rust
 12    ret                           return v1;
 ```
 
-A source event is a column, for example `-e index,assembly,source-decompile-rust`.
+A source event is a column, for example `-e index,assembly-intel,source-decompile-rust`.
 Repeated `-e` flags are combined. Choose one source event at a time.
 
 Struct fields. With DWARF present, `field-name`, `field-offset`, and `field-size`
 name the field a memory operand touches, including nested structs and arrays:
 
 ```sh
-perf analyze a.out:global_price -e index,assembly,field-name,field-offset,field-size
+perf analyze a.out:global_price -e index,assembly-intel,field-name,field-offset,field-size
 ```
 
 ```text
-index assembly                             field-name       field-offset field-size
+index assembly-intel                             field-name       field-offset field-size
 1     movsd xmm0, qword ptr [rip + 0x2eac] record.value     8            8
 2     addsd xmm0, qword ptr [rip + 0x2eb4] record.pair.second 32           8
 ```
 
-Columns stay blank without DWARF or when the operand cannot be tied to a field.
+Columns stay blank without DWARF or when the operand cannot be tied to a field;
+columns that are empty for every row are hidden from the table (but stay in the
+DataFrame and `--json`).
+
+Use `-e assembly-intel` or `-e assembly-att` for plain output; add `-flow`
+(`assembly-intel-flow`, `assembly-att-flow`) for a branch-indented listing
+(`| ` per nesting level). A table with only one of these assembly events is
+displayed with an `.intel_syntax` or `.att_syntax` header, so it is a valid
+assembler script:
+
+```sh
+perf analyze fizz_cpp.o:fizz_buzz -e index,assembly-intel-flow --data.arg0=15
+```
 
 Filter the instruction list:
 
@@ -1583,7 +1595,7 @@ perf analyze fizz_cpp.o:fizz_buzz --filter 'latency > 0.5' --data.arg0=15
 ```
 
 ```text
-index file                name      address  encoding          size latency throughput assembly            data.rdi
+index file                name      address  encoding          size latency throughput assembly-intel            data.rdi
     v1 = 3;
 2     fizz_cpp.o@31e39c2a fizz_buzz 0x40115a ba 03 00 00 00    5    1.00    0.20       mov edx, 3          [15]
     if (a0 * 4008636143 + 143165576 > 286331152)
@@ -1600,16 +1612,15 @@ perf analyze fizz_cpp.o:fizz_buzz --filter '15 in `data.rdi`'
 AT&T syntax variant:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz -e index,assembly \
-  --config.assembly.syntax=att --data.arg0=15
+perf analyze fizz_cpp.o:fizz_buzz -e index,assembly-att --data.arg0=15
 ```
 
-Machine-code handoff. `-e assembly` alone prints `.intel_syntax`, so the table
-is a valid [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html) script.
-The model is static: it does not include cache misses or branch mispredictions:
+Machine-code handoff. `-e assembly-intel` (or `assembly-att`) makes the table a
+valid [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html) script. The
+model is static: it does not include cache misses or branch mispredictions:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz -e assembly --data.arg0=15 |
+perf analyze fizz_cpp.o:fizz_buzz -e assembly-intel --data.arg0=15 |
   llvm-mca -mcpu=alderlake -iterations=1
 ```
 
@@ -1617,13 +1628,13 @@ Join [Linux `perf`](https://perfwiki.github.io/main/) samples:
 
 ```sh
 perf record -e cycles:u -c 100000 -o perf.data -- ./work 100 1000
-perf analyze work:work -e index,address,size,assembly,cycles \
+perf analyze work:work -e index,address,size,assembly-intel,cycles \
   --data.arg0=1000 -- perf.data
 ```
 
 ```text
 cannot map 2 sample(s) onto the target; they are left out of the joined counters
-index address  size assembly               cycles
+index address  size assembly-intel               cycles
 0     0x401160 4    endbr64
 1     0x401164 2    test edi, edi
 ...
@@ -1640,14 +1651,14 @@ normalized cycle count. The same join works with perf-labs envelopes:
 ```sh
 perf analyze work.o:work -- work_iso.json
 perf analyze work.o:work -- profile_work.json
-perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 -e assembly,latency,throughput --json analyze.json
+perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 -e assembly-intel,latency,throughput --json analyze.json
 perf view -- analyze.json
 ```
 
 ```py
 disasm = perf.analyze(
     "fizz_cpp.o:fizz_buzz",
-    event=["index", "address", "size", "assembly", "latency", "throughput"],
+    event=["index", "address", "size", "assembly-intel", "latency", "throughput"],
     data={"rdi": 15},
 )
 print(disasm.head())
@@ -1792,6 +1803,7 @@ print(verdict[["baseline", "challenger", "event", "p_value", "significant", "dif
 ```sh
 perf compare --baseline cpp --alpha 0.01 -- cmp_cpp.json cmp_rust.json
 perf compare -e cycles/operations -f 'mode == "throughput"' -- cmp_cpp.json cmp_rust.json
+perf compare -g mode,data.*,config.* -- cmp_cpp.json cmp_rust.json
 perf compare --baseline cpp --json verdict.json -- cmp_cpp.json cmp_rust.json
 perf view -- verdict.json
 ```
@@ -2001,11 +2013,11 @@ The candidate moves work from `be-bound` to `retiring`, consistent with breaking
 the dependency chain. The static model agrees:
 
 ```sh
-perf analyze sum_v2.o:work -e index,assembly,latency,throughput --data.arg0=1000
+perf analyze sum_v2.o:work -e index,assembly-intel,latency,throughput --data.arg0=1000
 ```
 
 ```text
-index assembly                 latency throughput
+index assembly-intel                 latency throughput
 ...
 11    lea eax, [rax + rax*2]   1.00    0.20
 12    lea ecx, [rcx + rcx*2]   1.00    0.20
@@ -2188,7 +2200,8 @@ perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
 
 ### 9.3 Control-flow graph
 
-The same ASCII backend prints blocks and edges:
+The same ASCII backend draws the control-flow chart in terminal cells
+(the same layout as the sixel backend, rendered as text):
 
 ```sh
 perf plot --config.backend=ascii --config.figure.figsize='[10,6]' \
@@ -2196,31 +2209,37 @@ perf plot --config.backend=ascii --config.figure.figsize='[10,6]' \
 ```
 
 ```text
-0x400000
-  fizz_buzz
-  endbr64
-  imul eax, edi, 0xeeeeeeef
-  mov edx, 3
-  add eax, 0x8888888
-  cmp eax, 0x11111110
-  jbe 0x400032
-  ├─T → 0x40001b
-  └─T → 0x400032
++---------------------------+
+| 0x400000                  |
+| fizz_buzz                 |
+| endbr64                   |
+| imul eax, edi, 0xeeeeeeef |
+| mov edx, 3                |
+| add eax, 0x8888888        |
+| cmp eax, 0x11111110       |
+| jbe 0x400032              |
++---------------------------+
+  |--T -> 0x40001b
+  `--T -> 0x400032
 
-0x40001b
-  fizz_buzz+0x1b
-  imul eax, edi, 0xaaaaaaab
-  mov edx, 1
-  add eax, 0x2aaaaaaa
-  cmp eax, 0x55555554
-  ja 0x400038
-  ├─T → 0x400032
-  └─T → 0x400038
++---------------------------+
+| 0x40001b                  |
+| fizz_buzz+0x1b            |
+| imul eax, edi, 0xaaaaaaab |
+| mov edx, 1                |
+| add eax, 0x2aaaaaaa       |
+| cmp eax, 0x55555554       |
+| ja 0x400038               |
++---------------------------+
+  |--T -> 0x400032
+  `--T -> 0x400038
 
-0x400032
-  fizz_buzz+0x32
-  mov eax, edx
-  ret
++----------------+
+| 0x400032       |
+| fizz_buzz+0x32 |
+| mov eax, edx   |
+| ret            |
++----------------+
 ```
 
 From analyze rows instead of an ELF:
@@ -2339,7 +2358,7 @@ jupyter lab studies/
 Run one notebook without opening a browser:
 
 ```sh
-papermill studies/x86_64/bad_speculation/branch.ipynb /tmp/branch.out.ipynb
+papermill studies/x86_64/bad_speculation/cond.ipynb /tmp/cond.out.ipynb
 ```
 
 A notebook cell follows the same API:
@@ -2361,15 +2380,15 @@ perf.plot(df, type=["ecdf"], event="cycles", groupby="config.dcache")
 Studied notebooks (re-measure on your host; the checked-in outputs are not
 portable numbers):
 
-| Slot            | Notebook                                                                | Shows                                 |
-| --------------- | ----------------------------------------------------------------------- | ------------------------------------- |
-| Retiring        | [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                       | IPC vs NOP width                      |
-| Bad speculation | [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb)   | predictable vs unpredictable branches |
-| Bad speculation | [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)       | cmov vs branch                        |
-| Bad speculation | [bad_speculation/if_else](studies/x86_64/bad_speculation/if_else.ipynb) | if/else layout                        |
-| Frontend bound  | [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)     | alignment and instruction footprint   |
-| Backend bound   | [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)       | cache tiers and load latency          |
-| Backend bound   | [backend_bound/dsize](studies/x86_64/backend_bound/dsize.ipynb)         | `qsort` input-size scaling            |
+| Slot            | Notebook                                                              | Shows                                 |
+| --------------- | --------------------------------------------------------------------- | ------------------------------------- |
+| Retiring        | [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                     | IPC vs NOP width                      |
+| Bad speculation | [bad_speculation/cond](studies/x86_64/bad_speculation/cond.ipynb)     | predictable vs unpredictable branches |
+| Bad speculation | [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)     | cmov vs branch                        |
+| Bad speculation | [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb) | if/else layout                        |
+| Frontend bound  | [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)   | alignment and instruction footprint   |
+| Backend bound   | [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)     | cache tiers and load latency          |
+| Backend bound   | [backend_bound/dsize](studies/x86_64/backend_bound/dsize.ipynb)       | `qsort` input-size scaling            |
 
 See [Studies](studies/README.md) for the run commands.
 
@@ -2507,7 +2526,7 @@ perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \
   --data.arg0=1000 "${PIN[@]}" --json v1.json
 
 # 3. Attribute (if needed)
-perf analyze sum_v1.o:work -e index,assembly,latency,throughput --data.arg0=1000
+perf analyze sum_v1.o:work -e index,assembly-intel,latency,throughput --data.arg0=1000
 perf benchmark sum_v1.o:work -m throughput -e 'topdown-*' \
   --data.arg0=1000 "${PIN[@]}" --json v1-topdown.json
 

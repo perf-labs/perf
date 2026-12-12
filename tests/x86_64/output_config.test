@@ -3,9 +3,9 @@
 # RUN: mkdir -p %t.dir %t.none
 # RUN: bash -c 'printf "[benchmark]\njson = true\n[analyze]\njson = true\n" > %t.dir/.perfconfig'
 # RUN: cd %t.dir && perf benchmark 'mov eax, 42' -m latency -e duration_time --config.samples=1 --config.iterations=2 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > benchmark.log 2>&1
-# RUN: cd %t.dir && perf analyze 'mov eax, 42' -e assembly > analyze.log 2>&1
-# RUN: cd %t.none && perf analyze 'mov eax, 42' -e assembly > analyze.log 2>&1
-# RUN: python3 -c "import json, pathlib; root = pathlib.Path('%t.dir'); bench = json.loads((root / 'benchmark.log').read_text()); analyze = json.loads((root / 'analyze.log').read_text()); assert bench['output']; assert analyze['output'][0]['assembly'] == 'mov eax, 0x2a'; table = pathlib.Path('%t.none/analyze.log').read_text(); assert table.lstrip()[:1] != '{'; assert 'mov eax, 0x2a' in table; print('OUTPUT-CONFIG')" 2>&1 | %FileCheck %s
+# RUN: cd %t.dir && perf analyze 'mov eax, 42' -e assembly-intel > analyze.log 2>&1
+# RUN: cd %t.none && perf analyze 'mov eax, 42' -e assembly-intel > analyze.log 2>&1
+# RUN: python3 -c "import json, pathlib; root = pathlib.Path('%t.dir'); bench = json.loads((root / 'benchmark.log').read_text()); analyze = json.loads((root / 'analyze.log').read_text()); assert bench['output']; assert analyze['output'][0]['assembly-intel'] == 'mov eax, 0x2a'; table = pathlib.Path('%t.none/analyze.log').read_text(); assert table.lstrip()[:1] != '{'; assert 'mov eax, 0x2a' in table; print('OUTPUT-CONFIG')" 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: OUTPUT-CONFIG
 # CHECK-NOT: Traceback

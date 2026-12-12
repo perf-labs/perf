@@ -255,24 +255,24 @@ grep -q '"config.dcache"' compare.json
 perf compare -e 'duration_time/operations' -f 'mode == "latency"' --alpha 0.01 -- base.json cand.json
 
 # analyze
-perf analyze 'mov eax, 42' -e assembly,latency,throughput
-perf analyze 'mov eax, 42' -e assembly | llvm-mca
-perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput
+perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput
+perf analyze 'mov eax, 42' -e assembly-intel | llvm-mca
+perf analyze fizz.o:hot --data.arg0=100 -e assembly-intel,latency,throughput
 perf analyze fizz.o:hot_begin..hot_end --data.arg0=100
-perf analyze fizz.o:func..func+0x20 --data.arg0=15 -e assembly
-perf analyze fizz.o:func -e 'assembly,data*' --data.arg0=15
+perf analyze fizz.o:func..func+0x20 --data.arg0=15 -e assembly-intel
+perf analyze fizz.o:func -e 'assembly-intel,data*' --data.arg0=15
 perf analyze fizz.o:hot --filter 'latency > 1'
 perf analyze fizz.o:hot --data.arg0=100 --filter '100 in `data.rdi`'
 perf analyze "member.o:counter::member(long)" --data.rdi=0x42000000000 --data.rsi=100
 perf analyze asm.s:asm_bench
 perf analyze fizz.o:hot -- profile.json
 perf analyze fizz.o:hot -- hot.json
-perf analyze fizz.o:hot --data.arg0=100 -e assembly,latency,throughput --json analyze.json
-grep -q '"assembly"' analyze.json
+perf analyze fizz.o:hot --data.arg0=100 -e assembly-intel,latency,throughput --json analyze.json
+grep -q '"assembly-intel"' analyze.json
 grep -q '"latency"' analyze.json
 grep -q '"throughput"' analyze.json
-perf analyze 'mov eax, 42' -e assembly,latency,throughput --json analyze-mov.json
-grep -q '"assembly": "mov eax, 0x2a"' analyze-mov.json
+perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput --json analyze-mov.json
+grep -q '"assembly-intel": "mov eax, 0x2a"' analyze-mov.json
 perf analyze $(whereis libc.so | awk '{print $2}'):abs
 perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=disassemble
 perf analyze $(whereis libc.so | awk '{print $2}'):strlen --config.mode=trace
@@ -295,21 +295,21 @@ auto func(int x) -> int {
 EOF
 g++ -O3 -g -c -o debug.o debug.cpp
 
-perf analyze debug.o:func -e index,assembly,source-debug
-perf analyze debug.o:func -e index,assembly,source-decompile-c
+perf analyze debug.o:func -e index,assembly-intel,source-debug
+perf analyze debug.o:func -e index,assembly-intel,source-decompile-c
 perf record -e cycles:u -c 100000 -o perf.data -- ./work
 perf analyze work:work -- perf.data
 
-perf analyze 'mov eax, 42' -e assembly --json analyze-a.json
-perf analyze 'mov eax, 42' -e assembly --json analyze-b.json
+perf analyze 'mov eax, 42' -e assembly-intel --json analyze-a.json
+perf analyze 'mov eax, 42' -e assembly-intel --json analyze-b.json
 perf compare -- analyze-a.json analyze-b.json | tee compare-analyze.log
 grep -q 'proven equivalent' compare-analyze.log
 perf compare --json compare-analyze.json -- analyze-a.json analyze-b.json
 grep -q '"proven": true' compare-analyze.json
-perf analyze 'mov eax, 43' -e assembly --json analyze-c.json
+perf analyze 'mov eax, 43' -e assembly-intel --json analyze-c.json
 perf compare -- analyze-a.json analyze-c.json | tee compare-analyze-diff.log
 grep -q 'not equivalent' compare-analyze-diff.log
-perf analyze 'mov eax, 42' -e assembly --json analyze-a.json --config.explore.steps=4096
+perf analyze 'mov eax, 42' -e assembly-intel --json analyze-a.json --config.explore.steps=4096
 perf compare --config.explore.timeout=2 -- analyze-a.json analyze-b.json | tee compare-analyze-cfg.log
 grep -q 'proven equivalent' compare-analyze-cfg.log
 

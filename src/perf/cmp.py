@@ -37,6 +37,7 @@ from .data import (
     metric_columns,
     query,
     quote_columns,
+    resolve_groupby,
     strip_run_id as _strip_run_id,
 )
 
@@ -327,6 +328,7 @@ def compare(
     variant=None,
     filter=None,
     correction="holm",
+    groupby=None,
 ):
     if not isinstance(df, pd.DataFrame):
         raise ValueError("compare expects a pandas DataFrame")
@@ -353,6 +355,8 @@ def compare(
             rec = rec.reset_index()
     except Exception:
         pass
+    if groupby is not None:
+        on = resolve_groupby(rec, groupby, default_groupby=[])
     if variant is None:
         variant = _detect_variant(rec)
     keys = [c for c in _resolve_on(rec, on) if c != variant]

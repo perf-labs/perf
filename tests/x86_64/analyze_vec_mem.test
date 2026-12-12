@@ -1,12 +1,12 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'movups xmm0, [rax]' -e assembly,latency,throughput,encoding,size,uops,ports --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze 'movups [rax], xmm0; movntdq [rax], xmm0' -e assembly,latency,throughput,encoding,size,uops,ports --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'movups xmm0, [rax]' -e assembly-intel,latency,throughput,encoding,size,uops,ports --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'movups [rax], xmm0; movntdq [rax], xmm0' -e assembly-intel,latency,throughput,encoding,size,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput encoding size uops ports
+# CHECK: assembly-intel latency throughput encoding size uops ports
 # CHECK-NEXT: movups xmm0, xmmword ptr [rax] 7.00 0.50 {{.*}}0f 10 00 3 1.00 1*p23
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput encoding size uops ports
+# CHECK: assembly-intel latency throughput encoding size uops ports
 # CHECK-NEXT: movups xmmword ptr [rax], xmm0 10.00 1.00 {{.*}}0f 11 00 3 2.00 1*p237+1*p4
 # CHECK-NEXT: movntdq xmmword ptr [rax], xmm0 919.00 1.02 {{.*}}66 0f e7 00 4 2.00 1*p237+1*p4
 # CHECK-NOT: Traceback

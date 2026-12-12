@@ -192,13 +192,15 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "assembly",
+                "assembly-intel",
             ],
         )
         self.assertEqual(df["index"].tolist(), [0, 1])
         self.assertEqual(len(df), 2)
         self.assertNotIn("mode", df.columns)
-        self.assertEqual(df["assembly"].tolist(), ["mov eax, 0x2a", "add eax, ebx"])
+        self.assertEqual(
+            df["assembly-intel"].tolist(), ["mov eax, 0x2a", "add eax, ebx"]
+        )
         self.assertEqual(df["encoding"].tolist(), ["b8 2a 00 00 00", "01 d8"])
         self.assertEqual(df["size"].tolist(), [5, 2])
         self.assertEqual(df["address"].tolist(), [0x1000000, 0x1000005])
@@ -215,7 +217,7 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "assembly",
+                "assembly-intel",
                 "data.*",
             ],
         )
@@ -247,7 +249,7 @@ class TestAsm(unittest.TestCase):
 
     def test_uops_info_columns_follow_the_instructions(self):
         df = perf.analyze(
-            target={"asm": "mov eax, 42"}, event=["assembly,latency,uops,ports"]
+            target={"asm": "mov eax, 42"}, event=["assembly-intel,latency,uops,ports"]
         )
         self.assertEqual(_insn_columns(df)[-1], "ports")
 
@@ -268,12 +270,14 @@ class TestAsm(unittest.TestCase):
 
     def test_branch_is_labelled(self):
         df = perf.analyze(target={"asm": "mov eax, 1; jl 0x1000007; mov ebx, 2"})
-        self.assertIn("jl .L1000007", df["assembly"].tolist())
+        self.assertIn("jl .L1000007", df["assembly-intel"].tolist())
 
     def test_state_columns_hold_the_explored_data(self):
         code = "mov rax, rdi; add rax, 1; ret"
         df = perf.analyze(target={"asm": code}, data={"regs": {"rdi": 15}})
-        self.assertEqual(df["assembly"].tolist(), ["mov rax, rdi", "add rax, 1", "ret"])
+        self.assertEqual(
+            df["assembly-intel"].tolist(), ["mov rax, rdi", "add rax, 1", "ret"]
+        )
         self.assertEqual(df["data.rdi"].tolist(), [[15], [15], [15]])
 
     def test_only_the_data_the_target_reads_is_state(self):
@@ -297,7 +301,7 @@ class TestAsm(unittest.TestCase):
         df = perf.analyze(
             target={"asm": "mov rax, rdi; add rax, 1; ret"}, filter="size > 2"
         )
-        self.assertEqual(df["assembly"].tolist(), ["mov rax, rdi", "add rax, 1"])
+        self.assertEqual(df["assembly-intel"].tolist(), ["mov rax, rdi", "add rax, 1"])
 
     def test_filter_uses_state_columns(self):
         out = perf.analyze(
@@ -306,7 +310,7 @@ class TestAsm(unittest.TestCase):
             filter="15 in `data.rdi`",
         )
         self.assertEqual(
-            out["assembly"].tolist(), ["mov rax, rdi", "add rax, 1", "ret"]
+            out["assembly-intel"].tolist(), ["mov rax, rdi", "add rax, 1", "ret"]
         )
         out = perf.analyze(
             target={"asm": "mov rax, rdi; add rax, 1; ret"},
@@ -323,7 +327,7 @@ class TestAsm(unittest.TestCase):
         df = perf.analyze(
             target={"asm": "mov rax, rdi; add rax, 1; ret"}, filter="size <= 3"
         )
-        self.assertEqual(df["assembly"].tolist(), ["mov rax, rdi", "ret"])
+        self.assertEqual(df["assembly-intel"].tolist(), ["mov rax, rdi", "ret"])
 
     def test_bad_filter(self):
         with self.assertRaises(ValueError) as ctx:
@@ -332,17 +336,17 @@ class TestAsm(unittest.TestCase):
 
     def test_column_selects_columns(self):
         df = perf.analyze(
-            target={"asm": "mov eax, 42; ret"}, event=["assembly", "encoding"]
+            target={"asm": "mov eax, 42; ret"}, event=["assembly-intel", "encoding"]
         )
-        self.assertEqual(df.columns.tolist(), ["assembly", "encoding"])
+        self.assertEqual(df.columns.tolist(), ["assembly-intel", "encoding"])
 
     def test_index_is_hidden_unless_selected(self):
-        df = perf.analyze(target={"asm": "mov eax, 42; ret"}, event=["assembly"])
+        df = perf.analyze(target={"asm": "mov eax, 42; ret"}, event=["assembly-intel"])
         self.assertNotIn("index", df.columns)
         df = perf.analyze(
-            target={"asm": "mov eax, 42; ret"}, event=["assembly", "index"]
+            target={"asm": "mov eax, 42; ret"}, event=["assembly-intel", "index"]
         )
-        self.assertEqual(df.columns.tolist(), ["assembly", "index"])
+        self.assertEqual(df.columns.tolist(), ["assembly-intel", "index"])
 
     def test_index_is_first_when_default(self):
         df = perf.analyze(target={"asm": "mov eax, 42; ret"})
@@ -352,9 +356,9 @@ class TestAsm(unittest.TestCase):
         df = perf.analyze(
             target={"asm": "mov rax, rdi"},
             data={"regs": {"rdi": 15}},
-            event=["assembly", "data*"],
+            event=["assembly-intel", "data*"],
         )
-        self.assertEqual(df.columns.tolist(), ["assembly", "data.rdi"])
+        self.assertEqual(df.columns.tolist(), ["assembly-intel", "data.rdi"])
 
     def test_column_expands_a_bare_wildcard(self):
         every = perf.analyze(target={"asm": "mov eax, 42; ret"}, event=["*"])
@@ -370,9 +374,12 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "assembly",
+                "assembly-intel",
+                "assembly-att",
                 "file",
                 "name",
+                "assembly-intel-flow",
+                "assembly-att-flow",
             ],
         )
         only = perf.analyze(target={"asm": "mov eax, 42"}, event=["size"])
@@ -384,8 +391,10 @@ class TestAsm(unittest.TestCase):
         self.assertEqual(df.columns.tolist(), ["name", "file"])
 
     def test_column_is_comma_separated(self):
-        df = perf.analyze(target={"asm": "mov eax, 42; ret"}, event="assembly,encoding")
-        self.assertEqual(df.columns.tolist(), ["assembly", "encoding"])
+        df = perf.analyze(
+            target={"asm": "mov eax, 42; ret"}, event="assembly-intel,encoding"
+        )
+        self.assertEqual(df.columns.tolist(), ["assembly-intel", "encoding"])
 
     def test_column_takes_an_expression(self):
         df = perf.analyze(target={"asm": "mov eax, 42; ret"}, event=["size/latency"])
@@ -409,8 +418,8 @@ class TestAsm(unittest.TestCase):
         code = "mov qword ptr [rdi], rsi; mov rax, [rdi]; ret"
         data = {"regs": {"rdi": 0x3232, "rsi": 7}, "mem": {"0x3232": 0}}
         df = perf.analyze(target={"asm": code}, data=data)
-        store = df[df["assembly"].str.startswith("mov qword")]
-        load = df[df["assembly"].str.startswith("mov rax")]
+        store = df[df["assembly-intel"].str.startswith("mov qword")]
+        load = df[df["assembly-intel"].str.startswith("mov rax")]
         self.assertEqual(store["data.0x3232"].tolist(), [[7]])
         self.assertEqual(load["data.0x3232"].tolist(), [[7]])
 
@@ -434,7 +443,7 @@ class TestAsm(unittest.TestCase):
         payload = json.loads(to_json(df))
         self.assertIn("output", payload)
         row = payload["output"][0]
-        self.assertEqual(row["assembly"], "mov eax, 0x2a")
+        self.assertEqual(row["assembly-intel"], "mov eax, 0x2a")
         self.assertIn("rax", row["data"])
 
 
@@ -442,7 +451,7 @@ class TestCli(unittest.TestCase):
     def test_table_is_left_aligned(self):
         text = _run(_args(code="mov eax, 42; add eax, ebx"))
         lines = [ln for ln in text.strip().splitlines() if ln.strip()]
-        start = lines[0].index("assembly")
+        start = lines[0].index("assembly-intel")
         for line, asm in zip(lines[1:], ["mov eax, 0x2a", "add eax, ebx"]):
             self.assertEqual(line.index(asm, start), start, line)
 
@@ -459,26 +468,26 @@ class TestCli(unittest.TestCase):
         df = pd.DataFrame(
             {
                 "index": [0, 1],
-                "assembly": ["mov eax, 0x2a", "add eax, ebx"],
+                "assembly-intel": ["mov eax, 0x2a", "add eax, ebx"],
                 "encoding": ["b8 2a 00 00 00", "01 d8"],
                 "size": [5, 2],
             }
         )
         text = cli.format_analyze_table(df)
         parsed = cli.table_to_df(text)
-        self.assertEqual(parsed["assembly"].tolist(), df["assembly"].tolist())
+        self.assertEqual(
+            parsed["assembly-intel"].tolist(), df["assembly-intel"].tolist()
+        )
         self.assertEqual(parsed["encoding"].tolist(), df["encoding"].tolist())
         self.assertEqual(parsed["size"].tolist(), [5, 2])
 
-    def test_fallthrough_between_branch_and_target_is_indented(self):
-        import pandas as pd
-
+    def test_display_does_not_indent_plain_assembly(self):
         df = pd.DataFrame(
             {
                 "index": [0, 1, 2, 3],
                 "address": [0x1000, 0x1002, 0x1004, 0x1007],
                 "size": [2, 2, 3, 1],
-                "assembly": [
+                "assembly-intel": [
                     "test edi, 1",
                     "je .L1007",
                     "add eax, 1",
@@ -486,137 +495,105 @@ class TestCli(unittest.TestCase):
                 ],
             }
         )
-        df.attrs["config"] = {"assembly": {"indent": "  "}}
+        df.attrs["config"] = {"assembly-intel": {"syntax": "intel"}}
         lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly")
+        start = lines[0].index("assembly-intel")
         self.assertEqual(lines[1][start:], "test edi, 1")
         self.assertEqual(lines[2][start:], "je .L1007")
-        self.assertEqual(lines[3][start:], "  add eax, 1")
+        self.assertEqual(lines[3][start:], "add eax, 1")
         self.assertEqual(lines[4][start:], "nop")
 
-    def test_loop_body_is_indented(self):
-        import pandas as pd
-
-        df = pd.DataFrame(
-            {
-                "index": [0, 1, 2, 3, 4],
-                "address": [0x1000, 0x1002, 0x1005, 0x1008, 0x100A],
-                "size": [2, 3, 3, 2, 1],
-                "assembly": [
-                    "xor eax, eax",
-                    "add eax, 1",
-                    "cmp eax, 5",
-                    "jne .L1000",
-                    "ret",
-                ],
-            }
-        )
-        df.attrs["config"] = {"assembly": {"indent": "  "}}
-        lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly")
-        self.assertEqual(lines[1][start:], "xor eax, eax")
-        self.assertEqual(lines[2][start:], "  add eax, 1")
-        self.assertEqual(lines[3][start:], "  cmp eax, 5")
-        self.assertEqual(lines[4][start:], "  jne .L1000")
-        self.assertEqual(lines[5][start:], "ret")
-
-    def test_branch_to_a_lower_address_keeps_the_listing_order(self):
-        import pandas as pd
-
-        df = pd.DataFrame(
-            {
-                "index": [0, 1, 2],
-                "address": [0x2000, 0x2002, 0x1000],
-                "size": [2, 3, 1],
-                "assembly": ["endbr64", "jmp .L1000", "ret"],
-            }
-        )
-        df.attrs["config"] = {"assembly": {"indent": "  "}}
-        lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly")
-        self.assertEqual(lines[1][start:], "endbr64")
-        self.assertEqual(lines[2][start:], "jmp .L1000")
-        self.assertEqual(lines[3][start:], "ret")
-
-    def test_custom_indent_prefix_is_used_for_display(self):
-        import pandas as pd
-
-        df = pd.DataFrame(
-            {
-                "index": [0, 1, 2, 3],
-                "address": [0x1000, 0x1002, 0x1004, 0x1006],
-                "size": [2, 2, 2, 1],
-                "assembly": ["test edi, 1", "je .L1006", "add eax, 1", "ret"],
-            }
-        )
-        df.attrs["config"] = {"assembly": {"indent": "|"}}
-        lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly")
-        self.assertEqual(lines[1][start:], "test edi, 1")
-        self.assertEqual(lines[2][start:], "je .L1006")
-        self.assertEqual(lines[3][start:], "| add eax, 1")
-        self.assertEqual(lines[4][start:], "ret")
-
-    def test_display_does_not_indent_an_already_indented_table(self):
-        import pandas as pd
-
-        df = pd.DataFrame(
-            {
-                "index": [0, 1, 2, 3],
-                "address": [0x1000, 0x1002, 0x1004, 0x1006],
-                "size": [2, 2, 2, 1],
-                "assembly": ["test edi, 1", "je .L1006", "| add eax, 1", "ret"],
-            }
-        )
-        df.attrs["config"] = {"assembly": {"indent": "|"}}
-        lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly")
-        self.assertEqual(lines[3][start:], "| add eax, 1")
-
-    def test_analyze_indents_assembly_after_branches(self):
+    def test_analyze_adds_assembly_and_assembly_flow(self):
         df = perf.analyze(
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["assembly"],
+            event=["assembly-intel", "assembly-intel-flow"],
         )
+        self.assertEqual(df.columns.tolist(), ["assembly-intel", "assembly-intel-flow"])
         self.assertEqual(
-            df["assembly"].tolist(),
+            df["assembly-intel"].tolist(),
             ["test edi, 1", "je .L100000b", "add eax, 1", "nop"],
         )
-        df = perf.analyze(
-            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["assembly"],
-            config={"assembly": {"indent": "  "}},
-        )
         self.assertEqual(
-            df["assembly"].tolist(),
-            ["test edi, 1", "je .L100000b", "  add eax, 1", "nop"],
-        )
-        df = perf.analyze(
-            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["assembly"],
-            config={"assembly": {"indent": "|"}},
-        )
-        self.assertEqual(
-            df["assembly"].tolist(),
+            df["assembly-intel-flow"].tolist(),
             ["test edi, 1", "je .L100000b", "| add eax, 1", "nop"],
         )
 
-    def test_analyze_display_does_not_double_indent(self):
+    def test_assembly_flow_indents_a_loop_body(self):
+        df = perf.analyze(
+            target={"asm": "xor eax, eax; add eax, 1; cmp eax, 5; jne 0x1000000; ret"},
+            event=["assembly-intel-flow"],
+        )
+        self.assertEqual(
+            df["assembly-intel-flow"].tolist(),
+            ["xor eax, eax", "| add eax, 1", "| cmp eax, 5", "| jne .L1000000", "ret"],
+        )
+
+    def test_branch_to_a_lower_address_keeps_the_listing_order(self):
+        df = perf.analyze(
+            target={"asm": "nop; jmp 0x1000000; ret"},
+            event=["index", "assembly-intel-flow"],
+            config={"mode": "disassemble"},
+        )
+        self.assertEqual(df["index"].tolist(), [0, 1, 2])
+        self.assertEqual(
+            df["assembly-intel-flow"].tolist(), ["nop", "| jmp .L1000000", "ret"]
+        )
+
+    def test_analyze_display_keeps_assembly_flow(self):
         df = perf.analyze(
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["index", "address", "size", "assembly"],
-            config={"assembly": {"indent": "  "}},
+            event=["index", "assembly-intel-flow"],
         )
-        self.assertEqual(df["assembly"].tolist()[2], "  add eax, 1")
         lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly")
-        self.assertEqual(lines[3][start:], "  add eax, 1")
+        start = lines[0].index("assembly-intel-flow")
+        self.assertEqual(lines[3][start:], "| add eax, 1")
+
+    def test_empty_columns_are_hidden_but_kept_in_the_frame(self):
+        df = pd.DataFrame(
+            {
+                "index": [0, 1],
+                "assembly-intel": ["mov eax, 1", "ret"],
+                "field-name": [None, None],
+            }
+        )
+        text = cli.format_analyze_table(df)
+        self.assertEqual(text.splitlines()[0].split(), ["index", "assembly-intel"])
+        self.assertIn("field-name", df.columns)
+
+    def test_all_empty_columns_hide_the_table(self):
+        df = pd.DataFrame(
+            {
+                "field-name": [None, float("nan")],
+                "field-offset": ["", "  "],
+            }
+        )
+        self.assertEqual(cli.format_analyze_table(df), "")
+
+    def test_has_display_value_edge_cases(self):
+        for value in (None, float("nan"), pd.NA, "", "  ", [], {}, [None], b""):
+            with self.subTest(value=value):
+                self.assertFalse(cli._has_display_value(value))
+        for value in (0, False, "x", [0], {"a": 1}, b"x"):
+            with self.subTest(value=value):
+                self.assertTrue(cli._has_display_value(value))
+
+    def test_drop_empty_columns_keeps_a_complete_frame(self):
+        df = pd.DataFrame({"index": [0], "assembly-intel": ["ret"]})
+        self.assertEqual(
+            cli._drop_empty_columns(df).columns.tolist(), ["index", "assembly-intel"]
+        )
+
+    def test_drop_empty_columns_keeps_standard_columns(self):
+        df = pd.DataFrame({"latency": [None], "field-name": [None]})
+        self.assertEqual(cli._drop_empty_columns(df).columns.tolist(), ["latency"])
 
     def test_event_selects_the_columns(self):
         parser = cli._build_parser()
         for flag in ("-e", "--event"):
-            options = parser.parse_args(["mov eax, 42", flag, "assembly,encoding"])
-            self.assertEqual(options.event, ["assembly,encoding"], flag)
+            options = parser.parse_args(
+                ["mov eax, 42", flag, "assembly-intel,encoding"]
+            )
+            self.assertEqual(options.event, ["assembly-intel,encoding"], flag)
 
     def test_missing_config_file_is_a_clean_cli_error(self):
         with self.assertRaises(SystemExit):
@@ -713,9 +690,9 @@ class TestPerfConfig(unittest.TestCase):
 
     def test_given_flags_win_over_the_file(self):
         parser = self._subparser()
-        argv = cli.apply_perfconfig(parser, ["-e", "assembly", "mov eax, 42"])
+        argv = cli.apply_perfconfig(parser, ["-e", "assembly-intel", "mov eax, 42"])
         self.assertEqual(
-            argv, ["--config.func.align=32", "-e", "assembly", "mov eax, 42"]
+            argv, ["--config.func.align=32", "-e", "assembly-intel", "mov eax, 42"]
         )
 
     def test_dotted_config_values_are_parsed(self):
@@ -890,7 +867,7 @@ def _debug_seen(test, exe, **kw):
 class TestDebugLoad(unittest.TestCase):
     def test_without_debug_never_loads_debug_info(self):
         exe = _debug_exe(self)
-        seen, _ = _debug_seen(self, exe, event=["index", "assembly"])
+        seen, _ = _debug_seen(self, exe, event=["index", "assembly-intel"])
         self.assertTrue(seen)
         self.assertNotIn(True, seen)
 
@@ -955,12 +932,12 @@ class TestFieldColumns(unittest.TestCase):
         exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
         df = perf.analyze(
             target=f"{exe}:global_value",
-            event=["assembly", "field-name", "field-offset", "field-size"],
+            event=["assembly-intel", "field-name", "field-offset", "field-size"],
             config={"mode": "disassemble"},
         )
         self.assertEqual(
             df.columns.tolist(),
-            ["assembly", "field-name", "field-offset", "field-size"],
+            ["assembly-intel", "field-name", "field-offset", "field-size"],
         )
         fields = _field_rows_by_name(df)
         self.assertEqual(fields["record.value"], (8, 8))
@@ -1128,7 +1105,7 @@ class TestFieldColumns(unittest.TestCase):
         exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
         df = perf.analyze(
             target=f"{exe}:item_amount",
-            event=["assembly", "field-name"],
+            event=["assembly-intel", "field-name"],
             config={"mode": "disassemble"},
         )
         self.assertTrue(df["field-name"].isna().all())
@@ -1146,7 +1123,7 @@ class TestFieldColumns(unittest.TestCase):
         exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2", debug=False)
         df = perf.analyze(
             target=f"{exe}:record_value",
-            event=["assembly", "field-name", "field-offset", "field-size"],
+            event=["assembly-intel", "field-name", "field-offset", "field-size"],
             config={"mode": "disassemble"},
         )
         self.assertTrue(df["field-name"].isna().all())
@@ -1156,7 +1133,7 @@ class TestFieldColumns(unittest.TestCase):
     def test_snippet_fields_are_blank(self):
         df = perf.analyze(
             target={"asm": "mov rax, [rdi + 8]"},
-            event=["assembly", "field-name", "field-offset", "field-size"],
+            event=["assembly-intel", "field-name", "field-offset", "field-size"],
             config={"mode": "disassemble"},
         )
         self.assertTrue(df["field-name"].isna().all())
@@ -1186,7 +1163,7 @@ class TestFieldColumns(unittest.TestCase):
         exe = _debug_exe(self, _FIELDS_SOURCE, opt="-O2")
         df = perf.analyze(
             target=f"{exe}:global_value",
-            event=["assembly", "field-name", "field-offset", "field-size"],
+            event=["assembly-intel", "field-name", "field-offset", "field-size"],
             filter='`field-name` == "record.value"',
             config={"mode": "disassemble"},
         )
@@ -1224,7 +1201,7 @@ class TestDebugTable(unittest.TestCase):
 
     def test_without_debug_there_is_no_debug_attr(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event=["index", "assembly"])
+        df = perf.analyze(target=f"{exe}:myfunc", event=["index", "assembly-intel"])
         self.assertNotIn("debug", df.attrs)
 
     def test_source_is_shown_as_a_column_when_selected_alone(self):
@@ -1250,12 +1227,14 @@ class TestDebugTable(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["index", "assembly", "source-debug"],
+            event=["index", "assembly-intel", "source-debug"],
         )
-        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source-debug"])
+        self.assertEqual(
+            df.columns.tolist(), ["index", "assembly-intel", "source-debug"]
+        )
         text = cli.format_analyze_table(df)
         self.assertEqual(
-            text.splitlines()[0].split(), ["index", "assembly", "source-debug"]
+            text.splitlines()[0].split(), ["index", "assembly-intel", "source-debug"]
         )
         self.assertIn("long sum = 0;", text)
 
@@ -1263,7 +1242,7 @@ class TestDebugTable(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
             source.write_text("\n".join(f"line{i}" for i in range(1, 11)))
-            df = pd.DataFrame({"index": [0], "assembly": ["mov eax, 1"]})
+            df = pd.DataFrame({"index": [0], "assembly-intel": ["mov eax, 1"]})
             df.attrs["debug"] = [(str(source), 5, "line5")]
             text = cli.format_analyze_table(df)
         self.assertIn("line5", text)
@@ -1275,7 +1254,7 @@ class TestDebugTable(unittest.TestCase):
             {
                 "index": [0, 1, 2],
                 "address": [0x1000, 0x1005, 0x1008],
-                "assembly": ["mov eax, 1", "add eax, 2", "ret"],
+                "assembly-intel": ["mov eax, 1", "add eax, 2", "ret"],
             }
         )
         df.attrs["debug"] = [
@@ -1301,7 +1280,7 @@ class TestDebugTable(unittest.TestCase):
             {
                 "index": [0, 1, 2, 3],
                 "address": [0x1000, 0x1005, 0x1008, 0x100C],
-                "assembly": ["mov eax, 1", "add eax, 2", "sub eax, 2", "ret"],
+                "assembly-intel": ["mov eax, 1", "add eax, 2", "sub eax, 2", "ret"],
             }
         )
         df.attrs["debug"] = [
@@ -1339,7 +1318,7 @@ class TestDebugTable(unittest.TestCase):
         df = pd.DataFrame(
             {
                 "source": [None, None, None],
-                "assembly": ["a3", "a1", "a2"],
+                "assembly-intel": ["a3", "a1", "a2"],
             }
         )
         df.attrs["debug"] = [
@@ -1348,7 +1327,7 @@ class TestDebugTable(unittest.TestCase):
             ("<missing>", 2, "line2"),
         ]
         rows = cli.format_analyze_table(df).splitlines()
-        self.assertEqual(rows[0].split(), ["source", "assembly"])
+        self.assertEqual(rows[0].split(), ["source", "assembly-intel"])
         self.assertEqual(
             [row.split() for row in rows[1:]],
             [
@@ -1362,23 +1341,25 @@ class TestDebugTable(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
             source.write_text("\n".join(f"line{i}" for i in range(1, 5)))
-            df = pd.DataFrame({"source": [None, None], "assembly": ["last", "first"]})
+            df = pd.DataFrame(
+                {"source": [None, None], "assembly-intel": ["last", "first"]}
+            )
             df.attrs["debug"] = [
                 (str(source), 4, "line4"),
                 (str(source), 1, "line1"),
             ]
             text = cli.format_analyze_table(df)
         rows = text.splitlines()
-        self.assertEqual(rows[0].split(), ["source", "assembly"])
+        self.assertEqual(rows[0].split(), ["source", "assembly-intel"])
         self.assertEqual(rows[1].split(), ["line4", "last"])
         self.assertEqual(rows[2].split(), ["line1", "first"])
 
     def test_combined_source_uses_the_row_text_when_the_outline_misses_it(self):
-        df = pd.DataFrame({"source": [None], "assembly": ["a"]})
+        df = pd.DataFrame({"source": [None], "assembly-intel": ["a"]})
         df.attrs["debug"] = [("<decompiled f>", 4, "line4")]
         df.attrs["decompile"] = "a\nb"
         rows = cli.format_analyze_table(df).splitlines()
-        self.assertEqual(rows[0].split(), ["source", "assembly"])
+        self.assertEqual(rows[0].split(), ["source", "assembly-intel"])
         self.assertEqual(rows[1].split(), ["line4", "a"])
 
     def test_source_only_decompile_output_uses_the_full_text(self):
@@ -1420,7 +1401,7 @@ class TestDebugTable(unittest.TestCase):
             {
                 "index": [0, 1],
                 "address": [0x1000, 0x1005],
-                "assembly": ["mov eax, 1", "ret"],
+                "assembly-intel": ["mov eax, 1", "ret"],
             }
         )
         df.attrs["debug"] = [("a.c", 10, "int x;"), ("a.c", 13, "return;")]
@@ -1561,7 +1542,7 @@ class TestSourceEvents(unittest.TestCase):
         self.assertIsNone(args.event)
         text = _run(args)
         self.assertNotIn("source", text.splitlines()[0].split())
-        self.assertIn("assembly", text.splitlines()[0].split())
+        self.assertIn("assembly-intel", text.splitlines()[0].split())
 
     def test_cli_rejects_removed_flags(self):
         parser = cli._build_parser()
@@ -1576,22 +1557,26 @@ class TestSourceEvents(unittest.TestCase):
 
     def test_source_is_a_column_in_a_comma_group(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly,source"])
-        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source"])
+        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly-intel,source"])
+        self.assertEqual(df.columns.tolist(), ["index", "assembly-intel", "source"])
         text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[0].split(), ["index", "assembly", "source"])
+        self.assertEqual(
+            text.splitlines()[0].split(), ["index", "assembly-intel", "source"]
+        )
         values = _nonempty(df, "source")
         self.assertTrue(values)
         self.assertIn(values[0], text)
 
     def test_repeated_events_are_combined(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event=["index,assembly", "source"])
-        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source"])
+        df = perf.analyze(
+            target=f"{exe}:myfunc", event=["index,assembly-intel", "source"]
+        )
+        self.assertEqual(df.columns.tolist(), ["index", "assembly-intel", "source"])
 
     def test_bracketed_events_are_rejected(self):
         exe = _debug_exe(self)
-        for event in (["index", "assembly", "[source]"], ["[assembly]"]):
+        for event in (["index", "assembly-intel", "[source]"], ["[assembly]"]):
             with self.subTest(event=event):
                 with self.assertRaisesRegex(ValueError, "unknown columns"):
                     perf.analyze(target=f"{exe}:myfunc", event=event)
@@ -1608,12 +1593,12 @@ class TestSourceEvents(unittest.TestCase):
 
     def test_python_event_string_matches_a_cli_comma_group(self):
         exe = _debug_exe(self)
-        df = perf.analyze(target=f"{exe}:myfunc", event="index,assembly,source")
-        self.assertEqual(df.columns.tolist(), ["index", "assembly", "source"])
+        df = perf.analyze(target=f"{exe}:myfunc", event="index,assembly-intel,source")
+        self.assertEqual(df.columns.tolist(), ["index", "assembly-intel", "source"])
         rendered = cli.format_analyze_table(df)
         self.assertEqual(
             rendered.splitlines()[0].split(),
-            ["index", "assembly", "source"],
+            ["index", "assembly-intel", "source"],
         )
         self.assertIn("long sum = 0;", rendered)
 
@@ -1677,20 +1662,20 @@ class TestDecompile(unittest.TestCase):
         exe = _debug_exe(self)
         df = perf.analyze(
             target=f"{exe}:myfunc",
-            event=["index,assembly,source-decompile-c"],
+            event=["index,assembly-intel,source-decompile-c"],
         )
         self.assertEqual(
-            df.columns.tolist(), ["index", "assembly", "source-decompile-c"]
+            df.columns.tolist(), ["index", "assembly-intel", "source-decompile-c"]
         )
         rendered = cli.format_analyze_table(df)
         self.assertEqual(
             rendered.splitlines()[0].split(),
-            ["index", "assembly", "source-decompile-c"],
+            ["index", "assembly-intel", "source-decompile-c"],
         )
         self.assertIn("return", rendered)
 
     def test_decompile_attr_is_rendered_without_a_column(self):
-        df = pd.DataFrame({"index": [0], "assembly": ["ret"]})
+        df = pd.DataFrame({"index": [0], "assembly-intel": ["ret"]})
         df.attrs["decompile"] = "int f() {\n  return 0;\n}"
         rendered = cli.format_analyze_table(df)
         self.assertIn("int f() {", rendered)
@@ -2083,7 +2068,7 @@ class TestAnalyzeJoins(unittest.TestCase):
             {
                 "index": [0, 1],
                 "address": [0x1000, 0x1010],
-                "assembly": ["mov eax, 42", "ret"],
+                "assembly-intel": ["mov eax, 42", "ret"],
                 "file": ["prog@1", "prog@1"],
                 "name": ["myfunc", "myfunc"],
             }
@@ -2096,7 +2081,7 @@ class TestAnalyzeJoins(unittest.TestCase):
             {
                 "address": [0x1010, 0x1010, 0xDEAD0000],
                 "uops": [1.0, 2.0, 3.0],
-                "assembly": ["x", "y", "z"],
+                "assembly-intel": ["x", "y", "z"],
                 "data.rdi": [4.0, 4.0, 4.0],
             }
         )
@@ -2176,12 +2161,12 @@ class TestAnalyzeJoins(unittest.TestCase):
     def test_asm_analysis_numbers_and_addresses_every_instruction(self):
         df = perf.analyze(
             target={"asm": "mov eax, 42; add eax, 1; ret"},
-            event=["index", "address", "assembly"],
+            event=["index", "address", "assembly-intel"],
         )
         self.assertEqual(df["index"].tolist(), [0, 1, 2])
         self.assertEqual(df["address"].tolist(), sorted(df["address"].tolist()))
         self.assertEqual(
-            df["assembly"].tolist(), ["mov eax, 0x2a", "add eax, 1", "ret"]
+            df["assembly-intel"].tolist(), ["mov eax, 0x2a", "add eax, 1", "ret"]
         )
 
     def test_args_frames_rejects_non_dataframes(self):
@@ -2205,7 +2190,8 @@ class TestMcaParsingHelpers(unittest.TestCase):
 
         self.assertEqual(_split_columns(None), [])
         self.assertEqual(
-            _split_columns("assembly, encoding,assembly"), ["assembly", "encoding"]
+            _split_columns("assembly-intel, encoding,assembly-intel"),
+            ["assembly-intel", "encoding"],
         )
         self.assertEqual(_split_columns(["a,b", "", None, "b"]), ["a", "b"])
         self.assertEqual(_split_columns(["a", "b", "[source]"]), ["a", "b", "[source]"])
@@ -2852,7 +2838,7 @@ class TestMcaAddressMapping(unittest.TestCase):
             {
                 "index": [0],
                 "address": [0x1000],
-                "assembly": ["mov"],
+                "assembly-intel": ["mov"],
                 "uops": [99.0],
             }
         )
@@ -3298,7 +3284,7 @@ class TestAnalyzeJoinsRegression(unittest.TestCase):
             {
                 "index": [0],
                 "address": [0x1000],
-                "assembly": ["ret"],
+                "assembly-intel": ["ret"],
                 "file": ["target@1"],
                 "name": ["func"],
             }
@@ -3414,7 +3400,7 @@ class TestArgsIdentityRegression(unittest.TestCase):
             {
                 "index": [0],
                 "address": [0x1000],
-                "assembly": ["ret"],
+                "assembly-intel": ["ret"],
             }
         )
         out = _merge_args(df, None, "a.out", "func")
@@ -4900,61 +4886,70 @@ class TestMcaPure(unittest.TestCase):
         self.assertIsNone(_state_addr(SimpleNamespace()))
 
 
-class TestAssemblySyntax(unittest.TestCase):
+class TestAssemblyEvents(unittest.TestCase):
     def test_default_is_intel(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
-        self.assertEqual(df["assembly"].tolist(), ["mov eax, 0x2a"])
-        self.assertEqual(df.attrs["config"].get("assembly"), {"syntax": "intel"})
+        df = perf.analyze(target={"asm": "mov eax, 42"})
+        self.assertEqual(df["assembly-intel"].tolist(), ["mov eax, 0x2a"])
+        self.assertNotIn("assembly", df.columns)
+        self.assertNotIn("assembly", df.attrs["config"])
 
-    def test_att_syntax(self):
+    def test_att_event(self):
         df = perf.analyze(
             target={"asm": "mov eax, 42"},
-            event=["assembly"],
-            config={"assembly": {"syntax": "att"}},
+            event=["assembly-att"],
         )
-        self.assertEqual(df["assembly"].tolist(), ["movl $0x2a, %eax"])
-        self.assertEqual(df.attrs["config"].get("assembly"), {"syntax": "att"})
+        self.assertEqual(df.columns.tolist(), ["assembly-att"])
+        self.assertEqual(df["assembly-att"].tolist(), ["movl $0x2a, %eax"])
 
-    def test_syntax_is_case_insensitive(self):
-        df = perf.analyze(
-            target={"asm": "mov eax, 42"},
-            event=["assembly"],
-            config={"assembly": {"syntax": "ATT"}},
-        )
-        self.assertEqual(df["assembly"].tolist(), ["movl $0x2a, %eax"])
+    def test_syntax_directive_events_are_removed(self):
+        for name in (".intel_syntax", ".att_syntax"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                perf.analyze(target={"asm": "mov eax, 42"}, event=[name])
 
     def test_att_branch_is_labelled(self):
         df = perf.analyze(
             target={"asm": "mov eax, 1; jl 0x1000007; mov ebx, 2"},
-            event=["assembly"],
-            config={"assembly": {"syntax": "att"}},
+            event=["assembly-att"],
         )
-        self.assertIn("jl .L1000007", df["assembly"].tolist())
+        self.assertIn("jl .L1000007", df["assembly-att"].tolist())
 
-    def test_unknown_syntax_is_rejected(self):
-        with self.assertRaises(ValueError):
-            perf.analyze(
-                target={"asm": "mov eax, 42"},
-                config={"assembly": {"syntax": "missing"}},
-            )
-        with self.assertRaises(ValueError):
-            perf.analyze(
-                target={"asm": "mov eax, 42"},
-                config={"assembly": {"unknown": "intel"}},
-            )
+    def test_flow_suffix(self):
+        df = perf.analyze(
+            target={"asm": "nop; jmp 0x1000000; ret"},
+            event=["assembly-intel-flow", "assembly-att-flow"],
+        )
+        self.assertEqual(
+            df["assembly-intel-flow"].tolist(), ["nop", "| jmp .L1000000", "ret"]
+        )
+        self.assertEqual(
+            df["assembly-att-flow"].tolist(),
+            ["nop", "| jmp .L1000000", "retq"],
+        )
 
-    def test_assembly_indent_falls_back_without_the_bench_helper(self):
-        from perf.mca import _assembly_indent
-
-        with patch.object(
-            mca_mod._bench, "_assembly_indent", side_effect=AttributeError
+    def test_old_assembly_events_are_removed(self):
+        with self.assertRaisesRegex(ValueError, "unknown columns: assembly"):
+            perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
+        for name in (
+            "assembly-annotated",
+            "assembly+annotate",
+            "assembly-intel+annotate",
+            "assembly-att+annotate",
         ):
-            self.assertEqual(_assembly_indent(None), "")
-            self.assertEqual(_assembly_indent({"assembly": {"indent": None}}), "")
-            self.assertEqual(_assembly_indent({"assembly": {"indent": "  "}}), "  ")
-            self.assertEqual(_assembly_indent({"assembly": {"indent": "|"}}), "| ")
-            with self.assertRaises(ValueError):
-                _assembly_indent({"assembly": {"indent": 2}})
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                perf.analyze(target={"asm": "mov eax, 42"}, event=[name])
+
+    def test_assembly_config_is_removed(self):
+        for config in (
+            {"assembly": {"syntax": "att"}},
+            {"assembly": {"indent": "|"}},
+        ):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                perf.analyze(target={"asm": "mov eax, 42"}, config=config)
+
+    def test_assembly_flow_indent_is_hardcoded(self):
+        from perf.mca import _FLOW_INDENT
+
+        self.assertEqual(_FLOW_INDENT, "| ")
 
     def test_indent_assembly_texts_edges(self):
         from perf.mca import _indent_assembly_texts
@@ -4967,74 +4962,61 @@ class TestAssemblySyntax(unittest.TestCase):
         self.assertEqual(_indent_assembly_texts(["add"], [1], None), ["add"])
         self.assertEqual(_indent_assembly_texts(["add"], [object()], "  "), ["add"])
 
-    def test_instruction_frame_syntax(self):
+    def test_instruction_frame_renders_both_syntaxes(self):
         from perf.mca import _instruction_frame
 
         arch = get_arch()
         blob = arch.assemble("mov eax, 42", 0x1000)
         insns = list(arch.disassembler().disasm(blob, 0x1000))
-        intel = _instruction_frame(insns, {}, syntax="intel")
-        att = _instruction_frame(insns, {}, syntax="att")
-        self.assertEqual(intel["assembly"].tolist(), ["mov eax, 0x2a"])
-        self.assertEqual(att["assembly"].tolist(), ["movl $0x2a, %eax"])
-        with self.assertRaises(ValueError):
-            _instruction_frame(insns, {}, syntax="missing")
+        frame = _instruction_frame(insns, {})
+        self.assertEqual(frame["assembly-intel"].tolist(), ["mov eax, 0x2a"])
+        self.assertEqual(frame["assembly-att"].tolist(), ["movl $0x2a, %eax"])
+        self.assertNotIn("assembly", frame.columns)
 
-    def test_cli_accepts_assembly_syntax(self):
+    def test_cli_rejects_assembly_config(self):
         parser = cli._build_parser()
-        args = cli.parse_target_args(
-            parser, ["a.out:main", "--config.assembly.syntax=att"]
-        )
-        self.assertEqual(args.config["assembly"]["syntax"], "att")
-        args = cli.parse_target_args(
-            parser, ["a.out:main", "--config.assembly.syntax=intel"]
-        )
-        self.assertEqual(args.config["assembly"]["syntax"], "intel")
-        with self.assertRaises(SystemExit):
-            cli.parse_target_args(
-                parser, ["a.out:main", "--config.assembly.syntax=missing"]
-            )
-        with self.assertRaises(SystemExit):
-            cli.parse_target_args(
-                parser, ["a.out:main", "--config.assembly.bogus=intel"]
-            )
+        for arg in (
+            "--config.assembly.syntax=att",
+            "--config.assembly.indent=|",
+        ):
+            with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                cli.parse_target_args(parser, ["a.out:main", arg])
 
-    def test_cli_accepts_assembly_indent(self):
+    def test_cli_accepts_assembly_events(self):
         parser = cli._build_parser()
-        for value in ("|", "->", ""):
-            with self.subTest(value=value):
-                args = cli.parse_target_args(
-                    parser, ["a.out:main", f"--config.assembly.indent={value}"]
+        for name in (
+            "assembly-intel",
+            "assembly-att",
+            "assembly-intel-flow",
+            "assembly-att-flow",
+        ):
+            with self.subTest(name=name):
+                args = parser.parse_args(["a.out:main", "-e", name])
+                self.assertEqual(args.event, [name])
+
+    def test_cli_table_header_matches_syntax_event(self):
+        for event, header in (
+            ("assembly-intel", ".intel_syntax"),
+            ("assembly-intel-flow", ".intel_syntax"),
+            ("assembly-att", ".att_syntax"),
+            ("assembly-att-flow", ".att_syntax"),
+        ):
+            with self.subTest(event=event):
+                df = perf.analyze(target={"asm": "mov eax, 42"}, event=[event])
+                self.assertEqual(
+                    cli.format_analyze_table(df).splitlines()[0].strip(), header
                 )
-                self.assertEqual(args.config["assembly"]["indent"], value)
-        with self.assertRaises(SystemExit):
-            cli.parse_target_args(parser, ["a.out:main", "--config.assembly.indent=[]"])
-        with self.assertRaises(SystemExit):
-            cli.parse_target_args(parser, ["a.out:main", "--config.assembly.indent=2"])
+                self.assertEqual(df.columns.tolist(), [event])
 
-    def test_cli_table_header_matches_syntax(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
-        self.assertEqual(
-            cli.format_analyze_table(df).splitlines()[0].strip(), ".intel_syntax"
-        )
-        df = perf.analyze(
-            target={"asm": "mov eax, 42"},
-            event=["assembly"],
-            config={"assembly": {"syntax": "att"}},
-        )
-        self.assertEqual(
-            cli.format_analyze_table(df).splitlines()[0].strip(), ".att_syntax"
-        )
-
-    def test_syntax_works_from_perfconfig(self):
+    def test_assembly_event_works_from_perfconfig(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / "analyze.perfconfig"
-        path.write_text("[analyze]\nassembly.syntax = att\n")
+        path.write_text("[analyze]\nevent = assembly-att\n")
         parser = cli._build_parser()
         argv = cli.apply_perfconfig(parser, ["a.out:main"], config_path=str(path))
         args = cli.parse_target_args(parser, argv)
-        self.assertEqual(args.config["assembly"]["syntax"], "att")
+        self.assertEqual(args.event, ["assembly-att"])
 
     def test_asm_syntax_helper(self):
         arch = get_arch()

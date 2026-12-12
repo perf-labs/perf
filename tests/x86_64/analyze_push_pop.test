@@ -1,11 +1,11 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'push rax' -e assembly,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze 'pop rax' -e assembly,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'push rax' -e assembly-intel,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'pop rax' -e assembly-intel,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: push rax 11.00 1.00 2.00 1*p237+1*p4
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: pop rax 5.00 0.50 1.00 1*p23
 # CHECK-NOT: Traceback

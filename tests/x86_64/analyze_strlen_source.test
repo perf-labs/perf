@@ -1,10 +1,10 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:strlen -e assembly,source,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:strlen -e assembly-intel,source,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: ERROR
 # CHECK-NOT: Unsupported Dirty
 # CHECK-NOT: strlen-avx2.S
-# CHECK: assembly source latency throughput uops ports
+# CHECK: assembly-intel source latency throughput uops ports
 # CHECK: endbr64
 # CHECK: {{v?pcmpeqb}}
 # CHECK-NOT: Traceback

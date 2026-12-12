@@ -90,7 +90,8 @@ def _chart_help():
             "available plot types:",
             "  auto: picks cfg for analyze/disassembly data, line with -x, "
             "ecdf otherwise",
-            "  cfg: requires address, size, and assembly columns, or an ELF binary",
+            "  cfg: requires address, size, and assembly-intel/assembly-att "
+            "columns, or an ELF binary",
             f"  {metric}:",
             "    requires a metric column (e.g. cycles, duration_time) or -e EXPR",
             "combine types with '+' (same axes), ',' (same row, separate axes),",
@@ -826,8 +827,12 @@ def _empty_flow(name=""):
     return {"nodes": [], "edges": [], "entry": None, "name": name}
 
 
+def _plain_asm_text(asm):
+    return str(asm or "").strip().lstrip("| ").strip()
+
+
 def _asm_parts(asm):
-    text = str(asm or "").strip().lstrip("| ").strip()
+    text = _plain_asm_text(asm)
     parts = text.split(None, 1)
     if not parts:
         return "", ""
@@ -886,7 +891,14 @@ def _add_edge(edges, source, target, kind):
         edges[(source, target)] = kind
 
 
-_ASM_COLUMNS = ("assembly", ".intel_syntax", ".att_syntax", "disassembly", "text")
+_ASM_COLUMNS = (
+    "assembly-intel",
+    "assembly-att",
+    "assembly-intel-flow",
+    "assembly-att-flow",
+    ".intel_syntax",
+    ".att_syntax",
+)
 
 
 def _asm_column(df):
@@ -918,7 +930,7 @@ def _missing_flow_columns(df):
         for name, column in (
             ("address", address),
             ("size", size),
-            ("assembly", assembly),
+            ("assembly-intel/assembly-att", assembly),
         )
         if column is None
     ]
@@ -960,7 +972,7 @@ def _flow_from_frame(df):
         records[addr] = {
             "address": addr,
             "size": max(0, size),
-            "asm": str(asm_raw),
+            "asm": _plain_asm_text(asm_raw),
         }
     items = list(records.values())
     if not items:
@@ -1201,40 +1213,6 @@ def _flow_node_text(node):
     if body and body[0].strip() == header:
         body = body[1:]
     return header, body
-
-
-def _flow_ascii_text(graph):
-    nodes = list((graph or {}).get("nodes") or ())
-    if not nodes:
-        return "no control flow data\n"
-    headers = {}
-    for node in nodes:
-        header, _body = _flow_node_text(node)
-        headers[str(node.get("id"))] = header
-    outgoing = {}
-    for edge in (graph or {}).get("edges") or ():
-        outgoing.setdefault(str(edge.get("source")), []).append(edge)
-    blocks = []
-    for node in nodes:
-        header, body = _flow_node_text(node)
-        lines = [header]
-        lines.extend(f"  {line}" for line in body)
-        edges = outgoing.get(str(node.get("id")), [])
-        has_conditional = any(str(edge.get("kind")) == "conditional" for edge in edges)
-        for index, edge in enumerate(edges):
-            branch = "└─" if index == len(edges) - 1 else "├─"
-            kind = str(edge.get("kind") or "")
-            label = ""
-            if kind == "conditional":
-                label = "T "
-            elif kind == "fallthrough" and has_conditional:
-                label = "F "
-            elif kind not in ("", "jump", "fallthrough"):
-                label = f"{kind} "
-            target = headers.get(str(edge.get("target")), str(edge.get("target")))
-            lines.append(f"  {branch}{label}→ {target}")
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks) + "\n"
 
 
 @contextlib.contextmanager
@@ -1880,32 +1858,24 @@ def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
     if not nodes and isinstance(df, pd.DataFrame) and not df.empty:
         if not _has_flow_columns(df):
             raise ValueError(
-                "no control flow data: cfg needs address, size, and assembly "
-                "columns (use the default `perf analyze` columns)\n"
+                "no control flow data: cfg needs address, size, and "
+                "assembly-intel/assembly-att columns (use the default "
+                "`perf analyze` columns)\n"
                 f"{_chart_help()}"
             )
     saved = []
-    ascii_text = None
     for output_path in paths:
         if output_path is None:
-            if ascii_backend:
-                if ascii_text is None:
-                    ascii_text = _flow_ascii_text(graph)
-                print(ascii_text, end="", flush=True)
-            else:
-                _show_flow(graph)
+            _show_flow(graph)
             continue
         suffix = Path(str(output_path)).suffix.lower()
         if suffix in (".dot", ".gv"):
             saved.append(_flow_render_dot(graph, output_path))
             continue
         if ascii_backend and suffix not in _IMAGE_EXTS:
-            if ascii_text is None:
-                ascii_text = _flow_ascii_text(graph)
-            path = Path(str(output_path))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(ascii_text, encoding="utf-8")
-            saved.append(str(path))
+            fig, ax = plt.subplots()
+            _draw_flow(ax, graph)
+            saved.append(_save_ascii_fig(fig, Path(str(output_path))))
             continue
         saved.append(_flow_render_dot(graph, output_path))
     return saved

@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' -e assembly,encoding,size,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov eax, 42' -e assembly-intel,encoding,size,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly encoding size latency throughput uops ports
+# CHECK: assembly-intel encoding size latency throughput uops ports
 # CHECK-NEXT: mov eax, 0x2a b8 2a 00 00 00 5 0.33 1.00 1*p0156
 # CHECK-NOT: Traceback

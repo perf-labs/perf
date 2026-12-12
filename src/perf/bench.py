@@ -253,18 +253,13 @@ _DEFAULT_BENCH = {
         "stdout": False,
         "stderr": False,
     },
-    "assembly": {
-        "syntax": "intel",
-    },
     "explore": dict(_DEFAULT_EXPLORE),
 }
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
-_ASSEMBLY_SYNTAXES = ("intel", "att")
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
-_VALID_ASSEMBLY_KEYS = frozenset({"syntax", "indent"})
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "arch", "mode"})
 _BENCH_CONFIG_KEYS = frozenset(_DEFAULT_BENCH.keys())
@@ -510,7 +505,6 @@ def validate_spec(config, allow_mode=True):
                 f"iterations.min ({lo!r}) must be <= iterations.max ({hi!r})"
             )
     _validate_backend(config)
-    _validate_assembly(config)
     _validate_explore(config)
     branch = config.get("branch", None)
     if branch is not None and not isinstance(branch, (list, str, bool, dict)):
@@ -1044,87 +1038,6 @@ def _validate_backend(config):
                 _validate_int_value(f"backend.{name}.{opt}", opts[opt])
         if opts.get("target") is not None:
             _validate_positive_number(f"backend.{name}.target", opts["target"])
-
-
-def _parse_assembly_syntax(value):
-    if isinstance(value, (list, tuple)):
-        raise ValueError(
-            f"assembly syntax must be a single value, got {value!r}; "
-            "expected 'intel' or 'att'"
-        )
-    text = str(value).strip().lower()
-    if text not in _ASSEMBLY_SYNTAXES:
-        raise ValueError(
-            f"unknown assembly syntax {value!r}; expected 'intel' or 'att'"
-        )
-    return text
-
-
-def _parse_assembly_indent(value):
-    if isinstance(value, (list, tuple)):
-        raise ValueError(
-            f"assembly indent must be a single value, got {value!r}; "
-            "expected a string like '' (no indent), '  ', '| ' or '|'"
-        )
-    if value is None:
-        return ""
-    if not isinstance(value, str):
-        raise ValueError(
-            f"unknown assembly indent {value!r}; expected a string like "
-            "'' (no indent), '  ', '| ' or '|'"
-        )
-    if value == "":
-        return ""
-    if value.endswith((" ", "\t")):
-        return value
-    return value + " "
-
-
-def _assembly_indent(config):
-    spec = _merge_config(config)
-    assembly = (spec or {}).get("assembly") or {}
-    if not isinstance(assembly, dict):
-        raise ValueError(
-            f"unknown assembly config {assembly!r}; expected a dict like "
-            "{'syntax': 'intel', 'indent': ''}"
-        )
-    return _parse_assembly_indent(assembly.get("indent", ""))
-
-
-def _assembly_syntax(config):
-    spec = _merge_config(config)
-    assembly = (spec or {}).get("assembly") or {}
-    if not isinstance(assembly, dict):
-        raise ValueError(
-            f"unknown assembly config {assembly!r}; expected a dict like "
-            "{'syntax': 'intel', 'indent': ''}"
-        )
-    return _parse_assembly_syntax(assembly.get("syntax", "intel"))
-
-
-def _validate_assembly(config):
-    assembly = (config or {}).get("assembly")
-    if assembly is None:
-        return
-    if not isinstance(assembly, dict):
-        raise ValueError(
-            f"unknown assembly config {assembly!r}; expected a dict like "
-            "{'syntax': 'intel', 'indent': ''}"
-        )
-    for key in assembly:
-        if key not in _VALID_ASSEMBLY_KEYS:
-            raise ValueError(
-                f"unknown assembly key {key!r}; expected one of "
-                f"{', '.join(sorted(_VALID_ASSEMBLY_KEYS))}"
-            )
-    syntax = assembly.get("syntax")
-    if syntax is not None:
-        for value in _nonempty_values("assembly.syntax", syntax):
-            _parse_assembly_syntax(value)
-    indent = assembly.get("indent")
-    if indent is not None:
-        for value in _nonempty_values("assembly.indent", indent):
-            _parse_assembly_indent(value)
 
 
 def _parse_explore_int(path, value, minimum=1):

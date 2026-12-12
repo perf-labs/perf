@@ -1,11 +1,11 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'and eax, 1' -e assembly,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze 'or eax, 1' -e assembly,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'and eax, 1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'or eax, 1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: and eax, 1 1.00 0.25 1.00 1*p0156
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: or eax, 1 1.00 0.25 1.00 1*p0156
 # CHECK-NOT: Traceback

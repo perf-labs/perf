@@ -351,15 +351,15 @@ whole-loop attribution, not as one instruction in isolation.
 
 The worked notebooks are the reference for method, not a source of numbers:
 
-| Notebook                                                                | Shows                                         |
-| ----------------------------------------------------------------------- | --------------------------------------------- |
-| [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                       | IPC and dispatch width from a NOP-width sweep |
-| [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb)   | Predictable vs unpredictable branches         |
-| [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)       | Conditional move vs branch                    |
-| [bad_speculation/if_else](studies/x86_64/bad_speculation/if_else.ipynb) | Branch layout for an if/else shape            |
-| [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)     | Code alignment and instruction footprint      |
-| [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)       | Cache tiers, load latency, top-down shares    |
-| [backend_bound/dsize](studies/x86_64/backend_bound/dsize.ipynb)         | `qsort` input-size scaling                    |
+| Notebook                                                              | Shows                                         |
+| --------------------------------------------------------------------- | --------------------------------------------- |
+| [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                     | IPC and dispatch width from a NOP-width sweep |
+| [bad_speculation/cond](studies/x86_64/bad_speculation/cond.ipynb)     | Predictable vs unpredictable branches         |
+| [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)     | Conditional move vs branch                    |
+| [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb) | Branch layout for an if/else shape            |
+| [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)   | Code alignment and instruction footprint      |
+| [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)     | Cache tiers, load latency, top-down shares    |
+| [backend_bound/dsize](studies/x86_64/backend_bound/dsize.ipynb)       | `qsort` input-size scaling                    |
 
 Re-measure on the current host; do not copy notebook numbers.
 
@@ -426,7 +426,8 @@ perf analyze a.out:fizz_buzz
 perf analyze a.out:fizz_buzz -- perf.data
 perf analyze a.out:fizz_buzz --filter 'latency > 4'
 perf analyze a.out:fizz_buzz --filter '15 in `data.rdi`'
-perf analyze a.out:fizz_buzz -e assembly | llvm-mca -mcpu=alderlake
+perf analyze a.out:fizz_buzz -e assembly-intel | llvm-mca -mcpu=alderlake
+perf analyze a.out:fizz_buzz -e index,assembly-intel-flow   # branch-indented with '| '
 
 # optimize: DATA is required; --output is the binary, --json is the report
 perf optimize a.out -- bench.json
@@ -471,7 +472,7 @@ projects the per-operation value and aggregates it; `perf plot` charts
 `<event>/operations` by default. Plot type `auto` (the default, and
 `type = auto` in the shipped `.perfconfig`) uses `ecdf` for
 benchmark/profile samples, `cfg` for analyze/disassembly rows that have
-`address`, `size`, and `assembly`, and `line` when a multi-value x-axis is
+`address`, `size`, and `assembly-intel`, and `line` when a multi-value x-axis is
 selected. Use `-g '' -s ''` for raw rows.
 
 ## 6. Pitfalls

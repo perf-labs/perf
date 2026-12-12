@@ -103,7 +103,11 @@ _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
 _INSN_COLUMNS = ("index", "address", "encoding", "size")
-_TEXT_COLUMNS = ("assembly",)
+_INTEL_COLUMN = "assembly-intel"
+_ATT_COLUMN = "assembly-att"
+_FLOW_SUFFIX = "-flow"
+_FLOW_INDENT = "| "
+_TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
 _LEAD_COLUMN = "index"
 _SKIP_COLUMNS = ("data.", "config.")
 _DATA_PREFIX = "data."
@@ -171,7 +175,7 @@ _SOURCE_COLUMN = "source_column"
 _DEFAULT_EVENTS = [
     *_INSN_COLUMNS,
     *_UOPS_COLUMNS,
-    *_TEXT_COLUMNS,
+    _INTEL_COLUMN,
     "data.*",
 ]
 
@@ -294,8 +298,6 @@ def analyze(
     source_requested = source_event is not None
     mode = _analyze_mode(config)
     backend, language = _source_event_backend(source_event)
-    syntax = _assembly_syntax(config)
-    indent = _assembly_indent(config)
     target = _uops_target(config)
     strict = bool(columns)
     records = {}
@@ -336,23 +338,12 @@ def analyze(
     if isinstance(debug_map, dict):
         decompile_info = debug_map.pop(_DECOMPILE_KEY, None)
         field_values = debug_map.pop(_FIELDS_KEY, None)
-    df = _instruction_frame(insns, records, syntax=syntax, target=target)
+    df = _instruction_frame(insns, records, target=target)
     if fields_requested:
         _add_field_columns(df, insns, field_values)
     df = _merge_args(df, inputs, file_label, label)
+    df = _add_assembly_events(df, insns)
     df = _apply_filter(df, filter)
-    if indent and "assembly" in df.columns:
-        levels_by_addr = dict(
-            zip(
-                [int(insn.address) for insn in insns],
-                _assembly_indents(insns),
-            )
-        )
-        df["assembly"] = _indent_assembly_texts(
-            df["assembly"].tolist(),
-            [levels_by_addr.get(int(addr), 0) for addr in df["address"].tolist()],
-            indent,
-        )
     debug_rows = _debug_rows(df["address"].tolist(), debug_map) if debug_map else None
     decompile_rows = (
         _decompile_rows(df["address"].tolist(), decompile_info)
@@ -389,6 +380,35 @@ def analyze(
         df.attrs["decompile_source"] = decompile_info.get("source")
         if decompile_rows is not None:
             df.attrs["decompile_debug"] = decompile_rows
+    return df
+
+
+def _add_assembly_events(df, insns):
+    if not isinstance(df, pd.DataFrame):
+        return df
+    if _INTEL_COLUMN not in df.columns or _ATT_COLUMN not in df.columns:
+        return df
+    try:
+        addresses = [int(address) for address in df["address"].tolist()]
+    except (KeyError, TypeError, ValueError):
+        addresses = []
+    levels_by_addr = {}
+    try:
+        levels = _assembly_indents(insns)
+        levels_by_addr = {
+            int(insn.address): level for insn, level in zip(insns, levels)
+        }
+    except Exception:  # pragma: no cover - defensive
+        pass
+    intel = df[_INTEL_COLUMN].tolist()
+    att = df[_ATT_COLUMN].tolist()
+    row_levels = [levels_by_addr.get(address, 0) for address in addresses]
+    flow_intel = _indent_assembly_texts(intel, row_levels, _FLOW_INDENT)
+    flow_att = _indent_assembly_texts(att, row_levels, _FLOW_INDENT)
+    df[_INTEL_COLUMN] = intel
+    df[_ATT_COLUMN] = att
+    df[f"{_INTEL_COLUMN}{_FLOW_SUFFIX}"] = flow_intel
+    df[f"{_ATT_COLUMN}{_FLOW_SUFFIX}"] = flow_att
     return df
 
 
@@ -1427,21 +1447,6 @@ def _source_event_backend(source_event):
     return _SOURCE_EVENTS.get(source_event or _SOURCE, ("auto", None))
 
 
-def _assembly_syntax(config):
-    try:
-        return _bench._assembly_syntax(config)
-    except AttributeError:
-        spec = _bench._merge_config(config)
-        assembly = (spec or {}).get("assembly") or {}
-        raw = assembly.get("syntax", "intel") if isinstance(assembly, dict) else "intel"
-        text = str(raw).strip().lower()
-        if text not in ("intel", "att"):
-            raise ValueError(
-                f"unknown assembly syntax {raw!r}; expected 'intel' or 'att'"
-            )
-        return text
-
-
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 
 
@@ -1454,25 +1459,6 @@ def _analyze_mode(config):
             f"unknown analyze mode {raw!r}; expected {', '.join(_ANALYZE_MODES)}"
         )
     return text
-
-
-def _assembly_indent(config):
-    try:
-        return _bench._assembly_indent(config)
-    except AttributeError:
-        spec = _bench._merge_config(config)
-        assembly = (spec or {}).get("assembly") or {}
-        raw = assembly.get("indent", "") if isinstance(assembly, dict) else ""
-        if raw is None:
-            return ""
-        if not isinstance(raw, str):
-            raise ValueError(
-                f"unknown assembly indent {raw!r}; expected a string like "
-                "'' (no indent), '  ', '| ' or '|'"
-            )
-        if raw == "" or raw.endswith((" ", "\t")):
-            return raw
-        return raw + " "
 
 
 def _uops_target(config):
@@ -2319,22 +2305,11 @@ def _stack_mode(spec):
     return text if text in ("random", "zero", "fixed") else "random"
 
 
-def _instruction_frame(insns, records=None, syntax="intel", target=None):
-    try:
-        syntax = _bench._parse_assembly_syntax(syntax)
-    except (AttributeError, ValueError):
-        text = str(syntax or "intel").strip().lower()
-        if text not in ("intel", "att"):
-            raise ValueError(
-                f"unknown assembly syntax {syntax!r}; expected 'intel' or 'att'"
-            )
-        syntax = text
+def _instruction_frame(insns, records=None, target=None):
     labels = _branch_labels(get_arch(), insns)
     costs = _arch_costs(insns, target=target)
-    if syntax == "att":
-        texts = _render_att_lines(insns, labels)
-    else:
-        texts = [_render_insn(insn, labels) for insn in insns]
+    intel_texts = [_render_insn(insn, labels) for insn in insns]
+    att_texts = _render_att_lines(insns, labels)
     df = pd.DataFrame(
         [
             {
@@ -2346,11 +2321,15 @@ def _instruction_frame(insns, records=None, syntax="intel", target=None):
                 "throughput": throughput,
                 "uops": uops,
                 "ports": ports,
-                "assembly": text,
+                _INTEL_COLUMN: intel,
+                _ATT_COLUMN: att,
             }
-            for (index, insn), (latency, throughput, uops, ports), text in zip(
-                enumerate(insns), costs, texts
-            )
+            for (index, insn), (
+                latency,
+                throughput,
+                uops,
+                ports,
+            ), intel, att in zip(enumerate(insns), costs, intel_texts, att_texts)
         ],
         columns=[*_INSN_COLUMNS, *_UOPS_COLUMNS, *_TEXT_COLUMNS],
     )

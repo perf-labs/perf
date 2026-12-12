@@ -1,13 +1,13 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'paddq xmm0, xmm1; ptest xmm0, xmm1' -e assembly,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze 'movdqa xmm0, xmm1; movdqu xmm0, xmm1' -e assembly,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
+# RUN: perf analyze 'paddq xmm0, xmm1; ptest xmm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
+# RUN: perf analyze 'movdqa xmm0, xmm1; movdqu xmm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: paddq xmm0, xmm1 1.00 0.33 1.00 1*p015
 # CHECK-NEXT: ptest xmm0, xmm1 4.00 1.00 2.00 1*p0+1*p5
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: movdqa xmm0, xmm1 0.00 0.27 0.00
 # CHECK-NEXT: movdqu xmm0, xmm1 0.00 0.27 0.00
 # CHECK-NOT: Traceback

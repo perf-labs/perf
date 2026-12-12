@@ -198,8 +198,6 @@ perf benchmark a.out:func --config.thread.affinity=0
 | `backend`                            | `loop`, `unroll`, per-mode map, or options                               |
 | `external.lib`                       | model shared libraries with angr (default `true`)                        |
 | `external.stdout`, `external.stderr` | pass target output through                                               |
-| `assembly.syntax`                    | `intel` (default) or `att`                                               |
-| `assembly.indent`                    | per-level branch indent prefix (default `''` = no indent)                |
 
 `hot` = L1, `warm` = L2, `cool` = L3, `cold` = DRAM. A number is a hit-rate shorthand.
 `iterations` defaults to a `100..1_000_000` calibration window; `samples` defaults to
@@ -221,8 +219,7 @@ Default config:
   "heap": [{"size": "auto", "mode": "random"}],
   "func": [{"align": 16, "order": "as-is"}],
   "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
-  "external": {"lib": true, "stdout": false, "stderr": false},
-  "assembly": {"syntax": "intel"}
+  "external": {"lib": true, "stdout": false, "stderr": false}
 }
 ```
 
@@ -273,11 +270,12 @@ them.
 
 ```sh
 perf analyze a.out:func
-perf analyze a.out:func -e index,assembly,latency
-perf analyze a.out:func -e assembly | llvm-mca
-perf analyze a.out:func -e assembly,source
-perf analyze a.out:func -e assembly,field-name,field-offset,field-size
-perf analyze a.out:func -e assembly -e latency
+perf analyze a.out:func -e index,assembly-intel,latency
+perf analyze a.out:func -e assembly-intel | llvm-mca
+perf analyze a.out:func -e assembly-intel-flow
+perf analyze a.out:func -e assembly-intel,source
+perf analyze a.out:func -e assembly-intel,field-name,field-offset,field-size
+perf analyze a.out:func -e assembly-intel -e latency
 perf analyze a.out:func --filter 'latency > 4'
 perf analyze a.out:func --filter '15 in `data.rdi`'
 perf analyze a.out:func --config.mode=disassemble
@@ -307,17 +305,20 @@ perf analyze a.out:func -- per.data profile.json
   force a decompiler language (use `perf plot -t cfg` for the graph). Repeated
   `-e` flags are combined.
 - `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
-- `--config.assembly.syntax=intel|att` selects disassembly syntax.
-- `--config.assembly.indent` sets the per-level branch indent prefix (default `''`
-  for no indent, e.g. `'| '`, `'  '` or `'|'` which becomes `'| '`); the same
-  indent is used in tables and in `-e assembly` scripts.
+- `assembly-intel` and `assembly-att` select the disassembly syntax; the plain
+  `assembly` column is no longer available. A lone assembly column is displayed
+  with an `.intel_syntax` or `.att_syntax` header.
+- Add `-flow` to an assembly event (`assembly-intel-flow`,
+  `assembly-att-flow`) for per-level branch indentation hardcoded to `| `.
+- Columns that never hold a value (for example `field-name` without DWARF data)
+  are hidden from the table but remain in the DataFrame and `--json` output.
 - `--config.explore.steps|states|branches|timeout` bounds symbolic exploration
   (`steps` 4096, `states` 512, `branches` 12, `timeout` 10.0s); the `*_max`
   cache keys (`projects_max`, `explore_cache_max`, `solve_cache_max`,
   `static_table_cache_max`) bound shared caches. All are configurable via
   config file or CLI.
-- With only `assembly` selected and the default empty indent, the header is a valid
-  `.intel_syntax` script for `llvm-mca`.
+- With only an assembly event selected the table header is already
+  `.intel_syntax` or `.att_syntax`, so the output is a valid `llvm-mca` script.
 
 ## perf compare
 
@@ -326,21 +327,22 @@ perf benchmark a.out:func -e cycles --json old.json
 perf benchmark b.out:func -e cycles --json new.json
 perf compare -- old.json new.json
 perf compare -e cycles/operations --baseline old -- old.json new.json
+perf compare -g mode,data.*,config.* -- old.json new.json
 perf compare --alpha 0.05 --correction holm -- old.json new.json
 perf compare --filter "mode == 'latency'" -- old.json new.json
 ```
 
 Welch t-tests (mean and geometric mean), permutation tests, and BCa bootstrap intervals.
 The verdict uses the intersection-union rule: every finite p-value must reject.
-`p_adjusted` applies `holm` (default), `bh`, or `none`. Runs match on `mode` and every
-`data.*` and `config.*` value, not on name or binary. `diff < 0` means the
-challenger is faster.
+`p_adjusted` applies `holm` (default), `bh`, or `none`. Runs match on the
+`-g/--group-by` keys (default `mode,data.*,config.*`), not on name or binary.
+`diff < 0` means the challenger is faster.
 
 Analyze outputs are compared by proof, not statistics:
 
 ```sh
-perf analyze a.out:func -e assembly --json a.json
-perf analyze b.out:func -e assembly --json b.json
+perf analyze a.out:func -e assembly-intel --json a.json
+perf analyze b.out:func -e assembly-intel --json b.json
 perf compare -- a.json b.json
 perf compare --json verdict.json -- a.json b.json
 perf compare --config.explore.timeout=2 -- a.json b.json
@@ -445,13 +447,15 @@ dcache = cold
 
 [analyze]
 mode = auto
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*,source
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,data.*,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12
 explore.timeout = 10.0
 
 [compare]
+event = duration_time/operations
+group-by = mode,data.*,config.*
 alpha = 0.05
 
 [optimize]

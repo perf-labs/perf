@@ -303,7 +303,7 @@ class TestChartRegistry(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
-                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
                 "cycles": [1.0, 2.0, 3.0],
                 "name": ["a", "a", "a"],
             }
@@ -322,7 +322,7 @@ class TestChartRegistry(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
-                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
                 "cycles": [1.0, 2.0, 3.0],
                 "name": ["a", "a", "a"],
             }
@@ -566,7 +566,7 @@ class TestChartRegistry(unittest.TestCase):
                 "index": [0, 1],
                 "address": [0x1000, 0x1002],
                 "size": [2, 1],
-                "assembly": ["nop", "ret"],
+                "assembly-intel": ["nop", "ret"],
                 "latency": [1.0, 1.0],
             }
         )
@@ -574,18 +574,18 @@ class TestChartRegistry(unittest.TestCase):
 
     def test_auto_type_requires_complete_cfg_columns(self):
         self.assertEqual(
-            pl._auto_types(pd.DataFrame({".intel_syntax": ["nop", "ret"]})),
+            pl._auto_types(pd.DataFrame({"assembly-intel-flow": ["nop", "ret"]})),
             ["ecdf"],
         )
         self.assertEqual(
-            pl._auto_types(pd.DataFrame({"assembly": ["nop", "ret"]})),
+            pl._auto_types(pd.DataFrame({"assembly-intel": ["nop", "ret"]})),
             ["ecdf"],
         )
         df = pd.DataFrame(
             {
                 "address": [0x1000, 0x1002],
                 "size": [2, 1],
-                ".intel_syntax": ["nop", "ret"],
+                "assembly-intel-flow": ["nop", "ret"],
             }
         )
         self.assertEqual(pl._auto_types(df), ["cfg"])
@@ -1228,7 +1228,7 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
-                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
             }
         )
 
@@ -1254,7 +1254,7 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000 + i for i in range(7)],
                 "size": [1] * 7,
-                "assembly": [
+                "assembly-intel": [
                     "nop 1",
                     "nop 22",
                     "nop 333",
@@ -1282,14 +1282,6 @@ class TestFlowGraph(unittest.TestCase):
         self.assertNotIn("label=None", source)
         self.assertNotIn('label="None"', source)
 
-    def test_ascii_flow_is_compact(self):
-        text = pl._flow_ascii_text(pl._flow_from_frame(self._df()))
-        self.assertIn("0x1000", text)
-        self.assertIn("cmp eax, 1", text)
-        self.assertIn("→", text)
-        self.assertNotIn("&&&", text)
-        self.assertLess(len(text.splitlines()), 20)
-
     def test_flow_render_dot_accepts_text_from_graphviz(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cfg.png"
@@ -1315,11 +1307,11 @@ class TestFlowGraph(unittest.TestCase):
     def test_frame_without_columns_or_rows_is_empty(self):
         self.assertEqual(pl._flow_from_frame(pd.DataFrame()), pl._empty_flow())
         self.assertEqual(
-            pl._flow_from_frame(pd.DataFrame({"assembly": ["ret"]})),
+            pl._flow_from_frame(pd.DataFrame({"assembly-intel": ["ret"]})),
             pl._empty_flow(),
         )
         df = pd.DataFrame(
-            {"address": ["bad", 0x1000], "size": [1, 1], "assembly": ["", "ret"]}
+            {"address": ["bad", 0x1000], "size": [1, 1], "assembly-intel": ["", "ret"]}
         )
         graph = pl._flow_from_frame(df)
         self.assertEqual([node["id"] for node in graph["nodes"]], [0x1000])
@@ -1328,7 +1320,7 @@ class TestFlowGraph(unittest.TestCase):
     def test_frame_requires_address_size_and_assembly(self):
         df = pd.DataFrame(
             {
-                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
                 "size": [2, 2, 1],
             }
         )
@@ -1336,7 +1328,7 @@ class TestFlowGraph(unittest.TestCase):
         df = pd.DataFrame(
             {
                 "address": [0x1000, 0x1002, 0x1004],
-                "assembly": ["cmp eax, 1", "jne .L1000", "ret"],
+                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
             }
         )
         self.assertEqual(pl._flow_from_frame(df), pl._empty_flow())
@@ -1347,36 +1339,66 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000, 0x1000, 0x1002, "bad"],
                 "size": [2, 2, 1, 1],
-                "assembly": ["cmp eax, 1", "jne .L1000", "ret", "nop"],
+                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret", "nop"],
             }
         )
         graph = pl._flow_from_frame(df)
         self.assertEqual([node["id"] for node in graph["nodes"]], [0x1000])
         self.assertEqual(graph["edges"], [])
-        df = pd.DataFrame({"address": ["bad"], "size": [1], "assembly": ["nop"]})
+        df = pd.DataFrame({"address": ["bad"], "size": [1], "assembly-intel": ["nop"]})
         self.assertEqual(pl._flow_from_frame(df), pl._empty_flow())
-        df = pd.DataFrame({"address": ["0x1000"], "size": ["2"], "assembly": ["nop"]})
+        df = pd.DataFrame(
+            {"address": ["0x1000"], "size": ["2"], "assembly-intel": ["nop"]}
+        )
         graph = pl._flow_from_frame(df)
         self.assertEqual(graph["entry"], 0x1000)
 
-    def test_frame_accepts_the_intel_syntax_table_header(self):
+    def test_asm_columns_include_output_headers(self):
+        self.assertEqual(
+            pl._ASM_COLUMNS,
+            (
+                "assembly-intel",
+                "assembly-att",
+                "assembly-intel-flow",
+                "assembly-att-flow",
+                ".intel_syntax",
+                ".att_syntax",
+            ),
+        )
+
+    def test_frame_accepts_display_header_columns(self):
+        for column in (".intel_syntax", ".att_syntax"):
+            with self.subTest(column=column):
+                df = pd.DataFrame(
+                    {
+                        "address": [0x1000, 0x1002, 0x1004],
+                        "size": [2, 2, 1],
+                        column: ["cmp eax, 1", "jne .L1000", "ret"],
+                    }
+                )
+                graph = pl._flow_from_frame(df)
+                self.assertEqual(len(graph["nodes"]), 2)
+                self.assertEqual(graph["entry"], 0x1000)
+
+    def test_frame_accepts_flow_assembly_columns(self):
         df = pd.DataFrame(
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
-                ".intel_syntax": ["cmp eax, 1", "jne .L1000", "ret"],
+                "assembly-intel-flow": ["cmp eax, 1", "| jne .L1000", "ret"],
             }
         )
         graph = pl._flow_from_frame(df)
         self.assertEqual(len(graph["nodes"]), 2)
         self.assertEqual(graph["entry"], 0x1000)
+        self.assertNotIn("|", "\n".join(graph["nodes"][0]["lines"]))
 
     def test_frame_edge_labels_and_fallthrough_gaps(self):
         df = pd.DataFrame(
             {
                 "address": [0x1000, 0x1010],
                 "size": [2, 1],
-                "assembly": ["nop", "ret"],
+                "assembly-intel": ["nop", "ret"],
             }
         )
         graph = pl._flow_from_frame(df)
@@ -1719,20 +1741,14 @@ class TestFlowGraph(unittest.TestCase):
             path = out / "cfg.png"
             self.assertTrue(path.is_file())
 
-    def test_flow_ascii_backend_lists_blocks_and_edges(self):
-        text = pl._flow_ascii_text(pl._flow_from_frame(self._df()))
-        self.assertIn("0x1000", text)
-        self.assertIn("cmp eax, 1", text)
-        self.assertIn("jne .L1000", text)
-
-    def test_plot_flow_ascii_writes_text(self):
+    def test_plot_flow_ascii_writes_chart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cfg.txt"
             with patch.object(pl, "_ensure_backend", return_value="module://mpl_ascii"):
                 pl.plot(self._df(), ["cfg"], config={"backend": "ascii"}, output=path)
             text = Path(path).read_text()
-            self.assertIn("0x1000", text)
             self.assertIn("cmp eax, 1", text)
+            self.assertTrue(any(char in text for char in "┌└┐┘"))
 
 
 class TestPlotLayout(unittest.TestCase):
@@ -2148,7 +2164,7 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertFalse(cli._flow_only([["ecdf"]]))
         self.assertFalse(cli._flow_only([[["cfg", "line"]]]))
         self.assertFalse(cli._flow_only([["cfg", "line"]]))
-        df = pd.DataFrame({"assembly": ["nop"], "size": [1]})
+        df = pd.DataFrame({"assembly-intel": ["nop"], "size": [1]})
         message = cli._flow_requirement(df, True)
         self.assertIn("address, size, and assembly", message)
         self.assertIn("missing: address", message)
@@ -2193,7 +2209,9 @@ class TestPlotCliConfig(unittest.TestCase):
 
     def test_flow_records_include_edge_labels(self):
         cli = self._cli()
-        df = pd.DataFrame({"address": [0x1000, 0x1002], "assembly": ["nop", "ret"]})
+        df = pd.DataFrame(
+            {"address": [0x1000, 0x1002], "assembly-intel": ["nop", "ret"]}
+        )
         df.attrs["flow_graph"] = {
             "nodes": [
                 {"id": 0x1000, "label": "start"},
@@ -2230,7 +2248,7 @@ class TestPlotCliConfig(unittest.TestCase):
                         "index": {"0": 0},
                         "address": {"0": 0x401000},
                         "size": {"0": 1},
-                        "assembly": {"0": "ret"},
+                        "assembly-intel": {"0": "ret"},
                     }
                 )
             )
@@ -2516,7 +2534,7 @@ class TestPlotValidation(unittest.TestCase):
             pl.plot(df, type="cfg", output="/tmp/test_cfg_missing.json")
 
     def test_cfg_with_assembly_only_raises(self):
-        df = pd.DataFrame({"assembly": ["nop", "ret"]})
+        df = pd.DataFrame({"assembly-intel": ["nop", "ret"]})
         with self.assertRaisesRegex(ValueError, "address, size, and assembly"):
             pl.plot(df, type="cfg", output="/tmp/test_cfg_missing.json")
 
@@ -4437,7 +4455,7 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_flow_point("bad"), (0.0, 0.0))
         self.assertEqual(
             _missing_flow_columns(pd.DataFrame({"a": [1]})),
-            ["address", "size", "assembly"],
+            ["address", "size", "assembly-intel/assembly-att"],
         )
 
     def test_flow_node_text_and_attr(self):
@@ -4625,20 +4643,17 @@ class TestPlotPure(unittest.TestCase):
         show.assert_called_once_with(fig, None)
         fig.canvas.manager.show.assert_called_once_with()
 
-    def test_plot_flow_groups_prints_ascii_without_output(self):
-        from io import StringIO
-
+    def test_plot_flow_groups_shows_chart_without_output(self):
         graph = {"nodes": [{"id": 1, "lines": ["a"]}], "edges": []}
         with (
             patch.object(pl, "_flow_for", return_value=graph),
-            patch.object(pl, "_flow_ascii_text", return_value="ascii\n"),
-            patch("sys.stdout", StringIO()) as out,
+            patch.object(pl, "_show_flow") as show,
         ):
             saved = pl._plot_flow_groups(
                 pd.DataFrame({"a": [1]}), [["cfg"]], None, {}, True
             )
         self.assertEqual(saved, [])
-        self.assertEqual(out.getvalue(), "ascii\n")
+        show.assert_called_once_with(graph)
 
     def test_window_backend_falls_back_to_agg(self):
         from types import SimpleNamespace
@@ -4665,12 +4680,30 @@ class TestFlowFromFrame(unittest.TestCase):
             {
                 "address": ["0x1000", "bad", "0x1000"],
                 "size": [4, 4, 8],
-                "assembly": ["mov eax, 1", "nop", "mov eax, 2"],
+                "assembly-intel": ["mov eax, 1", "nop", "mov eax, 2"],
             }
         )
         flow = _flow_from_frame(df)
         self.assertEqual(len(flow["nodes"]), 1)
         self.assertEqual(flow["nodes"][0]["address"], 0x1000)
+
+    def test_flow_assembly_prefixes_are_stripped(self):
+        from perf.plot import _flow_from_frame
+
+        df = pd.DataFrame(
+            {
+                "address": [0x1000, 0x1002],
+                "size": [2, 1],
+                "assembly-intel-flow": ["| test edi, 1", "| | ret"],
+            }
+        )
+        flow = _flow_from_frame(df)
+        text = "\n".join(
+            line for node in flow["nodes"] for line in node.get("lines") or ()
+        )
+        self.assertIn("test edi, 1", text)
+        self.assertIn("ret", text)
+        self.assertNotIn("|", text)
 
 
 if __name__ == "__main__":

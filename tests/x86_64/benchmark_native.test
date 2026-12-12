@@ -1,5 +1,5 @@
 # REQUIRES: x86_64, llvm-mca, pmu
-# RUN: perf analyze %S/benchmark_native.s:benchmark_native -e assembly,latency > %t.perf 2>&1
+# RUN: perf analyze %S/benchmark_native.s:benchmark_native -e assembly-intel,latency > %t.perf 2>&1
 # RUN: %llvm-mca -mcpu=native -iterations=1 < %S/benchmark_native.s > %t.mca 2>&1
 # RUN: %FileCheck %s --check-prefix=PERF < %t.perf
 # RUN: %FileCheck %s --check-prefix=MCA < %t.mca
@@ -38,7 +38,7 @@
 # COMPARE: all 25 latencies match
 # COMPARE-NOT: mismatch
 # PERF-NOT: Traceback
-# PERF: assembly latency
+# PERF: assembly-intel latency
 # PERF-NOT: Traceback
 # MCA-NOT: error:
 # MCA: Instructions:

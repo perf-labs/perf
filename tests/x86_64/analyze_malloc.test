@@ -1,7 +1,7 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:malloc -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:malloc -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly latency throughput uops ports
+# CHECK: index assembly-intel latency throughput uops ports
 # CHECK-NEXT: endbr64
 # CHECK: test {{r[a-z0-9]+}}, {{r[a-z0-9]+}}
 # CHECK: js {{.*}} 1.00 1.00 1*p06

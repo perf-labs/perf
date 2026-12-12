@@ -37,7 +37,7 @@ perf profile -e cycles --json profile.json -- ./a.out
 perf benchmark a.out:func_v1 --json v1.json
 perf benchmark a.out:func_v2 --json v2.json
 perf compare --baseline func_v1 -- v1.json v2.json
-perf analyze a.out:func_v2 -e assembly | llvm-mca
+perf analyze a.out:func_v2 -e assembly-intel | llvm-mca
 perf optimize a.out -o a.out.opt -- profile.json v2.json perf.data
 perf stat -- ./a.out.opt
 ```

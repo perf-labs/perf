@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' -e index,address,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'mov eax, 42' -e index,address,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index address assembly latency throughput uops ports
+# CHECK: index address assembly-intel latency throughput uops ports
 # CHECK-NEXT: 0 0x1000000 mov eax, 0x2a 0.33 1.00 1*p0156
 # CHECK-NOT: 16777216
 # CHECK-NOT: Traceback

@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
 # RUN: not perf analyze 'mov eax, 42' -e 'nope*' --arch=skylake 2>&1 | %FileCheck %s
 # CHECK: unknown columns: nope*
-# RUN: perf analyze 'mov eax, 42' -e 'assembly,latency,throughput,uops,ports' --arch=skylake 2>&1 | %FileCheck %s --check-prefix=OK
+# RUN: perf analyze 'mov eax, 42' -e 'assembly-intel,latency,throughput,uops,ports' --arch=skylake 2>&1 | %FileCheck %s --check-prefix=OK
 # OK-NOT: Traceback
-# OK: assembly latency throughput uops ports
+# OK: assembly-intel latency throughput uops ports
 # OK: mov eax, 0x2a 0.33 1.00 1*p0156

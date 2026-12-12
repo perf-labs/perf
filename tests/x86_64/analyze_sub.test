@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'sub eax, 1' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'sub eax, 1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: sub eax, 1 1.00 0.25 1.00 1*p0156
 # CHECK-NOT: Traceback

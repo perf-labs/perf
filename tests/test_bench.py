@@ -6055,12 +6055,7 @@ class TestBackend(unittest.TestCase):
         self.assertNotIn("config.backend_options", rec.columns)
         self.assertFalse([c for c in rec.columns if ".backend_options." in str(c)])
         cols = list(result.columns)
-        self.assertEqual(cols[0], "config.assembly.syntax")
-        self.assertEqual(rec["config.assembly.syntax"].tolist(), ["intel"] * len(rec))
-        self.assertLess(
-            cols.index("config.assembly.syntax"),
-            cols.index("config.backend.unroll.count"),
-        )
+        self.assertNotIn("config.assembly.syntax", cols)
         self.assertLess(
             cols.index("config.backend.unroll.count"), cols.index("config.branch")
         )
@@ -11337,8 +11332,8 @@ class TestSourceConfig(unittest.TestCase):
         with patch.object(bench, "_stable", side_effect=RuntimeError("bad")):
             self.assertEqual(data_param_columns({"regs": {"rdi": 1}}), {"data.rdi": 1})
             self.assertEqual(
-                config_param_columns({"assembly": {"syntax": "intel"}}),
-                {"config.assembly.syntax": "intel"},
+                config_param_columns({"branch": "predictable"}),
+                {"config.branch": "predictable"},
             )
 
     def test_validate_branch_and_list_edges(self):
@@ -11448,93 +11443,18 @@ class TestExploreConfig(unittest.TestCase):
 
 
 class TestAssemblyConfig(unittest.TestCase):
-    def test_assembly_syntax_validation(self):
-        from perf.bench import validate_spec
+    def test_assembly_config_is_removed(self):
+        from perf.bench import _DEFAULT_BENCH, _merge_config, validate_spec
 
-        validate_spec({"assembly": {"syntax": "intel"}})
-        validate_spec({"assembly": {"syntax": "att"}})
-        validate_spec({"assembly": {"syntax": "ATT"}})
-        validate_spec({"assembly": {"syntax": " Intel "}})
-        validate_spec({"assembly": {}})
-        validate_spec({})
-        validate_spec({"assembly": {"syntax": ["intel", "att"]}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": "intel"})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"syntax": "missing"}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"syntax": ["intel", "missing"]}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"syntax": []}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"unknown": "intel"}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": []})
-
-    def test_assembly_syntax_parsing(self):
-        from perf.bench import _assembly_syntax, _parse_assembly_syntax
-
-        self.assertEqual(_parse_assembly_syntax("intel"), "intel")
-        self.assertEqual(_parse_assembly_syntax("ATT"), "att")
-        self.assertEqual(_parse_assembly_syntax(" Intel "), "intel")
-        with self.assertRaises(ValueError):
-            _parse_assembly_syntax("missing")
-        with self.assertRaises(ValueError):
-            _parse_assembly_syntax(["intel"])
-        self.assertEqual(_assembly_syntax(None), "intel")
-        self.assertEqual(_assembly_syntax({}), "intel")
-        self.assertEqual(_assembly_syntax({"assembly": {"syntax": "att"}}), "att")
-        with self.assertRaises(ValueError):
-            _assembly_syntax({"assembly": {"syntax": "missing"}})
-        with self.assertRaises(ValueError):
-            _assembly_syntax({"assembly": {"syntax": ["intel", "att"]}})
-
-    def test_assembly_indent_validation(self):
-        from perf.bench import validate_spec
-
-        validate_spec({"assembly": {"indent": None}})
-        validate_spec({"assembly": {"indent": ""}})
-        validate_spec({"assembly": {"indent": "  "}})
-        validate_spec({"assembly": {"indent": "\t"}})
-        validate_spec({"assembly": {"indent": "|"}})
-        validate_spec({"assembly": {"indent": "| "}})
-        validate_spec({"assembly": {"indent": ["  ", "|"]}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"indent": 2}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"indent": ["  ", 1]}})
-        with self.assertRaises(ValueError):
-            validate_spec({"assembly": {"indent": []}})
-
-    def test_assembly_indent_parsing(self):
-        from perf.bench import _assembly_indent, _parse_assembly_indent
-
-        self.assertEqual(_parse_assembly_indent(None), "")
-        self.assertEqual(_parse_assembly_indent(""), "")
-        self.assertEqual(_parse_assembly_indent("  "), "  ")
-        self.assertEqual(_parse_assembly_indent("\t"), "\t")
-        self.assertEqual(_parse_assembly_indent("|"), "| ")
-        self.assertEqual(_parse_assembly_indent("| "), "| ")
-        self.assertEqual(_parse_assembly_indent("->"), "-> ")
-        with self.assertRaises(ValueError):
-            _parse_assembly_indent(2)
-        with self.assertRaises(ValueError):
-            _parse_assembly_indent(["  "])
-        self.assertEqual(_assembly_indent(None), "")
-        self.assertEqual(_assembly_indent({}), "")
-        self.assertEqual(_assembly_indent({"assembly": {"indent": "  "}}), "  ")
-        self.assertEqual(_assembly_indent({"assembly": {"indent": "|"}}), "| ")
-        with self.assertRaises(ValueError):
-            _assembly_indent({"assembly": {"indent": 2}})
-        with self.assertRaises(ValueError):
-            _assembly_indent({"assembly": "|"})
-
-    def test_assembly_default_is_intel(self):
-        from perf.bench import _DEFAULT_BENCH, _merge_config
-
-        self.assertEqual(_DEFAULT_BENCH.get("assembly"), {"syntax": "intel"})
-        self.assertEqual(_merge_config(None).get("assembly"), {"syntax": "intel"})
-        self.assertEqual(_merge_config({}).get("assembly"), {"syntax": "intel"})
+        self.assertNotIn("assembly", _DEFAULT_BENCH)
+        self.assertNotIn("assembly", _merge_config(None))
+        for config in (
+            {"assembly": {"syntax": "intel"}},
+            {"assembly": {"indent": "|"}},
+            {"assembly": "intel"},
+        ):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                validate_spec(config)
 
 
 class TestBenchPure(unittest.TestCase):

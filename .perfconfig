@@ -20,10 +20,8 @@ mode = latency,throughput
 
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
-arch = native ; auto|native|arch
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly,data.*,source
-assembly.syntax = intel ; intel|att
-assembly.indent = '|'
+arch = native ; native|<arch-name>
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12
@@ -34,6 +32,8 @@ explore.solve_cache_max = 16
 explore.static_table_cache_max = 256
 
 [compare]
+event = duration_time/operations
+group-by = mode,data.*,config.*
 alpha = 0.05
 
 [optimize]

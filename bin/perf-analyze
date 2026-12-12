@@ -23,7 +23,6 @@
 # SOFTWARE.
 
 import argparse
-import bisect
 import copy
 import os
 import sys
@@ -50,7 +49,6 @@ from perf.bench import (
     _mem_entries,
     _merge_data,
     _normalize_spec,
-    _parse_assembly_indent,
     _record_envelope,
     normalize_container,
     validate_spec,
@@ -133,7 +131,7 @@ def embed(ns):
     def help(_line=None):
         print("""
     df
-    df.assembly
+    df["assembly-intel"]
     df.groupby(["name", "mode"]).latency.describe()
     %notebook session.ipynb""")
 
@@ -418,7 +416,6 @@ def parse_target_args(parser, argv):
             "heap": ("size", "mode"),
             "iterations": ("min", "max"),
             "external": ("lib", "stdout", "stderr"),
-            "assembly": ("syntax", "indent"),
             "explore": (
                 "steps",
                 "states",
@@ -619,11 +616,6 @@ def parse_target_args(parser, argv):
 def format_analyze_table(df):
     out = df.copy()
     attrs = getattr(df, "attrs", {}) if hasattr(df, "attrs") else {}
-    try:
-        assembly_cfg = (attrs.get("config") or {}).get("assembly") or {}
-        _maybe_indent_assembly_for_display(out, assembly_cfg.get("indent", ""))
-    except Exception:
-        pass
     for column in out.columns:
         if _is_state_col(column):
             out[column] = _format_state(out[column].tolist())
@@ -650,28 +642,22 @@ def format_analyze_table(df):
         if source_column in out.columns:
             out = _source_presentation(out, source_rows, outline, source_column)
             handled = True
+    out = _drop_empty_columns(out)
+    if len(out.columns) == 0:
+        return ""
     table = perf.info.hex_addresses(format_table(out), columns=("address",))
     table = table.astype(str)
     lines = _fixed_width_table(table)
-    script = _is_asm_script(table) and lines and lines[0].split() == ["assembly"]
-    if script:
-        try:
-            config = (attrs.get("config") or {}).get("assembly") or {}
-            syntax = config.get("syntax", "intel")
-        except Exception:
-            syntax = "intel"
-        try:
-            lines[0] = arch.asm_syntax(syntax)
-        except TypeError:
-            lines[0] = arch.asm_syntax()
+    if len(out.columns) == 1:
+        header = _ASM_DISPLAY_HEADERS.get(str(out.columns[0]))
+        if header:
+            lines[0] = header
     if not handled:
         text = str(decompile).splitlines() if decompile else []
         if text:
             lines = [lines[0], *text, *lines[1:]]
         elif debug and source_column not in out.columns:
             lines = _with_debug(lines, debug)
-    if script:
-        return "\n".join(line.rstrip() for line in lines)
     return "\n".join(lines)
 
 
@@ -786,99 +772,63 @@ def _is_state_col(column):
     return name.startswith(("data.", "data[", "mem-"))
 
 
-def _frame_indent_levels(addresses, sizes, assemblies):
+def _has_display_value(value):
+    if value is None:
+        return False
+    if isinstance(value, dict):
+        return any(_has_display_value(item) for item in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_has_display_value(item) for item in value)
     try:
-        addrs = [int(a) for a in addresses]
-    except Exception:
-        return [0] * len(addresses)
-    try:
-        spans = [int(s) for s in sizes]
-    except Exception:
-        return [0] * len(addresses)
-    if len(addrs) != len(spans) or len(addrs) != len(assemblies):
-        return [0] * len(addresses)
-    positions = {}
-    for position, addr in enumerate(addrs):
-        positions.setdefault(addr, position)
-    intervals = []
-    for position, asm in enumerate(assemblies):
-        try:
-            parts = str(asm or "").strip().split(None, 1)
-            mnemonic = parts[0] if parts else ""
-            operand = parts[1] if len(parts) > 1 else ""
-            target = arch.branch_target(mnemonic, operand)
-        except Exception:
-            target = None
-        if target is None:
-            continue
-        target_position = positions.get(target)
-        if target_position is None or target_position == position:
-            continue
-        if target_position > position:
-            lo, hi = position + 1, target_position
-        else:
-            lo, hi = target_position + 1, position + 1
-        if hi > lo:
-            intervals.append((lo, hi))
-    if not intervals:
-        return [0] * len(addresses)
-    starts = sorted(lo for lo, _hi in intervals)
-    ends = sorted(hi for _lo, hi in intervals)
-    out = []
-    for position in range(len(addresses)):
-        level = bisect.bisect_right(starts, position) - bisect.bisect_right(
-            ends, position
-        )
-        out.append(max(0, int(level)))
-    return out
-
-
-def _maybe_indent_assembly_for_display(out, indent=""):
-    try:
-        indent = _parse_assembly_indent(indent)
-    except ValueError:
-        return out
-    if not indent:
-        return out
-    if "assembly" not in getattr(out, "columns", ()):
-        return out
-    if "address" not in out.columns or "size" not in out.columns:
-        return out
-    try:
-        values = out["assembly"].tolist()
-    except Exception:
-        return out
-    try:
-        if any(
-            isinstance(v, str) and v.startswith((indent, " ", "\t"))
-            for v in values
-            if v is not None and not (isinstance(v, float) and pd.isna(v))
-        ):
-            return out
-    except Exception:
-        return out
-    try:
-        levels = _frame_indent_levels(
-            out["address"].tolist(), out["size"].tolist(), values
-        )
-    except Exception:
-        return out
-    if not any(levels):
-        return out
-    try:
-        indented = [
-            f"{indent * int(lvl)}{v}"
-            if v is not None
-            and not (isinstance(v, float) and pd.isna(v))
-            and str(v).strip() != ""
-            and int(lvl) > 0
-            else v
-            for v, lvl in zip(values, levels)
-        ]
-        out["assembly"] = indented
-    except Exception:
+        if bool(pd.isna(value)):
+            return False
+    except (TypeError, ValueError):
         pass
-    return out
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bool(value)
+    return True
+
+
+_ALWAYS_DISPLAY_COLUMNS = frozenset(
+    {
+        "index",
+        "address",
+        "encoding",
+        "size",
+        "latency",
+        "throughput",
+        "uops",
+        "ports",
+        "assembly-intel",
+        "assembly-att",
+        "assembly-intel-flow",
+        "assembly-att-flow",
+    }
+)
+
+_ASM_DISPLAY_HEADERS = {
+    "assembly-intel": ".intel_syntax",
+    "assembly-intel-flow": ".intel_syntax",
+    "assembly-att": ".att_syntax",
+    "assembly-att-flow": ".att_syntax",
+}
+
+
+def _drop_empty_columns(df):
+    try:
+        columns = [
+            column
+            for column in df.columns
+            if column in _ALWAYS_DISPLAY_COLUMNS
+            or any(_has_display_value(value) for value in df[column].tolist())
+        ]
+    except Exception:
+        return df
+    if len(columns) == len(df.columns):
+        return df
+    return df[columns]
 
 
 def _format_state(values):
@@ -896,10 +846,6 @@ def _format_state(values):
                 cells.append(str(item))
         out.append(f"[{', '.join(cells)}]")
     return out
-
-
-def _is_asm_script(table):
-    return list(table.columns) == ["assembly"]
 
 
 def _emit_debug(out, text):
@@ -1148,21 +1094,21 @@ def _build_parser():
         help="columns to show, comma-separated and repeatable; repeated flags are "
         "combined, with `*` expanding a pattern (e.g. -e 'data*') (default: "
         f"{','.join(_DEFAULT_EVENTS)}); every name given must exist in "
-        "the result, so any column of it can be picked: the instruction's own "
-        "(assembly,encoding,size,latency,throughput), the identity (file,name), "
-        "the state (data.rdi, data.0x42000000000 or its --data form "
-        "data[0x42000000000]), the DWARF struct field a memory operand touches "
-        "(field-name, field-offset, field-size, e.g. field-name=record.value), a "
-        "joined counter per ip (cycles, from -- perf.data) or an expression over "
-        "them (instructions/cycles); "
+        "the result: the instruction's own (encoding,size,latency,throughput), "
+        "the identity (file,name), the state (data.rdi, data.0x42000000000 or "
+        "its --data form data[0x42000000000]), the DWARF struct field a memory "
+        "operand touches (field-name, field-offset, field-size, e.g. "
+        "field-name=record.value), a joined counter per ip (cycles, from -- "
+        "perf.data) or an expression over them (instructions/cycles); assembly "
+        "is selected with assembly-intel or assembly-att and displayed with an "
+        ".intel_syntax/.att_syntax header; add `-flow` (assembly-intel-flow, "
+        "assembly-att-flow) for per-level branch indentation hardcoded to '|'; "
         f"`{_SOURCE}` adds the source column and picks DWARF when available, "
         f"otherwise decompiles using the detected language; `{_SOURCE}-debug`, "
         f"`{_SOURCE}-decompile-c`, "
         f"`{_SOURCE}-decompile-go`, and `{_SOURCE}-decompile-rust` force one "
-        "backend; `--config.assembly.syntax` "
-        "selects intel or att for the assembly column (default intel); "
-        "`--config.assembly.indent` sets the per-level branch indent prefix "
-        "(default '' for no indent, e.g. '| ', '  ' or '|')",
+        "backend; columns that are empty for every row are hidden from the "
+        "table but kept in the data",
     )
     parser.add_argument(
         "--list",
