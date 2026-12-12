@@ -41,7 +41,7 @@ import time
 import warnings
 
 import cxxfilt
-import orjson
+import meteorjson as orjson
 import pandas as pd
 from angr import claripy
 from angr.calling_conventions import SimTypeFunction, SimTypeNum

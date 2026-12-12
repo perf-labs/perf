@@ -19,23 +19,21 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "angr==10.0.7",
+    "angr==10.0.8",
     "bitstring==4.4.0",
     "capstone==5.0.9",
-    "pycparser==3.11",
     "cxxfilt==0.3.0",
-    "pygraphviz==2.0.4",
     "ipython==9.19.1",
-    "jinja2==3.1.6",
     "keystone-engine==0.9.2",
     "matplotlib==3.11.2",
     "matplotlib-backend-sixel==0.1.0",
     "mpl-ascii==1.0.1",
     "numpy==2.5.5",
-    "orjson==3.13.0",
-    "pandas==3.1.1",
+    "meteorjson==3.13.0",
+    "pandas==3.1.2",
     "py-cpuinfo==9.0.0",
     "pyelftools==0.33",
+    "pygraphviz==2.0.4",
     "seaborn==0.13.2",
 ]
 
@@ -47,16 +45,17 @@ Documentation = "https://github.com/perf-labs/perf/blob/main/README.md"
 
 [project.optional-dependencies]
 test = [
-    "coverage==7.17.5",
+    "coverage==7.18.0",
     "deptry==0.25.1",
     "ipykernel==7.4.0",
-    "lit==23.1.6",
+    "jinja2==3.1.6",
+    "lit==23.1.7",
+    "networkx==3.7",
     "papermill==2.7.0",
     "pip-audit==2.10.1",
-    "psutil==7.2.2",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
 ]
 
 [tool.setuptools]
@@ -85,9 +84,7 @@ known_first_party = ["perf"]
 DEP002 = [
     "bitstring",
     "ipython",
-    "jinja2",
     "matplotlib-backend-sixel",
-    "pycparser",
     "seaborn",
 ]
 

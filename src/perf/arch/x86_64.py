@@ -34,7 +34,7 @@ import xml.etree.ElementTree as ET
 import capstone
 import cpuinfo
 import keystone
-import orjson
+import meteorjson as orjson
 
 _DATA_TIERS = ("L1d", "L2", "L3")
 _TLB_TIERS = ("TLBd", "TLBi")

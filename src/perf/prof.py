@@ -34,7 +34,7 @@ import threading
 from datetime import datetime
 
 import angr
-import orjson
+import meteorjson as orjson
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 

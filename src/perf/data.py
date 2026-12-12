@@ -32,7 +32,7 @@ import threading
 import warnings
 from pathlib import Path
 
-import orjson
+import meteorjson as orjson
 import pandas as pd
 
 from . import cfg as _cfg
