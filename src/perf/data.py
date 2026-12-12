@@ -1406,8 +1406,12 @@ def _read_fixed(lines, header):
         left_dropped = _layout_dropped(sample_lines, left)
         right_score = _layout_score(right_rows) - right_dropped
         left_score = _layout_score(left_rows) - left_dropped
-        if left_score > right_score or (
-            left_score == right_score and left_dropped < right_dropped
+        right_align = _layout_alignment(sample_lines, right, left=False)
+        left_align = _layout_alignment(sample_lines, left, left=True)
+        if (left_score, -left_dropped, left_align) >= (
+            right_score,
+            -right_dropped,
+            right_align,
         ):
             spans, columns, sample = left, left_cols, left_rows
         else:
@@ -1488,6 +1492,20 @@ def _layout_dropped(lines, spans):
             if end is not None and start > end:
                 dropped += sum(1 for char in line[end:start] if not char.isspace())
     return dropped
+
+
+def _layout_alignment(lines, spans, left):
+    hits = 0
+    for line in lines:
+        for start, end in spans:
+            if start >= len(line):
+                continue
+            cell = line[start:end]
+            if not cell.strip():
+                continue
+            if not (cell[0] if left else cell[-1]).isspace():
+                hits += 1
+    return hits
 
 
 def _repeated(values):

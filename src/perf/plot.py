@@ -36,7 +36,6 @@ from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 
-import angr
 import matplotlib as mpl
 import numpy as np
 import pandas as pd
@@ -88,10 +87,9 @@ def _chart_help():
     return "\n".join(
         (
             "available plot types:",
-            "  auto: picks cfg for analyze/disassembly data, line with -x, "
-            "ecdf otherwise",
-            "  cfg: requires address, size, and assembly-intel/assembly-att "
-            "columns, or an ELF binary",
+            "  auto: picks cfg for analyze rows with address, size, and "
+            "assembly columns, line with -x, ecdf otherwise",
+            "  cfg: requires address, size, and assembly-intel/assembly-att columns",
             f"  {metric}:",
             "    requires a metric column (e.g. cycles, duration_time) or -e EXPR",
             "combine types with '+' (same axes), ',' (same row, separate axes),",
@@ -461,17 +459,6 @@ _FLOW_EDGE_PRIORITY = {
     "call": 5,
     "return": 6,
 }
-_FLOW_MODES = frozenset(
-    {
-        "static",
-        "emulated",
-        "dynamic",
-        "emu",
-        "cfgemulated",
-        "cfg-emulated",
-        "cfg_emulated",
-    }
-)
 _SIXEL_MODULES = ("matplotlib-backend-sixel", "matplotlib_backend_sixel")
 _BACKEND_ALIASES = {
     "ascii": "module://mpl_ascii",
@@ -509,12 +496,15 @@ class PlotConfig:
             self._params = _plot_cfg(value)
 
 
-def flow_graph(source, mode="static"):
+def flow_graph(source):
     if isinstance(source, dict) and "nodes" in source:
         return source
     if isinstance(source, pd.DataFrame):
         return _flow_from_frame(source)
-    return _flow_from_binary(source, _flow_mode({"cfg": mode}))
+    raise ValueError(
+        "cfg requires a DataFrame with address, size, and "
+        "assembly-intel/assembly-att columns"
+    )
 
 
 def ensure_group(df, groupby=None):
@@ -809,20 +799,6 @@ def plot(
     return saved
 
 
-def _flow_mode(config):
-    value = None
-    if isinstance(config, dict):
-        value = config.get("cfg")
-        if value is None:
-            value = config.get("cfg.mode")
-        if isinstance(value, dict):
-            value = value.get("mode") or value.get("backend")
-    elif config is not None:
-        value = getattr(config, "cfg", None)
-    text = str(value or "static").strip().lower()
-    return "emulated" if text in _FLOW_MODES and text != "static" else "static"
-
-
 def _empty_flow(name=""):
     return {"nodes": [], "edges": [], "entry": None, "name": name}
 
@@ -915,7 +891,8 @@ def _flow_columns(df):
 
 def _has_flow_columns(df):
     try:
-        return all(column is not None for column in _flow_columns(df))
+        address, size, assembly = _flow_columns(df)
+        return address is not None and size is not None and assembly is not None
     except Exception:
         return False
 
@@ -924,7 +901,7 @@ def _missing_flow_columns(df):
     try:
         address, size, assembly = _flow_columns(df)
     except Exception:
-        return []
+        return ["address", "size", "assembly-intel/assembly-att"]
     return [
         name
         for name, column in (
@@ -949,10 +926,10 @@ def _looks_like_analyze_rows(df):
 def _flow_from_frame(df):
     if not isinstance(df, pd.DataFrame) or df.empty:
         return _empty_flow()
-    addr_col = _first_col(df, "address", "ip", "addr")
-    size_col = _first_col(df, "size")
-    asm_col = _asm_column(df)
-    if addr_col is None or size_col is None or asm_col is None:
+    if not _has_flow_columns(df):
+        return _empty_flow()
+    addr_col, size_col, asm_col = _flow_columns(df)
+    if addr_col is None:
         return _empty_flow()
     records = {}
     try:
@@ -961,11 +938,15 @@ def _flow_from_frame(df):
         asm_vals = df[asm_col].tolist()
     except Exception:
         return _empty_flow()
-    for addr_raw, size_raw, asm_raw in zip(addr_vals, size_vals, asm_vals):
+    for position, (size_raw, asm_raw) in enumerate(zip(size_vals, asm_vals)):
         try:
-            addr = int(addr_raw, 0) if isinstance(addr_raw, str) else int(addr_raw)
             size = int(size_raw)
         except (TypeError, ValueError):
+            continue
+        try:
+            addr_raw = addr_vals[position]
+            addr = int(addr_raw, 0) if isinstance(addr_raw, str) else int(addr_raw)
+        except (IndexError, TypeError, ValueError):
             continue
         if addr in records:
             continue
@@ -991,7 +972,7 @@ def _flow_from_frame(df):
                 record["address"] != previous["address"] + previous["size"]
             ):
                 leaders.add(record["address"])
-        mnemonic, operand = _asm_parts(record["asm"])
+        mnemonic = _asm_parts(record["asm"])[0]
         target = record.get("target")
         if target in addresses:
             record["target"] = target
@@ -1054,8 +1035,8 @@ def _flow_from_frame(df):
     for block in blocks:
         start = block[0]["address"]
         last = block[-1]
-        mnemonic, operand = _asm_parts(last["asm"])
-        target = last.get("target", _branch_target(mnemonic, operand))
+        mnemonic = _asm_parts(last["asm"])[0]
+        target = last.get("target")
         target_block = block_of.get(target) if target is not None else None
         if target_block is not None:
             _add_edge(
@@ -1082,115 +1063,7 @@ def _flow_from_frame(df):
     }
 
 
-def _flow_from_binary(path, mode="static"):
-
-    project = angr.Project(str(path), auto_load_libs=False)
-    text = str(mode).strip().lower()
-    if text in _FLOW_MODES and text != "static":
-        cfg = project.analyses.CFGEmulated(keep_state=True)
-    else:
-        cfg = project.analyses.CFGFast(normalize=True)
-    graph = cfg.graph
-    try:
-        main = project.loader.main_object
-        low = int(getattr(main, "min_addr", 0) or 0)
-        high = int(getattr(main, "max_addr", 0) or 0)
-    except Exception:
-        low = high = 0
-    entry = int(getattr(project, "entry", 0) or 0)
-    selected = {}
-    for node in graph.nodes():
-        try:
-            addr = int(node.addr)
-            size = int(getattr(node, "size", 0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if high > low and not low <= addr < high:
-            continue
-        lines = [f"0x{addr:x}"]
-        name = str(getattr(node, "name", "") or "")
-        if name:
-            lines.append(name)
-        block = getattr(node, "block", None)
-        try:
-            insns = list(getattr(getattr(block, "capstone", None), "insns", ()) or ())
-        except Exception:
-            insns = []
-        for insn in insns:
-            asm_text = f"{insn.mnemonic} {insn.op_str}".strip()
-            lines.append(asm_text)
-        last = str(insns[-1].mnemonic) if insns else ""
-        selected[addr] = {
-            "id": addr,
-            "address": addr,
-            "size": max(0, size),
-            "kind": _node_kind(
-                addr,
-                last,
-                any(_is_branch(str(insn.mnemonic)) for insn in insns),
-                entry,
-            ),
-            "label": "\n".join(line for line in lines if line),
-            "lines": lines,
-            "last": last,
-        }
-    if not selected:
-        for node in graph.nodes():
-            try:
-                addr = int(node.addr)
-            except (TypeError, ValueError):
-                continue
-            selected[addr] = {
-                "id": addr,
-                "address": addr,
-                "size": int(getattr(node, "size", 0) or 0),
-                "kind": _node_kind(addr, "", False, entry),
-                "label": f"0x{addr:x}",
-                "lines": [f"0x{addr:x}"],
-                "last": "",
-            }
-    ids = sorted(selected)[:300]
-    keep = set(ids)
-    edges = {}
-    try:
-        graph_edges = list(graph.edges(data=True))
-    except Exception:
-        try:
-            graph_edges = [(a, b, {}) for a, b in graph.edges()]
-        except Exception:
-            graph_edges = []
-    for source, target, data in graph_edges:
-        try:
-            source_addr, target_addr = int(source.addr), int(target.addr)
-        except (AttributeError, TypeError, ValueError):
-            continue
-        if source_addr in keep and target_addr in keep:
-            jumpkind = str((data or {}).get("jumpkind", "") or "")
-            if jumpkind == "Ijk_Call":
-                kind = "call"
-            elif jumpkind == "Ijk_Ret":
-                kind = "return"
-            elif jumpkind == "Ijk_FakeRet":
-                kind = "fallthrough"
-            elif jumpkind.startswith("Ijk_Sys"):
-                kind = "syscall"
-            else:
-                kind = _edge_kind(selected[source_addr].get("last", ""))
-            _add_edge(edges, source_addr, target_addr, kind)
-    if entry not in keep:
-        entry = ids[0] if ids else None
-    return {
-        "nodes": [selected[addr] for addr in ids],
-        "edges": [
-            {"source": source, "target": target, "kind": kind}
-            for (source, target), kind in sorted(edges.items())
-        ],
-        "entry": entry,
-        "name": os.path.basename(str(path)),
-    }
-
-
-def _flow_for(df, config=None):
+def _flow_for(df):
     attrs = getattr(df, "attrs", {}) or {}
     graph = attrs.get("flow_graph") or attrs.get("cfg")
     if isinstance(graph, dict) and graph.get("nodes"):
@@ -1850,7 +1723,7 @@ def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
             paths = [base]
         else:
             paths = _resolve_plot_paths(output, type_groups)
-    graph = _flow_for(df, config)
+    graph = _flow_for(df)
     try:
         nodes = list((graph or {}).get("nodes") or [])
     except Exception:
@@ -1859,8 +1732,8 @@ def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
         if not _has_flow_columns(df):
             raise ValueError(
                 "no control flow data: cfg needs address, size, and "
-                "assembly-intel/assembly-att columns (use the default "
-                "`perf analyze` columns)\n"
+                "assembly-intel/assembly-att columns (use `perf analyze -e "
+                "address,size,assembly-intel`)\n"
                 f"{_chart_help()}"
             )
     saved = []
@@ -2023,9 +1896,6 @@ def _split_config(config):
         flat = normalize_config(vars(config))
     style = flat.pop("style", None)
     flat.pop("backend", None)
-    flat.pop("cfg", None)
-    flat.pop("cfg.mode", None)
-    flat.pop("cfg.backend", None)
     for key in _BEHAVIOR:
         flat.pop(key, None)
     return flat, style

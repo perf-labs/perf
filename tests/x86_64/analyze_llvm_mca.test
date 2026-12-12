@@ -2,6 +2,9 @@
 # RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly-intel | %llvm-mca -mcpu=skylake -iterations=1 > %t.mca 2> %t.err
 # RUN: %FileCheck %s < %t.mca
 # RUN: not grep -q Traceback %t.err
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly | %llvm-mca -mcpu=skylake -iterations=1 > %t.alias.mca 2> %t.alias.err
+# RUN: %FileCheck %s < %t.alias.mca
+# RUN: not grep -q Traceback %t.alias.err
 # CHECK: Instructions:
 # CHECK: mov eax, 42
 # CHECK: add eax, ebx

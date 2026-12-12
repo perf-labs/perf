@@ -892,6 +892,38 @@ class TestTableFixedWidth(unittest.TestCase):
         )
         self.assertEqual(df["data.rdi"].tolist(), ["[1]", "[1]"])
 
+    def test_analyze_encoding_table_keeps_the_full_encoding(self):
+        text = (
+            "encoding             assembly-intel\n"
+            "f3 0f 1e fa          endbr64\n"
+            "48 8d 15 03 0e 00 00 lea rdx, [rip + 0xe03]\n"
+        )
+        df = pr.table_to_df(text)
+        self.assertEqual(
+            df["encoding"].tolist(),
+            ["f3 0f 1e fa", "48 8d 15 03 0e 00 00"],
+        )
+        self.assertEqual(
+            df["assembly-intel"].tolist(),
+            ["endbr64", "lea rdx, [rip + 0xe03]"],
+        )
+
+    def test_right_aligned_analyze_table_keeps_the_full_encoding(self):
+        text = (
+            "            encoding         assembly-intel\n"
+            "         f3 0f 1e fa                endbr64\n"
+            "48 8d 15 03 0e 00 00 lea rdx, [rip + 0xe03]\n"
+        )
+        df = pr.table_to_df(text)
+        self.assertEqual(
+            df["encoding"].tolist(),
+            ["f3 0f 1e fa", "48 8d 15 03 0e 00 00"],
+        )
+        self.assertEqual(
+            df["assembly-intel"].tolist(),
+            ["endbr64", "lea rdx, [rip + 0xe03]"],
+        )
+
     def test_large_tables_sample_the_layout(self):
         rows = [f"{i:6d} {i * 2:8.2f}" for i in range(600)]
         text = "count value\n" + "\n".join(rows) + "\n"

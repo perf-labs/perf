@@ -303,6 +303,7 @@ class TestChartRegistry(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
+                "encoding": ["81 f9 01 00 00 00", "75 fc", "c3"],
                 "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
                 "cycles": [1.0, 2.0, 3.0],
                 "name": ["a", "a", "a"],
@@ -322,6 +323,7 @@ class TestChartRegistry(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
+                "encoding": ["81 f9 01 00 00 00", "75 fc", "c3"],
                 "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
                 "cycles": [1.0, 2.0, 3.0],
                 "name": ["a", "a", "a"],
@@ -566,6 +568,7 @@ class TestChartRegistry(unittest.TestCase):
                 "index": [0, 1],
                 "address": [0x1000, 0x1002],
                 "size": [2, 1],
+                "encoding": ["90 90", "c3"],
                 "assembly-intel": ["nop", "ret"],
                 "latency": [1.0, 1.0],
             }
@@ -589,6 +592,16 @@ class TestChartRegistry(unittest.TestCase):
             }
         )
         self.assertEqual(pl._auto_types(df), ["cfg"])
+        encoded = pd.DataFrame(
+            {
+                "encoding": ["f3 0f 1e fa", "c3"],
+                "size": [4, 1],
+                "assembly-intel": ["endbr64", "ret"],
+            }
+        )
+        self.assertEqual(pl._auto_types(encoded), ["ecdf"])
+        encoded["address"] = [0x1000, 0x1004]
+        self.assertEqual(pl._auto_types(encoded), ["cfg"])
 
     def test_auto_type_uses_cfg_for_a_flow_graph(self):
         df = pd.DataFrame({"cycles": [1.0]})
@@ -1228,15 +1241,12 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
+                "encoding": ["81 f9 01 00 00 00", "75 fc", "c3"],
                 "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
             }
         )
 
     def test_mode_and_helpers(self):
-        self.assertEqual(pl._flow_mode(None), "static")
-        self.assertEqual(pl._flow_mode({"cfg": "emulated"}), "emulated")
-        self.assertEqual(pl._flow_mode({"cfg": {"mode": "dynamic"}}), "emulated")
-        self.assertEqual(pl._flow_mode({"cfg.mode": "static"}), "static")
         self.assertEqual(pl._asm_parts("jne .L1000"), ("jne", ".L1000"))
         self.assertEqual(pl._asm_parts(""), ("", ""))
         self.assertTrue(pl._is_branch("jne"))
@@ -1254,6 +1264,7 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000 + i for i in range(7)],
                 "size": [1] * 7,
+                "encoding": ["90"] * 7,
                 "assembly-intel": [
                     "nop 1",
                     "nop 22",
@@ -1311,44 +1322,84 @@ class TestFlowGraph(unittest.TestCase):
             pl._empty_flow(),
         )
         df = pd.DataFrame(
-            {"address": ["bad", 0x1000], "size": [1, 1], "assembly-intel": ["", "ret"]}
+            {
+                "address": ["bad", 0x1000],
+                "size": [1, 1],
+                "encoding": ["90", "c3"],
+                "assembly-intel": ["", "ret"],
+            }
         )
         graph = pl._flow_from_frame(df)
         self.assertEqual([node["id"] for node in graph["nodes"]], [0x1000])
         self.assertEqual(graph["edges"], [])
 
     def test_frame_requires_address_size_and_assembly(self):
-        df = pd.DataFrame(
-            {
-                "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
-                "size": [2, 2, 1],
-            }
-        )
-        self.assertEqual(pl._flow_from_frame(df), pl._empty_flow())
+        for df in (
+            pd.DataFrame(
+                {
+                    "size": [2, 2, 1],
+                    "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
+                }
+            ),
+            pd.DataFrame(
+                {
+                    "encoding": ["75 fc", "c3"],
+                    "assembly-intel": ["jne .L1004", "ret"],
+                }
+            ),
+            pd.DataFrame({"encoding": ["75 fc", "c3"], "size": [2, 1]}),
+        ):
+            with self.subTest(columns=df.columns.tolist()):
+                self.assertEqual(pl._flow_from_frame(df), pl._empty_flow())
+        self.assertFalse(pl._has_flow_columns(None))
         df = pd.DataFrame(
             {
                 "address": [0x1000, 0x1002, 0x1004],
+                "size": [2, 2, 1],
                 "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret"],
             }
         )
+        self.assertTrue(pl._has_flow_columns(df))
+        self.assertNotEqual(pl._flow_from_frame(df), pl._empty_flow())
+        df = pd.DataFrame(
+            {
+                "encoding": ["81 f9 01 00 00 00", "75 fc", "c3"],
+                "size": [2, 2, 1],
+                "assembly-intel": ["cmp eax, 1", "jne .L4", "ret"],
+            }
+        )
         self.assertEqual(pl._flow_from_frame(df), pl._empty_flow())
-        self.assertFalse(pl._has_flow_columns(None))
+        self.assertFalse(pl._has_flow_columns(df))
+        self.assertEqual(pl._missing_flow_columns(df), ["address"])
 
     def test_frame_skips_duplicate_and_invalid_rows(self):
         df = pd.DataFrame(
             {
                 "address": [0x1000, 0x1000, 0x1002, "bad"],
                 "size": [2, 2, 1, 1],
+                "encoding": ["90", "90", "90", "90"],
                 "assembly-intel": ["cmp eax, 1", "jne .L1000", "ret", "nop"],
             }
         )
         graph = pl._flow_from_frame(df)
         self.assertEqual([node["id"] for node in graph["nodes"]], [0x1000])
         self.assertEqual(graph["edges"], [])
-        df = pd.DataFrame({"address": ["bad"], "size": [1], "assembly-intel": ["nop"]})
+        df = pd.DataFrame(
+            {
+                "address": ["bad"],
+                "size": [1],
+                "encoding": ["90"],
+                "assembly-intel": ["nop"],
+            }
+        )
         self.assertEqual(pl._flow_from_frame(df), pl._empty_flow())
         df = pd.DataFrame(
-            {"address": ["0x1000"], "size": ["2"], "assembly-intel": ["nop"]}
+            {
+                "address": ["0x1000"],
+                "size": ["2"],
+                "encoding": ["90"],
+                "assembly-intel": ["nop"],
+            }
         )
         graph = pl._flow_from_frame(df)
         self.assertEqual(graph["entry"], 0x1000)
@@ -1373,6 +1424,7 @@ class TestFlowGraph(unittest.TestCase):
                     {
                         "address": [0x1000, 0x1002, 0x1004],
                         "size": [2, 2, 1],
+                        "encoding": ["81 f9 01 00 00 00", "75 fc", "c3"],
                         column: ["cmp eax, 1", "jne .L1000", "ret"],
                     }
                 )
@@ -1385,6 +1437,7 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002, 0x1004],
                 "size": [2, 2, 1],
+                "encoding": ["81 f9 01 00 00 00", "75 fc", "c3"],
                 "assembly-intel-flow": ["cmp eax, 1", "| jne .L1000", "ret"],
             }
         )
@@ -1398,6 +1451,7 @@ class TestFlowGraph(unittest.TestCase):
             {
                 "address": [0x1000, 0x1010],
                 "size": [2, 1],
+                "encoding": ["90 90", "c3"],
                 "assembly-intel": ["nop", "ret"],
             }
         )
@@ -1412,229 +1466,8 @@ class TestFlowGraph(unittest.TestCase):
         self.assertIs(pl._flow_for(df), graph)
         self.assertIs(pl.flow_graph(graph), graph)
         self.assertEqual(pl.flow_graph(self._df())["entry"], 0x1000)
-
-    def test_binary_static_and_emulated_graphs(self):
-        from types import SimpleNamespace
-
-        class Node:
-            def __init__(self, addr):
-                self.addr = addr
-                self.size = 2
-                self.name = f"f{addr:x}"
-                self.block = SimpleNamespace(
-                    capstone=SimpleNamespace(
-                        insns=[SimpleNamespace(mnemonic="nop", op_str="")]
-                    )
-                )
-
-        class Graph:
-            def __init__(self):
-                self._nodes = [Node(0x1000), Node(0x1002), Node(0x3000)]
-                self._edges = [
-                    (self._nodes[0], self._nodes[1], {"jumpkind": "Ijk_Boring"}),
-                    (self._nodes[1], self._nodes[2], {"jumpkind": "Ijk_Call"}),
-                ]
-
-            def nodes(self):
-                return list(self._nodes)
-
-            def edges(self, data=False):
-                if data:
-                    return list(self._edges)
-                return [(a, b) for a, b, _ in self._edges]
-
-        calls = []
-
-        class Analyses:
-            def CFGFast(self, **kwargs):
-                calls.append(("fast", kwargs))
-                return SimpleNamespace(graph=Graph())
-
-            def CFGEmulated(self, **kwargs):
-                calls.append(("emulated", kwargs))
-                return SimpleNamespace(graph=Graph())
-
-        project = SimpleNamespace(
-            loader=SimpleNamespace(
-                main_object=SimpleNamespace(min_addr=0x1000, max_addr=0x2000)
-            ),
-            analytics=None,
-            analyses=Analyses(),
-            entry=0x1000,
-        )
-        with patch("angr.Project", return_value=project):
-            static = pl._flow_from_binary("a.out")
-            dynamic = pl._flow_from_binary("a.out", "emulated")
-        self.assertEqual([node["id"] for node in static["nodes"]], [0x1000, 0x1002])
-        self.assertEqual(static["edges"][0]["kind"], "jump")
-        self.assertEqual([node["id"] for node in dynamic["nodes"]], [0x1000, 0x1002])
-        self.assertEqual(calls[0][0], "fast")
-        self.assertEqual(calls[1], ("emulated", {"keep_state": True}))
-
-    def test_binary_graph_tolerates_invalid_nodes_and_edge_fallbacks(self):
-        from types import SimpleNamespace
-
-        class BadNode:
-            addr = "bad"
-            size = 2
-
-        class BrokenBlock:
-            @property
-            def capstone(self):
-                raise RuntimeError("capstone")
-
-        class BrokenNode:
-            addr = 0x1004
-            size = 2
-
-            @property
-            def block(self):
-                return BrokenBlock()
-
-        class Node:
-            def __init__(self, addr, mnemonic="nop"):
-                self.addr = addr
-                self.size = 2
-                self.name = ""
-                self.block = SimpleNamespace(
-                    capstone=SimpleNamespace(
-                        insns=[SimpleNamespace(mnemonic=mnemonic, op_str="")]
-                    )
-                )
-
-        class Graph:
-            def __init__(self):
-                self.nodes_list = [
-                    Node(0x1000),
-                    Node(0x1002),
-                    BadNode(),
-                    BrokenNode(),
-                ]
-
-            def nodes(self):
-                return list(self.nodes_list)
-
-            def edges(self, data=False):
-                if data:
-                    raise RuntimeError("data")
-                return [
-                    (self.nodes_list[0], self.nodes_list[1]),
-                    (object(), self.nodes_list[0]),
-                ]
-
-        class BadMain:
-            @property
-            def min_addr(self):
-                raise RuntimeError("min")
-
-            @property
-            def max_addr(self):
-                raise RuntimeError("max")
-
-        class Analyses:
-            def CFGFast(self, **_kwargs):
-                return SimpleNamespace(graph=Graph())
-
-        project = SimpleNamespace(
-            loader=SimpleNamespace(main_object=BadMain()),
-            analyses=Analyses(),
-            entry=0x1000,
-        )
-        with patch("angr.Project", return_value=project):
-            graph = pl._flow_from_binary("a.out")
-        self.assertEqual(
-            [node["id"] for node in graph["nodes"]], [0x1000, 0x1002, 0x1004]
-        )
-
-        class NoEdges(Graph):
-            def edges(self, data=False):
-                raise RuntimeError("edges")
-
-        class NoEdgesAnalyses:
-            def CFGFast(self, **_kwargs):
-                return SimpleNamespace(graph=NoEdges())
-
-        project = SimpleNamespace(
-            loader=SimpleNamespace(main_object=SimpleNamespace(min_addr=0, max_addr=0)),
-            analyses=NoEdgesAnalyses(),
-            entry=0x1000,
-        )
-        with patch("angr.Project", return_value=project):
-            graph = pl._flow_from_binary("a.out")
-        self.assertEqual(graph["edges"], [])
-
-    def test_binary_graph_edge_kinds_and_empty_selection_fallback(self):
-        from types import SimpleNamespace
-
-        class Node:
-            def __init__(self, addr, mnemonic="ret"):
-                self.addr = addr
-                self.size = 2
-                self.name = ""
-                self.block = SimpleNamespace(
-                    capstone=SimpleNamespace(
-                        insns=[SimpleNamespace(mnemonic=mnemonic, op_str="")]
-                    )
-                )
-
-        nodes = [Node(0x1000), Node(0x1002), Node(0x1004), Node(0x1006)]
-        edges = [
-            (nodes[0], nodes[1], {"jumpkind": "Ijk_Ret"}),
-            (nodes[1], nodes[2], {"jumpkind": "Ijk_FakeRet"}),
-            (nodes[2], nodes[3], {"jumpkind": "Ijk_Sys_syscall"}),
-        ]
-
-        class Graph:
-            def nodes(self):
-                return list(nodes)
-
-            def edges(self, data=False):
-                if data:
-                    return list(edges)
-                return [(a, b) for a, b, _ in edges]
-
-        class Analyses:
-            def CFGFast(self, **_kwargs):
-                return SimpleNamespace(graph=Graph())
-
-        project = SimpleNamespace(
-            loader=SimpleNamespace(
-                main_object=SimpleNamespace(min_addr=0x1000, max_addr=0x1100)
-            ),
-            analyses=Analyses(),
-            entry=0x1000,
-        )
-        with patch("angr.Project", return_value=project):
-            graph = pl._flow_from_binary("a.out")
-        self.assertEqual(
-            [edge["kind"] for edge in graph["edges"]],
-            ["return", "fallthrough", "syscall"],
-        )
-
-        class EmptyThenNode(Graph):
-            def __init__(self):
-                self.calls = 0
-
-            def nodes(self):
-                self.calls += 1
-                return [] if self.calls == 1 else [Node(0x1000)]
-
-            def edges(self, data=False):
-                return []
-
-        class FallbackAnalyses:
-            def CFGFast(self, **_kwargs):
-                return SimpleNamespace(graph=EmptyThenNode())
-
-        project = SimpleNamespace(
-            loader=SimpleNamespace(main_object=SimpleNamespace(min_addr=0, max_addr=0)),
-            analyses=FallbackAnalyses(),
-            entry=0x9999,
-        )
-        with patch("angr.Project", return_value=project):
-            graph = pl._flow_from_binary("a.out")
-        self.assertEqual([node["id"] for node in graph["nodes"]], [0x1000])
-        self.assertEqual(graph["entry"], 0x1000)
+        with self.assertRaisesRegex(ValueError, "DataFrame"):
+            pl.flow_graph("a.out")
 
     def test_draw_empty_flow_and_connected(self):
         fig, ax = plt.subplots()
@@ -2130,10 +1963,11 @@ class TestPlotCliConfig(unittest.TestCase):
         params = perf.plot.config
         self.assertFalse(params["axes.grid"])
 
-    def test_flow_config_is_allowed(self):
+    def test_flow_config_is_rejected(self):
         cli = self._cli()
-        config = cli._resolve_plot_config(Mock(config=None), ["--config.cfg=emulated"])
-        self.assertEqual(config["cfg"], "emulated")
+        with self.assertRaises(SystemExit) as ctx:
+            cli._resolve_plot_config(Mock(config=None), ["--config.cfg=emulated"])
+        self.assertIn("unknown plot config", str(ctx.exception))
 
     def test_type_is_a_top_level_perfconfig_option(self):
         import tempfile
@@ -2170,14 +2004,20 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertIn("missing: address", message)
         self.assertIsNone(cli._flow_requirement(df, False))
         self.assertIsNone(cli._flow_requirement(pd.DataFrame({"cycles": [1]}), True))
-        with tempfile.NamedTemporaryFile("wb") as fh:
-            fh.write(b"not an elf")
-            fh.flush()
-            self.assertIsNone(cli._flow_binary_path(fh.name))
-        with tempfile.NamedTemporaryFile("wb") as fh:
-            fh.write(b"\x7fELF" + b"\0" * 16)
-            fh.flush()
-            self.assertEqual(cli._flow_binary_path(fh.name), fh.name)
+        with self.assertRaises(SystemExit) as ctx:
+            cli._require_flow(df)
+        self.assertIn("missing: address", str(ctx.exception))
+        complete = pd.DataFrame(
+            {
+                "address": [0x1000],
+                "size": [1],
+                "assembly-intel": ["nop"],
+            }
+        )
+        cli._require_flow(complete)
+        with self.assertRaises(SystemExit) as ctx:
+            cli._require_flow(pd.DataFrame({"encoding": ["90"]}))
+        self.assertIn("missing: address, size", str(ctx.exception))
 
     def test_unknown_type_reports_plot_requirements(self):
         cli = self._cli()
@@ -2248,6 +2088,7 @@ class TestPlotCliConfig(unittest.TestCase):
                         "index": {"0": 0},
                         "address": {"0": 0x401000},
                         "size": {"0": 1},
+                        "encoding": {"0": "c3"},
                         "assembly-intel": {"0": "ret"},
                     }
                 )
@@ -4457,6 +4298,66 @@ class TestPlotPure(unittest.TestCase):
             _missing_flow_columns(pd.DataFrame({"a": [1]})),
             ["address", "size", "assembly-intel/assembly-att"],
         )
+        self.assertEqual(
+            _missing_flow_columns(None),
+            ["address", "size", "assembly-intel/assembly-att"],
+        )
+        self.assertEqual(
+            _missing_flow_columns(
+                pd.DataFrame(
+                    {
+                        "address": [0x1000],
+                        "size": [1],
+                        "assembly-intel": ["ret"],
+                    }
+                )
+            ),
+            [],
+        )
+
+    def test_flow_without_address_is_empty(self):
+        from perf.plot import _flow_from_frame, _missing_flow_columns
+
+        df = pd.DataFrame(
+            {
+                "encoding": ["eb 01", "90", "c3"],
+                "size": [2, 1, 1],
+                "assembly-intel": ["jmp .L3", "nop", "ret"],
+            }
+        )
+        self.assertEqual(_flow_from_frame(df), pl._empty_flow())
+        self.assertEqual(_missing_flow_columns(df), ["address"])
+
+    def test_flow_from_encoding_without_size_is_empty(self):
+        from perf.plot import _flow_from_frame
+
+        df = pd.DataFrame(
+            {
+                "encoding": ["eb 01", "90", "c3"],
+                "assembly-intel": ["jmp .L3", "nop", "ret"],
+            }
+        )
+        self.assertEqual(_flow_from_frame(df), pl._empty_flow())
+
+    def test_flow_from_encoding_keeps_addresses(self):
+        from perf.plot import _flow_from_frame
+
+        df = pd.DataFrame(
+            {
+                "address": [0x1000, 0x1002, 0x1003],
+                "encoding": ["eb 01", "90", "c3"],
+                "size": [2, 1, 1],
+                "assembly-intel": ["jmp .L1003", "nop", "ret"],
+            }
+        )
+        graph = _flow_from_frame(df)
+        self.assertEqual(
+            [node["id"] for node in graph["nodes"]], [0x1000, 0x1002, 0x1003]
+        )
+        self.assertIn(
+            (0x1000, 0x1003, "unconditional"),
+            [(edge["source"], edge["target"], edge["kind"]) for edge in graph["edges"]],
+        )
 
     def test_flow_node_text_and_attr(self):
         from perf.plot import _flow_attr, _flow_node_text
@@ -4680,6 +4581,7 @@ class TestFlowFromFrame(unittest.TestCase):
             {
                 "address": ["0x1000", "bad", "0x1000"],
                 "size": [4, 4, 8],
+                "encoding": ["90", "90", "90"],
                 "assembly-intel": ["mov eax, 1", "nop", "mov eax, 2"],
             }
         )
@@ -4694,6 +4596,7 @@ class TestFlowFromFrame(unittest.TestCase):
             {
                 "address": [0x1000, 0x1002],
                 "size": [2, 1],
+                "encoding": ["90 90", "c3"],
                 "assembly-intel-flow": ["| test edi, 1", "| | ret"],
             }
         )

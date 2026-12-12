@@ -471,9 +471,9 @@ sample, the minimum of `backend.<name>.runs` whole-loop runs. `perf view`
 projects the per-operation value and aggregates it; `perf plot` charts
 `<event>/operations` by default. Plot type `auto` (the default, and
 `type = auto` in the shipped `.perfconfig`) uses `ecdf` for
-benchmark/profile samples, `cfg` for analyze/disassembly rows that have
-`address`, `size`, and `assembly-intel`, and `line` when a multi-value x-axis is
-selected. Use `-g '' -s ''` for raw rows.
+benchmark/profile samples, `cfg` for analyze rows that have `address`, `size`,
+and `assembly-intel` (or `assembly-att`), and `line` when a
+multi-value x-axis is selected. Use `-g '' -s ''` for raw rows.
 
 ## 6. Pitfalls
 

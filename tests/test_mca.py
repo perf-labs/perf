@@ -4926,9 +4926,14 @@ class TestAssemblyEvents(unittest.TestCase):
             ["nop", "| jmp .L1000000", "retq"],
         )
 
+    def test_assembly_alias_selects_intel(self):
+        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
+        self.assertEqual(df.columns.tolist(), ["assembly-intel"])
+        self.assertEqual(df["assembly-intel"].tolist(), ["mov eax, 0x2a"])
+        flow = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly-flow"])
+        self.assertEqual(flow.columns.tolist(), ["assembly-intel-flow"])
+
     def test_old_assembly_events_are_removed(self):
-        with self.assertRaisesRegex(ValueError, "unknown columns: assembly"):
-            perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
         for name in (
             "assembly-annotated",
             "assembly+annotate",

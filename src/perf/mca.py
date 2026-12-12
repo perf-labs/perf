@@ -108,6 +108,10 @@ _ATT_COLUMN = "assembly-att"
 _FLOW_SUFFIX = "-flow"
 _FLOW_INDENT = "| "
 _TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
+_FLOW_EVENT_ALIASES = {
+    "assembly": _INTEL_COLUMN,
+    "assembly-flow": f"{_INTEL_COLUMN}{_FLOW_SUFFIX}",
+}
 _LEAD_COLUMN = "index"
 _SKIP_COLUMNS = ("data.", "config.")
 _DATA_PREFIX = "data."
@@ -1374,6 +1378,7 @@ def _split_columns(event):
     columns = []
     for group in _event_groups(event):
         for name in group:
+            name = _FLOW_EVENT_ALIASES.get(name, name)
             if (
                 name.startswith(f"{_SOURCE}-")
                 and name not in _SOURCE_EVENT_NAMES
@@ -4538,7 +4543,6 @@ def _return_values(sym):
 
 @_locked
 def _bench_project(file, config, stack, func):
-
     key = (
         *_project_cache_id(file, config),
         _stable(stack),

@@ -8,6 +8,13 @@
 @stalls = stalled-cycles-frontend,stalled-cycles-backend
 @topdown = topdown-*
 
+@asm = assembly-intel
+@asm-intel = assembly-intel
+@asm-flow = assembly-intel-flow
+@asm-intel-flow = assembly-intel-flow
+@asm-att = assembly-att
+@asm-att-flow = assembly-att-flow
+
 [profile]
 buffer-size = 65536
 
@@ -26,10 +33,6 @@ explore.steps = 4096
 explore.states = 512
 explore.branches = 12
 explore.timeout = 10.0
-explore.projects_max = 16
-explore.explore_cache_max = 32
-explore.solve_cache_max = 16
-explore.static_table_cache_max = 256
 
 [compare]
 event = duration_time/operations
@@ -42,10 +45,6 @@ explore.steps = 4096
 explore.states = 512
 explore.branches = 12
 explore.timeout = 2.0
-explore.projects_max = 16
-explore.explore_cache_max = 32
-explore.solve_cache_max = 16
-explore.static_table_cache_max = 256
 
 [view]
 group-by = file,name,mode,data.*

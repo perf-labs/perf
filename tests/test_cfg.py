@@ -150,6 +150,12 @@ class TestEventAliases(unittest.TestCase):
         self.assertEqual(aliases["core"], "cycles,instructions")
         for name in ("cache", "branch", "memory", "tlb", "stalls", "topdown"):
             self.assertIn(name, aliases)
+        for name in ("asm", "asm-intel"):
+            self.assertEqual(aliases[name], "assembly-intel")
+        for name in ("asm-flow", "asm-intel-flow"):
+            self.assertEqual(aliases[name], "assembly-intel-flow")
+        for name in ("asm-att", "asm-att-flow"):
+            self.assertEqual(aliases[name], f"assembly-{name.removeprefix('asm-')}")
 
     def test_aliases_are_read_from_the_global_section(self):
         path = self._write(

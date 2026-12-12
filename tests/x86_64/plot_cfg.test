@@ -3,12 +3,6 @@
 # RUN: perf analyze %t:myfunc --json %t.analyze.json
 # RUN: perf plot -t cfg --json %t.edges.json -- %t.analyze.json
 # RUN: python3 -c "import json; d=json.load(open('%t.edges.json')); assert d and {'source','target'} <= set(d[0]); print('CFG-EDGES')" | %FileCheck %s
-# RUN: perf plot -t cfg -- %t > %t.static.txt 2> %t.static.err
-# RUN: grep -q 'endbr64' %t.static.txt
-# RUN: not grep -q Traceback %t.static.err
-# RUN: perf plot -t cfg --config.cfg=emulated -- %t > %t.dynamic.txt 2> %t.dynamic.err
-# RUN: grep -q 'endbr64' %t.dynamic.txt
-# RUN: not grep -q Traceback %t.dynamic.err
 # RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg > %t.pipe.txt 2> %t.pipe.err
 # RUN: grep -q 'endbr64' %t.pipe.txt
 # RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg --config.backend=ascii > %t.ascii 2> %t.ascii.err
@@ -23,8 +17,18 @@
 # RUN: not grep -q Traceback %t.ascii2.err
 # RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg --json %t.all.json
 # RUN: python3 -c "import json; d=json.load(open('%t.all.json')); assert d and {'source','target'} <= set(d[0]); print('CFG-FULL')" | %FileCheck %s --check-prefix=FULL
-# RUN: perf analyze %t:myfunc -e assembly-intel,size > %t.partial 2>/dev/null
-# RUN: not perf plot < %t.partial 2>&1 | %FileCheck %s --check-prefix=MISSING
+# RUN: perf analyze %t:myfunc -e address,size,assembly-intel 2>/dev/null | perf plot -t cfg --json %t.asm.json
+# RUN: python3 -c "import json; a=json.load(open('%t.all.json')); b=json.load(open('%t.asm.json')); assert a == b; print('CFG-SAME')" | %FileCheck %s --check-prefix=SAME
+# RUN: perf analyze %t:myfunc -e address,size,assembly-intel 2>/dev/null | env MPLBACKEND=Agg perf plot > %t.asm.auto 2> %t.asm.auto.err
+# RUN: test -s %t.asm.auto
+# RUN: grep -q 'endbr64' %t.asm.auto
+# RUN: not grep -q Traceback %t.asm.auto.err
+# RUN: perf analyze %t:myfunc -e size,assembly-intel > %t.no-address 2>/dev/null
+# RUN: not perf plot < %t.no-address 2>&1 | %FileCheck %s --check-prefix=MISSING-ADDRESS
+# RUN: perf analyze %t:myfunc -e address,assembly-intel > %t.no-size 2>/dev/null
+# RUN: not perf plot < %t.no-size 2>&1 | %FileCheck %s --check-prefix=MISSING-SIZE
 # CHECK: CFG-EDGES
 # FULL: CFG-FULL
-# MISSING: cfg requires address, size, and assembly columns
+# SAME: CFG-SAME
+# MISSING-ADDRESS: cfg requires address, size, and assembly-intel/assembly-att columns; missing: address
+# MISSING-SIZE: cfg requires address, size, and assembly-intel/assembly-att columns; missing: size

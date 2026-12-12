@@ -305,9 +305,10 @@ perf analyze a.out:func -- per.data profile.json
   force a decompiler language (use `perf plot -t cfg` for the graph). Repeated
   `-e` flags are combined.
 - `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
-- `assembly-intel` and `assembly-att` select the disassembly syntax; the plain
-  `assembly` column is no longer available. A lone assembly column is displayed
-  with an `.intel_syntax` or `.att_syntax` header.
+- `assembly-intel` and `assembly-att` select the disassembly syntax; `assembly`
+  is shorthand for `assembly-intel`. The plain `assembly` column is no longer
+  available. A lone assembly column is displayed with an `.intel_syntax` or
+  `.att_syntax` header.
 - Add `-flow` to an assembly event (`assembly-intel-flow`,
   `assembly-att-flow`) for per-level branch indentation hardcoded to `| `.
 - Columns that never hold a value (for example `field-name` without DWARF data)
@@ -319,6 +320,9 @@ perf analyze a.out:func -- per.data profile.json
   config file or CLI.
 - With only an assembly event selected the table header is already
   `.intel_syntax` or `.att_syntax`, so the output is a valid `llvm-mca` script.
+- `perf plot` requires `address`, `size`, and `assembly-intel` or
+  `assembly-att` columns (from analyze output or JSON):
+  `perf analyze a.out:func -e address,size,assembly-intel | perf plot`.
 
 ## perf compare
 
@@ -392,8 +396,8 @@ perf plot --config.backend=window -- bench.json
 perf plot --type ecdf --type bar -e cycles -e instructions -- bench.json
 perf benchmark a.out:func | perf plot
 perf analyze a.out:func | perf plot -t cfg
-perf plot -t cfg -- a.out
-perf plot -t cfg --config.cfg=emulated -- a.out
+perf analyze a.out:func -e address,size,assembly-intel | perf plot -t cfg
+perf plot -t cfg -- analyze.json
 perf plot -t ecdf -e cycles -g '' -- bench.json
 ```
 
@@ -489,9 +493,12 @@ event = @core
 
 ```sh
 perf benchmark a.out:func -e @frontend
+perf analyze a.out:func -e @asm-flow
 perf view -e @mem -- bench.json
 ```
 
 Aliases can reference other aliases. A modifier applies to every expanded event, so
 `@core:u` becomes `cycles:u,instructions:u`. The shipped `.perfconfig` defines
-`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, and `@topdown`.
+`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`, and the
+assembly shorthands `@asm`/`@asm-intel`, `@asm-flow`, `@asm-att`, and
+`@asm-att-flow`.

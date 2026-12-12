@@ -24,10 +24,7 @@
 
 import argparse
 import copy
-import os
 import sys
-
-import pandas as pd
 
 import perf
 from perf.bench import data_param_value
@@ -64,13 +61,11 @@ from perf.plot import (
     _chart_help,
     _expand_type_rows,
     _flow_for,
-    _flow_mode,
     _flow_only_rows,
     _has_auto_rows,
     _looks_like_analyze_rows,
     _missing_flow_columns,
     _split_type_rows,
-    flow_graph,
 )
 
 _COMMAND = "plot"
@@ -153,22 +148,17 @@ def main(args):
                 single.paths = [str(path)]
                 main(single)
             return
-    loaded = None
+    loaded = apply_filter(
+        perf.bench._as_records(load(args)), getattr(args, "filter", None)
+    )
     if auto_types:
-        loaded = _load_flow_frame(args, config)
         type_groups = _expand_type_rows(
             type_groups, loaded, getattr(args, "xaxis", None)
         )
     if _flow_only_rows(type_groups):
         _main_flow(args, config, type_groups, loaded)
         return
-    df = (
-        loaded
-        if loaded is not None
-        else apply_filter(
-            perf.bench._as_records(load(args)), getattr(args, "filter", None)
-        )
-    )
+    df = loaded
     for row in type_groups:
         for overlay in row:
             for name in overlay:
@@ -258,8 +248,9 @@ def _flow_requirement(df, auto_types):
     if not missing or not _looks_like_analyze_rows(df):
         return None
     return (
-        "cfg requires address, size, and assembly columns; "
-        f"missing: {', '.join(missing)}"
+        "cfg requires address, size, and assembly-intel/assembly-att columns; "
+        f"missing: {', '.join(missing)}; add them to the analyze -e list, "
+        "e.g. -e address,size,assembly-intel"
     )
 
 
@@ -270,39 +261,17 @@ def _metric_requirement(df, auto_types):
     return f"no metric columns found in data\n{_chart_help()}"
 
 
-def _flow_binary_path(value):
-    path = str(value)
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, "rb") as fh:
-            magic = fh.read(4)
-    except OSError:
-        return None
-    return path if magic == b"\x7fELF" else None
-
-
-def _load_flow_frame(args, config):
-    data = getattr(args, "data", None) or []
-    if not isinstance(data, (list, tuple)):
-        data = [data]
-    binaries = []
-    others = []
-    for value in data:
-        binary = _flow_binary_path(value)
-        if binary is not None:
-            binaries.append(binary)
-        else:
-            others.append(value)
-    if binaries and not others and not _stdin_has_data():
-        graphs = [flow_graph(path, _flow_mode(config)) for path in binaries]
-        graph = graphs[0] if len(graphs) == 1 else _merge_graphs(graphs)
-        df = pd.DataFrame()
-        df.attrs["flow_graph"] = graph
-        return df
-    return apply_filter(
-        perf.bench._as_records(load(args)), getattr(args, "filter", None)
-    )
+def _require_flow(df):
+    graph = _flow_for(df)
+    if (graph or {}).get("nodes"):
+        return
+    missing = _missing_flow_columns(df)
+    if missing:
+        raise SystemExit(
+            "cfg requires address, size, and assembly-intel/assembly-att "
+            f"columns; missing: {', '.join(missing)}; add them to the analyze "
+            "-e list, e.g. -e address,size,assembly-intel"
+        )
 
 
 def _stdin_has_data():
@@ -326,25 +295,6 @@ def _stdin_has_data():
         return False
 
 
-def _merge_graphs(graphs):
-    nodes = []
-    edges = []
-    seen = set()
-    for graph in graphs:
-        for node in graph.get("nodes") or []:
-            key = (graph.get("name"), node.get("id"))
-            if key not in seen:
-                seen.add(key)
-                nodes.append(dict(node))
-        edges.extend(dict(edge) for edge in graph.get("edges") or [])
-    return {
-        "nodes": nodes,
-        "edges": edges,
-        "entry": graphs[0].get("entry") if graphs else None,
-        "name": ", ".join(str(graph.get("name") or "") for graph in graphs),
-    }
-
-
 def _flow_records(df):
     graph = _flow_for(df)
     labels = {
@@ -362,9 +312,8 @@ def _flow_records(df):
     ]
 
 
-def _main_flow(args, config, type_groups, df=None):
-    if df is None:
-        df = _load_flow_frame(args, config)
+def _main_flow(args, config, type_groups, df):
+    _require_flow(df)
     if getattr(args, "json", False):
         emit_json(_flow_records(df), args.json)
     else:
@@ -442,8 +391,6 @@ def _reject_unknown_plot_keys(config):
             full = f"{prefix}.{key}" if prefix else str(key)
             if isinstance(value, dict):
                 walk(value, full)
-            elif full.split(".", 1)[0] == "cfg":
-                continue
             elif full not in ("style", "backend", "logx", "logy") and (
                 full not in rcParams
             ):
@@ -539,8 +486,8 @@ def _build_parser():
         help="chart types; '+' overlays on the same axes (e.g. -t ecdf+hist), "
         "',' separates axes in the same row (e.g. -t ecdf,hist), repeated -t "
         "starts a new row (e.g. -t ecdf+hist+line -t bar); `auto` picks cfg "
-        "for analyze/disassembly data, line for scaling over an x-axis "
-        "parameter, and ecdf otherwise (default: auto)",
+        "for analyze rows with address, size, and assembly columns, line for "
+        "scaling over an x-axis parameter, and ecdf otherwise (default: auto)",
     )
     parser.add_argument(
         "-g",
@@ -584,7 +531,9 @@ def _build_parser():
 if __name__ == "__main__":
     _parser = _build_parser()
     _options, _paths = split_after_dashes(sys.argv[1:])
-    _options = _expand_config_args(_parser, apply_perfconfig(_parser, _options), _DOTTED_KEYS)
+    _options = _expand_config_args(
+        _parser, apply_perfconfig(_parser, _options), _DOTTED_KEYS
+    )
     _args, _unknown = _parser.parse_known_args(_options)
     if _unknown and not all(u.startswith("--config.") for u in _unknown):
         _parser.error(f"unknown argument: {_unknown[0]}")

@@ -1578,9 +1578,10 @@ Columns stay blank without DWARF or when the operand cannot be tied to a field;
 columns that are empty for every row are hidden from the table (but stay in the
 DataFrame and `--json`).
 
-Use `-e assembly-intel` or `-e assembly-att` for plain output; add `-flow`
-(`assembly-intel-flow`, `assembly-att-flow`) for a branch-indented listing
-(`| ` per nesting level). A table with only one of these assembly events is
+Use `-e assembly-intel` or `-e assembly-att` for plain output (`-e assembly` is
+shorthand for `-e assembly-intel`); add `-flow` (`assembly-intel-flow`,
+`assembly-att-flow`) for a branch-indented listing (`| ` per nesting level). A
+table with only one of these assembly events is
 displayed with an `.intel_syntax` or `.att_syntax` header, so it is a valid
 assembler script:
 
@@ -2242,10 +2243,12 @@ perf plot --config.backend=ascii --config.figure.figsize='[10,6]' \
 +----------------+
 ```
 
-From analyze rows instead of an ELF:
+From analyze rows:
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf plot -t cfg
+perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel --data.arg0=15 |
+  perf plot -t cfg
 ```
 
 ### 9.4 Chart types and backends
@@ -2266,7 +2269,7 @@ perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf plot -t cfg
 | `point`   | connected means with error bars                   |
 | `scatter` | metric vs `-x` (default `time`)                   |
 | `line`    | mean line vs `-x`                                 |
-| `cfg`     | control-flow graph from analyze rows or an ELF    |
+| `cfg`     | control-flow graph from analyze rows              |
 
 `+` overlays types on the same axes (`-t ecdf+hist`), `,` puts separate axes
 side-by-side in the same row (`-t ecdf,hist`), and a repeated `-t` starts a new
@@ -2275,7 +2278,6 @@ row (`-t ecdf+hist+line -t bar`).
 ```sh
 perf plot -t ecdf -t bar --event cycles --event instructions -- bench.json
 perf analyze a.out:func | perf plot -t cfg
-perf plot -t cfg -- a.out
 perf plot --config.backend=ascii -t auto -- bench.json
 perf plot --json plot.json -e cycles/operations -- bench.json
 ```

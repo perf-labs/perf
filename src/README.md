@@ -163,7 +163,8 @@ other commands produce.
 - `view` reshapes and aggregates; `plot` charts.
 - Terminal output uses sixel, else ASCII, else matplotlib (Agg when writing a file).
 - `config={"backend": "window"}` opens a GUI backend.
-- `type=["cfg"]` draws a control-flow graph from analyze rows or a binary.
+- `type=["cfg"]` draws a control-flow graph from analyze rows with `address`,
+  `size`, and `assembly-intel` or `assembly-att` columns.
 - `type=["auto"]` chooses `cfg`, `line`, or `ecdf` from the data.
 - `type=["hist+ecdf"]` overlays both on the same axes; the ECDF uses a
   secondary right-hand axis. Use `+` to overlay, `,` for side-by-side axes in
