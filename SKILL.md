@@ -355,6 +355,7 @@ The worked notebooks are the reference for method, not a source of numbers:
 | ----------------------------------------------------------------------- | --------------------------------------------- |
 | [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                       | IPC and dispatch width from a NOP-width sweep |
 | [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb)   | Predictable vs unpredictable branches         |
+| [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)       | Conditional move vs branch                    |
 | [bad_speculation/if_else](studies/x86_64/bad_speculation/if_else.ipynb) | Branch layout for an if/else shape            |
 | [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)     | Code alignment and instruction footprint      |
 | [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)       | Cache tiers, load latency, top-down shares    |

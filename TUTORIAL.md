@@ -2365,6 +2365,7 @@ portable numbers):
 | --------------- | ----------------------------------------------------------------------- | ------------------------------------- |
 | Retiring        | [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                       | IPC vs NOP width                      |
 | Bad speculation | [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb)   | predictable vs unpredictable branches |
+| Bad speculation | [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)       | cmov vs branch                        |
 | Bad speculation | [bad_speculation/if_else](studies/x86_64/bad_speculation/if_else.ipynb) | if/else layout                        |
 | Frontend bound  | [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)     | alignment and instruction footprint   |
 | Backend bound   | [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)       | cache tiers and load latency          |
