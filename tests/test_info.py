@@ -1045,7 +1045,7 @@ class TestElfProject(unittest.TestCase):
     def test_unsupported_arch_is_a_clear_error(self):
         from perf.info import elf_project
 
-        with patch("perf.info._arch_fn", side_effect=ValueError("bogus")):
+        with patch("perf.info.get_arch", side_effect=ValueError("bogus")):
             with self.assertRaisesRegex(ValueError, "no elf fallback"):
                 elf_project("a.out")
 
@@ -1053,7 +1053,7 @@ class TestElfProject(unittest.TestCase):
         from perf.info import ElfProject, elf_project
 
         with (
-            patch("perf.info._arch_fn"),
+            patch("perf.info.get_arch"),
             patch("perf.info.resolve_exec", return_value="/bin/true") as resolve,
             patch("perf.info._MainObject") as main,
         ):
@@ -1972,16 +1972,16 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.assertIsNone(self.info._cpu_freq())
 
     def test_tsc_calibration_errors_return_none(self):
-        with patch.object(self.info, "_arch_fn", side_effect=RuntimeError("bad")):
+        with patch.object(self.info, "get_arch", side_effect=RuntimeError("bad")):
             self.assertIsNone(self.info._tsc_calibrate())
         arch = SimpleNamespace(tsc_reader_bytes=lambda: b"\xc3")
         with (
-            patch.object(self.info, "_arch_fn", return_value=arch),
+            patch.object(self.info, "get_arch", return_value=arch),
             patch.object(self.info.mmap, "mmap", side_effect=OSError("bad")),
         ):
             self.assertIsNone(self.info._tsc_calibrate())
         with (
-            patch.object(self.info, "_arch_fn", return_value=arch),
+            patch.object(self.info, "get_arch", return_value=arch),
             patch.object(self.info.time, "perf_counter", side_effect=[1.0, 1.0]),
             patch.object(self.info.time, "sleep"),
         ):

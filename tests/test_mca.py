@@ -3836,7 +3836,7 @@ class TestExploreConfig(unittest.TestCase):
             _static_table_cache_max_value,
         )
 
-        with patch("perf.bench._explore_int_value", side_effect=RuntimeError("boom")):
+        with patch("perf.mca._explore_int_value", side_effect=RuntimeError("boom")):
             self.assertEqual(_explore_steps({"explore": {"steps": 2}}), 4096)
             self.assertEqual(_explore_states_limit({"explore": {"states": 2}}), 512)
             self.assertEqual(_explore_branches_limit({"explore": {"branches": 2}}), 12)
@@ -3853,7 +3853,7 @@ class TestExploreConfig(unittest.TestCase):
                 ),
                 256,
             )
-        with patch("perf.bench._explore_float_value", side_effect=RuntimeError("boom")):
+        with patch("perf.mca._explore_float_value", side_effect=RuntimeError("boom")):
             self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2}}), 10.0)
 
     def test_explore_limits_are_part_of_cache_keys(self):

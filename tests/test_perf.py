@@ -76,6 +76,27 @@ _ALIASES = {
 }
 
 
+class TestLazyImports(unittest.TestCase):
+    def test_import_perf_does_not_load_angr_or_matplotlib(self):
+        code = (
+            "import sys, perf; "
+            "heavy = [m for m in ('angr', 'matplotlib') if m in sys.modules]; "
+            "assert not heavy, heavy"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_plot_attribute_is_lazy(self):
+        original = perf.plot
+        try:
+            del perf.plot
+            self.assertIsInstance(perf.plot, type(original))
+        finally:
+            perf.plot = original
+
+
 class _Cli:
     pass
 
@@ -4863,7 +4884,6 @@ class TestInfoCommands(unittest.TestCase):
 
     def test_event_expands_a_wildcard(self):
         df = perf.system.info(event=["L*"])
-        # On systems missing cache sysfs entries, cache columns may be absent.
         self.assertTrue(set(df.columns).issubset(set(cli.s.perf.info._CPUINFO_FIELDS)))
         self.assertTrue(all(c.startswith("L") for c in df.columns))
 

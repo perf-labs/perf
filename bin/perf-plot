@@ -27,10 +27,10 @@ import copy
 import sys
 
 import perf
-from perf.bench import data_param_value
 from perf.core import _DURATION_TIME, _split_groups
 from perf.data import (
     _DEFAULT_GROUPBY,
+    _as_records,
     _aliases as _data_aliases,
     _flag_only as _flag_only,
     _known as _data_known,
@@ -148,9 +148,7 @@ def main(args):
                 single.paths = [str(path)]
                 main(single)
             return
-    loaded = apply_filter(
-        perf.bench._as_records(load(args)), getattr(args, "filter", None)
-    )
+    loaded = apply_filter(_as_records(load(args)), getattr(args, "filter", None))
     if auto_types:
         type_groups = _expand_type_rows(
             type_groups, loaded, getattr(args, "xaxis", None)
@@ -437,6 +435,8 @@ def _resolve_axis(df, axis):
         try:
             df, _ = eval_events(df, [axis])
         except SystemExit:
+            from perf.bench import data_param_value
+
             value = data_param_value((getattr(df, "attrs", {}) or {}).get("data"), axis)
             if value is None:
                 raise SystemExit(f"axis column not found in data: {axis!r}")

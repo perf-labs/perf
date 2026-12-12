@@ -47,7 +47,7 @@ from types import MethodType
 import numpy as np
 import pandas as pd
 
-from . import core, mca as _mca
+from . import core
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config
 from .core import (
@@ -97,6 +97,7 @@ from .core import (
     _jit_release,
     _json_canonical,
     _kill,
+    _LazyModule,
     _lib_value as _lib_value,
     _locked,
     _map_data_pages,
@@ -131,7 +132,7 @@ from .core import (
     dumps_json,
 )
 from .data import (
-    _ASM_LABEL,
+    _ASM_NAME_RE,
     _IDENTITY_COLUMNS,
     _as_records,
     _format_char,
@@ -141,6 +142,8 @@ from .data import (
 )
 from .exec import (
     _MIN_STACK_SIZE,
+    Elf,
+    _exec_stamp,
     host_symbol,
     is_shared_library,
     resolve_exec,
@@ -153,10 +156,29 @@ from .info import (
     _unresolved,
     asm_labels,
     cpuinfo,
+    functions,
     hostname,
     is_asm_source as _is_asm_source,
     targets as resolve_targets,
 )
+
+__all__ = [
+    "add_param_columns",
+    "asm_source_code",
+    "asm_source_target",
+    "benchmark",
+    "check_data",
+    "config_param_columns",
+    "data_param_columns",
+    "data_param_value",
+    "format_char_columns",
+    "mark_model_chars",
+    "normalize_container",
+    "to_json",
+    "validate_spec",
+]
+
+_mca = _LazyModule("perf.mca")
 
 _PRIORITY_LEVELS = {
     "lowest": 19,
@@ -178,28 +200,6 @@ _DEFAULT_ALIGN = 16
 _DEFAULT_STACK_SIZE = 0x200000
 _DEFAULT_ITER_MIN = 100
 _DEFAULT_ITER_MAX = 1_000_000
-_DEFAULT_EXPLORE = {
-    "steps": 4096,
-    "states": 512,
-    "branches": 12,
-    "timeout": 10.0,
-    "projects_max": 16,
-    "explore_cache_max": 32,
-    "solve_cache_max": 16,
-    "static_table_cache_max": 256,
-}
-_VALID_EXPLORE_KEYS = frozenset(
-    {
-        "steps",
-        "states",
-        "branches",
-        "timeout",
-        "projects_max",
-        "explore_cache_max",
-        "solve_cache_max",
-        "static_table_cache_max",
-    }
-)
 _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
 _MIN_GROUP_ITERATIONS = 512
@@ -253,15 +253,13 @@ _DEFAULT_BENCH = {
         "stdout": False,
         "stderr": False,
     },
-    "explore": dict(_DEFAULT_EXPLORE),
 }
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
-_ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
-_VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "arch", "mode"})
+_VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "arch", "mode", "explore"})
 _BENCH_CONFIG_KEYS = frozenset(_DEFAULT_BENCH.keys())
 _VALID_FUNC_KEYS = frozenset({"align", "order"})
 _VALID_CODE_KEYS = frozenset({"align"})
@@ -311,10 +309,249 @@ _HEAP_SEED_SALT = 0x9E3779B97F4A7C15
 _MEASURE_BARRIER_TIMEOUT = 30
 _MEASURE_JOIN_TIMEOUT = 3600
 _RUNTABLE_MODELS_MAX = 16
-_MEASURE_ACTIVE = {}
-_MEASURE_ACTIVE_LOCK = threading.RLock()
 _RUNTABLE_MODELS = {}
 _LABEL_DEF = re.compile(r"(?m)(?:^|;)\s*([A-Za-z_.$][\w.$]*)\s*:")
+_BENCH_PROJECTS = {}
+_BENCH_PROJECTS_MAX = 16
+_SAFE_INPUTS = {}
+_SAFE_INPUTS_MAX = 64
+_SAFE_INPUTS_LOCK = threading.RLock()
+_SAFE_MUTEX_KIND = 16
+_SAFE_MUTEX_RECURSIVE = 1
+_TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
+_EXPLORE_COMPAT_NAMES = frozenset(
+    {
+        "_DEFAULT_EXPLORE",
+        "_VALID_EXPLORE_KEYS",
+        "_parse_explore_int",
+        "_parse_explore_timeout",
+        "_validate_explore",
+        "_explore_dict",
+        "_explore_int_value",
+        "_explore_float_value",
+        "_ANALYZE_MODES",
+    }
+)
+
+
+def _bench_projects_max_value(config=None):
+    try:
+        explore = (config or {}).get("explore") or {}
+        if isinstance(explore, dict) and explore.get("projects_max") is not None:
+            raw = explore.get("projects_max")
+            if isinstance(raw, bool):
+                raise TypeError
+            number = int(raw, 0) if isinstance(raw, str) else int(raw)
+            if number >= 1:
+                return number
+    except Exception:
+        pass
+    return int(_BENCH_PROJECTS_MAX)
+
+
+def _project_cache_id(file, config):
+    container = config or {}
+    orders = [
+        str(_entry("func", alt).get("order") or "").strip().lower()
+        for alt in _entry_alternatives("func", container.get("func"))
+    ]
+    stack_modes = [
+        str(_entry("stack", alt).get("mode") or "").strip().lower()
+        for alt in _entry_alternatives("stack", container.get("stack"))
+    ]
+    seeded = _FUNC_ORDERS[1] in orders or any(mode == "fixed" for mode in stack_modes)
+    try:
+        stamp = _exec_stamp(str(file))
+    except (OSError, TypeError, ValueError):
+        stamp = None
+    outputs = (_fake_stdout(config), _fake_stderr(config))
+    return (
+        str(file),
+        stamp,
+        _resolve_lib(config),
+        _entry_signature("stack", container.get("stack")),
+        _entry_signature("func", container.get("func")),
+        _config_seed_int(config) if seeded else None,
+        outputs,
+    )
+
+
+@_locked
+def _bench_project(file, config, stack, func):
+    key = (
+        *_project_cache_id(file, config),
+        _stable(stack),
+        _stable(func),
+    )
+    cached = _BENCH_PROJECTS.get(key)
+    if cached is not None:
+        return cached
+    import angr
+
+    resolved = resolve_exec(file)
+    project = angr.Project(
+        resolved,
+        auto_load_libs=_resolve_lib(config),
+        load_debug_info=False,
+    )
+    obj = Elf(project.loader)
+    obj.requested = file
+    obj.map_elf()
+    obj.setup_stack(
+        size=stack["size"],
+        align=stack["align"],
+        mode=stack.get("mode", "random"),
+        seed=_config_seed_int(config),
+    )
+
+    funcs, prototypes = functions(project)
+
+    if func["order"] == _FUNC_ORDERS[1]:
+        obj.randomize_layout(
+            dict(funcs),
+            seed=_config_seed_int(config),
+            align=func["align"],
+        )
+
+    try:
+        obj.run_initializers(output=_output_fakes(config))
+    except Exception as ex:
+        _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
+
+    entry = (project, obj, funcs, prototypes)
+    if len(_BENCH_PROJECTS) >= _bench_projects_max_value(config):
+        _BENCH_PROJECTS.pop(next(iter(_BENCH_PROJECTS)))
+    _BENCH_PROJECTS[key] = entry
+    return entry
+
+
+def _setup_names(setup):
+    names = setup if isinstance(setup, (list, tuple)) else [setup]
+    return [str(name).strip() for name in (names or ()) if name and str(name).strip()]
+
+
+def _angr_symbol_addr(project, obj, name):
+    candidates = [str(name).strip()]
+    try:
+        raw = obj.raw_symbol(name)
+    except Exception:
+        raw = None
+    if raw and raw not in candidates:
+        candidates.append(raw)
+    for candidate in candidates:
+        try:
+            sym = project.loader.find_symbol(candidate)
+        except Exception:
+            sym = None
+        if sym is not None:
+            try:
+                return int(sym.rebased_addr)
+            except Exception:
+                continue
+    return None
+
+
+def _call_seq_asm(obj, arch, names):
+    return "\n".join(arch.call_seq_asm(obj.get_symbol(name)) for name in names)
+
+
+def _setup_asm_for(project, obj, arch, setup):
+    if not setup:
+        return None
+    names = setup if isinstance(setup, (list, tuple)) else [setup]
+    parts = []
+    for name in names:
+        if not name:
+            continue
+        addr = _angr_symbol_addr(project, obj, name)
+        if addr is not None:
+            parts.append(arch.call_seq_asm(addr))
+        else:
+            parts.append(str(name))
+    return "\n".join(parts) if parts else None
+
+
+def _dedupe_combos(combos, ignore):
+    if len(combos) < 2 or not ignore:
+        return combos
+    if not any(
+        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in ignore
+    ):
+        return combos
+    out, seen = [], set()
+    for combo in combos:
+        signature = _stable({k: v for k, v in combo.items() if k not in ignore})
+        if signature in seen:
+            continue
+        seen.add(signature)
+        out.append(combo)
+    return out
+
+
+def _prune_combos(combos, features):
+    prunable = []
+    if not features.get("branches"):
+        prunable.append("branch")
+    if not features.get("memory"):
+        prunable.extend(("dcache", "dtlb"))
+    if not any(
+        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in prunable
+    ):
+        return combos
+    out, seen = [], set()
+    for combo in combos:
+        signature = _stable({k: v for k, v in combo.items() if k not in prunable})
+        if signature in seen:
+            continue
+        seen.add(signature)
+        out.append(combo)
+    return out
+
+
+def _left_align_asm(text):
+    out = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            out.append("")
+        else:
+            out.append(line.lstrip())
+    if not out:
+        return ""
+    return "\n".join(out) + "\n"
+
+
+def _stack_entry(spec):
+    stack = (spec or {}).get("stack") or {}
+    if isinstance(stack, (list, tuple)):
+        stack = next((entry for entry in stack if isinstance(entry, dict)), {})
+    return stack if isinstance(stack, dict) else {}
+
+
+def _stack_size(spec):
+    value = _stack_entry(spec).get("size")
+    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
+        return _DEFAULT_STACK_SIZE
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stack_align(spec):
+    value = _stack_entry(spec).get("align")
+    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
+        return 16
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 16
+
+
+def _stack_mode(spec):
+    value = _stack_entry(spec).get("mode", "random")
+    text = str(value).strip().lower() if isinstance(value, str) else "random"
+    return text if text in ("random", "zero", "fixed") else "random"
 
 
 def normalize_container(key, value):
@@ -446,13 +683,6 @@ def validate_spec(config, allow_mode=True):
                 f"unknown config key {key!r}; expected one of "
                 f"{', '.join(sorted(valid))}"
             )
-    if "mode" in config:
-        raw = config["mode"]
-        text = str(raw if raw is not None else "auto").strip().lower()
-        if text not in _ANALYZE_MODES:
-            raise ValueError(
-                f"unknown config mode {raw!r}; expected {', '.join(_ANALYZE_MODES)}"
-            )
     if config.get("thread") is not None:
         _validate_thread_top(config["thread"])
     for key in _LIST_TOPS:
@@ -505,7 +735,6 @@ def validate_spec(config, allow_mode=True):
                 f"iterations.min ({lo!r}) must be <= iterations.max ({hi!r})"
             )
     _validate_backend(config)
-    _validate_explore(config)
     branch = config.get("branch", None)
     if branch is not None and not isinstance(branch, (list, str, bool, dict)):
         raise ValueError(
@@ -1040,109 +1269,6 @@ def _validate_backend(config):
             _validate_positive_number(f"backend.{name}.target", opts["target"])
 
 
-def _parse_explore_int(path, value, minimum=1):
-    if isinstance(value, (list, tuple)):
-        raise ValueError(f"{path} must be a single integer >= {minimum}, got {value!r}")
-    try:
-        if isinstance(value, bool):
-            raise TypeError
-        number = int(value, 0) if isinstance(value, str) else int(value)
-    except (TypeError, ValueError) as ex:
-        raise ValueError(
-            f"{path} must be an integer >= {minimum}, got {value!r}"
-        ) from ex
-    if number < minimum:
-        raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
-    return value
-
-
-def _parse_explore_timeout(value):
-    if isinstance(value, (list, tuple)):
-        raise ValueError(f"explore.timeout must be a single value > 0, got {value!r}")
-    try:
-        if isinstance(value, bool):
-            raise TypeError
-        number = float(value)
-    except (TypeError, ValueError) as ex:
-        raise ValueError(f"explore.timeout must be > 0, got {value!r}") from ex
-    if not number > 0:
-        raise ValueError(f"explore.timeout must be > 0, got {value!r}")
-    return value
-
-
-def _validate_explore(config):
-    explore = (config or {}).get("explore")
-    if explore is None:
-        return
-    if not isinstance(explore, dict):
-        raise ValueError(
-            f"unknown explore config {explore!r}; expected a dict like "
-            f"{_DEFAULT_EXPLORE!r}"
-        )
-    for key in explore:
-        if key not in _VALID_EXPLORE_KEYS:
-            raise ValueError(
-                f"unknown explore key {key!r}; expected one of "
-                f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
-            )
-    for key in (
-        "steps",
-        "states",
-        "branches",
-        "projects_max",
-        "explore_cache_max",
-        "solve_cache_max",
-        "static_table_cache_max",
-    ):
-        value = explore.get(key)
-        if value is not None:
-            _parse_explore_int(f"explore.{key}", value, minimum=1)
-    timeout = explore.get("timeout")
-    if timeout is not None:
-        _parse_explore_timeout(timeout)
-
-
-def _explore_dict(config):
-    try:
-        spec = _merge_config(config)
-    except Exception:
-        spec = config if isinstance(config, dict) else {}
-    explore = (spec or {}).get("explore") or {}
-    if not isinstance(explore, dict):
-        return {}
-    merged = dict(_DEFAULT_EXPLORE)
-    merged.update(explore)
-    return merged
-
-
-def _explore_int_value(config, key, default):
-    try:
-        values = _explore_dict(config)
-        raw = values.get(key, default)
-        if isinstance(raw, bool):
-            raise TypeError
-        number = int(raw, 0) if isinstance(raw, str) else int(raw)
-    except (TypeError, ValueError):
-        return int(default)
-    if number < 1:
-        return int(default)
-    return number
-
-
-def _explore_float_value(config, key, default):
-    try:
-        values = _explore_dict(config)
-        raw = values.get(key, default)
-        if isinstance(raw, bool):
-            raise TypeError
-        number = float(raw)
-    except (TypeError, ValueError):
-        return float(default)
-    if not number > 0:
-        return float(default)
-    return number
-
-
 def _list_entry(key, value):
     if isinstance(value, dict):
         return dict(value)
@@ -1475,13 +1601,6 @@ def _char_range_addrs(addr_str, value):
         return ()
     data = value.encode()
     return tuple(base + index for index in range(len(data)))
-
-
-_SAFE_INPUTS = {}
-_SAFE_INPUTS_MAX = 64
-_SAFE_INPUTS_LOCK = threading.RLock()
-_SAFE_MUTEX_KIND = 16
-_SAFE_MUTEX_RECURSIVE = 1
 
 
 def _safe_arg_regs(arch=None):
@@ -3504,7 +3623,7 @@ def _asm_body(text):
             if not line:
                 continue
             head, colon, rest = line.partition(":")
-            if colon and _ASM_LABEL.fullmatch(head.strip()):
+            if colon and _ASM_NAME_RE.fullmatch(head.strip()):
                 out.append(f"{head.strip()}:")
                 line = rest.strip()
                 returned = False
@@ -3522,9 +3641,6 @@ def _asm_body(text):
     while out and out[-1].endswith(":"):
         out.pop()
     return out
-
-
-_TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
 
 
 def _target_parts(target):
@@ -4505,7 +4621,7 @@ def _collect(
         if debug:
             _debug_log(
                 f"harness asm (iterations={iterations} runs={runs} mode={mode} "
-                f"events={events}):\n{_mca._left_align_asm(full_asm)}"
+                f"events={events}):\n{_left_align_asm(full_asm)}"
             )
         stack_key = None
         if stack_info:
@@ -6579,8 +6695,8 @@ def _bench_one(**kwargs):
     target = _normalize_target(kwargs.get("target"))
     target_name = target
     name = kwargs.get("name") or target or code
-    setup = _mca._setup_names(kwargs.get("setup"))
-    teardown = _mca._setup_names(kwargs.get("teardown"))
+    setup = _setup_names(kwargs.get("setup"))
+    teardown = _setup_names(kwargs.get("teardown"))
     argv = _argv_words(file, kwargs.get("argv"))
     env = _env_words(kwargs.get("env"))
     event = kwargs.get("event", _DURATION_TIME)
@@ -6861,7 +6977,7 @@ def _bench_one(**kwargs):
                 "a symbol or region is required to analyze a binary (--file)"
             )
 
-        project, obj, funcs, prototypes = _mca._bench_project(
+        project, obj, funcs, prototypes = _bench_project(
             file, config, config["stack"], config["func"]
         )
         arch = get_arch(project)
@@ -6883,13 +6999,13 @@ def _bench_one(**kwargs):
                     f"sp={argv_frame['sp']:#x}"
                 )
 
-        setup_names = _mca._setup_names(setup)
-        setup = _mca._call_seq_asm(obj, arch, setup_names)
-        teardown = _mca._call_seq_asm(obj, arch, _mca._setup_names(teardown))
+        setup_names = _setup_names(setup)
+        setup = _call_seq_asm(obj, arch, setup_names)
+        teardown = _call_seq_asm(obj, arch, _setup_names(teardown))
 
         ang_setup = ""
         if setup_names:
-            addrs = [_mca._angr_symbol_addr(project, obj, name) for name in setup_names]
+            addrs = [_angr_symbol_addr(project, obj, name) for name in setup_names]
             if all(addr is not None for addr in addrs):
                 ang_setup = "\n".join(arch.call_seq_asm(addr) for addr in addrs)
             else:
@@ -6931,7 +7047,7 @@ def _bench_one(**kwargs):
             data = _entry_data(target_label, src_file, data, argv, env)
             data = _apply_heap_data(data, config, debug)
             proto = _func_prototype(prototypes.get(target_label), data)
-            cache_id = _mca._project_cache_id(file, config)
+            cache_id = _project_cache_id(file, config)
             explore_label = target_label
             explore_start, explore_end = start, end
             explore_funcs = funcs
@@ -8174,7 +8290,7 @@ def _runtable_models(
     if not keep:
         keep = [_model_world(m) for m in candidates]
     keep = keep[:_RUNTABLE_MODELS_MAX]
-    if len(_RUNTABLE_MODELS) >= _mca._SOLVE_CACHE_MAX:
+    if len(_RUNTABLE_MODELS) >= _RUNTABLE_MODELS_MAX:
         _RUNTABLE_MODELS.clear()
     _RUNTABLE_MODELS[key] = copy.deepcopy(keep)
     return keep
@@ -8400,3 +8516,14 @@ def _topdown_group(events):
     if any(core._event_base(e) != "slots" for e in others):
         return []
     return topdown
+
+
+def __getattr__(name):
+    if name in _EXPLORE_COMPAT_NAMES:
+        import importlib
+
+        mca = importlib.import_module("perf.mca")
+        value = getattr(mca, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

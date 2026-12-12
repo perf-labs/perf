@@ -32,10 +32,14 @@ import threading
 import xml.etree.ElementTree as ET
 
 import capstone
-import cpuinfo
 import keystone
 import meteorjson as orjson
 
+COLUMNS = ("latency", "throughput", "uops", "ports")
+_MISSING = (float("nan"), float("nan"), float("nan"), None)
+_CACHE_VERSION = 1
+_OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
+_NATIVE = frozenset({"", "auto", "host", "native"})
 _DATA_TIERS = ("L1d", "L2", "L3")
 _TLB_TIERS = ("TLBd", "TLBi")
 _CACHE_TIER_TAGS = {tier: tier for tier in (*_TLB_TIERS, "L1i", *_DATA_TIERS, "DRAM")}
@@ -585,12 +589,6 @@ def att_disassembler():
     )
 
 
-COLUMNS = ("latency", "throughput", "uops", "ports")
-_MISSING = (float("nan"), float("nan"), float("nan"), None)
-_CACHE_VERSION = 1
-_OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
-_NATIVE = frozenset({"", "auto", "host", "native"})
-
 _INTEL_MODELS = {
     0x1A: "NHM",
     0x1E: "NHM",
@@ -824,6 +822,50 @@ def _model(target=None):
         return None
 
 
+_PROC_CPUINFO_MAP = {
+    "vendor_id": "vendor_id_raw",
+    "model name": "brand_raw",
+    "cpu family": "family",
+    "model": "model",
+    "stepping": "stepping",
+}
+
+
+@functools.lru_cache(maxsize=1)
+def _proc_cpuinfo():
+    info = {}
+    try:
+        with open("/proc/cpuinfo") as source:
+            for line in source:
+                key, separator, value = line.partition(":")
+                if not separator:
+                    if info:
+                        break
+                    continue
+                name = _PROC_CPUINFO_MAP.get(key.strip().lower())
+                if name is None or name in info:
+                    continue
+                info[name] = value.strip()
+    except OSError:
+        return {}
+    for key in ("family", "model", "stepping"):
+        info[key] = _int(info.get(key))
+    return info
+
+
+@functools.lru_cache(maxsize=1)
+def _cpu_info():
+    info = _proc_cpuinfo()
+    if info.get("brand_raw") or info.get("vendor_id_raw"):
+        return info
+    try:  # pragma: no cover - /proc/cpuinfo is available on Linux
+        import cpuinfo
+
+        return dict(cpuinfo.get_cpu_info() or {})
+    except Exception:  # pragma: no cover - defensive
+        return {}
+
+
 def _target_arch(target=None):
     if target is not None:
         text = str(target).strip()
@@ -833,7 +875,7 @@ def _target_arch(target=None):
         if lowered not in _NATIVE:
             return _ARCH_ALIASES.get(_arch_key(text), text)
     try:
-        info = cpuinfo.get_cpu_info() or {}
+        info = _cpu_info() or {}
     except Exception:  # pragma: no cover - defensive
         return None
     brand = str(info.get("brand_raw") or info.get("brand") or "").lower()
@@ -3236,6 +3278,39 @@ def asm_features(blob, base=0):
     features["call_targets"] = call_targets
     features["jump_targets"] = jump_targets
     return features
+
+
+_CONTROL_FAULT_MNEMONICS = frozenset(
+    {
+        "hlt",
+        "int",
+        "int1",
+        "int3",
+        "syscall",
+        "sysenter",
+        "sysexit",
+        "sysret",
+        "ud1",
+        "ud2",
+    }
+)
+
+
+def prune_features(blob, base=0):
+    features = asm_features(blob, base)
+    branches = bool(features.get("branches") or features.get("calls"))
+    memory = bool(features.get("memory"))
+    try:
+        insns = detailed_disassembler().disasm(bytes(blob), int(base))
+    except Exception:
+        return None
+    for insn in insns:
+        mnemonic = str(getattr(insn, "mnemonic", "") or "").lower()
+        if is_return_mnemonic(mnemonic) or mnemonic in _CONTROL_FAULT_MNEMONICS:
+            branches = True
+        if mnemonic in _STATEFUL_MNEMONICS:
+            memory = True
+    return {"branches": branches, "memory": memory}
 
 
 def range_features(project, start, end):

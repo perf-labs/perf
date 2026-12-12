@@ -28,7 +28,6 @@ import shutil
 import struct
 import sys
 
-import angr
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 
@@ -38,30 +37,21 @@ from .cfg import _deep_merge
 from .core import demangle
 from .data import loads_json, strip_run_id as _strip_run_id
 from .exec import _relr_relocations, resolve_exec
+from .mca import _DEFAULT_EXPLORE as _MCA_DEFAULT_EXPLORE, _VALID_EXPLORE_KEYS
+
+__all__ = [
+    "collect_hotness",
+    "default_output",
+    "describe",
+    "discover_functions",
+    "merge_config",
+    "optimize",
+    "plan",
+    "report_json",
+]
 
 _PASSES = ("peephole", "branch", "layout", "align")
-_DEFAULT_EXPLORE = {
-    "steps": 4096,
-    "states": 512,
-    "branches": 12,
-    "timeout": 2.0,
-    "projects_max": 16,
-    "explore_cache_max": 32,
-    "solve_cache_max": 16,
-    "static_table_cache_max": 256,
-}
-_VALID_EXPLORE_KEYS = frozenset(
-    {
-        "steps",
-        "states",
-        "branches",
-        "timeout",
-        "projects_max",
-        "explore_cache_max",
-        "solve_cache_max",
-        "static_table_cache_max",
-    }
-)
+_DEFAULT_EXPLORE = {**_MCA_DEFAULT_EXPLORE, "timeout": 2.0}
 _DEFAULT_OPTIMIZE = {
     "opt": list(_PASSES),
     "layout": {"align": 16, "order": "hot-first"},
@@ -924,7 +914,9 @@ def _has_symtab(path):
 
 def _angr_functions(path):
     try:
-        module = sys.modules.get("angr") or angr
+        module = sys.modules.get("angr")
+        if module is None:
+            import angr as module
         project = module.Project(
             resolve_exec(path), auto_load_libs=False, load_debug_info=False
         )

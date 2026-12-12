@@ -39,6 +39,14 @@ from .cfg import perfconfig_entries
 from .core import serialized
 from .data import loads_json
 
+__all__ = [
+    "Tuner",
+    "resolve_profile",
+    "status",
+    "test",
+    "tune",
+]
+
 _COLUMNS = ("setting", "path", "before", "after", "status")
 _STATUS_COLUMNS = ("setting", "path", "status")
 _STATUS_REASONS = ("unavailable", "unsupported", "denied", "failed")

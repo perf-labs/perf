@@ -40,6 +40,7 @@ __all__ = [
 ]
 
 COLUMNS = x86_64.COLUMNS
+_OFFLINE = x86_64._OFFLINE
 _ARCHES = {
     "x86-64": x86_64,
     "x86_64": x86_64,
@@ -48,7 +49,6 @@ _ARCHES = {
 _UOPS_URL = "https://uops.info/instructions.xml"
 _UOPS_XML = "PERF_UOPS_XML"
 _UOPS_CACHE = "PERF_UOPS_CACHE"
-_OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
 
 
 def arch(name=None):

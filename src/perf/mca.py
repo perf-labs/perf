@@ -23,6 +23,7 @@
 import bisect
 import contextlib
 import copy
+import importlib
 import logging
 import mmap
 import os
@@ -32,14 +33,7 @@ import threading
 import time
 from collections import Counter, deque
 
-import angr
-import angr.analyses.decompiler as _angr_decompiler_pkg
 import pandas as pd
-from angr import claripy, concretization_strategies
-from angr.analyses.decompiler import decompiler as _angr_decompiler
-from angr.analyses.decompiler.region_identifier import (
-    RegionIdentifier as _AngrRegionIdentifier,
-)
 
 from . import bench as _bench
 from .arch import COLUMNS as _UOPS_COLUMNS, arch as get_arch, costs as _arch_costs
@@ -48,6 +42,7 @@ from .core import (
     _content_hash8,
     _debug_log,
     _func_prototype,
+    _LazyModule,
     _locked,
     _stable,
     _to_int_or,
@@ -56,8 +51,11 @@ from .core import (
     min_ints,
 )
 from .data import (
+    _CONFIG_PREFIX,
+    _DATA_PREFIX,
     _IDENTITY_COLUMNS,
     _NON_METRIC_COLUMNS,
+    _WILDCARDS,
     _match,
     query,
     quote_columns,
@@ -71,7 +69,6 @@ from .dbg import (
     has_embedded_debug_info as _has_embedded_debug_info,
 )
 from .exec import (
-    Elf,
     _exec_stamp,
     _ifunc_symbols,
     host_symbol,
@@ -84,6 +81,16 @@ from .info import (
     functions,
     targets as resolve_targets,
 )
+
+__all__ = [
+    "ProofResult",
+    "analyze",
+    "explore",
+    "explore_asm",
+    "explored_data_dict",
+    "prove",
+    "solve",
+]
 
 os.environ.setdefault(
     "RTDB_BASE", os.path.join(tempfile.gettempdir(), "perf-labs-rtdb")
@@ -113,55 +120,13 @@ _FLOW_EVENT_ALIASES = {
     "assembly-flow": f"{_INTEL_COLUMN}{_FLOW_SUFFIX}",
 }
 _LEAD_COLUMN = "index"
-_SKIP_COLUMNS = ("data.", "config.")
-_DATA_PREFIX = "data."
-_WILDCARDS = ("*", "?")
+_SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
 _PAGE_MASK = 0xFFF
 _DECOMPILE_KEY = "__perf_decompile__"
 _FIELDS_KEY = "__perf_fields__"
 _DECOMPILE_LOCK = threading.RLock()
 _DETERMINISTIC_MEMORY_LOCK = threading.RLock()
 _DECOMPILER_PRESET = "basic"
-
-
-class _FastRegionIdentifier(_AngrRegionIdentifier):
-    _head_cache = {}
-    _cache_lock = _DECOMPILE_LOCK
-
-    @staticmethod
-    def _nested_loop_count(graph, scc, head):
-        return 0
-
-    def _find_loop_headers(self, graph):
-        with type(self)._cache_lock:
-            type(self)._head_cache = {}
-        return super()._find_loop_headers(graph)
-
-    @classmethod
-    def _can_head_loop(cls, graph, scc, head):
-        key = (frozenset(scc), head)
-        with cls._cache_lock:
-            cached = cls._head_cache.get(key)
-        if cached is None:
-            cached = super()._can_head_loop(graph, scc, head)
-            with cls._cache_lock:
-                cls._head_cache[key] = cached
-        return cached
-
-
-@contextlib.contextmanager
-def _fast_region_identification():
-    with _DECOMPILE_LOCK:
-        previous = _angr_decompiler_pkg.RegionIdentifier
-        _angr_decompiler_pkg.RegionIdentifier = _FastRegionIdentifier
-        _angr_decompiler.RegionIdentifier = _FastRegionIdentifier
-        try:
-            yield
-        finally:
-            _angr_decompiler_pkg.RegionIdentifier = previous
-            _angr_decompiler.RegionIdentifier = previous
-
-
 _SOURCE = "source"
 _SOURCE_DEBUG = "source-debug"
 _SOURCE_DECOMPILE_C = "source-decompile-c"
@@ -182,77 +147,279 @@ _DEFAULT_EVENTS = [
     _INTEL_COLUMN,
     "data.*",
 ]
-
-_PROJECTS = {}
-_PROJECTS_MAX = 16
+_DEFAULT_EXPLORE = {
+    "steps": 4096,
+    "states": 512,
+    "branches": 12,
+    "timeout": 10.0,
+    "projects_max": 16,
+    "explore_cache_max": 32,
+    "solve_cache_max": 16,
+    "static_table_cache_max": 256,
+}
+_VALID_EXPLORE_KEYS = frozenset(
+    {
+        "steps",
+        "states",
+        "branches",
+        "timeout",
+        "projects_max",
+        "explore_cache_max",
+        "solve_cache_max",
+        "static_table_cache_max",
+    }
+)
+_PROJECTS = _bench._BENCH_PROJECTS
+_PROJECTS_MAX = _DEFAULT_EXPLORE["projects_max"]
 _HEXDIGITS = set("0123456789abcdefABCDEF")
 _BRANCH_JUMPKINDS = frozenset({"ijk_boring", "ijk_indirect"})
 _EXPLORE_CACHE = {}
-_EXPLORE_CACHE_MAX = 32
+_EXPLORE_CACHE_MAX = _DEFAULT_EXPLORE["explore_cache_max"]
 _MODEL_CACHE = {}
-_SOLVE_CACHE_MAX = 16
+_SOLVE_CACHE_MAX = _DEFAULT_EXPLORE["solve_cache_max"]
 _STATIC_TABLE_CACHE = {}
-_STATIC_TABLE_CACHE_MAX = 256
+_STATIC_TABLE_CACHE_MAX = _DEFAULT_EXPLORE["static_table_cache_max"]
 _NONDET_BASE = _ASM_SCRATCH_BASE
 _NONDET_SIZE = 0x10000
 _UNKNOWN_MAX = 0xFF
 _ADDRESS_WINDOW = (_NONDET_BASE, _NONDET_BASE + _NONDET_SIZE)
 _ADDRESS_WINDOW_CLASS = None
-_EXPLORE_STEPS = 4096
-_EXPLORE_STATES = 512
-_EXPLORE_BRANCHES = 12
-_EXPLORE_TIMEOUT = 10.0
+_EXPLORE_STEPS = _DEFAULT_EXPLORE["steps"]
+_EXPLORE_STATES = _DEFAULT_EXPLORE["states"]
+_EXPLORE_BRANCHES = _DEFAULT_EXPLORE["branches"]
+_EXPLORE_TIMEOUT = _DEFAULT_EXPLORE["timeout"]
+_ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
+_IFUNC_TARGETS = {}
+_IFUNC_TARGETS_MAX = 64
+_IFUNC_LOCK = threading.RLock()
+_IFUNC_EXPLORE_WINDOW = 0x4000
+
+angr = _LazyModule("angr")
+claripy = _LazyModule("angr", ("claripy",))
+concretization_strategies = _LazyModule("angr.concretization_strategies")
+
+_LAZY_ANGR_ATTRS = {
+    "_angr_decompiler_pkg": ("angr.analyses.decompiler", None),
+    "_angr_decompiler": ("angr.analyses.decompiler.decompiler", None),
+    "_AngrRegionIdentifier": (
+        "angr.analyses.decompiler.region_identifier",
+        "RegionIdentifier",
+    ),
+}
+_FAST_REGION_IDENTIFIER = None
+
+
+def _fast_region_identifier():
+    global _FAST_REGION_IDENTIFIER
+    if _FAST_REGION_IDENTIFIER is None:
+        from angr.analyses.decompiler.region_identifier import RegionIdentifier
+
+        class _FastRegionIdentifier(RegionIdentifier):
+            _head_cache = {}
+            _cache_lock = _DECOMPILE_LOCK
+
+            @staticmethod
+            def _nested_loop_count(graph, scc, head):
+                return 0
+
+            def _find_loop_headers(self, graph):
+                with type(self)._cache_lock:
+                    type(self)._head_cache = {}
+                return super()._find_loop_headers(graph)
+
+            @classmethod
+            def _can_head_loop(cls, graph, scc, head):
+                key = (frozenset(scc), head)
+                with cls._cache_lock:
+                    cached = cls._head_cache.get(key)
+                if cached is None:
+                    cached = super()._can_head_loop(graph, scc, head)
+                    with cls._cache_lock:
+                        cls._head_cache[key] = cached
+                return cached
+
+        _FAST_REGION_IDENTIFIER = _FastRegionIdentifier
+    return _FAST_REGION_IDENTIFIER
+
+
+def __getattr__(name):
+    if name == "_FastRegionIdentifier":
+        value = _fast_region_identifier()
+        globals()[name] = value
+        return value
+    if name in _LAZY_ANGR_ATTRS:
+        module_name, attribute = _LAZY_ANGR_ATTRS[name]
+        module = importlib.import_module(module_name)
+        value = getattr(module, attribute) if attribute else module
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+@contextlib.contextmanager
+def _fast_region_identification():
+    package = importlib.import_module("angr.analyses.decompiler")
+    module = importlib.import_module("angr.analyses.decompiler.decompiler")
+    identifier = _fast_region_identifier()
+    with _DECOMPILE_LOCK:
+        previous = package.RegionIdentifier
+        package.RegionIdentifier = identifier
+        module.RegionIdentifier = identifier
+        try:
+            yield
+        finally:
+            package.RegionIdentifier = previous
+            module.RegionIdentifier = previous
+
+
+def _parse_explore_int(path, value, minimum=1):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(f"{path} must be a single integer >= {minimum}, got {value!r}")
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(
+            f"{path} must be an integer >= {minimum}, got {value!r}"
+        ) from ex
+    if number < minimum:
+        raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
+    return value
+
+
+def _parse_explore_timeout(value):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(f"explore.timeout must be a single value > 0, got {value!r}")
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = float(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(f"explore.timeout must be > 0, got {value!r}") from ex
+    if not number > 0:
+        raise ValueError(f"explore.timeout must be > 0, got {value!r}")
+    return value
+
+
+def _validate_explore(config):
+    explore = (config or {}).get("explore")
+    if explore is None:
+        return
+    if not isinstance(explore, dict):
+        raise ValueError(
+            f"unknown explore config {explore!r}; expected a dict like "
+            f"{_DEFAULT_EXPLORE!r}"
+        )
+    for key in explore:
+        if key not in _VALID_EXPLORE_KEYS:
+            raise ValueError(
+                f"unknown explore key {key!r}; expected one of "
+                f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
+            )
+    for key in (
+        "steps",
+        "states",
+        "branches",
+        "projects_max",
+        "explore_cache_max",
+        "solve_cache_max",
+        "static_table_cache_max",
+    ):
+        value = explore.get(key)
+        if value is not None:
+            _parse_explore_int(f"explore.{key}", value, minimum=1)
+    timeout = explore.get("timeout")
+    if timeout is not None:
+        _parse_explore_timeout(timeout)
+
+
+def _explore_dict(config):
+    try:
+        spec = _bench._merge_config(config)
+    except Exception:
+        spec = config if isinstance(config, dict) else {}
+    explore = (spec or {}).get("explore") or {}
+    if not isinstance(explore, dict):
+        return {}
+    merged = dict(_DEFAULT_EXPLORE)
+    merged.update(explore)
+    return merged
+
+
+def _explore_int_value(config, key, default):
+    try:
+        values = _explore_dict(config)
+        raw = values.get(key, default)
+        if isinstance(raw, bool):
+            raise TypeError
+        number = int(raw, 0) if isinstance(raw, str) else int(raw)
+    except (TypeError, ValueError):
+        return int(default)
+    if number < 1:
+        return int(default)
+    return number
+
+
+def _explore_float_value(config, key, default):
+    try:
+        values = _explore_dict(config)
+        raw = values.get(key, default)
+        if isinstance(raw, bool):
+            raise TypeError
+        number = float(raw)
+    except (TypeError, ValueError):
+        return float(default)
+    if not number > 0:
+        return float(default)
+    return number
 
 
 def _explore_steps(config=None):
     try:
-        return int(_bench._explore_int_value(config, "steps", _EXPLORE_STEPS))
+        return int(_explore_int_value(config, "steps", _EXPLORE_STEPS))
     except Exception:
         return int(_EXPLORE_STEPS)
 
 
 def _explore_states_limit(config=None):
     try:
-        return int(_bench._explore_int_value(config, "states", _EXPLORE_STATES))
+        return int(_explore_int_value(config, "states", _EXPLORE_STATES))
     except Exception:
         return int(_EXPLORE_STATES)
 
 
 def _explore_branches_limit(config=None):
     try:
-        return int(_bench._explore_int_value(config, "branches", _EXPLORE_BRANCHES))
+        return int(_explore_int_value(config, "branches", _EXPLORE_BRANCHES))
     except Exception:
         return int(_EXPLORE_BRANCHES)
 
 
 def _explore_timeout_value(config=None):
     try:
-        return float(_bench._explore_float_value(config, "timeout", _EXPLORE_TIMEOUT))
+        return float(_explore_float_value(config, "timeout", _EXPLORE_TIMEOUT))
     except Exception:
         return float(_EXPLORE_TIMEOUT)
 
 
 def _projects_max_value(config=None):
     try:
-        return int(_bench._explore_int_value(config, "projects_max", _PROJECTS_MAX))
+        return int(_explore_int_value(config, "projects_max", _PROJECTS_MAX))
     except Exception:
         return int(_PROJECTS_MAX)
 
 
 def _explore_cache_max_value(config=None):
     try:
-        return int(
-            _bench._explore_int_value(config, "explore_cache_max", _EXPLORE_CACHE_MAX)
-        )
+        return int(_explore_int_value(config, "explore_cache_max", _EXPLORE_CACHE_MAX))
     except Exception:
         return int(_EXPLORE_CACHE_MAX)
 
 
 def _solve_cache_max_value(config=None):
     try:
-        return int(
-            _bench._explore_int_value(config, "solve_cache_max", _SOLVE_CACHE_MAX)
-        )
+        return int(_explore_int_value(config, "solve_cache_max", _SOLVE_CACHE_MAX))
     except Exception:
         return int(_SOLVE_CACHE_MAX)
 
@@ -260,7 +427,7 @@ def _solve_cache_max_value(config=None):
 def _static_table_cache_max_value(config=None):
     try:
         return int(
-            _bench._explore_int_value(
+            _explore_int_value(
                 config, "static_table_cache_max", _STATIC_TABLE_CACHE_MAX
             )
         )
@@ -289,6 +456,7 @@ def analyze(
     teardown=None,
     filter=None,
 ):
+    _validate_explore(config)
     file, resolved_target, snippet, name, raw = _bench._resolve_target(target, name)
     if data is not None:
         data = _bench._merge_data(None, data)
@@ -436,6 +604,7 @@ def explore(
     branches=None,
     timeout=None,
 ):
+    _validate_explore(config)
     if funcs is None:
         funcs, _ = functions(proj)
     is_func = start in {s for s, e in funcs.values()}
@@ -583,6 +752,7 @@ def explore_asm(
     states=None,
     branches=None,
 ):
+    _validate_explore(config)
     if arch is None:
         arch = get_arch()
     if data is None:
@@ -870,6 +1040,7 @@ def prove(
     states=None,
     branches=None,
 ):
+    _validate_explore(config)
     if arch is None:
         arch = get_arch()
     if timeout is None:
@@ -1450,9 +1621,6 @@ def _add_field_columns(df, insns, rows):
 
 def _source_event_backend(source_event):
     return _SOURCE_EVENTS.get(source_event or _SOURCE, ("auto", None))
-
-
-_ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 
 
 def _analyze_mode(config):
@@ -2277,37 +2445,10 @@ def _explored_range(
     return keep, _data_records(arch, solutions, executed, data)
 
 
-def _stack_entry(spec):
-    stack = (spec or {}).get("stack") or {}
-    if isinstance(stack, (list, tuple)):
-        stack = next((entry for entry in stack if isinstance(entry, dict)), {})
-    return stack if isinstance(stack, dict) else {}
-
-
-def _stack_size(spec):
-    value = _stack_entry(spec).get("size")
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return _bench._DEFAULT_STACK_SIZE
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _stack_align(spec):
-    value = _stack_entry(spec).get("align")
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return 16
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 16
-
-
-def _stack_mode(spec):
-    value = _stack_entry(spec).get("mode", "random")
-    text = str(value).strip().lower() if isinstance(value, str) else "random"
-    return text if text in ("random", "zero", "fixed") else "random"
+_stack_entry = _bench._stack_entry
+_stack_size = _bench._stack_size
+_stack_align = _bench._stack_align
+_stack_mode = _bench._stack_mode
 
 
 def _instruction_frame(insns, records=None, target=None):
@@ -3388,12 +3529,6 @@ def _explore_target_cached(
     )
 
 
-_IFUNC_TARGETS = {}
-_IFUNC_TARGETS_MAX = 64
-_IFUNC_LOCK = threading.RLock()
-_IFUNC_EXPLORE_WINDOW = 0x4000
-
-
 def _ifunc_end(project, start):
     try:
         start = int(start)
@@ -3551,33 +3686,7 @@ def _ifunc_impl_cached(
     return _remember(result)
 
 
-def _project_cache_id(file, config):
-    container = config or {}
-    orders = [
-        str(_bench._entry("func", alt).get("order") or "").strip().lower()
-        for alt in _bench._entry_alternatives("func", container.get("func"))
-    ]
-    stack_modes = [
-        str(_bench._entry("stack", alt).get("mode") or "").strip().lower()
-        for alt in _bench._entry_alternatives("stack", container.get("stack"))
-    ]
-    seeded = _bench._FUNC_ORDERS[1] in orders or any(
-        mode == "fixed" for mode in stack_modes
-    )
-    try:
-        stamp = _exec_stamp(str(file))
-    except (OSError, TypeError, ValueError):
-        stamp = None
-    outputs = (_bench._fake_stdout(config), _bench._fake_stderr(config))
-    return (
-        str(file),
-        stamp,
-        _bench._resolve_lib(config),
-        _bench._entry_signature("stack", container.get("stack")),
-        _bench._entry_signature("func", container.get("func")),
-        _bench._config_seed_int(config) if seeded else None,
-        outputs,
-    )
+_project_cache_id = _bench._project_cache_id
 
 
 def _branches_seen(solutions):
@@ -3637,7 +3746,32 @@ def _memory_seen(solutions):
     return False
 
 
+def _static_snippet_features(code, setup=None):
+    if not code:
+        return None
+    arch = get_arch()
+    try:
+        snippet = arch.normalize_asm(f"{code};")
+        setup_text = (
+            "\n".join(str(x) for x in setup)
+            if isinstance(setup, (list, tuple))
+            else setup
+        )
+        setup_asm = arch.normalize_asm(f"{setup_text};") if setup_text else None
+        full = f"{setup_asm}\n{snippet}" if setup_asm else snippet
+        blob = arch.assemble(full, getattr(arch, "_SETUP_BASE", 0))
+    except Exception:
+        return None
+    if not blob:
+        return None
+    try:
+        return arch.prune_features(blob, getattr(arch, "_SETUP_BASE", 0))
+    except Exception:
+        return None
+
+
 def _target_features(file, target, code, config, data, setup=None):
+    _validate_explore(config)
     stack = _bench._container(config, "stack")
     size, align, mode = (
         stack["size"],
@@ -3723,70 +3857,16 @@ def _target_features(file, target, code, config, data, setup=None):
     }
 
 
-def _setup_names(setup):
-    names = setup if isinstance(setup, (list, tuple)) else [setup]
-    return [str(name).strip() for name in (names or ()) if name and str(name).strip()]
-
-
-def _angr_symbol_addr(project, obj, name):
-    candidates = [str(name).strip()]
-    try:
-        raw = obj.raw_symbol(name)
-    except Exception:
-        raw = None
-    if raw and raw not in candidates:
-        candidates.append(raw)
-    for candidate in candidates:
-        try:
-            sym = project.loader.find_symbol(candidate)
-        except Exception:
-            sym = None
-        if sym is not None:
-            try:
-                return int(sym.rebased_addr)
-            except Exception:
-                continue
-    return None
-
-
-def _call_seq_asm(obj, arch, names):
-    return "\n".join(arch.call_seq_asm(obj.get_symbol(name)) for name in names)
-
-
-def _setup_asm_for(project, obj, arch, setup):
-    if not setup:
-        return None
-    names = setup if isinstance(setup, (list, tuple)) else [setup]
-    parts = []
-    for name in names:
-        if not name:
-            continue
-        addr = _angr_symbol_addr(project, obj, name)
-        if addr is not None:
-            parts.append(arch.call_seq_asm(addr))
-        else:
-            parts.append(str(name))
-    return "\n".join(parts) if parts else None
-
-
-def _dedupe_combos(combos, ignore):
-    if len(combos) < 2 or not ignore:
-        return combos
-    if not any(
-        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in ignore
-    ):
-        return combos
-    out, seen = [], set()
-    for combo in combos:
-        signature = _stable({k: v for k, v in combo.items() if k not in ignore})
-        if signature in seen:
-            continue
-        seen.add(signature)
-        out.append(combo)
-    return out
+_setup_names = _bench._setup_names
+_angr_symbol_addr = _bench._angr_symbol_addr
+_call_seq_asm = _bench._call_seq_asm
+_setup_asm_for = _bench._setup_asm_for
+_dedupe_combos = _bench._dedupe_combos
+_prune_combos = _bench._prune_combos
 
 
 def _prune_for_target(file, target, code, combos, data, setup=None, debug=False):
+    _validate_explore(combos[0] if combos else None)
     if len(combos) < 2:
         return combos
     if file and not code:
@@ -3823,7 +3903,9 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
         except Exception:
             pass
     try:
-        features = _target_features(file, target, code, combos[0], data, setup)
+        features = _static_snippet_features(code, setup) if code and not file else None
+        if features is None:
+            features = _target_features(file, target, code, combos[0], data, setup)
     except Exception as ex:
         if debug:
             _debug_log(f"config pruning skipped: {ex}")
@@ -3836,26 +3918,6 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
             f"memory={features.get('memory')})"
         )
     return pruned
-
-
-def _prune_combos(combos, features):
-    prunable = []
-    if not features.get("branches"):
-        prunable.append("branch")
-    if not features.get("memory"):
-        prunable.extend(("dcache", "dtlb"))
-    if not any(
-        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in prunable
-    ):
-        return combos
-    out, seen = [], set()
-    for combo in combos:
-        signature = _stable({k: v for k, v in combo.items() if k not in prunable})
-        if signature in seen:
-            continue
-        seen.add(signature)
-        out.append(combo)
-    return out
 
 
 def _solution_summary(solutions):
@@ -4541,51 +4603,7 @@ def _return_values(sym):
     return sorted(set(leaves))
 
 
-@_locked
-def _bench_project(file, config, stack, func):
-    key = (
-        *_project_cache_id(file, config),
-        _stable(stack),
-        _stable(func),
-    )
-    cached = _PROJECTS.get(key)
-    if cached is not None:
-        return cached
-    resolved = resolve_exec(file)
-    project = angr.Project(
-        resolved,
-        auto_load_libs=_bench._resolve_lib(config),
-        load_debug_info=False,
-    )
-    obj = Elf(project.loader)
-    obj.requested = file
-    obj.map_elf()
-    obj.setup_stack(
-        size=stack["size"],
-        align=stack["align"],
-        mode=stack.get("mode", "random"),
-        seed=_bench._config_seed_int(config),
-    )
-
-    funcs, prototypes = functions(project)
-
-    if func["order"] == _bench._FUNC_ORDERS[1]:
-        obj.randomize_layout(
-            dict(funcs),
-            seed=_bench._config_seed_int(config),
-            align=func["align"],
-        )
-
-    try:
-        obj.run_initializers(output=_bench._output_fakes(config))
-    except Exception as ex:
-        _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
-
-    entry = (project, obj, funcs, prototypes)
-    if len(_PROJECTS) >= _projects_max_value(config):
-        _PROJECTS.pop(next(iter(_PROJECTS)))
-    _PROJECTS[key] = entry
-    return entry
+_bench_project = _bench._bench_project
 
 
 def _is_branch_mnemonic(mnemonic):
@@ -4677,17 +4695,7 @@ def _indent_assembly_texts(texts, levels, indent="  "):
     return out
 
 
-def _left_align_asm(text):
-    out = []
-    for line in str(text or "").splitlines():
-        stripped = line.strip()
-        if not stripped:
-            out.append("")
-        else:
-            out.append(line.lstrip())
-    if not out:
-        return ""
-    return "\n".join(out) + "\n"
+_left_align_asm = _bench._left_align_asm
 
 
 def _executed_bbl_addrs(solutions):

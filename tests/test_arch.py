@@ -27,7 +27,7 @@ import struct
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import pytest
 
@@ -387,11 +387,11 @@ class TestUopsInfo:
         ],
     )
     def test_arch_detection(self, monkeypatch, info, expected):
-        monkeypatch.setattr(x86_64.cpuinfo, "get_cpu_info", lambda: info)
+        monkeypatch.setattr(x86_64, "_cpu_info", lambda: info)
         assert x86_64._target_arch() == expected
 
     def test_arch_argument_override(self, monkeypatch):
-        monkeypatch.setattr(x86_64.cpuinfo, "get_cpu_info", lambda: {})
+        monkeypatch.setattr(x86_64, "_cpu_info", lambda: {})
         assert x86_64._target_arch("ADL-P") == "ADL-P"
         assert x86_64._target_arch("off") is None
         for name in ("auto", "native", "host", ""):
@@ -411,8 +411,8 @@ class TestUopsInfo:
 
     def test_native_arch_uses_detection(self, monkeypatch):
         monkeypatch.setattr(
-            x86_64.cpuinfo,
-            "get_cpu_info",
+            x86_64,
+            "_cpu_info",
             lambda: {"vendor_id_raw": "GenuineIntel", "family": 6, "model": 0x9E},
         )
         for name in ("native", "host", "auto", ""):
@@ -4637,6 +4637,53 @@ class TestUnifiedCanonical(unittest.TestCase):
         self.assertFalse(x86_64.is_branch("call"))
         self.assertTrue(x86_64.is_branch("jmp"))
         self.assertTrue(x86_64.is_terminator("hlt"))
+
+
+class TestCpuInfo(unittest.TestCase):
+    def test_proc_cpuinfo_parses_first_processor(self):
+        data = (
+            "\n"
+            "processor : 0\n"
+            "vendor_id : GenuineIntel\n"
+            "cpu family : 6\n"
+            "model : 154\n"
+            "model name : Test CPU\n"
+            "stepping : 3\n"
+            "\n"
+            "processor : 1\n"
+            "vendor_id : Other\n"
+        )
+        with patch("builtins.open", mock_open(read_data=data)):
+            info = x86_64._proc_cpuinfo.__wrapped__()
+        self.assertEqual(
+            info,
+            {
+                "vendor_id_raw": "GenuineIntel",
+                "brand_raw": "Test CPU",
+                "family": 6,
+                "model": 154,
+                "stepping": 3,
+            },
+        )
+
+    def test_proc_cpuinfo_handles_missing_file(self):
+        with patch("builtins.open", side_effect=OSError):
+            self.assertEqual(x86_64._proc_cpuinfo.__wrapped__(), {})
+
+
+class TestPruneFeatures(unittest.TestCase):
+    def test_static_features_for_pruning(self):
+        def features(text):
+            blob = x86_64.assemble(text, 0x1000)
+            return x86_64.prune_features(blob, 0x1000)
+
+        self.assertEqual(features("mov eax, 42"), {"branches": False, "memory": False})
+        self.assertEqual(
+            features("mov rax, [rdi]"), {"branches": False, "memory": True}
+        )
+        self.assertTrue(features("je 0x1000")["branches"])
+        self.assertTrue(features("ret")["branches"])
+        self.assertTrue(features("push rax")["memory"])
 
 
 class TestThreadTools(unittest.TestCase):

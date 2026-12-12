@@ -30,8 +30,11 @@ import pandas as pd
 
 from .core import _split_list, _text
 from .data import (
+    _CONFIG_PREFIX,
+    _DATA_PREFIX,
     _METRIC_COLUMNS_CACHE as _data_metric_columns_cache,
     _METRIC_COLUMNS_CACHE_MAX as _data_metric_columns_cache_max,
+    _SOURCE_COL,
     data_columns as _data_columns_all,
     derived_metrics,
     metric_columns,
@@ -41,18 +44,29 @@ from .data import (
     strip_run_id as _strip_run_id,
 )
 
+__all__ = [
+    "bootstrap_ci",
+    "clt_test",
+    "compare",
+    "gmean_bootstrap_ci",
+    "gmean_welch_ttest",
+    "gmean_ztest",
+    "permutation_test",
+    "t_critical",
+    "welch_ttest",
+    "z_critical",
+    "ztest",
+]
+
 _METRIC_COLUMNS_CACHE = _data_metric_columns_cache
 _METRIC_COLUMNS_CACHE_MAX = _data_metric_columns_cache_max
 _DEFAULT_ON = ["mode"]
-_SOURCE_COL = "__source__"
 _DEFAULT_ALPHA = 0.05
 _DEFAULT_POWER = 0.8
 _DEFAULT_RESAMPLES = 2000
 _DEFAULT_PERMUTATIONS = 2000
 _EXACT_PERMUTATION_LIMIT = 20000
 _RESAMPLE_SEED = 0
-_DATA_PREFIX = "data."
-_CONFIG_PREFIX = "config."
 _MISSING_SENTINEL = "\x00__perf_missing__\x00"
 _MIN_SAMPLES = 2
 _CORRECTIONS = ("holm", "bh", "none")

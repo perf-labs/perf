@@ -30,14 +30,26 @@ import pandas as pd
 
 import perf
 from perf.core import _split_list
-from perf.data import _BASELINE_RE as _BASELINE_RE
 from perf.data import (
+    _BASELINE_RE as _BASELINE_RE,
     _DEFAULT_GROUPBY,
+    _SOURCE_COL as _SOURCE_COL,
+    _aliases as _data_aliases,
+    _as_records,
+    _baseline_values as _baseline_values,
+    _find_baseline_rows as _find_baseline_rows,
+    _given as _given,
+    _group_series as _group_series,
+    _inject_baselines as _inject_baselines,
+    _known as _data_known,
     apply_filter,
+    apply_perfconfig as _data_apply,
     derived_metrics,
     emit_json,
     eval_events,
     expand_names,
+    format_duration as format_duration,
+    format_number as format_number,
     format_table,
     load,
     metric_columns,
@@ -46,25 +58,8 @@ from perf.data import (
     split_after_dashes,
     split_spec,
     stdin_is_pipe,
+    table_to_df as table_to_df,
 )
-from perf.data import _SOURCE_COL as _SOURCE_COL
-from perf.data import (
-    _aliases as _data_aliases,
-)
-from perf.data import _baseline_values as _baseline_values
-from perf.data import _find_baseline_rows as _find_baseline_rows
-from perf.data import _given as _given
-from perf.data import _inject_baselines as _inject_baselines
-from perf.data import (
-    _known as _data_known,
-)
-from perf.data import (
-    apply_perfconfig as _data_apply,
-)
-from perf.data import format_duration as format_duration
-from perf.data import format_number as format_number
-from perf.data import table_to_df as table_to_df
-from perf.plot import _group_series
 
 _COMMAND = "view"
 _DOTTED_KEYS = ()
@@ -136,7 +131,7 @@ def main(args):
     args.data = getattr(args, "paths", None) or getattr(args, "data", None) or []
     if not args.data and not stdin_is_pipe():
         args.data = ["."]
-    df = perf.bench._as_records(load(args))
+    df = _as_records(load(args))
     df = apply_filter(df, getattr(args, "filter", None))
     spec = split_spec(getattr(args, "event", None))
     given = bool(spec)

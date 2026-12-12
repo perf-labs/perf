@@ -2898,7 +2898,7 @@ class TestFuncPrototypeBranches(unittest.TestCase):
             canonical_data_reg=Mock(side_effect=RuntimeError("bad")),
         )
         data = {"regs": {BadKey(): 1}}
-        with patch.object(core, "_get_arch", return_value=arch):
+        with patch.object(core, "get_arch", return_value=arch):
             proto = core._func_prototype(None, data)
         self.assertIsNotNone(proto)
 
@@ -2911,7 +2911,7 @@ class TestFuncPrototypeBranches(unittest.TestCase):
             _ARG_REGS=[BadReg()],
             canonical_data_reg=lambda name: str(name),
         )
-        with patch.object(core, "_get_arch", return_value=arch):
+        with patch.object(core, "get_arch", return_value=arch):
             proto = core._func_prototype(None, {"regs": {"rdi": 1}})
         self.assertIsNotNone(proto)
 

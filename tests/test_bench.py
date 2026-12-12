@@ -20,7 +20,6 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-
 import copy
 import inspect
 import json
@@ -1389,9 +1388,9 @@ class TestBenchFilePath(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_file_path_builds_dataframe(
         self,
@@ -1436,9 +1435,9 @@ class TestBenchFilePath(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_data_regs_map_to_prototype(
         self,
@@ -2524,6 +2523,40 @@ class TestConfigPruning(unittest.TestCase):
             None, None, "mov eax, 42;", combos, {"regs": {}, "mem": {}}
         )
         self.assertEqual(len(pruned), 2)
+
+    def test_static_features_avoid_symbolic_exploration(self):
+        combos = self._combos()
+        with patch.object(mca_mod, "_target_features") as target:
+            pruned = mca_mod._prune_for_target(
+                None, None, "mov eax, 42;", combos, {"regs": {}, "mem": {}}
+            )
+        target.assert_not_called()
+        self.assertEqual(len(pruned), 2)
+
+    def test_static_features_detect_memory_and_control_flow(self):
+        self.assertEqual(
+            mca_mod._static_snippet_features("mov eax, 42"),
+            {"branches": False, "memory": False},
+        )
+        self.assertEqual(
+            mca_mod._static_snippet_features("mov rax, [rdi]"),
+            {"branches": False, "memory": True},
+        )
+        self.assertTrue(mca_mod._static_snippet_features("ret")["branches"])
+
+    def test_static_features_fall_back_to_exploration(self):
+        with (
+            patch.object(mca_mod, "_static_snippet_features", return_value=None),
+            patch.object(
+                mca_mod,
+                "_target_features",
+                return_value={"branches": False, "memory": False},
+            ) as target,
+        ):
+            mca_mod._prune_for_target(
+                None, None, "nop", self._combos(), {"regs": {}, "mem": {}}
+            )
+        target.assert_called_once()
 
     def test_region_features_normalize_the_target_pair(self):
         from unittest.mock import patch
@@ -3757,9 +3790,9 @@ class TestPerIterationRows(unittest.TestCase):
 
 class TestBenchProjectCache(unittest.TestCase):
     def setUp(self):
-        self.bench = mca_mod
-        mca_mod._PROJECTS.clear()
-        self.addCleanup(mca_mod._PROJECTS.clear)
+        self.bench = bench
+        bench._BENCH_PROJECTS.clear()
+        self.addCleanup(bench._BENCH_PROJECTS.clear)
 
     def test_project_is_reused_for_the_same_configuration(self):
         from unittest.mock import MagicMock
@@ -3774,13 +3807,13 @@ class TestBenchProjectCache(unittest.TestCase):
             patch.object(self.bench, "Elf", return_value=obj),
             patch.object(self.bench, "functions", return_value=(funcs, {})),
         ):
-            first = mca_mod._bench_project(
+            first = bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16, "mode": "random"},
                 {"align": 16, "order": "as-is"},
             )
-            second = mca_mod._bench_project(
+            second = bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16, "mode": "random"},
@@ -3795,6 +3828,8 @@ class TestBenchProjectCache(unittest.TestCase):
             mode="random",
             seed=None,
         )
+        self.assertIs(mca_mod._bench_project, bench._bench_project)
+        self.assertIs(mca_mod._PROJECTS, bench._BENCH_PROJECTS)
 
     def test_different_file_misses_the_cache(self):
         from unittest.mock import MagicMock
@@ -3808,13 +3843,13 @@ class TestBenchProjectCache(unittest.TestCase):
             patch.object(self.bench, "Elf", return_value=obj),
             patch.object(self.bench, "functions", return_value=({}, {})),
         ):
-            mca_mod._bench_project(
+            bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
                 {"align": 16, "order": "as-is"},
             )
-            mca_mod._bench_project(
+            bench._bench_project(
                 "/tmp/b.out",
                 {},
                 {"size": 0x1000, "align": 16},
@@ -3834,7 +3869,7 @@ class TestBenchProjectCache(unittest.TestCase):
             patch.object(self.bench, "Elf", return_value=obj),
             patch.object(self.bench, "functions", return_value=({}, {})),
         ):
-            mca_mod._bench_project(
+            bench._bench_project(
                 "/tmp/a.out",
                 {"seed": 9},
                 {"size": 0x1000, "align": 16},
@@ -3854,7 +3889,7 @@ class TestBenchProjectCache(unittest.TestCase):
             patch.object(self.bench, "Elf", return_value=obj),
             patch.object(self.bench, "functions", return_value=({}, {})),
         ):
-            mca_mod._bench_project(
+            bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
@@ -3875,7 +3910,7 @@ class TestBenchProjectCache(unittest.TestCase):
             patch.object(self.bench, "Elf", return_value=obj),
             patch.object(self.bench, "functions", return_value=({}, {})),
         ):
-            out = mca_mod._bench_project(
+            out = bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
@@ -6476,9 +6511,9 @@ class TestBackend(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_file_unroll_subtracts_the_call_baseline(
         self,
@@ -6532,9 +6567,9 @@ class TestBackend(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_file_loop_is_default_single_call(
         self,
@@ -6575,9 +6610,9 @@ class TestBackend(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_file_throughput_uses_a_single_call_sequence(
         self,
@@ -6620,9 +6655,9 @@ class TestBackend(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_file_latency_keeps_regs_out_of_loop_code(
         self,
@@ -7865,9 +7900,9 @@ class TestFunctionOrder(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_random_order_shuffles_layout(
         self,
@@ -7915,9 +7950,9 @@ class TestFunctionOrder(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
-    @patch("perf.mca.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
     @patch("perf.bench.get_arch")
-    @patch("perf.mca.Elf")
+    @patch("perf.bench.Elf")
     @patch("angr.Project")
     def test_asis_order_keeps_layout(
         self,
@@ -11352,25 +11387,36 @@ class TestSourceConfig(unittest.TestCase):
 
 class TestExploreConfig(unittest.TestCase):
     def test_explore_defaults(self):
-        from perf.bench import _DEFAULT_EXPLORE, _merge_config
+        from perf import mca as mca_mod
+        from perf.bench import _merge_config
+        from perf.mca import _DEFAULT_EXPLORE, _explore_dict
 
-        merged = _merge_config(None)
         for key, value in _DEFAULT_EXPLORE.items():
-            self.assertEqual(merged["explore"][key], value)
+            self.assertEqual(_explore_dict(None)[key], value)
+        self.assertEqual(_explore_dict({"explore": {"steps": 100}})["steps"], 100)
+        self.assertEqual(
+            _explore_dict({"explore": {"steps": 100}})["states"],
+            _DEFAULT_EXPLORE["states"],
+        )
         merged = _merge_config({"explore": {"steps": 100}})
         self.assertEqual(merged["explore"]["steps"], 100)
-        self.assertEqual(merged["explore"]["states"], _DEFAULT_EXPLORE["states"])
+        self.assertNotIn("explore", _merge_config(None))
+        from perf.bench import _DEFAULT_EXPLORE as _BENCH_DEFAULT_EXPLORE
+
+        self.assertEqual(dict(_BENCH_DEFAULT_EXPLORE), dict(_DEFAULT_EXPLORE))
+        self.assertIs(mca_mod._DEFAULT_EXPLORE, _DEFAULT_EXPLORE)
 
     def test_explore_validation(self):
-        from perf.bench import validate_spec
+        from perf.mca import _validate_explore
 
-        validate_spec({"explore": {"steps": 10}})
-        validate_spec({"explore": {"states": 10}})
-        validate_spec({"explore": {"branches": 2}})
-        validate_spec({"explore": {"timeout": 1.5}})
-        validate_spec({"explore": {"timeout": "2"}})
-        validate_spec({"explore": {}})
-        validate_spec({})
+        _validate_explore({"explore": {"steps": 10}})
+        _validate_explore({"explore": {"states": 10}})
+        _validate_explore({"explore": {"branches": 2}})
+        _validate_explore({"explore": {"timeout": 1.5}})
+        _validate_explore({"explore": {"timeout": "2"}})
+        _validate_explore({"explore": {}})
+        _validate_explore({})
+        _validate_explore(None)
         for key in (
             "steps",
             "states",
@@ -11382,32 +11428,36 @@ class TestExploreConfig(unittest.TestCase):
         ):
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
-                    validate_spec({"explore": {key: 0}})
+                    _validate_explore({"explore": {key: 0}})
                 with self.assertRaises(ValueError):
-                    validate_spec({"explore": {key: -1}})
+                    _validate_explore({"explore": {key: -1}})
                 with self.assertRaises(ValueError):
-                    validate_spec({"explore": {key: "bad"}})
+                    _validate_explore({"explore": {key: "bad"}})
                 with self.assertRaises(ValueError):
-                    validate_spec({"explore": {key: True}})
+                    _validate_explore({"explore": {key: True}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": {"timeout": 0}})
+            _validate_explore({"explore": {"timeout": 0}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": {"timeout": -1}})
+            _validate_explore({"explore": {"timeout": -1}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": {"timeout": "bad"}})
+            _validate_explore({"explore": {"timeout": "bad"}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": {"steps": [1, 2]}})
+            _validate_explore({"explore": {"steps": [1, 2]}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": {"timeout": [1, 2]}})
+            _validate_explore({"explore": {"timeout": [1, 2]}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": {"bogus": 1}})
+            _validate_explore({"explore": {"bogus": 1}})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": "bad"})
+            _validate_explore({"explore": "bad"})
         with self.assertRaises(ValueError):
-            validate_spec({"explore": []})
+            _validate_explore({"explore": []})
+        from perf.bench import validate_spec
+
+        validate_spec({"explore": {"steps": 10}})
+        validate_spec({})
 
     def test_explore_helpers(self):
-        from perf.bench import (
+        from perf.mca import (
             _explore_float_value,
             _explore_int_value,
         )
@@ -11431,7 +11481,8 @@ class TestExploreConfig(unittest.TestCase):
 
     @patch("perf.bench._measure_group")
     @patch("perf.mca._explore_asm_cached", return_value=[])
-    def test_benchmark_passes_explore_config(self, explored, _group):
+    @patch("perf.mca._static_snippet_features", return_value=None)
+    def test_benchmark_passes_explore_config(self, _static, explored, _group):
         _group.return_value = (pd.Series([1.0]), 100)
         benchmark(
             target={"asm": "nop"},

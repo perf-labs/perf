@@ -44,6 +44,54 @@ from .core import (
 )
 from .info import is_asm_source
 
+__all__ = [
+    "apply_filter",
+    "bench_code",
+    "data_columns",
+    "derived_metrics",
+    "emit_json",
+    "envelope_columns",
+    "envelope_frame",
+    "eval_events",
+    "expand_names",
+    "format_duration",
+    "format_number",
+    "format_table",
+    "format_trace_table",
+    "generic_frame",
+    "is_duration_col",
+    "is_numeric",
+    "is_record",
+    "json_frame",
+    "load",
+    "loads_json",
+    "merge_envelope_data",
+    "metric_columns",
+    "metrics",
+    "parse",
+    "parse_code",
+    "parse_option_value",
+    "parse_value",
+    "print_table",
+    "query",
+    "quote_columns",
+    "region",
+    "resolve_groupby",
+    "restore_attrs",
+    "samples",
+    "split_after_dashes",
+    "split_spec",
+    "stdin_is_pipe",
+    "strip_run_id",
+    "system_perf",
+    "table_number",
+    "table_to_df",
+    "target_text",
+    "to_float",
+    "token_spans",
+    "write_json_text",
+]
+
 _aliases = _cfg._aliases
 _flag_only = _cfg._flag_only
 _given = _cfg._given
@@ -57,7 +105,9 @@ expand_config_args = _cfg.expand_config_args
 perfconfig_entries = _cfg.perfconfig_entries
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
+_CONFIG_PREFIX = "config."
 _DATA_BUCKETS = ("regs", "mem")
+_DATA_PREFIX = "data."
 _IDENTITY_COLUMNS = ("file", "name", "mode")
 _NON_METRIC_COLUMNS = frozenset(
     {
@@ -111,6 +161,8 @@ _MEMBERSHIP_RE = re.compile(
     r"\s+in\s+(?P<column>`[^`]+`|[A-Za-z_][A-Za-z_0-9.]*)"
 )
 _STRING_RE = re.compile(r"""('[^']*'|"[^"]*")""")
+_ASM_NAME_RE = re.compile(r"[.\w$@]+")
+_ASM_LABEL = _ASM_NAME_RE
 _FIELD_PATTERNS = {
     "comm": r"(?P<comm>.+?)",
     "pid": r"(?P<pid>-?\d+)",
@@ -1791,6 +1843,40 @@ def _cell_text(value):
     return str(value)
 
 
+def _group_series(s):
+    try:
+        try:
+            has_na = bool(s.isna().any())
+        except Exception:
+            has_na = False
+        if not has_na:
+            try:
+                uniq = pd.unique(s)
+                needs_blank = False
+                for value in uniq:
+                    try:
+                        text = str(value)
+                    except Exception:
+                        continue
+                    if text.strip().lower() in ("", "nan", "none", "nat"):
+                        needs_blank = True
+                        break
+                if not needs_blank:
+                    return s.astype(str)
+            except Exception:
+                pass
+        text = s.astype(str)
+        mask = text.str.strip().str.lower().isin(("", "nan", "none", "nat"))
+        try:
+            na = s.isna()
+            mask = mask | na
+        except Exception:
+            pass
+        return text.mask(mask, "")
+    except Exception:
+        return s
+
+
 def _write_frame(frame, chunk_rows=1000):
     try:
         columns = list(frame.columns)
@@ -2135,9 +2221,6 @@ def _is_asm_source_file(path):
     return is_asm_source(path)
 
 
-_ASM_LABEL = re.compile(r"[.\w$@]+")
-
-
 def parse_code(code):
     if code is None:
         return None, None, None
@@ -2159,7 +2242,7 @@ def parse_code(code):
     if not prefix:
         return None, region(rest), None
     if rest[:1].isspace() and not prefix.startswith("~") and not os.path.exists(prefix):
-        if _ASM_LABEL.fullmatch(prefix) and not prefix.lower().endswith(
+        if _ASM_NAME_RE.fullmatch(prefix) and not prefix.lower().endswith(
             (".out", ".so", ".o", ".a", ".exe", ".elf", ".bin", ".dylib", ".dll")
         ):
             return None, None, text

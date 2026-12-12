@@ -24,6 +24,15 @@ import argparse
 import configparser
 from pathlib import Path
 
+__all__ = [
+    "apply_perfconfig",
+    "expand_config_args",
+    "expand_event_aliases",
+    "normalize_config",
+    "perfconfig_aliases",
+    "perfconfig_entries",
+]
+
 _PERFCONFIG = ".perfconfig"
 _PERFCONFIG_COMMENTS = ("#", ";")
 _GLOBAL_ALIASES = "perfconfig.global-aliases"
@@ -488,27 +497,3 @@ def _config_flag(config, name):
     if isinstance(config, dict):
         return bool(config.get(name, False))
     return bool(getattr(config, name, False))
-
-
-__all__ = [
-    "_add_flat",
-    "_aliases",
-    "_config_backend",
-    "_config_flag",
-    "_deep_merge",
-    "_dict_entries",
-    "_flag_only",
-    "_flatten_config",
-    "_given",
-    "_has_dict",
-    "_known",
-    "_optional_value",
-    "_option_name",
-    "_truthy",
-    "apply_perfconfig",
-    "expand_config_args",
-    "expand_event_aliases",
-    "normalize_config",
-    "perfconfig_aliases",
-    "perfconfig_entries",
-]

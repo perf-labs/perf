@@ -16,4 +16,4 @@
 # AUTO-NOT: Traceback
 # AUTO: assembly-intel data.rdi latency throughput uops ports
 # AUTO-NEXT: mov eax, 0x2a [7] 0.33 1.00 1*p0156
-# BAD: unknown config mode 'nope'
+# BAD: unknown analyze mode 'nope'

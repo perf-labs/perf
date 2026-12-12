@@ -20,7 +20,10 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import importlib as _importlib
 import logging as _logging
+import sys as _sys
+import types as _types
 from types import SimpleNamespace as _SimpleNamespace
 
 _logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITICAL)
@@ -28,20 +31,79 @@ _logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITIC
 for _noisy_logger in ("angr", "cle"):
     _logging.getLogger(_noisy_logger).setLevel(_logging.ERROR)
 
-from . import plot as _plot  # noqa: E402
-from .bench import benchmark  # noqa: E402
-from .cmp import compare  # noqa: E402
-from .info import cpuinfo as _cpuinfo  # noqa: E402
-from .mca import analyze, prove  # noqa: E402
-from .opt import optimize  # noqa: E402
-from .prof import profile  # noqa: E402
-from .tune import (  # noqa: E402
-    status as _status,
-    test as _test,
-    tune as _tune,
+_SUBMODULES = frozenset(
+    {
+        "arch",
+        "bench",
+        "cfg",
+        "cmp",
+        "data",
+        "dbg",
+        "exec",
+        "info",
+        "mca",
+        "opt",
+        "plot",
+        "prof",
+        "tune",
+    }
 )
+_ATTRS = {
+    "benchmark": ("bench", "benchmark"),
+    "compare": ("cmp", "compare"),
+    "analyze": ("mca", "analyze"),
+    "prove": ("mca", "prove"),
+    "optimize": ("opt", "optimize"),
+    "profile": ("prof", "profile"),
+}
 
-system = _SimpleNamespace(info=_cpuinfo, status=_status, tune=_tune, test=_test)
+
+def _plot_config():
+    module = _importlib.import_module("perf.plot")
+    return module.PlotConfig()
+
+
+def __getattr__(name):
+    if name == "plot":
+        value = _plot_config()
+        globals()["plot"] = value
+        return value
+    if name == "system":
+        info = __getattr__("info")
+        tune = __getattr__("tune")
+        value = _SimpleNamespace(
+            info=info.cpuinfo,
+            status=tune.status,
+            tune=tune.tune,
+            test=tune.test,
+        )
+        globals()["system"] = value
+        return value
+    if name in _ATTRS:
+        module_name, attribute = _ATTRS[name]
+        value = getattr(__getattr__(module_name), attribute)
+        globals()[name] = value
+        return value
+    if name in _SUBMODULES:
+        module = _importlib.import_module(f"perf.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+class _PerfModule(_types.ModuleType):
+    def __setattr__(self, name, value):
+        if (
+            name == "plot"
+            and isinstance(value, _types.ModuleType)
+            and getattr(value, "__name__", "") == "perf.plot"
+        ):
+            value = _plot_config()
+        super().__setattr__(name, value)
+
+
+_sys.modules[__name__].__class__ = _PerfModule
+
 __all__ = [
     "system",
     "benchmark",
@@ -52,5 +114,3 @@ __all__ = [
     "optimize",
     "plot",
 ]
-
-plot = _plot.PlotConfig()

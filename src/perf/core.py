@@ -28,6 +28,7 @@ import fcntl
 import fnmatch
 import functools
 import hashlib
+import importlib
 import logging
 import mmap
 import os
@@ -43,28 +44,89 @@ import warnings
 import cxxfilt
 import meteorjson as orjson
 import pandas as pd
-from angr import claripy
-from angr.calling_conventions import SimTypeFunction, SimTypeNum
 
-from .arch import arch as _get_arch, arch as get_arch
+from .arch import arch as get_arch
+
+__all__ = [
+    "PerfCounter",
+    "UserRegs",
+    "allowed_cpus",
+    "assert_rdpmc_unique",
+    "choose_type",
+    "concrete_int",
+    "cpus_for_type",
+    "demangle",
+    "dumps_json",
+    "dumps_json_bytes",
+    "enable_rdpmc",
+    "eval_int",
+    "eval_ints",
+    "event_catalog",
+    "event_cpus",
+    "expand_event_alias",
+    "expand_event_aliases",
+    "getregs",
+    "is_event_pattern",
+    "is_group",
+    "min_int",
+    "min_ints",
+    "one_line",
+    "open_counters",
+    "open_event",
+    "open_event_on",
+    "open_task_counters",
+    "peek",
+    "perf_attr_bytes",
+    "pin_pmu",
+    "pmu_cpus",
+    "poke",
+    "ptrace",
+    "read_mem",
+    "refresh_indices",
+    "remote_mmap",
+    "remote_open_self_counters",
+    "remote_syscall",
+    "resolve",
+    "resolve_all",
+    "resolve_on",
+    "serialized",
+    "setregs",
+    "signed_rax",
+    "supported_events",
+    "track_target_cpus",
+    "waitpid",
+    "with_leader",
+    "write_mem",
+]
+
+_get_arch = get_arch  # backward-compat alias; canonical name is get_arch
+
+
+class _LazyModule:
+    __slots__ = ("_module_name", "_attributes", "_module")
+
+    def __init__(self, module_name, attributes=()):
+        object.__setattr__(self, "_module_name", module_name)
+        object.__setattr__(self, "_attributes", tuple(attributes))
+        object.__setattr__(self, "_module", None)
+
+    def _load(self):
+        module = object.__getattribute__(self, "_module")
+        if module is None:
+            module = importlib.import_module(
+                object.__getattribute__(self, "_module_name")
+            )
+            for attribute in object.__getattribute__(self, "_attributes"):
+                module = getattr(module, attribute)
+            object.__setattr__(self, "_module", module)
+        return module
+
+    def __getattr__(self, name):
+        return getattr(self._load(), name)
+
 
 _ARCH = get_arch()
 _DURATION_TIME = "duration_time"
-
-
-def dumps_json_bytes(value, indent=None, sort_keys=False):
-    option = orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NON_STR_KEYS
-    if indent:
-        option |= orjson.OPT_INDENT_2
-    if sort_keys:
-        option |= orjson.OPT_SORT_KEYS
-    return orjson.dumps(value, option=option, default=str)
-
-
-def dumps_json(value, indent=None, sort_keys=False):
-    return dumps_json_bytes(value, indent=indent, sort_keys=sort_keys).decode()
-
-
 _PLACEMENT_LOCK = threading.RLock()
 _PERF_TYPE_HARDWARE = 0
 _PERF_TYPE_SOFTWARE = 1
@@ -216,6 +278,28 @@ _FALLBACK_START_PAGES = 1
 _FALLBACK_MAX_DOUBLINGS = 20
 _FALLBACK_GROWN_PAGES = {}
 _INF = float("inf")
+_PTRACE_TRACEME = 0
+_PTRACE_PEEKTEXT = 2
+_PTRACE_POKETEXT = 4
+_PTRACE_CONT = 7
+_PTRACE_GETREGS = 12
+_PTRACE_SETREGS = 13
+_PTRACE_DETACH = 17
+_PTRACE_SETOPTIONS = 0x4200
+_PTRACE_O_TRACEEXEC = 0x10
+
+
+def dumps_json_bytes(value, indent=None, sort_keys=False):
+    option = orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NON_STR_KEYS
+    if indent:
+        option |= orjson.OPT_INDENT_2
+    if sort_keys:
+        option |= orjson.OPT_SORT_KEYS
+    return orjson.dumps(value, option=option, default=str)
+
+
+def dumps_json(value, indent=None, sort_keys=False):
+    return dumps_json_bytes(value, indent=indent, sort_keys=sort_keys).decode()
 
 
 def _group_flags(flags, group_fd):
@@ -244,7 +328,7 @@ _locked = serialized(_STATE_LOCK)
 
 
 class PerfCounter:
-    SYS_PERF_EVENT_OPEN = _get_arch()._PERF_SYSCALL_NR
+    SYS_PERF_EVENT_OPEN = get_arch()._PERF_SYSCALL_NR
     libc = ctypes.CDLL("libc.so.6", use_errno=True)
     PERF_EVENT_IOC_ENABLE = ord("$") << 8
     PERF_EVENT_IOC_DISABLE = (ord("$") << 8) | 1
@@ -1066,6 +1150,8 @@ def _bv_bits(expr):
 
 
 def _any_in_range(state, expr, bits, lo, hi):
+    from angr import claripy
+
     try:
         window = (
             claripy.UGE(expr, claripy.BVV(lo, bits)),
@@ -1087,14 +1173,16 @@ def _read_text(path):
 def _func_prototype(proto, data=None):
     if proto is not None:
         return proto
+    from angr.calling_conventions import SimTypeFunction, SimTypeNum
+
     n = 0
     if data:
-        arg_regs = list(_get_arch()._ARG_REGS or [])
+        arg_regs = list(get_arch()._ARG_REGS or [])
         regs = (data or {}).get("regs") or {}
         canon_regs = set()
         for k in regs:
             try:
-                canon_regs.add(_get_arch().canonical_data_reg(k))
+                canon_regs.add(get_arch().canonical_data_reg(k))
             except Exception:
                 try:
                     canon_regs.add(str(k).strip().lower())
@@ -2465,33 +2553,6 @@ def _iter_mem_addrs(data):
             continue
 
 
-_PTRACE_TRACEME = 0
-
-
-_PTRACE_PEEKTEXT = 2
-
-
-_PTRACE_POKETEXT = 4
-
-
-_PTRACE_CONT = 7
-
-
-_PTRACE_GETREGS = 12
-
-
-_PTRACE_SETREGS = 13
-
-
-_PTRACE_DETACH = 17
-
-
-_PTRACE_SETOPTIONS = 0x4200
-
-
-_PTRACE_O_TRACEEXEC = 0x10
-
-
 class UserRegs(ctypes.Structure):
     _fields_ = [(n, ctypes.c_ulonglong) for n in _ARCH._USER_REGS_FIELDS]
 
@@ -2760,5 +2821,6 @@ def open_task_counters(ev_list, force_typ, group, pid, anchor=None):
     return [], proxy_indices
 
 
+@functools.cache
 def _libc_handle():
     return ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)

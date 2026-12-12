@@ -48,6 +48,53 @@ from .core import (
     serialized,
 )
 
+__all__ = [
+    "Elf",
+    "ElfConst",
+    "align_down",
+    "align_up",
+    "call_native",
+    "exit_hooks",
+    "host_symbol",
+    "host_symbol_offset",
+    "initializers",
+    "is_archive",
+    "is_relocatable",
+    "is_shared_library",
+    "link_object",
+    "load_shared_libraries",
+    "needs_link",
+    "perf_map_path",
+    "resolve_exec",
+    "retire_exit_hooks",
+    "shared_libraries",
+    "write_perf_map",
+]
+
+_ARCH = get_arch()
+_AT_NULL = 0
+_AT_PHDR = 3
+_AT_PHENT = 4
+_AT_PHNUM = 5
+_AT_PAGESZ = 6
+_AT_ENTRY = 9
+_ARGV_GAP = 0x10000
+_MIN_STACK_SIZE = 0x100
+_MAP_FIXED = 0x10
+_PERF_MAP = "/tmp/perf-{pid}.map"
+_OBJ_LINK_DEPS = []
+_EXEC_LINKS = {}
+_EXEC_LINKS_MAX = 4096
+_SHARED_LIBS = {}
+_EXIT_HOOKS = {}
+_REGISTERED_EXITS = []
+_EXEC_LOCK = threading.RLock()
+_SYMTAB_CACHE = {}
+_SYMTAB_CACHE_MAX = 32
+_IFUNC_CACHE = {}
+_IFUNC_CACHE_MAX = 32
+_exec_locked = serialized(_EXEC_LOCK)
+
 
 def _relr_relocations(data):
     data = bytes(data or b"")
@@ -78,31 +125,6 @@ def _relr_relocations(data):
             index += 1
         current += 63 * 8
     return targets
-
-
-_ARCH = get_arch()
-_AT_NULL = 0
-_AT_PHDR = 3
-_AT_PHENT = 4
-_AT_PHNUM = 5
-_AT_PAGESZ = 6
-_AT_ENTRY = 9
-_ARGV_GAP = 0x10000
-_MIN_STACK_SIZE = 0x100
-_MAP_FIXED = 0x10
-_PERF_MAP = "/tmp/perf-{pid}.map"
-_OBJ_LINK_DEPS = []
-_EXEC_LINKS = {}
-_EXEC_LINKS_MAX = 4096
-_SHARED_LIBS = {}
-_EXIT_HOOKS = {}
-_REGISTERED_EXITS = []
-_EXEC_LOCK = threading.RLock()
-_SYMTAB_CACHE = {}
-_SYMTAB_CACHE_MAX = 32
-_IFUNC_CACHE = {}
-_IFUNC_CACHE_MAX = 32
-_exec_locked = serialized(_EXEC_LOCK)
 
 
 class ElfConst:

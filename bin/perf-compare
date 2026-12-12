@@ -33,6 +33,7 @@ import perf
 from perf.cmp import _DEFAULT_ALPHA, _detect_variant, compare
 from perf.data import (
     _SOURCE_COL,
+    _as_records,
     _aliases as _data_aliases,
     _known as _data_known,
     apply_filter,
@@ -391,7 +392,7 @@ def main(args, unknown=None):
         raise SystemExit("--alpha must be a float in (0, 1)")
     if not 0.0 < alpha < 1.0:
         raise SystemExit("--alpha must be in (0, 1)")
-    df = perf.bench._as_records(load(args))
+    df = _as_records(load(args))
     if "name" not in df.columns and "sym" in df.columns:
         df = df.copy()
         df["name"] = df["sym"].astype(str)

@@ -34,13 +34,12 @@ import sys
 import threading
 import time
 
-import angr
 import cpuinfo as _cpuinfo_pkg
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
-from .arch import arch as _arch_fn
+from .arch import arch as get_arch
 from .core import (
     _parse_cpu_bitmap,
     _parse_cpu_list,
@@ -50,6 +49,24 @@ from .core import (
     one_line,
 )
 from .exec import is_shared_library, resolve_exec
+
+__all__ = [
+    "ElfProject",
+    "asm_labels",
+    "cpuinfo",
+    "elf_project",
+    "format_hz",
+    "functions",
+    "hex_addresses",
+    "hostname",
+    "is_asm_source",
+    "metadata",
+    "perf_labels",
+    "targets",
+    "tsc_freq",
+]
+
+_arch_fn = get_arch  # backward-compat alias; canonical name is get_arch
 
 _PROC_CPUINFO = "/proc/cpuinfo"
 _PROC_CPUINFO_KEYS = {
@@ -90,6 +107,15 @@ _ANGR_MAIN_BASE = 0x400000
 _CLONE_SUFFIXES = frozenset(
     ("constprop", "isra", "part", "clone", "cold", "hot", "unlikely", "startup")
 )
+_OS_STABLE_FREQ_FILES = (
+    "scaling_max_freq",
+    "cpuinfo_max_freq",
+    "base_frequency",
+)
+_OS_CUR_FREQ_FILES = (
+    "scaling_cur_freq",
+    "cpuinfo_cur_freq",
+)
 
 
 class ElfProject:
@@ -99,7 +125,7 @@ class ElfProject:
 
 def elf_project(exec_path):
     try:
-        _arch_fn(platform.machine())
+        get_arch(platform.machine())
     except ValueError as ex:
         raise ValueError(f"no elf fallback for {platform.machine()!r}") from ex
     return ElfProject(resolve_exec(exec_path))
@@ -559,6 +585,8 @@ def _demangled_names(raw):
 
 
 def _functions_cached(key, symtab):
+    import angr
+
     with _FUNCTIONS_LOCK:
         hit = _FUNCTIONS_MEMO.get(key)
         if hit is not None:
@@ -649,6 +677,8 @@ def _cloned_labels(entries):
 
 
 def _project(exec_path):
+    import angr
+
     return angr.Project(
         resolve_exec(exec_path), auto_load_libs=False, load_debug_info=False
     )
@@ -707,7 +737,7 @@ def _compute_cpuinfo_rows():
 
 def _tsc_calibrate(delay=0.05):
     try:
-        code = _arch_fn().tsc_reader_bytes()
+        code = get_arch().tsc_reader_bytes()
         page = mmap.mmap(
             -1,
             len(code),
@@ -733,17 +763,6 @@ def _tsc_calibrate(delay=0.05):
         return hz if hz > 0 else None
     except Exception:
         return None
-
-
-_OS_STABLE_FREQ_FILES = (
-    "scaling_max_freq",
-    "cpuinfo_max_freq",
-    "base_frequency",
-)
-_OS_CUR_FREQ_FILES = (
-    "scaling_cur_freq",
-    "cpuinfo_cur_freq",
-)
 
 
 def _resolve_cpu(cpu):
@@ -848,7 +867,7 @@ def _os_cpu_cur_hz(cpu):
 @functools.lru_cache(maxsize=1)
 def _tsc_hz():
     for probe in (
-        lambda: _arch_fn().cpuid_tsc_hz(),
+        lambda: get_arch().cpuid_tsc_hz(),
         _tsc_calibrate,
     ):
         try:

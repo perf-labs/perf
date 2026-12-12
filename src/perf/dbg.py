@@ -35,6 +35,19 @@ from elftools.elf.elffile import ELFFile
 
 from .arch import arch as get_arch
 
+__all__ = [
+    "FIELD_COLUMNS",
+    "debug_entries",
+    "debug_rows",
+    "debug_sources_available",
+    "debug_units",
+    "field_rows",
+    "has_embedded_debug_info",
+    "source_code",
+    "source_lines",
+    "source_text",
+]
+
 FIELD_COLUMNS = ("field-name", "field-offset", "field-size")
 _FIELD = (None, None, None)
 _RETURN_LINE = re.compile(r"\breturn\b")

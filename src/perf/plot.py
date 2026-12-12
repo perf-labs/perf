@@ -51,18 +51,21 @@ from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
 
 from . import cfg as _cfg, cmp as _cmp, data as _data
 from .arch import arch as get_arch
-from .bench import (
-    config_param_columns,
-    data_param_columns,
-    data_param_value,
-)
 from .cfg import _config_backend, _config_flag, normalize_config
 from .core import _split_groups, _text, serialized
+
+__all__ = [
+    "PlotConfig",
+    "ensure_group",
+    "flow_graph",
+    "plot",
+]
 
 _add_flat = _cfg._add_flat
 _dict_entries = _cfg._dict_entries
 _flatten_config = _cfg._flatten_config
 _has_dict = _cfg._has_dict
+_group_series = _data._group_series
 
 _CHART = {
     "ecdf": lambda df, e, **k: _dist(df, e, sns.ecdfplot, complementary=False, **k),
@@ -80,6 +83,83 @@ _CHART = {
     "swarm": lambda df, e, **k: _cat(df, e, sns.swarmplot, **k),
     "cfg": lambda df, e, **k: _draw_flow(plt.gca(), _flow_for(df)),
 }
+_PLOT = {
+    "figure.figsize": (10, 5),
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "grid.color": "gray",
+    "grid.alpha": 0.5,
+    "grid.linestyle": "--",
+    "axes.grid": True,
+}
+_GROUPBY = ("file", "name", "mode", "data.*")
+_ERRORBAR_CHARTS = {"line", "bar", "point"}
+_ERRORBAR_CAPS = 0.1
+_LINE_ERR_CAPS = 3
+_BAR_DOT_SIZE = 20
+_TERMINAL_CELL_W = 7.0
+_TERMINAL_CELL_H = 14.0
+_SCREEN_MARGIN = 0.92
+_CHART_CELL_IN = (5.0, 4.0)
+_MAX_FIGURE_IN = (16.0, 12.0)
+_FLOW_FONT_SIZE = 9.0
+_FLOW_EDGE_FONT_SIZE = 7.5
+_FLOW_CHAR_WIDTH = 5.5
+_FLOW_LINE_HEIGHT = 11.0
+_FLOW_PAD_X = 14.0
+_FLOW_PAD_Y = 8.0
+_IMAGE_EXTS = {".png", ".pdf", ".svg", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
+_BEHAVIOR = ("logx", "logy")
+_FLOW_NODE_STYLES = {
+    "entry": {"face": "#d6f5df", "edge": "#15803d"},
+    "branch": {"face": "#ffe6c7", "edge": "#d97706"},
+    "return": {"face": "#ffd6d6", "edge": "#c0392b"},
+    "exit": {"face": "#e9d5ff", "edge": "#7e22ce"},
+    "block": {"face": "#dbeafe", "edge": "#2563eb"},
+}
+_FLOW_EDGE_STYLES = {
+    "fallthrough": {"color": "#6b7280", "style": "-", "width": 0.8},
+    "jump": {"color": "#2563eb", "style": "-", "width": 0.9},
+    "conditional": {"color": "#d97706", "style": "--", "width": 1.0},
+    "unconditional": {"color": "#dc2626", "style": "-", "width": 1.1},
+    "call": {"color": "#7c3aed", "style": ":", "width": 1.0},
+    "return": {"color": "#b91c1c", "style": ":", "width": 1.0},
+    "syscall": {"color": "#0891b2", "style": ":", "width": 1.0},
+}
+_FLOW_EDGE_PRIORITY = {
+    "fallthrough": 0,
+    "syscall": 1,
+    "jump": 2,
+    "conditional": 3,
+    "unconditional": 4,
+    "call": 5,
+    "return": 6,
+}
+_SIXEL_MODULES = ("matplotlib-backend-sixel", "matplotlib_backend_sixel")
+_BACKEND_ALIASES = {
+    "ascii": "module://mpl_ascii",
+    "sixel": "module://matplotlib-backend-sixel",
+}
+_WINDOW_BACKEND_MODULES = {
+    "qtagg": ("PyQt6", "PySide6", "PyQt5", "PySide2"),
+    "tkagg": ("tkinter",),
+    "gtk4agg": ("gi",),
+    "gtk3agg": ("gi",),
+    "wxagg": ("wx",),
+}
+_BACKEND_AUTO = ("", "auto", "default")
+_DA1_RE = re.compile(rb"\x1b\[\?([0-9;]*)c")
+_UNSET = object()
+_PLOT_LOCK = threading.RLock()
+_serialized = serialized(_PLOT_LOCK)
+_ASM_COLUMNS = (
+    "assembly-intel",
+    "assembly-att",
+    "assembly-intel-flow",
+    "assembly-att-flow",
+    ".intel_syntax",
+    ".att_syntax",
+)
 
 
 def _chart_help():
@@ -405,77 +485,6 @@ def _grid_for_explicit(nrows, ncols, output_path):
         return nrows, ncols, cw, ch
     scale = need if need > 1 else 1.0
     return nrows, ncols, cw / scale, ch / scale
-
-
-_PLOT = {
-    "figure.figsize": (10, 5),
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-    "grid.color": "gray",
-    "grid.alpha": 0.5,
-    "grid.linestyle": "--",
-    "axes.grid": True,
-}
-_GROUPBY = ("file", "name", "mode", "data.*")
-_ERRORBAR_CHARTS = {"line", "bar", "point"}
-_ERRORBAR_CAPS = 0.1
-_LINE_ERR_CAPS = 3
-_BAR_DOT_SIZE = 20
-_TERMINAL_CELL_W = 7.0
-_TERMINAL_CELL_H = 14.0
-_SCREEN_MARGIN = 0.92
-_CHART_CELL_IN = (5.0, 4.0)
-_MAX_FIGURE_IN = (16.0, 12.0)
-_FLOW_FONT_SIZE = 9.0
-_FLOW_EDGE_FONT_SIZE = 7.5
-_FLOW_CHAR_WIDTH = 5.5
-_FLOW_LINE_HEIGHT = 11.0
-_FLOW_PAD_X = 14.0
-_FLOW_PAD_Y = 8.0
-_IMAGE_EXTS = {".png", ".pdf", ".svg", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
-_BEHAVIOR = ("logx", "logy")
-_FLOW_NODE_STYLES = {
-    "entry": {"face": "#d6f5df", "edge": "#15803d"},
-    "branch": {"face": "#ffe6c7", "edge": "#d97706"},
-    "return": {"face": "#ffd6d6", "edge": "#c0392b"},
-    "exit": {"face": "#e9d5ff", "edge": "#7e22ce"},
-    "block": {"face": "#dbeafe", "edge": "#2563eb"},
-}
-_FLOW_EDGE_STYLES = {
-    "fallthrough": {"color": "#6b7280", "style": "-", "width": 0.8},
-    "jump": {"color": "#2563eb", "style": "-", "width": 0.9},
-    "conditional": {"color": "#d97706", "style": "--", "width": 1.0},
-    "unconditional": {"color": "#dc2626", "style": "-", "width": 1.1},
-    "call": {"color": "#7c3aed", "style": ":", "width": 1.0},
-    "return": {"color": "#b91c1c", "style": ":", "width": 1.0},
-    "syscall": {"color": "#0891b2", "style": ":", "width": 1.0},
-}
-_FLOW_EDGE_PRIORITY = {
-    "fallthrough": 0,
-    "syscall": 1,
-    "jump": 2,
-    "conditional": 3,
-    "unconditional": 4,
-    "call": 5,
-    "return": 6,
-}
-_SIXEL_MODULES = ("matplotlib-backend-sixel", "matplotlib_backend_sixel")
-_BACKEND_ALIASES = {
-    "ascii": "module://mpl_ascii",
-    "sixel": "module://matplotlib-backend-sixel",
-}
-_WINDOW_BACKEND_MODULES = {
-    "qtagg": ("PyQt6", "PySide6", "PyQt5", "PySide2"),
-    "tkagg": ("tkinter",),
-    "gtk4agg": ("gi",),
-    "gtk3agg": ("gi",),
-    "wxagg": ("wx",),
-}
-_BACKEND_AUTO = ("", "auto", "default")
-_DA1_RE = re.compile(rb"\x1b\[\?([0-9;]*)c")
-_UNSET = object()
-_PLOT_LOCK = threading.RLock()
-_serialized = serialized(_PLOT_LOCK)
 
 
 class PlotConfig:
@@ -865,16 +874,6 @@ def _add_edge(edges, source, target, kind):
         current, 0
     ):
         edges[(source, target)] = kind
-
-
-_ASM_COLUMNS = (
-    "assembly-intel",
-    "assembly-att",
-    "assembly-intel-flow",
-    "assembly-att-flow",
-    ".intel_syntax",
-    ".att_syntax",
-)
 
 
 def _asm_column(df):
@@ -1833,40 +1832,6 @@ def _nonnegative_sd(values):
     return (max(0.0, mean - sd), mean + sd)
 
 
-def _group_series(s):
-    try:
-        try:
-            has_na = bool(s.isna().any())
-        except Exception:
-            has_na = False
-        if not has_na:
-            try:
-                uniq = pd.unique(s)
-                needs_blank = False
-                for value in uniq:
-                    try:
-                        text = str(value)
-                    except Exception:
-                        continue
-                    if text.strip().lower() in ("", "nan", "none", "nat"):
-                        needs_blank = True
-                        break
-                if not needs_blank:
-                    return s.astype(str)
-            except Exception:
-                pass
-        text = s.astype(str)
-        mask = text.str.strip().str.lower().isin(("", "nan", "none", "nat"))
-        try:
-            na = s.isna()
-            mask = mask | na
-        except Exception:
-            pass
-        return text.mask(mask, "")
-    except Exception:
-        return s
-
-
 def _plot_cfg(config=None):
     flat, style = _split_config(config)
     params = dict(_PLOT)
@@ -1973,6 +1938,8 @@ def _alias_data_columns(df):
 
 
 def _resolve_x_series(df, x, axis="x"):
+    from .bench import config_param_columns, data_param_columns, data_param_value
+
     if x is None:
         return None
     if isinstance(x, str) and x in df.columns:

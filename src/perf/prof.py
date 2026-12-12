@@ -33,7 +33,6 @@ import tempfile
 import threading
 from datetime import datetime
 
-import angr
 import meteorjson as orjson
 import pandas as pd
 from elftools.elf.elffile import ELFFile
@@ -67,6 +66,24 @@ from .core import (
 from .data import region as _region
 from .exec import is_shared_library, resolve_exec
 from .info import _region_offset, functions, perf_labels
+
+__all__ = [
+    "RingReader",
+    "getregs",
+    "load_bias",
+    "measure_track_overhead",
+    "peek",
+    "poke",
+    "profile",
+    "ptrace",
+    "read_mem",
+    "remote_mmap",
+    "remote_syscall",
+    "setregs",
+    "signed_rax",
+    "waitpid",
+    "write_mem",
+]
 
 _SIGSTOP = int(signal.SIGSTOP)
 _MASK64 = 0xFFFFFFFFFFFFFFFF
@@ -950,6 +967,8 @@ def _tls_tid_offset(pid, fs_base, tid):
 
 def _find_trackable(exec_path, with_functions=True):
     if with_functions:
+        import angr
+
         project = angr.Project(
             resolve_exec(exec_path), auto_load_libs=False, load_debug_info=False
         )
