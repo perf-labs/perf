@@ -1,7 +1,7 @@
 # REQUIRES: x86_64, system-libc
-# RUN: perf analyze %libc:abs -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze %libc:abs -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly latency throughput uops ports
+# CHECK: index assembly-intel latency throughput uops ports
 # CHECK-NEXT: endbr64
 # CHECK: mov eax, edi 0.00 0.31 0.00
 # CHECK: neg eax 1.00 0.30 1.00 1*p0156

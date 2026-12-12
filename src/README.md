@@ -109,7 +109,14 @@ other commands produce.
   flow then performs symbolic exploration. `auto` explores only when the target
   has calls, branches, memory access, setup/teardown, or a faulting instruction.
 - Default columns: `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `uops`, `ports`, `assembly`, and `data.*`.
+  `throughput`, `uops`, `ports`, `assembly-intel`, and `data.*`.
+- `event=["assembly-intel"]` or `event=["assembly-att"]` selects the syntax;
+  a lone assembly column is displayed with an `.intel_syntax` or `.att_syntax`
+  header. Plain `assembly` is no longer an event.
+- Add `-flow` (`assembly-intel-flow`, `assembly-att-flow`) for per-level branch
+  indentation hardcoded to `| `.
+- Table output hides columns that are empty for every row; the DataFrame and
+  JSON output keep them.
 - `event=["source"]` adds a source column; repeated events are combined.
 - `event=["field-name", "field-offset", "field-size"]` names the DWARF struct
   field a memory operand touches, with its byte offset and declared size.
@@ -282,8 +289,7 @@ Default config, before the target prunining:
   "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
   "heap": [{"size": "auto", "mode": "random"}],
   "func": [{"align": 16, "order": "as-is"}],
-  "external": {"lib": true, "stdout": false, "stderr": false},
-  "assembly": {"syntax": "intel"}
+  "external": {"lib": true, "stdout": false, "stderr": false}
 }
 ```
 
@@ -302,7 +308,6 @@ Default config, before the target prunining:
 | `func`                   | `align` (power of two) and `order` (`as-is`, `random`) for binary functions                                      |
 | `backend`                | `loop`/`unroll`, a per-mode map, or options `count`, `probes`, `runs`, `target`                                  |
 | `external`               | `lib` (model shared libraries), `stdout`/`stderr` (pass target output through)                                   |
-| `assembly`               | `syntax`: `intel`/`att`; `indent`: branch prefix (default `""`)                                                  |
 
 ```py
 config = {
@@ -379,15 +384,15 @@ perf.analyze(
 
 ```py
 disasm = perf.analyze("a.out:func")
-disasm = perf.analyze("a.out:func", event=["index", "assembly", "latency"])
+disasm = perf.analyze("a.out:func", event=["index", "assembly-intel", "latency"])
 disasm = perf.analyze(
-    "a.out:func", event=["assembly", "field-name", "field-offset", "field-size"]
+    "a.out:func", event=["assembly-intel", "field-name", "field-offset", "field-size"]
 )
 disasm = perf.analyze("a.out:func", inputs=bench, filter="cycles > 100")
 disasm = perf.analyze("a.out:func", filter="15 in `data.rdi`")
 disasm = perf.analyze(
     "a.out:func",
-    event=["assembly", "source-decompile-go"],
+    event=["assembly-intel", "source-decompile-go"],
 )
 ```
 
@@ -422,6 +427,7 @@ perf.compare(
     variant=None,
     filter=None,
     correction="holm",
+    groupby=None,
 ) -> pd.DataFrame
 ```
 
@@ -438,6 +444,11 @@ result = perf.compare(
     pd.concat([old, new]),
     baseline="old",
     filter="mode == 'latency'",
+)
+result = perf.compare(
+    pd.concat([old, new]),
+    baseline="old",
+    groupby="mode,data.*,config.*",
 )
 ```
 
@@ -536,13 +547,13 @@ assert checks.attrs["ok"]
 
 ## perf.info
 
-| Function                         | Returns                                                   |
-| -------------------------------- | --------------------------------------------------------- |
-| `perf.info.metadata(file)`       | `kind`, `begin`, `end`, `size`, `name` per label/function |
-| `perf.info.asm_labels(file)`     | `(name, offset, size)` tuples for asm source              |
-| `perf.info.cpuinfo(event=None)`  | CPU table used by `system.info`                           |
-| `perf.info.format_hz(hz)`        | short frequency string such as `2.7Ghz`                   |
-| `perf.info.hostname()`           | host name                                                 |
+| Function                        | Returns                                                   |
+| ------------------------------- | --------------------------------------------------------- |
+| `perf.info.metadata(file)`      | `kind`, `begin`, `end`, `size`, `name` per label/function |
+| `perf.info.asm_labels(file)`    | `(name, offset, size)` tuples for asm source              |
+| `perf.info.cpuinfo(event=None)` | CPU table used by `system.info`                           |
+| `perf.info.format_hz(hz)`       | short frequency string such as `2.7Ghz`                   |
+| `perf.info.hostname()`          | host name                                                 |
 
 ```py
 meta = perf.info.metadata("a.out")

@@ -1,17 +1,17 @@
 # REQUIRES: x86_64, gcc
 # RUN: gcc -O2 -fPIE -pie -o %t %S/analyze_trace.c
-# RUN: perf analyze %t:analyze_trace_caller --config.mode=disassemble -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=DISASSEMBLE
-# RUN: perf analyze %t:analyze_trace_caller --config.mode=trace -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=TRACE
-# RUN: perf analyze %t:analyze_trace_caller --config.mode=explore -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=EXPLORE
+# RUN: perf analyze %t:analyze_trace_caller --config.mode=disassemble -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=DISASSEMBLE
+# RUN: perf analyze %t:analyze_trace_caller --config.mode=trace -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=TRACE
+# RUN: perf analyze %t:analyze_trace_caller --config.mode=explore -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s --check-prefix=EXPLORE
 # DISASSEMBLE-NOT: Traceback
-# DISASSEMBLE: assembly latency throughput uops ports
+# DISASSEMBLE: assembly-intel latency throughput uops ports
 # DISASSEMBLE: call {{.*}} 1.00 3.00 1*p06+1*p237+1*p4
 # DISASSEMBLE-NOT: lea eax, [rdi + 1]
 # TRACE-NOT: Traceback
-# TRACE: assembly latency throughput uops ports
+# TRACE: assembly-intel latency throughput uops ports
 # TRACE: call {{.*}} 1.00 3.00 1*p06+1*p237+1*p4
 # TRACE: lea eax, [rdi + 1] 1.00 0.50 1.00 1*p15
 # EXPLORE-NOT: Traceback
-# EXPLORE: assembly latency throughput uops ports
+# EXPLORE: assembly-intel latency throughput uops ports
 # EXPLORE: call {{.*}} 1.00 3.00 1*p06+1*p237+1*p4
 # EXPLORE: lea eax, [rdi + 1] 1.00 0.50 1.00 1*p15

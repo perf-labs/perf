@@ -1,0 +1,22 @@
+# REQUIRES: x86_64
+# RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-intel,assembly-intel-flow --arch=skylake 2>&1 | %FileCheck %s --check-prefix=INTEL
+# RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-att,assembly-att-flow --arch=skylake 2>&1 | %FileCheck %s --check-prefix=ATT
+# RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-intel,field-name --arch=skylake 2>&1 | %FileCheck %s --check-prefix=EMPTY
+# RUN: not perf analyze 'nop' --config.assembly.indent='|' 2>&1 | %FileCheck %s --check-prefix=INDENT
+# INTEL-NOT: Traceback
+# INTEL: assembly-intel assembly-intel-flow
+# INTEL-NEXT: test edi, 1 test edi, 1
+# INTEL-NEXT: je .L100000b je .L100000b
+# INTEL-NEXT: add eax, 1 | add eax, 1
+# INTEL-NEXT: nop nop
+# ATT-NOT: Traceback
+# ATT: assembly-att assembly-att-flow
+# ATT-NEXT: testl $1, %edi testl $1, %edi
+# ATT-NEXT: je .L100000b je .L100000b
+# ATT-NEXT: addl $1, %eax | addl $1, %eax
+# ATT-NEXT: nop nop
+# EMPTY-NOT: Traceback
+# EMPTY: .intel_syntax
+# EMPTY-NEXT: test edi, 1
+# EMPTY-NOT: field-name
+# INDENT: unknown argument: --config.assembly

@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'shl eax, 1' -e assembly,latency,throughput,uops,ports --arch=alderlake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'shl eax, 1' -e assembly-intel,latency,throughput,uops,ports --arch=alderlake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: shl eax, 1 1.00 0.50 1.00 1*p06
 # CHECK-NOT: Traceback

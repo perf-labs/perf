@@ -1,0 +1,7 @@
+# REQUIRES: x86_64, llvm-mca
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly-intel | %llvm-mca -mcpu=skylake -iterations=1 > %t.mca 2> %t.err
+# RUN: %FileCheck %s < %t.mca
+# RUN: not grep -q Traceback %t.err
+# CHECK: Instructions:
+# CHECK: mov eax, 42
+# CHECK: add eax, ebx

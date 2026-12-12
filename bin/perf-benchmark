@@ -376,7 +376,6 @@ def parse_target_args(parser, argv):
             "heap": ("size", "mode"),
             "iterations": ("min", "max"),
             "external": ("lib", "stdout", "stderr"),
-            "assembly": ("syntax", "indent"),
             "explore": (
                 "steps",
                 "states",

@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
 # RUN: not perf analyze 'mov eax, 42' -e nope --arch=skylake > %t.log 2> %t.err
 # RUN: not perf analyze 'mov eax, 1' --filter 'nope == 1' --arch=skylake >> %t.log 2>> %t.err
-# RUN: not perf analyze --column assembly 'mov eax, 42' --arch=skylake >> %t.log 2>> %t.err
+# RUN: not perf analyze --column assembly-intel 'mov eax, 42' --arch=skylake >> %t.log 2>> %t.err
 # RUN: not perf analyze --arch=skylake >> %t.log 2>> %t.err
 # RUN: not perf analyze /bin/true: --arch=skylake >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s

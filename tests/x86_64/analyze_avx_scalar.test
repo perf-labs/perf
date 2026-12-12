@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'vaddss xmm0, xmm0, xmm1; vmulss xmm0, xmm0, xmm1; vaddsd xmm0, xmm0, xmm1' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'vaddss xmm0, xmm0, xmm1; vmulss xmm0, xmm0, xmm1; vaddsd xmm0, xmm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: vaddss xmm0, xmm0, xmm1 4.00 0.50 1.00 1*p01
 # CHECK-NEXT: vmulss xmm0, xmm0, xmm1 4.00 0.50 1.00 1*p01
 # CHECK-NEXT: vaddsd xmm0, xmm0, xmm1 4.00 0.50 1.00 1*p01

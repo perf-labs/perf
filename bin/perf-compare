@@ -59,6 +59,7 @@ from perf.data import (
 
 _COMMAND = "compare"
 _DOTTED_KEYS = ("config.",)
+_DEFAULT_GROUPBY = "mode,data.*,config.*"
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -110,6 +111,14 @@ def embed(ns):
     ipshell()
 
 
+_ASM_KEYS = (
+    "assembly-intel",
+    "assembly-att",
+    "assembly-intel-flow",
+    "assembly-att-flow",
+)
+
+
 def is_finite_number(value):
     return to_float(value) is not None
 
@@ -124,7 +133,7 @@ def _is_analyze_payload(payload):
     for row in output:
         if not isinstance(row, dict):
             continue
-        if "assembly" in row or "encoding" in row:
+        if any(key in row for key in _ASM_KEYS) or "encoding" in row:
             return True
     return False
 
@@ -176,9 +185,16 @@ def _code_from_analyze_payload(payload):
                 has_enc = True
             except (TypeError, ValueError):
                 pass
-        asm = row.get("assembly")
+        asm = next(
+            (
+                row[key]
+                for key in _ASM_KEYS
+                if isinstance(row.get(key), str) and row[key].strip()
+            ),
+            None,
+        )
         if isinstance(asm, str) and asm.strip():
-            asm_parts.append(asm.strip())
+            asm_parts.append(asm.strip().lstrip("| ").strip())
     if has_enc and enc_bytes:
         return bytes(enc_bytes), "; ".join(asm_parts)
     if asm_parts:
@@ -209,7 +225,8 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
         if payload is None:
             raise SystemExit(
                 f"cannot compare {path!r} as analyze output: missing "
-                "'assembly'/'encoding' (expected `perf analyze --json` output)"
+                "assembly columns or 'encoding' (expected `perf analyze --json` "
+                "output)"
             )
         payloads.append(payload)
     left_bytes, _ = _code_from_analyze_payload(payloads[0])
@@ -397,6 +414,7 @@ def main(args, unknown=None):
             alpha=alpha,
             variant=_compare_variant(df),
             correction=getattr(args, "correction", "holm"),
+            groupby=getattr(args, "groupby", None),
         )
     except ValueError as ex:
         raise SystemExit(str(ex))
@@ -560,9 +578,17 @@ def _build_parser():
         dest="event",
         action="append",
         default=None,
-        help="columns/expressions to compare (default: every measured event per "
-        "operation, e.g. cycles/operations, as the raw totals of two runs are "
-        "always different)",
+        help="events/expressions to compare, comma-separated or repeated, with `*` "
+        "expanding a pattern (default: every measured event per operation, e.g. "
+        "cycles/operations, as the raw totals of two runs are always different)",
+    )
+    parser.add_argument(
+        "-g",
+        "--group-by",
+        dest="groupby",
+        default=_DEFAULT_GROUPBY,
+        help="pandas groupby keys (default: mode,data.*,config.*; `data.*` and "
+        "`config.*` expand to every matching column; pass '' for raw rows)",
     )
     parser.add_argument(
         "-f",

@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'pdep eax, ebx, ecx' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'pdep eax, ebx, ecx' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: pdep eax, ebx, ecx 3.00 1.00 1.00 1*p1
 # CHECK-NOT: Traceback

@@ -758,6 +758,14 @@ class TestCompare(unittest.TestCase):
             ],
         )
 
+    def test_groupby_matches_explicit_on(self):
+        expected = compare(_df(), event=["cycles"], baseline="base", on="name")
+        grouped = compare(_df(), event=["cycles"], baseline="base", groupby="name")
+        self.assertEqual(
+            grouped[["baseline", "challenger", "event"]].to_dict("records"),
+            expected[["baseline", "challenger", "event"]].to_dict("records"),
+        )
+
     def test_smart_diff(self):
         out = compare(_df(), event=["cycles"], baseline="base")
         shown = cli._format_cmp_table(out)
@@ -820,6 +828,12 @@ class TestCompare(unittest.TestCase):
 class TestCompareCmd(unittest.TestCase):
     def test_compare_cmd_exists(self):
         self.assertTrue(callable(cli.main))
+
+    def test_compare_accepts_group_by(self):
+        parser = cli._build_parser()
+        args = parser.parse_args(["-g", "mode,data.*,config.*"])
+        self.assertEqual(args.groupby, "mode,data.*,config.*")
+        self.assertEqual(parser.parse_args([]).groupby, cli._DEFAULT_GROUPBY)
 
     def test_variant_prefers_names(self):
         self.assertEqual(cli._compare_variant(_df()), "name")
@@ -1231,7 +1245,7 @@ class TestAnalyzeCompare(unittest.TestCase):
 
         df = perf.analyze(
             target={"asm": asm},
-            event=event or ["index", "assembly", "encoding", "address", "size"],
+            event=event or ["index", "assembly-intel", "encoding", "address", "size"],
         )
         from perf.bench import _record_envelope
 
@@ -1257,7 +1271,7 @@ class TestAnalyzeCompare(unittest.TestCase):
 
     def test_code_extraction_uses_assembly_without_encoding(self):
         payload = self._analyze_envelope(
-            "mov eax, 1", event=["index", "assembly", "address", "size"]
+            "mov eax, 1", event=["index", "assembly-intel", "address", "size"]
         )
         code, asm = cli._code_from_analyze_payload(payload)
         self.assertIsInstance(code, str)
@@ -1265,6 +1279,18 @@ class TestAnalyzeCompare(unittest.TestCase):
         self.assertEqual(code, asm)
         with self.assertRaises(SystemExit):
             cli._code_from_analyze_payload({"output": [{"index": 0}]})
+
+    def test_code_extraction_strips_assembly_flow_indent(self):
+        payload = self._analyze_envelope(
+            "nop; jmp 0x1000000; ret",
+            event=["index", "assembly-intel-flow", "address", "size"],
+        )
+        self.assertTrue(cli._is_analyze_payload(payload))
+        code, asm = cli._code_from_analyze_payload(payload)
+        self.assertIsInstance(code, str)
+        self.assertNotIn("|", code)
+        self.assertIn("jmp .L1000000", code)
+        self.assertEqual(code, asm)
 
     def test_analyze_payload_file_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1400,7 +1426,7 @@ class TestAnalyzeCompare(unittest.TestCase):
             patch.object(
                 cli,
                 "_analyze_payload_from_path",
-                return_value={"output": [{"assembly": "nop"}]},
+                return_value={"output": [{"assembly-intel": "nop"}]},
             ),
             patch.object(cli, "_prove_analyze_files", return_value=(out, None)),
             patch("sys.stdout", buf),

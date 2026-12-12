@@ -1709,10 +1709,10 @@ class TestDataOverridesParse(unittest.TestCase):
     def test_analyze_config_shorthand(self):
         args = cli.a.parse_target_args(
             cli.a._build_parser(),
-            ["--mode=auto", "--assembly.syntax=intel"],
+            ["--mode=auto", "--samples=5"],
         )
         self.assertEqual(args.config["mode"], "auto")
-        self.assertEqual(args.config["assembly"]["syntax"], "intel")
+        self.assertEqual(args.config["samples"], 5)
 
     def test_config_tracks_explicit_keys(self):
         args = self._parse()
@@ -2878,10 +2878,10 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "analyze",
             ["nop"],
-            "[analyze]\nmode=auto\nassembly.syntax=att\n",
+            "[analyze]\nmode=auto\nexplore.steps=16\n",
         )
         self.assertEqual(
-            argv, ["--config.mode=auto", "--config.assembly.syntax=att", "nop"]
+            argv, ["--config.mode=auto", "--config.explore.steps=16", "nop"]
         )
 
     def test_unprefixed_config_applies_for_plot(self):

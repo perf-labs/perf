@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'pshufd xmm0, xmm1, 0' -e assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze 'pshufd xmm0, xmm1, 0' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: assembly latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NEXT: pshufd xmm0, xmm1, 0 1.00 1.00 1.00 1*p5
 # CHECK-NOT: Traceback

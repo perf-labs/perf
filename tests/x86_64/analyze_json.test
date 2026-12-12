@@ -1,16 +1,16 @@
 # REQUIRES: x86_64
-# RUN: perf analyze 'add eax, 1' -e assembly,latency,throughput,uops,ports --json %t.log --arch=skylake 2> %t.err
-# RUN: perf analyze 'mov eax, 42' -e assembly,latency,throughput,uops,ports -n custom --json %t.json --arch=skylake 2>> %t.err
+# RUN: perf analyze 'add eax, 1' -e assembly-intel,latency,throughput,uops,ports --json %t.log --arch=skylake 2> %t.err
+# RUN: perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput,uops,ports -n custom --json %t.json --arch=skylake 2>> %t.err
 # RUN: cat %t.log %t.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: "assembly": "add eax, 1"
+# CHECK: "assembly-intel": "add eax, 1"
 # CHECK: "latency": 1.0
 # CHECK: "throughput": 0.25
 # CHECK: "uops": 1.0
 # CHECK: "ports": "1*p0156"
 # CHECK-NOT: Traceback
 # CHECK: "name": "custom-{{[0-9a-f]+}}"
-# CHECK: "assembly": "mov eax, 0x2a"
+# CHECK: "assembly-intel": "mov eax, 0x2a"
 # CHECK: "latency": null
 # CHECK: "throughput": 0.33
 # CHECK: "uops": 1.0

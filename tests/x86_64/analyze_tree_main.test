@@ -1,7 +1,7 @@
 # REQUIRES: x86_64, tree
-# RUN: perf analyze %tree:main -e index,assembly,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# RUN: perf analyze %tree:main -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly latency throughput uops ports
+# CHECK: index assembly-intel latency throughput uops ports
 # CHECK-NEXT: endbr64
 # CHECK-DAG: push r15 11.00 1.00 2.00 1*p237+1*p4
 # CHECK-DAG: push r14 11.00 1.00 2.00 1*p237+1*p4

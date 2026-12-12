@@ -23,7 +23,7 @@
 # RUN: not grep -q Traceback %t.ascii2.err
 # RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg --json %t.all.json
 # RUN: python3 -c "import json; d=json.load(open('%t.all.json')); assert d and {'source','target'} <= set(d[0]); print('CFG-FULL')" | %FileCheck %s --check-prefix=FULL
-# RUN: perf analyze %t:myfunc -e assembly,size > %t.partial 2>/dev/null
+# RUN: perf analyze %t:myfunc -e assembly-intel,size > %t.partial 2>/dev/null
 # RUN: not perf plot < %t.partial 2>&1 | %FileCheck %s --check-prefix=MISSING
 # CHECK: CFG-EDGES
 # FULL: CFG-FULL
