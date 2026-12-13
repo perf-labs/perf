@@ -22,6 +22,7 @@
 
 import argparse
 import configparser
+import copy
 from pathlib import Path
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "normalize_config",
     "perfconfig_aliases",
     "perfconfig_entries",
+    "resolve_config",
 ]
 
 _PERFCONFIG = ".perfconfig"
@@ -377,7 +379,9 @@ def apply_perfconfig(
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
                 continue
-            if key in ("event", "e") or _option_name(options, key) == "event":
+            if key in ("event", "e", "groupby", "group-by") or _option_name(
+                options, key
+            ) in ("event", "group-by"):
                 value = expand_event_aliases(value, aliases=aliases)
             if not _known(options, key, dotted_keys):
                 if not config_fallback:
@@ -473,6 +477,29 @@ def _flatten_config(prefix, node, out):
 
 def normalize_config(config):
     return _flatten_config("", config, {})
+
+
+def resolve_config(config, resolvers=None):
+    if not isinstance(config, dict) or not resolvers:
+        return copy.deepcopy(config)
+
+    def _walk(value, path):
+        if isinstance(value, dict):
+            return {
+                key: _walk(item, f"{path}.{key}" if path else str(key))
+                for key, item in value.items()
+            }
+        if isinstance(value, (list, tuple)):
+            return [_walk(item, path) for item in value]
+        resolver = resolvers.get(path)
+        if resolver is None:
+            return value
+        try:
+            return resolver(value)
+        except (TypeError, ValueError):
+            return value
+
+    return _walk(config, "")
 
 
 def _deep_merge(base, override):

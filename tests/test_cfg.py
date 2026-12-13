@@ -275,6 +275,33 @@ class TestGenericConfig(unittest.TestCase):
         self.assertFalse(cg._has_dict([1, 2]))
         self.assertEqual(cg._dict_entries([[{"a": 1}], {"b": 2}]), [{"a": 1}, {"b": 2}])
 
+    def test_resolve_config_applies_path_resolvers_to_leaves_and_sweeps(self):
+        config = {
+            "stack": [{"size": "auto", "align": "auto", "mode": "zero"}],
+            "name": "auto",
+            "bad": "auto",
+        }
+        out = cg.resolve_config(
+            config,
+            {
+                "stack.size": lambda value: 4096,
+                "stack.align": lambda value: 16,
+                "bad": lambda value: (_ for _ in ()).throw(ValueError("bad")),
+            },
+        )
+        self.assertEqual(
+            out,
+            {
+                "stack": [{"size": 4096, "align": 16, "mode": "zero"}],
+                "name": "auto",
+                "bad": "auto",
+            },
+        )
+        self.assertEqual(config["stack"][0]["size"], "auto")
+        self.assertIsNot(out, config)
+        self.assertEqual(cg.resolve_config(config), config)
+        self.assertIsNot(cg.resolve_config(config), config)
+
     def test_deep_merge_replaces_scalars_and_merges_dicts(self):
         base = {"a": {"b": 1, "c": 2}, "d": 3}
         self.assertEqual(
@@ -459,6 +486,7 @@ class TestCfgNoCompatPrefix(unittest.TestCase):
             "_given",
             "_truthy",
             "normalize_config",
+            "resolve_config",
             "apply_perfconfig",
             "expand_config_args",
         ):

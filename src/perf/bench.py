@@ -49,7 +49,7 @@ import pandas as pd
 
 from . import core
 from .arch import arch as get_arch
-from .cfg import _deep_merge, normalize_config
+from .cfg import _deep_merge, normalize_config, resolve_config
 from .core import (
     _ASM_SCRATCH_BASE,
     _DURATION_TIME,
@@ -203,7 +203,7 @@ _DEFAULT_ITER_MAX = 1_000_000
 _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
 _MIN_GROUP_ITERATIONS = 512
-_FUNC_ORDERS = ("as-is", "random")
+_FUNC_ORDERS = ("native", "random")
 _DEFAULT_BENCH = {
     "seed": 0,
     "thread": [
@@ -227,7 +227,7 @@ _DEFAULT_BENCH = {
         {"size": "auto", "mode": "random"},
     ],
     "func": [
-        {"align": _DEFAULT_ALIGN, "order": "as-is"},
+        {"align": _DEFAULT_ALIGN, "order": "native"},
     ],
     "samples": 100,
     "iterations": {
@@ -280,7 +280,7 @@ _LIST_TOP_HINT = {
     "code": '[{"align": 1}, {"align": 16}]',
     "stack": '[{"size": "auto", "align": "auto", "mode": "random"}]',
     "heap": '[{"size": "auto", "mode": "random"}]',
-    "func": '[{"align": 16, "order": "as-is"}]',
+    "func": '[{"align": 16, "order": "native"}]',
 }
 _ENTRY_DEFAULTS = {
     "code": {"align": _DEFAULT_ALIGN},
@@ -659,7 +659,8 @@ def config_param_columns(config):
             hit = _CONFIG_COLUMNS_CACHE.get(key)
         if hit is not None:
             return _copy_columns(hit)
-    flat = normalize_config(config)
+    resolved = resolve_config(config, _config_output_resolvers())
+    flat = normalize_config(resolved)
     cols = {f"config.{k}": v for k, v in flat.items()}
     if key is not None:
         with _STATE_LOCK:
@@ -1548,6 +1549,53 @@ def _resolve_func_order(value):
             f"unknown func order {order!r}; expected {', '.join(_FUNC_ORDERS)}"
         )
     return order
+
+
+def _auto_value(value):
+    return value is None or (isinstance(value, str) and value.strip().lower() == "auto")
+
+
+def _heap_output_size(data=None):
+    sizes = []
+    for value in ((data or {}).get("heap") or {}).values():
+        try:
+            sizes.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    return max(sizes) if sizes else _HEAP_RANDOM_LIMIT
+
+
+def _resolve_output_arch(value):
+    text = "" if value is None else str(value).strip().lower()
+    if text in ("", "auto", "native", "host"):
+        target = getattr(get_arch(), "_target_arch", None)
+        try:
+            resolved = target(None) if target is not None else None
+        except Exception:
+            resolved = None
+        return resolved or "native"
+    return value
+
+
+def _config_output_resolvers(data=None):
+    def _heap_size(value):
+        if _auto_value(value):
+            return _heap_output_size(data)
+        return _resolve_heap_size(value)
+
+    return {
+        "arch": _resolve_output_arch,
+        "code.align": lambda value: _resolve_align_value(value, "code"),
+        "func.align": lambda value: _resolve_align_value(value, "func"),
+        "func.order": lambda value: _resolve_func_order(
+            value if value is not None else _FUNC_ORDERS[0]
+        ),
+        "heap.mode": lambda value: _resolve_mode(value, "heap.mode"),
+        "heap.size": _heap_size,
+        "stack.align": _resolve_stack_align,
+        "stack.mode": lambda value: _resolve_mode(value, "stack.mode"),
+        "stack.size": _resolve_stack_size,
+    }
 
 
 def _mem_entries(addr_str, val):
@@ -3875,6 +3923,7 @@ def benchmark(
     for attr in _attrs:
         if attr in first.attrs:
             df.attrs[attr] = first.attrs[attr]
+    spec = resolve_config(spec, _config_output_resolvers())
     df.attrs["config"] = spec
     try:
         binary = first.attrs.get("info", {}).get("binary")
@@ -7517,6 +7566,7 @@ def _bench_one(**kwargs):
         df = _filter_bench_columns(df)
     except Exception:
         pass
+    config = resolve_config(config, _config_output_resolvers(data))
     if code:
         df.attrs["config"] = config
         try:

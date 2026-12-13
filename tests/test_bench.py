@@ -316,7 +316,7 @@ class TestBenchCodePath(unittest.TestCase):
         self.assertIsInstance(cfg["seed"], int)
         self.assertEqual(cfg["thread"][0]["affinity"], 0)
         self.assertEqual(cfg["thread"][0]["priority"], "normal")
-        self.assertEqual(cfg["func"]["order"], "as-is")
+        self.assertEqual(cfg["func"]["order"], "native")
         self.assertIsInstance(cfg["iterations"], int)
 
         spec = result.attrs["config"]
@@ -2699,7 +2699,7 @@ class TestProjectCacheKey(unittest.TestCase):
             _project_cache_id("a.out", {"stack": {"size": 0x2000}}),
         )
         self.assertNotEqual(
-            _project_cache_id("a.out", {"func": {"order": "as-is"}}),
+            _project_cache_id("a.out", {"func": {"order": "native"}}),
             _project_cache_id("a.out", {"func": {"order": "random"}}),
         )
 
@@ -3811,13 +3811,13 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16, "mode": "random"},
-                {"align": 16, "order": "as-is"},
+                {"align": 16, "order": "native"},
             )
             second = bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16, "mode": "random"},
-                {"align": 16, "order": "as-is"},
+                {"align": 16, "order": "native"},
             )
         self.assertIs(first, second)
         self.assertEqual(mk.call_count, 1)
@@ -3847,13 +3847,13 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "as-is"},
+                {"align": 16, "order": "native"},
             )
             bench._bench_project(
                 "/tmp/b.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "as-is"},
+                {"align": 16, "order": "native"},
             )
         self.assertEqual(mk.call_count, 2)
 
@@ -3893,7 +3893,7 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "as-is"},
+                {"align": 16, "order": "native"},
             )
         obj.randomize_layout.assert_not_called()
 
@@ -3914,7 +3914,7 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "as-is"},
+                {"align": 16, "order": "native"},
             )
         self.assertIs(out[1], obj)
 
@@ -3931,7 +3931,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             "itlb": "hot",
             "code": [{"align": 1}],
             "stack": [{"size": 2097152, "align": 16}],
-            "func": [{"align": 16, "order": "as-is"}],
+            "func": [{"align": 16, "order": "native"}],
         }
 
     def _install_fake_single(self, behavior):
@@ -4420,6 +4420,32 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         df = pd.DataFrame({"cycles": [1.0, 2.0]})
         out = bench._tag_config_columns(df, {"code": [{"align": 1}]})
         self.assertIn("cycles", out.columns)
+
+
+class TestBenchColumnFilter(unittest.TestCase):
+    def test_keeps_all_config_columns(self):
+        from perf.bench import _filter_bench_columns
+        from perf.data import _DEFAULT_CONFIG
+
+        columns = [
+            *(_DEFAULT_CONFIG),
+            "config.backend.loop.count",
+            "config.external.lib",
+            "config.iterations.min",
+            "config.samples",
+            "config.seed",
+            "data.rdi",
+            "operations",
+            "cycles",
+        ]
+        df = pd.DataFrame({column: [1] for column in columns})
+        out = _filter_bench_columns(df)
+        self.assertEqual(
+            [column for column in out.columns if column.startswith("config.")],
+            [column for column in columns if column.startswith("config.")],
+        )
+        self.assertIn("data.rdi", out.columns)
+        self.assertIn("operations", out.columns)
 
 
 class TestRecordEnvelopeCompaction(unittest.TestCase):
@@ -6089,8 +6115,10 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(rec["config.backend.unroll.probes"].tolist(), [3] * len(rec))
         self.assertNotIn("config.backend_options", rec.columns)
         self.assertFalse([c for c in rec.columns if ".backend_options." in str(c)])
+        self.assertIn("backend", result.attrs["config"])
         cols = list(result.columns)
         self.assertNotIn("config.assembly.syntax", cols)
+        self.assertIn("config.branch", cols)
         self.assertLess(
             cols.index("config.backend.unroll.count"), cols.index("config.branch")
         )
@@ -7847,14 +7875,14 @@ class TestFunctionOrder(unittest.TestCase):
     def test_resolve_orders(self):
         from perf.bench import _container
 
-        self.assertEqual(_container({}, "func")["order"], "as-is")
-        self.assertEqual(_container(None, "func")["order"], "as-is")
+        self.assertEqual(_container({}, "func")["order"], "native")
+        self.assertEqual(_container(None, "func")["order"], "native")
         self.assertEqual(
             _container({"func": {"order": "random"}}, "func")["order"], "random"
         )
         self.assertEqual(_container({"func": "random"}, "func")["order"], "random")
         self.assertEqual(
-            _container({"func": {"order": "as-is"}}, "func")["order"], "as-is"
+            _container({"func": {"order": "native"}}, "func")["order"], "native"
         )
         with self.assertRaises(ValueError):
             _container({"func": {"order": "bogus"}}, "func")
@@ -9077,7 +9105,7 @@ class TestDefaultBench(unittest.TestCase):
             _DEFAULT_BENCH["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
-        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "as-is"}])
+        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(_DEFAULT_BENCH["samples"], 100)
         self.assertEqual(_DEFAULT_BENCH["iterations"], {"min": 100, "max": 1_000_000})
         self.assertEqual(
@@ -9580,7 +9608,7 @@ class TestContainerConfigFormat(unittest.TestCase):
             [[{"numa": None, "affinity": None, "priority": "normal"}]],
         )
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
-        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "as-is"}])
+        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
             [{"size": "auto", "align": "auto", "mode": "random"}],
@@ -9718,6 +9746,59 @@ class TestContainerConfigFormat(unittest.TestCase):
         )
         self.assertEqual(cols["config.code.align"], [1, 16])
         self.assertEqual(cols["config.thread.priority"], ["normal"])
+
+    def test_config_param_columns_expand_auto_values(self):
+        from perf.bench import (
+            _DEFAULT_ALIGN,
+            _DEFAULT_STACK_SIZE,
+            _HEAP_RANDOM_LIMIT,
+            config_param_columns,
+        )
+
+        cols = config_param_columns(
+            {
+                "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
+                "heap": [{"size": "auto", "mode": "random"}],
+            }
+        )
+        self.assertEqual(cols["config.stack.size"], [_DEFAULT_STACK_SIZE])
+        self.assertEqual(cols["config.stack.align"], [_DEFAULT_ALIGN])
+        self.assertEqual(cols["config.heap.size"], [_HEAP_RANDOM_LIMIT])
+
+    @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
+    def test_output_expands_every_config_parameter(self, mock_bench):
+        from perf.bench import _DEFAULT_STACK_SIZE, _HEAP_RANDOM_LIMIT, to_json
+
+        result = benchmark(
+            target={"asm": "nop"},
+            mode=["latency"],
+            name="t",
+            config={"iterations": 8, "samples": 1, "arch": "auto"},
+        )
+        columns = [
+            column for column in result.columns if str(column).startswith("config.")
+        ]
+        for column in (
+            "config.arch",
+            "config.backend.loop.count",
+            "config.branch",
+            "config.code.align",
+            "config.external.lib",
+            "config.func.order",
+            "config.heap.size",
+            "config.iterations",
+            "config.samples",
+            "config.seed",
+            "config.stack.size",
+            "config.thread.priority",
+        ):
+            self.assertIn(column, columns)
+        for column in columns:
+            values = result[column].tolist()
+            self.assertNotIn("auto", [str(value).lower() for value in values], column)
+        row = json.loads(to_json(result))["output"][0]
+        self.assertEqual(row["config"]["heap"]["size"], _HEAP_RANDOM_LIMIT)
+        self.assertEqual(row["config"]["stack"]["size"], _DEFAULT_STACK_SIZE)
 
 
 class TestValidateNumerics(unittest.TestCase):

@@ -55,6 +55,7 @@ __all__ = [
     "eval_events",
     "expand_names",
     "format_duration",
+    "format_frame",
     "format_number",
     "format_table",
     "format_trace_table",
@@ -129,7 +130,25 @@ _NON_METRIC_COLUMNS = frozenset(
 _WILDCARDS = ("*", "?")
 _TABLE_EXTS = frozenset({".txt", ".tsv", ".csv"})
 _SOURCE_COL = "__source__"
-_DEFAULT_GROUPBY = list(_IDENTITY_COLUMNS) + ["data.*"]
+_DEFAULT_CONFIG = (
+    "config.branch",
+    "config.code.align",
+    "config.dcache",
+    "config.dtlb",
+    "config.func.align",
+    "config.func.order",
+    "config.heap.mode",
+    "config.heap.size",
+    "config.icache",
+    "config.itlb",
+    "config.stack.align",
+    "config.stack.mode",
+    "config.stack.size",
+    "config.thread.affinity",
+    "config.thread.numa",
+    "config.thread.priority",
+)
+_DEFAULT_GROUPBY = list(_IDENTITY_COLUMNS) + list(_DEFAULT_CONFIG) + ["data.*"]
 _PLAIN_COLUMNS = (
     "stat",
     "file",
@@ -701,28 +720,7 @@ def is_numeric(df, column):
 
 
 def format_trace_table(df):
-    if df is None or not len(df.columns):
-        return ""
-    columns = list(df.columns)
-    cells = {c: [_cell(v) for v in df[c].tolist()] for c in columns}
-    numeric = {c: is_numeric(df, c) for c in columns}
-    widths = {c: max([len(str(c))] + [len(s) for s in cells[c]]) for c in columns}
-    lines = [
-        "  ".join(
-            str(c).rjust(widths[c]) if numeric[c] else str(c).ljust(widths[c])
-            for c in columns
-        ).rstrip()
-    ]
-    for i in range(len(df)):
-        lines.append(
-            "  ".join(
-                cells[c][i].rjust(widths[c])
-                if numeric[c]
-                else cells[c][i].ljust(widths[c])
-                for c in columns
-            ).rstrip()
-        )
-    return "\n".join(lines)
+    return format_frame(df)
 
 
 def print_table(df, max_rows=None, chunk_rows=1000, formatter=None):
@@ -1828,7 +1826,7 @@ def _json_records(df):
 def _cell_text(value):
     kind = type(value)
     if kind is str:
-        return value
+        return value if "\n" not in value and "\r" not in value else one_line(value)
     if value is None:
         return ""
     if kind is float:
@@ -1877,44 +1875,74 @@ def _group_series(s):
         return s
 
 
+def _frame_layout(frame):
+    columns = list(frame.columns)
+    headers = [str(c) for c in columns]
+    widths = []
+    for column, header in zip(columns, headers):
+        width = len(header)
+        for value in frame[column].tolist():
+            size = len(_cell_text(value))
+            if size > width:
+                width = size
+        try:
+            if pd.api.types.is_numeric_dtype(frame[column]):
+                width += 1
+        except Exception:
+            pass
+        widths.append(width)
+    return columns, headers, widths
+
+
+def _render_frame(frame, columns, headers, widths, header=True):
+    lines = []
+    if header:
+        lines.append(" ".join(h.rjust(w) for h, w in zip(headers, widths)).rstrip())
+    values = [frame[column].tolist() for column in columns]
+    for i in range(len(frame)):
+        lines.append(
+            " ".join(
+                _cell_text(column[i]).rjust(width)
+                for column, width in zip(values, widths)
+            ).rstrip()
+        )
+    return "\n".join(lines)
+
+
+def format_frame(frame):
+    if frame is None:
+        return ""
+    try:
+        columns, headers, widths = _frame_layout(frame)
+        if not columns:
+            return ""
+        return _render_frame(frame, columns, headers, widths)
+    except Exception:
+        try:
+            return frame.to_string(index=False)
+        except Exception:
+            return str(frame)
+
+
 def _write_frame(frame, chunk_rows=1000):
     try:
-        columns = list(frame.columns)
+        columns, headers, widths = _frame_layout(frame)
         if not columns:
             print(frame.to_string(index=False), flush=True)
             return
-        headers = [str(c) for c in columns]
-        widths = []
-        for column, header in zip(columns, headers):
-            width = len(header)
-            for value in frame[column].tolist():
-                size = len(_cell_text(value))
-                if size > width:
-                    width = size
-            try:
-                if pd.api.types.is_numeric_dtype(frame[column]):
-                    width += 1
-            except Exception:
-                pass
-            widths.append(width)
         total = len(frame)
     except Exception:
         print(frame.to_string(index=False), flush=True)
         return
     chunk = max(1, int(chunk_rows or 1000))
-    sys.stdout.write(" ".join(h.rjust(w) for h, w in zip(headers, widths)) + "\n")
+    sys.stdout.write(
+        " ".join(h.rjust(w) for h, w in zip(headers, widths)).rstrip() + "\n"
+    )
     for start in range(0, total, chunk):
         part = frame.iloc[start : start + chunk]
-        values = [part[column].tolist() for column in columns]
-        lines = [
-            " ".join(
-                _cell_text(column[i]).rjust(width)
-                for column, width in zip(values, widths)
-            )
-            for i in range(len(part))
-        ]
-        if lines:
-            sys.stdout.write("\n".join(lines) + "\n")
+        text = _render_frame(part, columns, headers, widths, header=False)
+        if text:
+            sys.stdout.write(text + "\n")
     sys.stdout.flush()
 
 

@@ -1753,6 +1753,49 @@ class TestPlotLayout(unittest.TestCase):
         finally:
             plt.close("all")
 
+    def test_legend_below_preserves_axes_size(self):
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        try:
+            fig.tight_layout()
+            width, height = (float(value) for value in fig.get_size_inches())
+            position = ax.get_position()
+            axes_width = position.width * width
+            axes_height = position.height * height
+            labels = [f"group-{i}" for i in range(12)]
+            handles = [plt.Line2D([], [], label=label) for label in labels]
+            leg = pl._move_legend_below(fig, handles, labels)
+            new_width, new_height = (float(v) for v in fig.get_size_inches())
+            self.assertGreater(new_height, height)
+            new_position = ax.get_position()
+            self.assertAlmostEqual(new_position.width * new_width, axes_width, places=2)
+            self.assertAlmostEqual(
+                new_position.height * new_height, axes_height, places=2
+            )
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            legend_bb = leg.get_window_extent(renderer)
+            axes_bb = ax.get_window_extent(renderer)
+            self.assertLessEqual(legend_bb.y1, axes_bb.y0 + 0.5)
+        finally:
+            plt.close("all")
+
+    def test_single_legend_omits_oversized_ascii_legend(self):
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 1], label="a")
+        try:
+            labels = [f"group-{i}" for i in range(pl._ASCII_LEGEND_MAX + 1)]
+            entries = {label: plt.Line2D([], []) for label in labels}
+            with patch.object(pl, "_ascii_canvas", return_value=True):
+                self.assertEqual(pl._single_legend(fig, [ax], entries=entries), 0)
+            self.assertEqual(len(fig.legends), 0)
+            self.assertEqual(fig._perf_ascii_legend, labels)
+        finally:
+            plt.close("all")
+
     def test_legend_below_reserves_ascii_rows(self):
         import matplotlib.pyplot as plt
 
@@ -3060,25 +3103,14 @@ class TestPlotLayoutHelpers(_PlotTestBase):
         finally:
             plt.close(fig)
 
-    def test_single_legend_prefers_below_and_handles_overflow(self):
+    def test_single_legend_reports_omitted_placement(self):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         ax.plot([0, 1], [0, 1], label="a")
         try:
             with patch.object(pl, "_move_legend_below", return_value=None) as below:
-                self.assertEqual(pl._single_legend(fig, [ax], prefer_below=True), 1)
-                below.assert_called_once()
-        finally:
-            plt.close(fig)
-        fig, ax = plt.subplots()
-        ax.plot([0, 1], [0, 1], label="a")
-        try:
-            with (
-                patch.object(pl, "_layout_with_legend", return_value=(0.8, 2.0)),
-                patch.object(pl, "_move_legend_below", return_value=None) as below,
-            ):
-                self.assertEqual(pl._single_legend(fig, [ax]), 1)
+                self.assertEqual(pl._single_legend(fig, [ax]), 0)
                 below.assert_called_once()
         finally:
             plt.close(fig)
@@ -4515,6 +4547,39 @@ class TestPlotPure(unittest.TestCase):
             ):
                 self.assertEqual(pl._save_fig(fig, path), str(path))
         fig.savefig.assert_called_once_with(path)
+
+    def test_save_ascii_fig_appends_detached_legend(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+
+        fig = SimpleNamespace(_perf_ascii_legend=["a", "b"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.txt"
+
+            class Canvas:
+                def __init__(self, _fig):
+                    pass
+
+                def print_txt(self, target):
+                    Path(target).write_text("chart\n", encoding="utf-8")
+
+            with (
+                patch.object(pl, "FigureCanvasAscii", Canvas),
+                patch.object(pl, "_ascii_prepare"),
+                patch.object(pl.plt, "close"),
+            ):
+                pl._save_ascii_fig(fig, path)
+            self.assertEqual(
+                path.read_text(encoding="utf-8"), "chart\n\nlegend:\n  - a\n  - b\n"
+            )
+            out = io.StringIO()
+            with (
+                patch.object(pl, "_ascii_canvas", return_value=True),
+                redirect_stdout(out),
+            ):
+                pl._print_ascii_legend(fig)
+            self.assertEqual(out.getvalue(), "\nlegend:\n  - a\n  - b\n")
 
     def test_save_ascii_fig_raises_without_a_printer(self):
         from types import SimpleNamespace

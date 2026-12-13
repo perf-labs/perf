@@ -289,7 +289,7 @@ Default config, before the target prunining:
   "code": [{"align": 1}, {"align": 16}],
   "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
   "heap": [{"size": "auto", "mode": "random"}],
-  "func": [{"align": 16, "order": "as-is"}],
+  "func": [{"align": 16, "order": "native"}],
   "external": {"lib": true, "stdout": false, "stderr": false}
 }
 ```
@@ -306,9 +306,13 @@ Default config, before the target prunining:
 | `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                             |
 | `stack`                  | `size` (`auto` = 2 MiB, or bytes), `align` (`auto` = 16, or power of two), `mode` (`random`, `zero`, `fixed`)    |
 | `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                     |
-| `func`                   | `align` (power of two) and `order` (`as-is`, `random`) for binary functions                                      |
+| `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                     |
 | `backend`                | `loop`/`unroll`, a per-mode map, or options `count`, `probes`, `runs`, `target`                                  |
 | `external`               | `lib` (model shared libraries), `stdout`/`stderr` (pass target output through)                                   |
+
+Result frames and JSON envelopes carry every config parameter that produced each row.
+`auto` values are expanded to the effective value, so `stack.size` and `heap.size` are
+byte counts rather than placeholders.
 
 ```py
 config = {

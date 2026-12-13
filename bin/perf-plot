@@ -30,8 +30,8 @@ import perf
 from perf.core import _DURATION_TIME, _split_groups
 from perf.data import (
     _DEFAULT_GROUPBY,
-    _as_records,
     _aliases as _data_aliases,
+    _as_records,
     _flag_only as _flag_only,
     _known as _data_known,
     _optional_value as _optional_value,
@@ -494,8 +494,9 @@ def _build_parser():
         "--group-by",
         dest="groupby",
         default=",".join(_DEFAULT_GROUPBY),
-        help="grouping for hues (default: file,name,mode,data.*; `data.*` expands "
-        "to every data column; pass e.g. -g file,mode or -g '' for a single scaling "
+        help="grouping for hues (default: file,name,mode and the standard "
+        "config/data parameters; `config.*` and `data.*` expand to every "
+        "matching column; pass e.g. -g file,mode or -g '' for a single scaling "
         "line over data.*)",
     )
     parser.add_argument(

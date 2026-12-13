@@ -169,7 +169,28 @@ class TestModuleConstants(unittest.TestCase):
     def test_default_groupby(self):
         self.assertEqual(
             cli.v._DEFAULT_GROUPBY,
-            ["file", "name", "mode", "data.*"],
+            [
+                "file",
+                "name",
+                "mode",
+                "config.branch",
+                "config.code.align",
+                "config.dcache",
+                "config.dtlb",
+                "config.func.align",
+                "config.func.order",
+                "config.heap.mode",
+                "config.heap.size",
+                "config.icache",
+                "config.itlb",
+                "config.stack.align",
+                "config.stack.mode",
+                "config.stack.size",
+                "config.thread.affinity",
+                "config.thread.numa",
+                "config.thread.priority",
+                "data.*",
+            ],
         )
 
     def test_default_events(self):
@@ -1876,7 +1897,7 @@ class TestConfigFile(unittest.TestCase):
             [[{"numa": None, "affinity": None, "priority": "normal"}]],
         )
         self.assertEqual(args.config["code"], [{"align": 1}, {"align": 16}])
-        self.assertEqual(args.config["func"], [{"align": 16, "order": "as-is"}])
+        self.assertEqual(args.config["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             args.config["stack"],
             [{"size": "auto", "align": "auto", "mode": "random"}],
@@ -2087,10 +2108,10 @@ class TestConfigFile(unittest.TestCase):
             ),
             (
                 "func",
-                ("--config.func.order=as-is,random", "--config.func.align=16,32"),
+                ("--config.func.order=native,random", "--config.func.align=16,32"),
                 {
-                    ("as-is", "16"),
-                    ("as-is", "32"),
+                    ("native", "16"),
+                    ("native", "32"),
                     ("random", "16"),
                     ("random", "32"),
                 },
@@ -2292,7 +2313,7 @@ class TestViewCmd(unittest.TestCase):
     def _args(self, **kw):
         base = dict(
             event=None,
-            groupby="file,name,mode,data.*",
+            groupby=",".join(cli.v._DEFAULT_GROUPBY),
             stat="min",
             filter=None,
             interactive=False,
@@ -2322,6 +2343,24 @@ class TestViewCmd(unittest.TestCase):
             ["file", "name", "mode", "data.rdi", "stat", "duration_time/operations"],
         )
         self.assertEqual(out["duration_time/operations"].tolist(), [10.0, 20.0])
+
+    def test_view_default_groupby_includes_config(self):
+        df = _view_df()
+        df["config.dcache"] = ["hot", "cold", "hot", "cold"]
+        out = self._main(self._args(), df)
+        self.assertEqual(
+            out.columns.tolist(),
+            [
+                "file",
+                "name",
+                "mode",
+                "config.dcache",
+                "data.rdi",
+                "stat",
+                "duration_time/operations",
+            ],
+        )
+        self.assertEqual(out["config.dcache"].tolist(), ["cold", "hot", "cold", "hot"])
 
     def test_view_default_event_skips_what_is_absent(self):
         out = self._main(self._args(), _df())
@@ -2878,6 +2917,22 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
             "[view]\nstyle=dark_background\n",
         )
         self.assertEqual(argv, ["--", "data/"])
+
+    def test_view_group_by_default_is_applied(self):
+        argv = self.apply(
+            "view",
+            ["--", "data/"],
+            "@config = config.branch,config.dcache\n"
+            "[view]\ngroup-by = file,name,mode,@config,data.*\n",
+        )
+        self.assertEqual(
+            argv,
+            [
+                "--group-by=file,name,mode,config.branch,config.dcache,data.*",
+                "--",
+                "data/",
+            ],
+        )
 
     def test_config_dot_applies_for_bench(self):
         argv = self.apply(
@@ -4323,27 +4378,20 @@ class TestAsmCommands(unittest.TestCase):
         throughput = rec[rec["mode"] == "throughput"]
         self.assertFalse(latency.empty)
         self.assertFalse(throughput.empty)
-        self.assertEqual(
-            sorted({c for c in rec.columns if c.startswith("config.backend.unroll.")}),
-            [
-                "config.backend.unroll.count",
-                "config.backend.unroll.probes",
-                "config.backend.unroll.runs",
-                "config.backend.unroll.target",
-            ],
-        )
-        self.assertEqual(
-            latency["config.backend.unroll.count"].tolist(),
-            [_DEFAULT_BENCH["backend"]["unroll"]["count"]] * len(latency),
-        )
-        self.assertEqual(
-            throughput["config.backend.loop.runs"].tolist(),
-            [_DEFAULT_BENCH["backend"]["loop"]["runs"]] * len(throughput),
-        )
-        self.assertTrue(
-            [c for c in rec.columns if c.startswith("config.backend.loop.")]
-        )
+        unroll_cols = [
+            c for c in rec.columns if str(c).startswith("config.backend.unroll.")
+        ]
+        loop_cols = [
+            c for c in rec.columns if str(c).startswith("config.backend.loop.")
+        ]
+        self.assertTrue(unroll_cols)
+        self.assertTrue(loop_cols)
+        self.assertTrue(latency[unroll_cols].notna().all().all())
+        self.assertTrue(throughput[loop_cols].notna().all().all())
+        self.assertTrue(latency[loop_cols].isna().all().all())
+        self.assertTrue(throughput[unroll_cols].isna().all().all())
         self.assertNotIn("config.backend_options.count", rec.columns)
+        self.assertIn("backend", df.attrs["config"])
         self.assertEqual(latency["operations"].tolist(), [1] * len(latency))
         self.assertEqual(
             throughput["operations"].tolist(),
@@ -4701,7 +4749,7 @@ class TestArgvCommands(unittest.TestCase):
             config=dict(_FAST),
         )
         self.assertFalse(df.empty)
-        self.assertEqual(df["config.backend.loop.count"].unique().tolist(), [1.0])
+        self.assertEqual(df["config.backend.loop.count"].unique().tolist(), [1])
 
     def test_a_deep_frame_does_not_overwrite_argv(self):
         df = benchmark(

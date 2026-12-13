@@ -32,10 +32,12 @@ import pandas as pd
 import perf
 from perf.cmp import _DEFAULT_ALPHA, _detect_variant, compare
 from perf.data import (
+    _DEFAULT_CONFIG,
     _SOURCE_COL,
-    _as_records,
     _aliases as _data_aliases,
+    _as_records,
     _known as _data_known,
+    _write_frame,
     apply_filter,
     apply_perfconfig as _data_apply,
     derived_metrics,
@@ -60,7 +62,7 @@ from perf.data import (
 
 _COMMAND = "compare"
 _DOTTED_KEYS = ("config.",)
-_DEFAULT_GROUPBY = "mode,data.*,config.*"
+_DEFAULT_GROUPBY = ",".join(["mode", *_DEFAULT_CONFIG, "data.*"])
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -368,7 +370,7 @@ def main(args, unknown=None):
             if getattr(args, "json", False):
                 emit_json(out.to_dict(orient="records"), args.json)
             else:
-                print(out.to_string(index=False))
+                _write_frame(out)
                 try:
                     status = str(out.iloc[0].get("status", ""))
                     reason = str(out.iloc[0].get("reason", ""))
@@ -422,7 +424,7 @@ def main(args, unknown=None):
     if getattr(args, "json", False):
         emit_json(out.to_dict(orient="records"), args.json)
     else:
-        print(_format_cmp_table(out).to_string(index=False))
+        _write_frame(_format_cmp_table(out))
     if args.interactive:
         embed({"perf": perf, "df": out})
 
@@ -588,8 +590,9 @@ def _build_parser():
         "--group-by",
         dest="groupby",
         default=_DEFAULT_GROUPBY,
-        help="pandas groupby keys (default: mode,data.*,config.*; `data.*` and "
-        "`config.*` expand to every matching column; pass '' for raw rows)",
+        help="pandas groupby keys (default: mode plus the standard config/data "
+        "parameters; `data.*` and `config.*` expand to every matching column; "
+        "pass '' for raw rows)",
     )
     parser.add_argument(
         "-f",

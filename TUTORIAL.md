@@ -1351,7 +1351,7 @@ PIN=(
   --config.icache=hot
   --config.itlb=hot
   --config.func.align=16
-  --config.func.order=as-is
+  --config.func.order=native
   --config.thread.affinity=0
 )
 
@@ -1366,7 +1366,7 @@ PIN = {
     "dtlb": "hot",
     "icache": "hot",
     "itlb": "hot",
-    "func": {"align": 16, "order": "as-is"},
+    "func": {"align": 16, "order": "native"},
     "thread": {"affinity": 0},
 }
 
@@ -1804,7 +1804,7 @@ print(verdict[["baseline", "challenger", "event", "p_value", "significant", "dif
 ```sh
 perf compare --baseline cpp --alpha 0.01 -- cmp_cpp.json cmp_rust.json
 perf compare -e cycles/operations -f 'mode == "throughput"' -- cmp_cpp.json cmp_rust.json
-perf compare -g mode,data.*,config.* -- cmp_cpp.json cmp_rust.json
+perf compare -g mode,@config,@data -- cmp_cpp.json cmp_rust.json
 perf compare --baseline cpp --json verdict.json -- cmp_cpp.json cmp_rust.json
 perf view -- verdict.json
 ```
@@ -2300,7 +2300,7 @@ In `.perfconfig`, `[plot]` sets defaults:
 ```ini
 [plot]
 type = auto
-group-by = file,name,mode,data.*
+group-by = file,name,mode,@config,@data
 backend = auto
 style = dark_background
 figure.figsize = [25, 20]
@@ -2411,7 +2411,7 @@ PIN=(
   --config.backend=loop --config.backend.loop.runs=10
   --config.branch=predictable --config.dcache=hot --config.dtlb=hot
   --config.icache=hot --config.itlb=hot
-  --config.func.align=16 --config.func.order=as-is
+  --config.func.align=16 --config.func.order=native
   --config.thread.affinity=0
 )
 
@@ -2521,7 +2521,7 @@ PIN=(
   --config.backend=loop --config.backend.loop.runs=10
   --config.branch=predictable --config.dcache=hot --config.dtlb=hot
   --config.icache=hot --config.itlb=hot
-  --config.func.align=16 --config.func.order=as-is
+  --config.func.align=16 --config.func.order=native
   --config.thread.affinity=0
 )
 perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \

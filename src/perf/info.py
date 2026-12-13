@@ -1253,4 +1253,9 @@ def _available_table(project):
         return ""
     if df.empty:
         return "(no symbols found)"
-    return hex_addresses(df).to_string(index=False)
+    try:
+        from .data import format_frame
+
+        return format_frame(hex_addresses(df))
+    except Exception:  # pragma: no cover
+        return hex_addresses(df).to_string(index=False)

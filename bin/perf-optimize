@@ -30,21 +30,16 @@ from pathlib import Path
 import perf
 from perf.data import (
     _aliases as _data_aliases,
-)
-from perf.data import (
     _known as _data_known,
-)
-from perf.data import (
     apply_perfconfig as _data_apply,
-)
-from perf.data import (
     emit_json,
     expand_config_args as _expand_config_args,
+    format_frame,
     loads_json,
     perfconfig_entries,
     split_after_dashes,
 )
-from perf.opt import _PASSES, default_output, describe, merge_config, report_json
+from perf.opt import default_output, describe, merge_config, report_json
 
 _COMMAND = "optimize"
 _DOTTED_KEYS = ("config.",)
@@ -174,10 +169,7 @@ def format_report(df):
             out["moved"] = formatted
     except Exception:
         pass
-    try:
-        return out.to_string(index=False)
-    except Exception:
-        return str(out)
+    return format_frame(out)
 
 
 def main(args, data_paths):
@@ -349,8 +341,7 @@ def _build_parser():
         const=True,
         default=None,
         metavar="FILE",
-        help="write the optimization report as JSON to FILE, or to stdout without "
-        "FILE",
+        help="write the optimization report as JSON to FILE, or to stdout without FILE",
     )
     parser.add_argument(
         "--config",

@@ -54,6 +54,7 @@ from perf.data import (
     load,
     metric_columns,
     perfconfig_entries,
+    print_table as _data_print_table,
     resolve_groupby,
     split_after_dashes,
     split_spec,
@@ -140,14 +141,7 @@ def main(args):
     else:
         spec = _present(df, expand_names(df, list(_DEFAULT_EVENTS)))
     columns, events = _select(df, spec)
-    default_groupby = ",".join(_DEFAULT_GROUPBY)
-    explicit_groupby = args.groupby is not None and args.groupby != default_groupby
     groupby = resolve_groupby(df, args.groupby)
-    shown_groupby = (
-        groupby
-        if explicit_groupby
-        else [c for c in groupby if str(c).startswith("data.")]
-    )
     if given and not events:
         frame = df[[c for c in spec if c in df.columns]]
         if getattr(args, "json", False):
@@ -174,7 +168,7 @@ def main(args):
         frame = df[raw]
     else:
         out = _aggregate(df, groupby, events, stats, auto_mode=False)
-        frame = out[_show_columns(columns, shown_groupby, out, events)]
+        frame = out[_show_columns(columns, groupby, out, events)]
     if getattr(args, "json", False):
         emit_json(frame.to_dict(orient="records"), args.json)
     else:
@@ -184,155 +178,7 @@ def main(args):
 
 
 def print_table(df, chunk_rows=5000):
-    try:
-        ctx = pd.option_context(
-            "display.max_rows",
-            None,
-            "display.max_columns",
-            None,
-            "display.max_colwidth",
-            None,
-            "display.width",
-            None,
-            "display.expand_frame_repr",
-            False,
-        )
-        ctx.__enter__()
-    except Exception:
-        ctx = None
-    try:
-        try:
-            formatted = format_table(df)
-        except Exception:
-            try:
-                formatted = df
-            except Exception:
-                try:
-                    print(str(df), flush=True)
-                except Exception:
-                    pass
-                return
-        try:
-            total = len(formatted)
-            ncols = len(formatted.columns)
-        except Exception:
-            try:
-                print(formatted.to_string(index=False), flush=True)
-            except Exception:
-                try:
-                    print(str(formatted), flush=True)
-                except Exception:
-                    pass
-            return
-        if not total or not ncols:
-            try:
-                print(
-                    formatted.to_string(
-                        index=False,
-                        max_rows=max(1, total or 0),
-                        max_cols=max(1, ncols or 0),
-                        max_colwidth=None,
-                        line_width=None,
-                    ),
-                    flush=True,
-                )
-            except Exception:
-                try:
-                    print(str(formatted), flush=True)
-                except Exception:
-                    pass
-            return
-        try:
-            widths = []
-            for col in formatted.columns:
-                hlen = len(str(col))
-                try:
-                    m = formatted[col].astype(str).str.len().max()
-                    try:
-                        if pd.isna(m):
-                            m = 0
-                        else:
-                            m = int(m)
-                    except Exception:
-                        m = 0
-                except Exception:
-                    m = hlen
-                    try:
-                        for v in formatted[col].tolist():
-                            try:
-                                m = max(m, len(str(v)))
-                            except Exception:
-                                continue
-                    except Exception:
-                        pass
-                try:
-                    widths.append(max(hlen, int(m)))
-                except Exception:
-                    widths.append(hlen)
-        except Exception:
-            widths = None
-        try:
-            chunk = int(chunk_rows) if chunk_rows else 5000
-        except Exception:
-            chunk = 5000
-        if chunk <= 0:
-            chunk = 5000
-        try:
-            first = True
-            out = sys.stdout
-            for start in range(0, total, chunk):
-                try:
-                    part = formatted.iloc[start : start + chunk]
-                except Exception:
-                    part = formatted
-                    first = True
-                try:
-                    if widths is not None:
-                        text = part.to_string(
-                            index=False,
-                            header=first,
-                            col_space=widths,
-                            max_rows=max(1, len(part)),
-                            max_cols=ncols,
-                            max_colwidth=None,
-                            line_width=None,
-                        )
-                    else:
-                        text = part.to_string(
-                            index=False,
-                            header=first,
-                            max_rows=max(1, len(part)),
-                            max_cols=ncols,
-                            max_colwidth=None,
-                            line_width=None,
-                        )
-                except Exception:
-                    try:
-                        text = part.to_string(index=False, header=first)
-                    except Exception:
-                        text = str(part)
-                try:
-                    out.write(text + "\n")
-                    out.flush()
-                except Exception:
-                    print(text, flush=True)
-                first = False
-                if start + chunk >= total:
-                    break
-        except Exception:
-            try:
-                print(formatted.to_string(index=False), flush=True)
-            except Exception:
-                try:
-                    print(str(formatted), flush=True)
-                except Exception:
-                    pass
-    finally:
-        try:
-            if ctx is not None:
-                ctx.__exit__(None, None, None)
-        except Exception:
-            pass
+    return _data_print_table(df, chunk_rows=chunk_rows, formatter=format_table)
 
 
 def _hashable_groups(rec, keys):
@@ -505,8 +351,9 @@ def _build_parser():
         "--group-by",
         dest="groupby",
         default=",".join(_DEFAULT_GROUPBY),
-        help="pandas groupby keys (default: file,name,mode,data.*; `data.*` expands "
-        "to every data column; pass '' for raw rows)",
+        help="pandas groupby keys (default: file,name,mode and the standard "
+        "config/data parameters; `config.*` and `data.*` expand to every "
+        "matching column; pass '' for raw rows)",
     )
     parser.add_argument(
         "-f",

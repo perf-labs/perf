@@ -193,7 +193,7 @@ perf benchmark a.out:func --config.thread.affinity=0
 | `code`                               | measured-code alignment (asm snippets and labels)                        |
 | `stack`                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                      |
 | `heap`                               | `size`, `mode`                                                           |
-| `func`                               | `align`, `order` (`as-is`, `random`) for binary functions                |
+| `func`                               | `align`, `order` (`native`, `random`) for binary functions               |
 | `thread`                             | placement alternatives; each alternative is a list of concurrent threads |
 | `backend`                            | `loop`, `unroll`, per-mode map, or options                               |
 | `external.lib`                       | model shared libraries with angr (default `true`)                        |
@@ -217,7 +217,7 @@ Default config:
   "code": [{"align": 1}, {"align": 16}],
   "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
   "heap": [{"size": "auto", "mode": "random"}],
-  "func": [{"align": 16, "order": "as-is"}],
+  "func": [{"align": 16, "order": "native"}],
   "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
   "external": {"lib": true, "stdout": false, "stderr": false}
 }
@@ -331,7 +331,7 @@ perf benchmark a.out:func -e cycles --json old.json
 perf benchmark b.out:func -e cycles --json new.json
 perf compare -- old.json new.json
 perf compare -e cycles/operations --baseline old -- old.json new.json
-perf compare -g mode,data.*,config.* -- old.json new.json
+perf compare -g mode,@config,@data -- old.json new.json
 perf compare --alpha 0.05 --correction holm -- old.json new.json
 perf compare --filter "mode == 'latency'" -- old.json new.json
 ```
@@ -339,7 +339,8 @@ perf compare --filter "mode == 'latency'" -- old.json new.json
 Welch t-tests (mean and geometric mean), permutation tests, and BCa bootstrap intervals.
 The verdict uses the intersection-union rule: every finite p-value must reject.
 `p_adjusted` applies `holm` (default), `bh`, or `none`. Runs match on the
-`-g/--group-by` keys (default `mode,data.*,config.*`), not on name or binary.
+`-g/--group-by` keys (default `mode` plus the standard config/data parameters),
+not on name or binary.
 `diff < 0` means the challenger is faster.
 
 Analyze outputs are compared by proof, not statistics:
@@ -385,7 +386,8 @@ perf view -e 'data*' -s '' -- bench.json
 perf benchmark a.out:func | perf view
 ```
 
-Defaults: group by `file,name,mode,data.*`; aggregate with
+Defaults: group by `file,name,mode` plus the standard config/data parameters;
+aggregate with
 `min,median,p10,p50,p90,p99,max`; show per-operation duration. Use `-s ''` for raw rows.
 
 ## perf plot
@@ -434,7 +436,9 @@ perf profile -f main -e 'topdown-*' -- ./a.out
 Every command supports `--json [FILE]`. Without `--json`, commands print tables and write
 no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optimize
 --output PATH` writes the optimized binary. JSON envelopes carry `config`, `data`, and
-`info` with every row.
+`info` with every row; `config` includes every parameter that produced the run, with
+`auto` expanded to the effective value (for example, `stack.size` and `heap.size` are
+byte counts).
 
 ## .perfconfig
 
@@ -451,7 +455,7 @@ dcache = cold
 
 [analyze]
 mode = auto
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,data.*,source
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,@data,@field,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12
@@ -459,7 +463,7 @@ explore.timeout = 10.0
 
 [compare]
 event = duration_time/operations
-group-by = mode,data.*,config.*
+group-by = mode,@config,@data
 alpha = 0.05
 
 [optimize]
@@ -468,10 +472,11 @@ layout.align = 64
 explore.timeout = 2.0
 
 [view]
-stat = min,median,p90,p99,max
+stat = min,median,p10,p50,p90,p99,max
 
 [plot]
 type = auto
+group-by = file,name,mode,@config,@data
 logx = true
 ```
 
@@ -499,6 +504,7 @@ perf view -e @mem -- bench.json
 
 Aliases can reference other aliases. A modifier applies to every expanded event, so
 `@core:u` becomes `cycles:u,instructions:u`. The shipped `.perfconfig` defines
-`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`, and the
-assembly shorthands `@asm`/`@asm-intel`, `@asm-flow`, `@asm-att`, and
-`@asm-att-flow`.
+`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`,
+`@config`, and the assembly shorthands `@asm`/`@asm-intel`, `@asm-flow`,
+`@asm-att`, and `@asm-att-flow`. `@config` expands to the standard benchmark
+parameters used by `group-by` defaults and the benchmark DataFrame output.

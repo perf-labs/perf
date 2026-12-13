@@ -92,7 +92,7 @@ _PLOT = {
     "grid.linestyle": "--",
     "axes.grid": True,
 }
-_GROUPBY = ("file", "name", "mode", "data.*")
+_GROUPBY = tuple(_data._DEFAULT_GROUPBY)
 _ERRORBAR_CHARTS = {"line", "bar", "point"}
 _ERRORBAR_CAPS = 0.1
 _LINE_ERR_CAPS = 3
@@ -100,6 +100,7 @@ _BAR_DOT_SIZE = 20
 _TERMINAL_CELL_W = 7.0
 _TERMINAL_CELL_H = 14.0
 _SCREEN_MARGIN = 0.92
+_ASCII_LEGEND_MAX = 8
 _CHART_CELL_IN = (5.0, 4.0)
 _MAX_FIGURE_IN = (16.0, 12.0)
 _FLOW_FONT_SIZE = 9.0
@@ -797,7 +798,6 @@ def plot(
         fig,
         flat + secondaries,
         hue_order,
-        prefer_below=rows > 1,
         entries=entries,
     )
     if not nleg:
@@ -2593,6 +2593,22 @@ def _move_legend_below(fig, handles, labels):
                 pass
     except Exception:
         pass
+    try:
+        fig.tight_layout()
+    except Exception:
+        pass
+    positions = []
+    try:
+        axes = list(getattr(fig, "axes", []) or [])
+    except TypeError:
+        axes = []
+    for ax in axes:
+        try:
+            bounds = ax.get_position().bounds
+            x0, y0, width, height = (float(value) for value in bounds)
+        except (TypeError, ValueError):
+            continue
+        positions.append((ax, (x0, y0, width, height)))
     ncol = _legend_below_ncol(fig, labels)
     leg = None
     bbox = None
@@ -2620,53 +2636,46 @@ def _move_legend_below(fig, handles, labels):
         except Exception:
             pass
         ncol -= 1
-    bottom = 0.12
-    ascii_canvas = _ascii_canvas(fig)
-    if ascii_canvas:
-        bottom = max(bottom, _ascii_legend_height(fig, labels) + 0.02)
-    elif bbox is not None:
-        try:
-            fig_h_px = float(fig.get_size_inches()[1] * fig.dpi)
-        except Exception:
-            fig_h_px = 480.0
-        if fig_h_px > 0:
-            bottom = max(bottom, float(bbox.height) / fig_h_px + 0.02)
-    bottom = min(max(bottom, 0.0), 0.9)
-
-    def _apply(value):
-        try:
-            fig.tight_layout(rect=[0, value, 1, 1])
-        except Exception:
-            pass
-        try:
-            fig.subplots_adjust(bottom=value)
-        except Exception:
-            pass
-        _layout_renderer(fig)
-
-    _apply(bottom)
     try:
-        renderer = _layout_renderer(fig)
-        leg_bb = leg.get_window_extent(renderer)
-        fig_h_px = float(fig.get_size_inches()[1] * fig.dpi)
-        legend_top = float(leg_bb.y1)
-        if ascii_canvas:
-            legend_top = max(legend_top, _ascii_legend_height(fig, labels) * fig_h_px)
-        need = bottom
-        for ax in fig.axes:
-            if not ax.get_visible():
-                continue
-            tight = ax.get_tightbbox(renderer)
-            if tight is None:
-                continue
-            if legend_top > tight.y0 and leg_bb.x1 > tight.x0 and leg_bb.x0 < tight.x1:
-                need = max(need, bottom + (legend_top - tight.y0) / fig_h_px + 0.01)
-        need = min(need, 0.9)
-        if need > bottom:
-            bottom = need
-            _apply(bottom)
+        width_in, height_in = (float(v) for v in fig.get_size_inches())
     except Exception:
+        width_in, height_in = 10.0, 5.0
+    try:
+        dpi = float(fig.dpi)
+    except Exception:
+        dpi = 100.0
+    if dpi <= 0:
+        dpi = 100.0
+    extra_height = 0.0
+    if _ascii_canvas(fig):
+        extra_height = _ascii_legend_height(fig, labels) * height_in
+    extra_width = 0.0
+    try:
+        extra_height = max(extra_height, float(bbox.height) / dpi)
+        extra_width = max(0.0, float(bbox.width) / dpi - width_in + 0.1)
+    except (TypeError, ValueError, AttributeError):
         pass
+    extra_height += 0.1
+    new_width = width_in + extra_width
+    new_height = height_in + extra_height
+    if new_width <= 0 or new_height <= 0:
+        return leg
+    try:
+        fig.set_size_inches(new_width, new_height)
+    except Exception:
+        return leg
+    for ax, (x0, y0, width, height) in positions:
+        try:
+            ax.set_position(
+                [
+                    x0 * width_in / new_width,
+                    (y0 * height_in + extra_height) / new_height,
+                    width * width_in / new_width,
+                    height * height_in / new_height,
+                ]
+            )
+        except Exception:
+            continue
     return leg
 
 
@@ -2706,7 +2715,7 @@ def _legend_entries(axes):
     return seen
 
 
-def _single_legend(fig, axes, hue_order=None, prefer_below=False, entries=None):
+def _single_legend(fig, axes, hue_order=None, entries=None):
     seen = dict(entries) if entries is not None else _legend_entries(axes)
     for ax in axes:
         try:
@@ -2725,27 +2734,14 @@ def _single_legend(fig, axes, hue_order=None, prefer_below=False, entries=None):
     if not ordered:
         return 0
     labels, handles = zip(*ordered)
-    if prefer_below:
-        _move_legend_below(fig, handles, labels)
-        return len(labels)
-    right = _legend_right(labels)
-    leg = fig.legend(
-        handles,
-        labels,
-        title=None,
-        loc="upper left",
-        bbox_to_anchor=(right, 1.0),
-        fontsize="medium",
-        ncol=1,
-        frameon=False,
-        borderaxespad=0.0,
-        borderpad=0.4,
-        handlelength=1.6,
-        handletextpad=0.4,
-    )
-    _, overflow = _layout_with_legend(fig, leg, right)
-    if overflow > 1:
-        _move_legend_below(fig, handles, labels)
+    if _ascii_canvas(fig) and len(labels) > _ASCII_LEGEND_MAX:
+        try:
+            fig._perf_ascii_legend = list(labels)
+        except Exception:
+            pass
+        return 0
+    if _move_legend_below(fig, handles, labels) is None:
+        return 0
     return len(labels)
 
 
@@ -2760,16 +2756,44 @@ def _resolve_plot_paths(output, type_groups):
     return [base / f"{n}.png" for n in names]
 
 
+def _ascii_legend_lines(fig):
+    labels = getattr(fig, "_perf_ascii_legend", None) or []
+    if not labels:
+        return []
+    return ["", "legend:", *(f"  - {label}" for label in labels)]
+
+
+def _append_ascii_legend(fig, path):
+    lines = _ascii_legend_lines(fig)
+    if not lines:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+
+
+def _print_ascii_legend(fig):
+    if not _ascii_canvas(fig):
+        return
+    lines = _ascii_legend_lines(fig)
+    if lines:
+        print("\n".join(lines), flush=True)
+
+
 def _save_ascii_fig(fig, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        _ascii_prepare(fig)
-        FigureCanvasAscii(fig).print_txt(str(path))
-    except Exception:
-        printer = getattr(getattr(fig, "canvas", None), "print_txt", None)
-        if printer is None:
-            raise
-        printer(str(path))
+        try:
+            _ascii_prepare(fig)
+            FigureCanvasAscii(fig).print_txt(str(path))
+        except Exception:
+            printer = getattr(getattr(fig, "canvas", None), "print_txt", None)
+            if printer is None:
+                raise
+            printer(str(path))
+        _append_ascii_legend(fig, path)
     finally:
         try:
             plt.close(fig)
@@ -3059,6 +3083,7 @@ def _ascii_prepare(fig):
 def _show_or_save(fig, output_path):
     if output_path is None:
         plt.show()
+        _print_ascii_legend(fig)
         return None
     return _save_fig(fig, output_path)
 

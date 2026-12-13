@@ -158,7 +158,7 @@ mkdir -p "$EXP"
 PIN=(--config.backend=loop --config.backend.loop.runs=10
      --config.branch=predictable --config.dcache=hot --config.dtlb=hot
      --config.icache=hot --config.itlb=hot
-     --config.func.align=16 --config.func.order=as-is
+     --config.func.align=16 --config.func.order=native
      --config.thread.affinity=0)
 
 perf system info --json "$EXP/env.json"
@@ -309,7 +309,7 @@ perf benchmark a.out:func -m latency -e 'topdown-*' \
   --config.backend=loop --config.backend.loop.runs=10 \
   --config.branch=predictable --config.dcache=hot --config.dtlb=hot \
   --config.icache=hot --config.itlb=hot \
-  --config.func.align=16 --config.func.order=as-is \
+  --config.func.align=16 --config.func.order=native \
   --config.thread.affinity=0
 ```
 
@@ -457,14 +457,17 @@ perf c2c record -g -o c2c.data -- ./a.out
 
 ## 5. Reading benchmark output
 
-| Column                        | Meaning                                                   |
-| ----------------------------- | --------------------------------------------------------- |
-| `file`/`name`/`mode`          | Identity of the run                                       |
-| `config.*`                    | The exact alternatives that produced the row              |
-| `data.*`                      | Scalar/explored inputs; latency rows carry the slot input |
-| `operations`                  | Denominator for every ratio; `1` in a latency row         |
-| `cycles`, `instructions`, ... | Measured counters; `null` means unread, not zero          |
-| `config.backend.<name>.*`     | Resolved backend and parameters                           |
+| Column                        | Meaning                                                            |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `file`/`name`/`mode`          | Identity of the run                                                |
+| `config.*`                    | Every config parameter that produced the row, with `auto` expanded |
+| `data.*`                      | Scalar/explored inputs; latency rows carry the slot input          |
+| `operations`                  | Denominator for every ratio; `1` in a latency row                  |
+| `cycles`, `instructions`, ... | Measured counters; `null` means unread, not zero                   |
+| `config.backend.<name>.*`     | Resolved backend and parameters                                    |
+
+`@config` expands to the standard benchmark parameters used by `group-by`
+defaults; `@data` expands to `data.*`.
 
 A latency frame has one row per timed call; a throughput frame has one row per
 sample, the minimum of `backend.<name>.runs` whole-loop runs. `perf view`
