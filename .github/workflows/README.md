@@ -1,7 +1,7 @@
 ## Release
 
 ```
-./release.sh v1.0.0 # semver
+./release.sh [--dry-run] major|minor|patch # semver
 ```
 
 ## Publish

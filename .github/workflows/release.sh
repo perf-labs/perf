@@ -36,21 +36,46 @@ for arg in "$@"; do
 done
 
 [ ${#args[@]} -eq 1 ] || {
-    echo "usage: $0 [--dry-run] [v]X.Y.Z" >&2
+    echo "usage: $0 [--dry-run] major|minor|patch" >&2
     exit 1
 }
 
-version=${args[0]#v}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-    echo "invalid version '${args[0]}' (expected X.Y.Z)" >&2
-    exit 1
-}
+part=${args[0]}
+case $part in
+    major | minor | patch) ;;
+    *)
+        echo "invalid part '${args[0]}' (expected major|minor|patch)" >&2
+        exit 1
+        ;;
+esac
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$script_dir/../.."
 
+current=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])') || {
+    echo "could not read version from pyproject.toml" >&2
+    exit 1
+}
+[[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "invalid version '$current' in pyproject.toml (expected X.Y.Z)" >&2
+    exit 1
+}
+
+IFS=. read -r cur_major cur_minor cur_patch <<<"$current"
+case $part in
+    major)
+        version="$((cur_major + 1)).0.0"
+        ;;
+    minor)
+        version="$cur_major.$((cur_minor + 1)).0"
+        ;;
+    patch)
+        version="$cur_major.$cur_minor.$((cur_patch + 1))"
+        ;;
+esac
+
 work=$(mktemp -d)
-readonly version script_dir work dry_run
+readonly part current version script_dir work dry_run
 released=0
 cleaned=0
 sudo_keepalive=
@@ -148,7 +173,7 @@ preflight() {
 
     say "preflight"
     branch=$(git symbolic-ref --short -q HEAD || echo "detached HEAD")
-    say "releasing v$version from $branch @ $(git rev-parse --short HEAD)"
+    say "releasing v$version ($part bump from $current) from $branch @ $(git rev-parse --short HEAD)"
     if [ "$dry_run" -eq 1 ]; then
         say "dry-run: keeping the commit and tag local (no push or GitHub release)"
     fi
