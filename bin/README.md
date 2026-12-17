@@ -178,37 +178,33 @@ perf benchmark a.out:func --config.dcache=cold,hot
 perf benchmark a.out:func --config.branch=predictable,unpredictable
 perf benchmark a.out:func --config.stack.size=4096,8192 --config.stack.align=16,64
 perf benchmark a.out:func --config.backend=loop,unroll
-perf benchmark a.out:func --config.iterations=1000 --config.samples=20
-perf benchmark a.out:func --config.seed=123
+perf benchmark a.out:func --config.backend.iterations=1000 --config.backend.samples=20
+perf benchmark a.out:func --config.backend.seed=123
 perf benchmark a.out:func --config.thread.affinity=0
 ```
 
-| Key                                  | Meaning                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------ |
-| `seed`                               | input/sample seed: integer or string (`"random"` draws a fresh seed)     |
-| `samples`                            | samples per throughput configuration                                     |
-| `iterations`                         | pinned trip count, or `{"min": ..., "max": ...}` calibration window      |
-| `dcache`, `icache`, `dtlb`, `itlb`   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100`          |
-| `branch`                             | `predictable`, `unpredictable`, bool, dict, or list                      |
-| `code`                               | measured-code alignment (asm snippets and labels)                        |
-| `stack`                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                      |
-| `heap`                               | `size`, `mode`                                                           |
-| `func`                               | `align`, `order` (`native`, `random`) for binary functions               |
-| `thread`                             | placement alternatives; each alternative is a list of concurrent threads |
-| `backend`                            | `loop`, `unroll`, per-mode map, or options                               |
-| `external.lib`                       | model shared libraries with angr (default `true`)                        |
-| `external.stdout`, `external.stderr` | pass target output through                                               |
+| Key                                                  | Meaning                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `dcache`, `icache`, `dtlb`, `itlb`                   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100`                       |
+| `branch`                                             | `predictable`, `unpredictable`, bool, dict, or list                                   |
+| `code`                                               | measured-code alignment (asm snippets and labels)                                     |
+| `stack`                                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                                   |
+| `heap`                                               | `size`, `mode`                                                                        |
+| `func`                                               | `align`, `order` (`native`, `random`) for binary functions                            |
+| `thread`                                             | placement alternatives; each alternative is a list of concurrent threads              |
+| `backend`                                            | `loop`, `unroll`, per-mode map, options, and `seed`/`samples`/`iterations`/`external` |
+| `backend.external.lib`                               | model shared libraries with angr (default `true`)                                     |
+| `backend.external.stdout`, `backend.external.stderr` | pass target output through                                                            |
 
 `hot` = L1, `warm` = L2, `cool` = L3, `cold` = DRAM. A number is a hit-rate shorthand.
-`iterations` defaults to a `100..1_000_000` calibration window; `samples` defaults to
-`100`. Explicit `--backend`/`--config.backend` wins over the `loop` default. Config keys
-that a target cannot observe are pruned.
+`backend.iterations` defaults to a `100..1_000_000` calibration window;
+`backend.samples` defaults to `100`. Explicit `--backend`/`--config.backend` wins over
+the `loop` default. Config keys that a target cannot observe are pruned.
 
 Default config:
 
 ```json
 {
-  "seed": 0,
   "branch": ["predictable", "unpredictable"],
   "dcache": ["hot", "warm", "cool", "cold"],
   "icache": ["hot", "cold"],
@@ -219,7 +215,14 @@ Default config:
   "heap": [{"size": "auto", "mode": "random"}],
   "func": [{"align": 16, "order": "native"}],
   "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
-  "external": {"lib": true, "stdout": false, "stderr": false}
+  "backend": {
+    "loop": {"count": 16, "probes": 3, "runs": 10, "target": 0.01},
+    "unroll": {"count": 5, "probes": 3, "runs": 10, "target": 0.01},
+    "seed": 0,
+    "samples": 100,
+    "iterations": {"min": 100, "max": 1000000},
+    "external": {"lib": true, "stdout": false, "stderr": false}
+  }
 }
 ```
 
@@ -305,10 +308,8 @@ perf analyze a.out:func -- per.data profile.json
   force a decompiler language (use `perf plot -t cfg` for the graph). Repeated
   `-e` flags are combined.
 - `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
-- `assembly-intel` and `assembly-att` select the disassembly syntax; `assembly`
-  is shorthand for `assembly-intel`. The plain `assembly` column is no longer
-  available. A lone assembly column is displayed with an `.intel_syntax` or
-  `.att_syntax` header.
+- `assembly-intel` and `assembly-att` select the disassembly syntax. A lone
+  assembly column is displayed with an `.intel_syntax` or `.att_syntax` header.
 - Add `-flow` to an assembly event (`assembly-intel-flow`,
   `assembly-att-flow`) for per-level branch indentation hardcoded to `| `.
 - Columns that never hold a value (for example `field-name` without DWARF data)

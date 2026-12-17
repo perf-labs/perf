@@ -1149,86 +1149,6 @@ class TestJsonEmit(unittest.TestCase):
         self.assertEqual(payload["output"][-1]["cycles"], 19999.0)
 
 
-class TestPerfconfigHelpers(unittest.TestCase):
-    def _write(self, text):
-        handle = tempfile.NamedTemporaryFile(
-            "w", suffix=".perfconfig", delete=False, encoding="utf-8"
-        )
-        with handle:
-            handle.write(text)
-        self.addCleanup(os.unlink, handle.name)
-        return handle.name
-
-    def test_entries_are_scoped_to_the_section(self):
-        path = self._write("[view]\nstat = p50\n# comment\n\n[plot]\nlogy = true\n")
-        self.assertEqual(pr.perfconfig_entries("view", path), {"stat": "p50"})
-        self.assertEqual(pr.perfconfig_entries("plot", path), {"logy": "true"})
-        self.assertEqual(pr.perfconfig_entries("compare", path), {})
-
-    def test_entries_drop_empty_values_and_inline_comments(self):
-        path = self._write("[view]\nstat = min  # one row\nempty =\n; ignored\n")
-        self.assertEqual(pr.perfconfig_entries("view", path), {"stat": "min"})
-
-    def test_invalid_file_returns_empty_entries(self):
-        self.assertEqual(pr.perfconfig_entries("view", "/does/not/exist"), {})
-        path = self._write("[view\nnope\n")
-        self.assertEqual(pr.perfconfig_entries("view", path), {})
-
-    def test_option_helpers(self):
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--json", action="store_true")
-        parser.add_argument("--dry-run", action="store_true")
-        self.assertTrue(pr._known(parser, "json"))
-        self.assertTrue(pr._known(parser, "config.style", ("config.",)))
-        self.assertFalse(pr._known(parser, "config.style"))
-        self.assertEqual(pr._aliases(parser, "dry_run"), {"dry-run", "dry_run"})
-        self.assertEqual(pr._aliases(parser, "dry-run"), {"dry-run"})
-        self.assertTrue(pr._flag_only(parser, "dry-run"))
-        self.assertTrue(pr._flag_only(parser, "json"))
-        self.assertEqual(
-            pr._given(["-m", "latency", "--event=cycles", "--", "--quiet"]),
-            {"m", "event"},
-        )
-        self.assertTrue(pr._truthy("ON"))
-        self.assertFalse(pr._truthy("off"))
-        self.assertIsNone(pr._truthy("sometimes"))
-
-    def test_apply_perfconfig_injects_known_entries(self):
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--json", action="store_true")
-        parser.add_argument("--dry-run", action="store_true")
-        parser.add_argument("target", nargs="*")
-        path = self._write("[view]\njson = true\ndry-run = true\nunknown = 1\n")
-        argv = pr.apply_perfconfig(parser, ["data/"], "view", path)
-        self.assertEqual(argv, ["--json", "--dry-run", "data/"])
-        args = parser.parse_args(argv)
-        self.assertTrue(args.dry_run)
-        self.assertTrue(args.json)
-
-    def test_apply_perfconfig_skip_callback_and_prepend(self):
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        sub = parser.add_subparsers(dest="command")
-        tune = sub.add_parser("tune")
-        tune.add_argument("--dry-run", action="store_true")
-        path = self._write("[system]\ndry-run = true\n")
-        argv = pr.apply_perfconfig(
-            parser,
-            ["tune"],
-            "system",
-            path,
-            options=tune,
-            prepend=True,
-            skip=lambda key, value, command, given: key == "dry-run",
-        )
-        self.assertEqual(argv, ["tune"])
-
-
 class TestFormattingHelpers(unittest.TestCase):
     def test_duration_and_number_formats(self):
         self.assertTrue(pr.format_duration(15.0).endswith("ns"))
@@ -1680,20 +1600,24 @@ class TestDataHelperEdges(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 pr._read_envelope_json(path, strict=True)
 
-    def test_apply_perfconfig_rejects_non_boolean_flags(self):
-        import argparse
 
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--dry-run", action="store_true")
-        path = self._write_perfconfig("[view]\ndry-run = sometimes\n")
-        with self.assertRaises(SystemExit):
-            pr.apply_perfconfig(parser, [], "view", path)
+class TestDataFormattingAndTypeChecks(unittest.TestCase):
+    def test_format_char_handles_nan_objects_and_negative_numbers(self):
+        self.assertEqual(pr._format_char(float("nan")), "")
+        with patch.object(pr, "_blank", side_effect=RuntimeError("bad blank")):
+            self.assertEqual(pr._format_char(65), "A")
+        self.assertTrue(pr._format_char(object()))
+        self.assertEqual(pr._format_char(-1), "-1.00")
 
-    def _write_perfconfig(self, text):
-        handle = tempfile.NamedTemporaryFile(
-            "w", suffix=".perfconfig", delete=False, encoding="utf-8"
-        )
-        with handle:
-            handle.write(text)
-        self.addCleanup(os.unlink, handle.name)
-        return handle.name
+    def test_data_char_addrs_skip_unparseable_values(self):
+        df = pd.DataFrame({"data.0x1000": [65]})
+        df.attrs["data_chars"] = ["bad", "0x1000"]
+        df.attrs["data"] = {"chars": ["also-bad", "4096"]}
+        self.assertEqual(pr._data_char_addrs(df), {4096})
+
+    def test_is_numeric_returns_false_when_type_probe_fails(self):
+        df = pd.DataFrame({"value": [1]})
+        with patch.object(
+            pr.pd.api.types, "is_bool_dtype", side_effect=TypeError("bad")
+        ):
+            self.assertFalse(pr.is_numeric(df, "value"))

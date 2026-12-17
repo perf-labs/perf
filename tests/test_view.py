@@ -394,7 +394,6 @@ class TestOutputRoundTrip(unittest.TestCase):
             "config.dtlb.hit_rate",
         ):
             self._assert_column(got[col].tolist(), want[col].tolist(), col)
-        self.assertNotIn("config.backend_options", got.columns)
 
     def _assert_column(self, got, want, col):
         for a, b in zip(got, want):

@@ -306,8 +306,8 @@ class TestOutputFaking(unittest.TestCase):
     def test_default_config_fakes_both_streams(self):
         from perf.bench import _DEFAULT_BENCH, _fake_stderr, _fake_stdout
 
-        self.assertFalse(_DEFAULT_BENCH["external"]["stdout"])
-        self.assertFalse(_DEFAULT_BENCH["external"]["stderr"])
+        self.assertFalse(_DEFAULT_BENCH["backend"]["external"]["stdout"])
+        self.assertFalse(_DEFAULT_BENCH["backend"]["external"]["stderr"])
         self.assertTrue(_fake_stdout(_DEFAULT_BENCH))
         self.assertTrue(_fake_stderr(_DEFAULT_BENCH))
 
@@ -320,36 +320,38 @@ class TestOutputFaking(unittest.TestCase):
     def test_true_lets_the_target_write(self):
         from perf.bench import _fake_stderr, _fake_stdout
 
-        spec = {"external": {"stdout": True, "stderr": True}}
+        spec = {"backend": {"external": {"stdout": True, "stderr": True}}}
         self.assertFalse(_fake_stdout(spec))
         self.assertFalse(_fake_stderr(spec))
 
     def test_strings_follow_the_same_polarity(self):
         from perf.bench import _fake_stdout
 
-        self.assertFalse(_fake_stdout({"external": {"stdout": "real"}}))
-        self.assertFalse(_fake_stdout({"external": {"stdout": "true"}}))
-        self.assertTrue(_fake_stdout({"external": {"stdout": "fake"}}))
-        self.assertTrue(_fake_stdout({"external": {"stdout": "false"}}))
+        self.assertFalse(_fake_stdout({"backend": {"external": {"stdout": "real"}}}))
+        self.assertFalse(_fake_stdout({"backend": {"external": {"stdout": "true"}}}))
+        self.assertTrue(_fake_stdout({"backend": {"external": {"stdout": "fake"}}}))
+        self.assertTrue(_fake_stdout({"backend": {"external": {"stdout": "false"}}}))
 
     def test_validation_rejects_an_unknown_key(self):
         from perf.bench import _validate_lib
 
         with self.assertRaises(ValueError) as ctx:
-            _validate_lib({"external": {"nope": True}})
+            _validate_lib({"backend": {"external": {"nope": True}}})
         self.assertIn("nope", str(ctx.exception))
 
     def test_validation_rejects_a_non_boolean(self):
         from perf.bench import _validate_lib
 
         with self.assertRaises(ValueError) as ctx:
-            _validate_lib({"external": {"stdout": 1.5}})
+            _validate_lib({"backend": {"external": {"stdout": 1.5}}})
         self.assertIn("stdout", str(ctx.exception))
 
     def test_validation_accepts_the_booleans(self):
         from perf.bench import _validate_lib
 
-        _validate_lib({"external": {"lib": False, "stdout": False, "stderr": True}})
+        _validate_lib(
+            {"backend": {"external": {"lib": False, "stdout": False, "stderr": True}}}
+        )
 
     def test_a_faked_stream_keeps_what_libc_buffered(self):
         import os
@@ -359,7 +361,7 @@ class TestOutputFaking(unittest.TestCase):
 
         before = os.dup(1)
         try:
-            with _fake_output({"external": {"stdout": False}}):
+            with _fake_output({"backend": {"external": {"stdout": False}}}):
                 os.write(1, b"perf-should-not-see-this\n")
                 with tempfile.TemporaryFile() as sink:
                     os.dup2(sink.fileno(), 1)

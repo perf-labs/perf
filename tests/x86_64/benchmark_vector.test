@@ -1,7 +1,7 @@
 # REQUIRES: x86_64
-# RUN: perf benchmark 'paddq xmm0, xmm1' -m latency -e duration_time --config.samples=1 --config.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2> %t.err
-# RUN: perf benchmark 'vaddps ymm0, ymm0, ymm1' -m latency -e duration_time --config.samples=1 --config.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>> %t.err
-# RUN: perf benchmark 'vfmadd132ps xmm0, xmm0, xmm1' -m latency -e duration_time --config.samples=1 --config.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>> %t.err
+# RUN: perf benchmark 'paddq xmm0, xmm1' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2> %t.err
+# RUN: perf benchmark 'vaddps ymm0, ymm0, ymm1' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>> %t.err
+# RUN: perf benchmark 'vfmadd132ps xmm0, xmm0, xmm1' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

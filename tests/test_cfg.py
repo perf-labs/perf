@@ -90,11 +90,13 @@ class TestApplyPerfconfig(unittest.TestCase):
         parser = argparse.ArgumentParser()
         parser.add_argument("--event", action="append")
         parser.add_argument("target", nargs="*")
-        path = self._write("[analyze]\nevent=assembly\nevent=source\n")
+        path = self._write("[analyze]\nevent=assembly-intel\nevent=source\n")
         argv = cg.apply_perfconfig(parser, ["a.out:main"], "analyze", path)
-        self.assertEqual(argv, ["--event=assembly", "--event=source", "a.out:main"])
+        self.assertEqual(
+            argv, ["--event=assembly-intel", "--event=source", "a.out:main"]
+        )
         args = parser.parse_args(argv)
-        self.assertEqual(args.event, ["assembly", "source"])
+        self.assertEqual(args.event, ["assembly-intel", "source"])
 
     def test_flags_from_config(self):
         parser = argparse.ArgumentParser()
@@ -403,7 +405,7 @@ class TestCoverageGaps(unittest.TestCase):
         parser.add_argument("--event", action="append", default=None)
         parser.add_argument("--list", action="store_true")
         parser.add_argument("target", nargs="*")
-        path = self._write("[analyze]\nevent = assembly\n")
+        path = self._write("[analyze]\nevent = assembly-intel\n")
         argv = cg.apply_perfconfig(parser, ["--list", "a.out:main"], "analyze", path)
         self.assertEqual(argv, ["--list", "a.out:main"])
 
@@ -419,7 +421,7 @@ class TestCoverageGaps(unittest.TestCase):
         parser = argparse.ArgumentParser()
         parser.add_argument("--event", action="append", default=None)
         parser.add_argument("target", nargs="*")
-        path = self._write("[analyze]\nevent = assembly\n")
+        path = self._write("[analyze]\nevent = assembly-intel\n")
         argv = cg.apply_perfconfig(
             parser,
             ["a.out:main"],
@@ -430,7 +432,7 @@ class TestCoverageGaps(unittest.TestCase):
         self.assertEqual(argv, ["a.out:main"])
 
 
-class TestCfgNoCompatPrefix(unittest.TestCase):
+class TestCfgKeyPrefix(unittest.TestCase):
     def _write(self, text):
         handle = tempfile.NamedTemporaryFile(
             "w", suffix=".perfconfig", delete=False, encoding="utf-8"
@@ -444,7 +446,7 @@ class TestCfgNoCompatPrefix(unittest.TestCase):
         parser = argparse.ArgumentParser()
         parser.add_argument("--event", action="append", default=None)
         parser.add_argument("target", nargs="*")
-        path = self._write("[analyze]\nconfig.event = assembly\n")
+        path = self._write("[analyze]\nconfig.event = assembly-intel\n")
         argv = cg.apply_perfconfig(
             parser,
             ["a.out:main"],
@@ -458,7 +460,7 @@ class TestCfgNoCompatPrefix(unittest.TestCase):
         parser = argparse.ArgumentParser()
         parser.add_argument("--event", action="append", default=None)
         parser.add_argument("target", nargs="*")
-        path = self._write("[analyze]\nevent = assembly\n")
+        path = self._write("[analyze]\nevent = assembly-intel\n")
         argv = cg.apply_perfconfig(
             parser,
             ["a.out:main"],
@@ -466,18 +468,9 @@ class TestCfgNoCompatPrefix(unittest.TestCase):
             path,
             dotted_keys=("config.", "data."),
         )
-        self.assertEqual(argv, ["--event=assembly", "a.out:main"])
+        self.assertEqual(argv, ["--event=assembly-intel", "a.out:main"])
 
-    def test_only_underscore_helpers_exposed(self):
-        for name in (
-            "config_backend",
-            "config_flag",
-            "deep_merge",
-            "flatten_config",
-            "given_options",
-            "truthy",
-        ):
-            self.assertFalse(hasattr(cg, name), name)
+    def test_helpers_exposed(self):
         for name in (
             "_config_backend",
             "_config_flag",
@@ -491,3 +484,61 @@ class TestCfgNoCompatPrefix(unittest.TestCase):
             "expand_config_args",
         ):
             self.assertTrue(hasattr(cg, name), name)
+
+
+class TestPerfconfigInputHandling(unittest.TestCase):
+    def _write(self, text, mode="w"):
+        handle = tempfile.NamedTemporaryFile(mode, suffix=".perfconfig", delete=False)
+        with handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_unreadable_perfconfig_returns_empty_entries_and_aliases(self):
+        path = self._write(b"\xff\xfe", mode="wb")
+        self.assertEqual(cg.perfconfig_entries("view", path), {})
+        self.assertEqual(cg.perfconfig_aliases(path), {})
+
+    def test_alias_expansion_skips_empty_tokens(self):
+        path = self._write("@core = cycles,instructions\n")
+        self.assertEqual(
+            cg.expand_event_aliases(" , @core , , ", path=path),
+            "cycles,instructions",
+        )
+
+    def test_cli_alias_expansion_preserves_plain_at_arguments(self):
+        path = self._write("@core = cycles,instructions\n[view]\n")
+        parser = argparse.ArgumentParser()
+        parser.add_argument("target", nargs="*")
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["name@host"], "view", path),
+            ["name@host"],
+        )
+
+    def test_empty_config_key_is_preserved(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("target", nargs="*")
+        self.assertEqual(
+            cg.expand_config_args(parser, ["--=value"], ("config.",)),
+            ["--=value"],
+        )
+
+    def test_false_optional_boolean_is_skipped(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--json", nargs="?", const=True, default=None)
+        parser.add_argument("target", nargs="*")
+        path = self._write("[view]\njson = false\n")
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["data/"], "view", path),
+            ["data/"],
+        )
+
+    def test_tail_option_is_inserted_before_double_dash(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--json", nargs="?", const=True, default=None)
+        parser.add_argument("target", nargs="*")
+        path = self._write("[view]\njson = true\n")
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["--", "data/"], "view", path),
+            ["--json", "--", "data/"],
+        )

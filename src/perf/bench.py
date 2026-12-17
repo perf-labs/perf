@@ -189,23 +189,19 @@ _PRIORITY_LEVELS = {
 }
 _VALID_EXTERNAL_KEYS = frozenset({"lib", "stdout", "stderr"})
 _VALID_OUTPUT_KEYS = ("stdout", "stderr")
-_SCALAR_KEYS = frozenset(
-    {
-        "samples",
-        "iterations",
-        "seed",
-    }
-)
+_BACKEND_SETTINGS = ("seed", "samples", "iterations", "external")
+_BACKEND_SETTING_KEYS = frozenset(_BACKEND_SETTINGS)
 _DEFAULT_ALIGN = 16
 _DEFAULT_STACK_SIZE = 0x200000
 _DEFAULT_ITER_MIN = 100
 _DEFAULT_ITER_MAX = 1_000_000
 _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
+_BINARY_CHAIN = 512
+_BINARY_LOW_SIGNAL_THRESHOLD = 10.0
 _MIN_GROUP_ITERATIONS = 512
 _FUNC_ORDERS = ("native", "random")
 _DEFAULT_BENCH = {
-    "seed": 0,
     "thread": [
         [
             {"numa": None, "affinity": None, "priority": "normal"},
@@ -229,11 +225,6 @@ _DEFAULT_BENCH = {
     "func": [
         {"align": _DEFAULT_ALIGN, "order": "native"},
     ],
-    "samples": 100,
-    "iterations": {
-        "min": _DEFAULT_ITER_MIN,
-        "max": _DEFAULT_ITER_MAX,
-    },
     "backend": {
         "loop": {
             "count": 16,
@@ -247,11 +238,17 @@ _DEFAULT_BENCH = {
             "runs": 10,
             "target": 0.01,
         },
-    },
-    "external": {
-        "lib": True,
-        "stdout": False,
-        "stderr": False,
+        "seed": 0,
+        "samples": 100,
+        "iterations": {
+            "min": _DEFAULT_ITER_MIN,
+            "max": _DEFAULT_ITER_MAX,
+        },
+        "external": {
+            "lib": True,
+            "stdout": False,
+            "stderr": False,
+        },
     },
 }
 _BACKENDS = ("loop", "unroll")
@@ -267,7 +264,6 @@ _VALID_STACK_KEYS = frozenset({"size", "align", "mode"})
 _VALID_HEAP_KEYS = frozenset({"size", "mode"})
 _VALID_ITERATIONS_KEYS = frozenset({"min", "max"})
 _BACKEND_OPTION_KEYS = frozenset({"probes", "runs", "target", "count"})
-_CONTAINER_TOPS = frozenset({"iterations", "external"})
 _LIST_TOPS = frozenset({"code", "stack", "heap", "func"})
 _THREAD_TOP = "thread"
 _LIST_TOP_KEYS = {
@@ -319,19 +315,6 @@ _SAFE_INPUTS_LOCK = threading.RLock()
 _SAFE_MUTEX_KIND = 16
 _SAFE_MUTEX_RECURSIVE = 1
 _TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
-_EXPLORE_COMPAT_NAMES = frozenset(
-    {
-        "_DEFAULT_EXPLORE",
-        "_VALID_EXPLORE_KEYS",
-        "_parse_explore_int",
-        "_parse_explore_timeout",
-        "_validate_explore",
-        "_explore_dict",
-        "_explore_int_value",
-        "_explore_float_value",
-        "_ANALYZE_MODES",
-    }
-)
 
 
 def _bench_projects_max_value(config=None):
@@ -661,7 +644,11 @@ def config_param_columns(config):
             return _copy_columns(hit)
     resolved = resolve_config(config, _config_output_resolvers())
     flat = normalize_config(resolved)
-    cols = {f"config.{k}": v for k, v in flat.items()}
+    cols = {
+        f"config.{k}": v
+        for k, v in flat.items()
+        if k != "backend" and not str(k).startswith("backend.")
+    }
     if key is not None:
         with _STATE_LOCK:
             if len(_CONFIG_COLUMNS_CACHE) >= _COLUMNS_CACHE_MAX:
@@ -697,44 +684,6 @@ def validate_spec(config, allow_mode=True):
     for cache_key in _CACHE_KEYS:
         _validate_cache_key(config, cache_key)
     _validate_lib(config)
-    iterations = config.get("iterations")
-    if isinstance(iterations, dict):
-        for key in iterations:
-            if key not in _VALID_ITERATIONS_KEYS:
-                raise ValueError(
-                    f"unknown iterations key {key!r}; expected one of "
-                    f"{', '.join(sorted(_VALID_ITERATIONS_KEYS))}"
-                )
-        for sub in ("min", "max"):
-            value = iterations.get(sub)
-            if value is None:
-                continue
-            values = value if isinstance(value, (list, tuple)) else [value]
-            if isinstance(value, (list, tuple)) and not values:
-                raise ValueError(
-                    f"iterations.{sub} must be a non-empty list of alternatives, "
-                    f"got {value!r}"
-                )
-            for item in values:
-                try:
-                    iv = int(item)
-                except (TypeError, ValueError) as e:
-                    raise ValueError(
-                        f"iterations.{sub} must be an integer, got {value!r}"
-                    ) from e
-                if iv < 1:
-                    raise ValueError(f"iterations.{sub} must be >= 1, got {value!r}")
-        lo, hi = iterations.get("min"), iterations.get("max")
-        if (
-            lo is not None
-            and hi is not None
-            and not isinstance(lo, (list, tuple))
-            and not isinstance(hi, (list, tuple))
-            and int(lo) > int(hi)
-        ):
-            raise ValueError(
-                f"iterations.min ({lo!r}) must be <= iterations.max ({hi!r})"
-            )
     _validate_backend(config)
     branch = config.get("branch", None)
     if branch is not None and not isinstance(branch, (list, str, bool, dict)):
@@ -750,9 +699,7 @@ def validate_spec(config, allow_mode=True):
             )
 
     for key, value in config.items():
-        if key in _SCALAR_KEYS:
-            _validate_scalar_key(key, value)
-        elif key in _LIST_TOPS and isinstance(value, list):
+        if key in _LIST_TOPS and isinstance(value, list):
             for i, entry in enumerate(value):
                 if isinstance(entry, dict):
                     for sub, sv in entry.items():
@@ -762,9 +709,6 @@ def validate_spec(config, allow_mode=True):
                                 f"got {sv!r}; sweep via multiple {key} "
                                 "alternatives instead"
                             )
-        elif key in _CONTAINER_TOPS and isinstance(value, dict):
-            for sub, sv in value.items():
-                _require_alternatives(f"{key}.{sub}", sv)
         else:
             _require_alternatives(key, value)
 
@@ -1085,35 +1029,35 @@ def _numa_guard(config):
 
 
 def _validate_lib(config):
-    external = (config or {}).get("external")
+    external = _backend_setting(config, "external", None)
     if external is None:
         return
     if not isinstance(external, dict):
         raise ValueError(
-            f"unknown external config {external!r}; expected a dict like "
+            f"unknown backend.external config {external!r}; expected a dict like "
             "{'lib': False, 'stdout': False, 'stderr': False}"
         )
     for key in external:
         if key not in _VALID_EXTERNAL_KEYS:
             raise ValueError(
-                f"unknown external key {key!r}; expected one of "
+                f"unknown backend.external key {key!r}; expected one of "
                 f"{', '.join(sorted(_VALID_EXTERNAL_KEYS))}"
             )
     for key in ("lib",) + _VALID_OUTPUT_KEYS:
         spec = external.get(key)
         if spec is None:
             continue
-        for value in _nonempty_values(f"external.{key}", spec):
+        for value in _nonempty_values(f"backend.external.{key}", spec):
             if isinstance(value, (bool, int, str)):
                 continue
             if key == "lib":
                 raise ValueError(
-                    f"unknown external.lib config {value!r}; expected a boolean "
-                    "(True loads shared libraries, False fakes them)"
+                    f"unknown backend.external.lib config {value!r}; expected a "
+                    "boolean (True loads shared libraries, False fakes them)"
                 )
             raise ValueError(
-                f"unknown external.{key} config {value!r}; expected a boolean "
-                f"(False fakes {key}, True lets the target write to it)"
+                f"unknown backend.external.{key} config {value!r}; expected a "
+                f"boolean (False fakes {key}, True lets the target write to it)"
             )
 
 
@@ -1213,6 +1157,68 @@ def _validate_positive_number(path, value):
             raise ValueError(f"{path} must be > 0, got {item!r}")
 
 
+def _validate_iterations_value(value, path="iterations"):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(
+            f"config {path} is a single value, got {value!r} (do not wrap it in a list)"
+        )
+    if value is None:
+        return
+    if isinstance(value, dict):
+        for key in value:
+            if key not in _VALID_ITERATIONS_KEYS:
+                raise ValueError(
+                    f"unknown {path} key {key!r}; expected one of "
+                    f"{', '.join(sorted(_VALID_ITERATIONS_KEYS))}"
+                )
+        for sub in ("min", "max"):
+            sub_value = value.get(sub)
+            if sub_value is None:
+                continue
+            values = sub_value if isinstance(sub_value, (list, tuple)) else [sub_value]
+            if isinstance(sub_value, (list, tuple)) and not values:
+                raise ValueError(
+                    f"{path}.{sub} must be a non-empty list of alternatives, "
+                    f"got {sub_value!r}"
+                )
+            for item in values:
+                try:
+                    iv = int(item)
+                except (TypeError, ValueError) as e:
+                    raise ValueError(
+                        f"{path}.{sub} must be an integer, got {sub_value!r}"
+                    ) from e
+                if iv < 1:
+                    raise ValueError(f"{path}.{sub} must be >= 1, got {sub_value!r}")
+        lo, hi = value.get("min"), value.get("max")
+        if (
+            lo is not None
+            and hi is not None
+            and not isinstance(lo, (list, tuple))
+            and not isinstance(hi, (list, tuple))
+            and int(lo) > int(hi)
+        ):
+            raise ValueError(f"{path}.min ({lo!r}) must be <= {path}.max ({hi!r})")
+        return
+    try:
+        iv = int(value)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"{path} must be an integer, got {value!r}") from e
+    if iv < 1:
+        raise ValueError(f"{path} must be >= 1, got {value!r}")
+
+
+def _validate_backend_setting(name, value):
+    path = f"backend.{name}"
+    if name == "iterations":
+        _validate_iterations_value(value, path)
+        return
+    if name == "external":
+        _validate_lib({"backend": {"external": value}})
+        return
+    _validate_scalar_key(name, value, path)
+
+
 def _validate_backend(config):
     backend = (config or {}).get("backend")
     if backend is None:
@@ -1233,12 +1239,17 @@ def _validate_backend(config):
             "dict like {'unroll': {'count': 5}}"
         )
     if any(key in _MODES for key in backend):
-        if set(backend) - set(_MODES):
+        if set(backend) - set(_MODES) - _BACKEND_SETTING_KEYS:
             raise ValueError(
                 "config backend map must contain only mode names "
-                f"({', '.join(_MODES)}), got {sorted(backend)}"
+                f"({', '.join(_MODES)}) or settings "
+                f"({', '.join(sorted(_BACKEND_SETTING_KEYS))}), "
+                f"got {sorted(backend)}"
             )
         for mode, name in backend.items():
+            if mode in _BACKEND_SETTING_KEYS:
+                _validate_backend_setting(mode, name)
+                continue
             if name not in _BACKENDS:
                 raise ValueError(
                     f"unknown backend {name!r} for mode {mode!r}; "
@@ -1246,9 +1257,13 @@ def _validate_backend(config):
                 )
         return
     for name, opts in backend.items():
+        if name in _BACKEND_SETTING_KEYS:
+            _validate_backend_setting(name, opts)
+            continue
         if name not in _BACKENDS:
             raise ValueError(
-                f"unknown backend {name!r}; expected one of {', '.join(_BACKENDS)}"
+                f"unknown backend {name!r}; expected one of {', '.join(_BACKENDS)} "
+                f"or {', '.join(sorted(_BACKEND_SETTING_KEYS))}"
             )
         if opts is None:
             continue
@@ -1390,8 +1405,26 @@ def _generate_seed():
         return random.randint(0, 2**31 - 1)
 
 
+def _backend_setting(config, key, default=None):
+    backend = (config or {}).get("backend") if isinstance(config, dict) else None
+    if isinstance(backend, dict) and key in backend:
+        return backend[key]
+    return default
+
+
+def _set_backend_setting(config, key, value):
+    if not isinstance(config, dict):
+        return False
+    backend = config.get("backend")
+    if not isinstance(backend, dict):
+        backend = {}
+        config["backend"] = backend
+    backend[key] = value
+    return True
+
+
 def _config_seed_int(config):
-    seed = (config or {}).get("seed", None)
+    seed = _backend_setting(config, "seed", None)
     if seed is None:
         return None
     if _is_random_seed(seed):
@@ -3248,11 +3281,14 @@ def _normalize_target(target):
 def _backend_mode_map(value):
     if not isinstance(value, dict) or not value:
         return None
-    if not set(value) <= set(_MODES):
+    if not set(value) <= set(_MODES) | _BACKEND_SETTING_KEYS:
         return None
-    if not all(name in _BACKENDS for name in value.values()):
+    modes = {key: name for key, name in value.items() if key in _MODES}
+    if not modes:
         return None
-    return dict(value)
+    if not all(name in _BACKENDS for name in modes.values()):
+        return None
+    return modes
 
 
 def _modes(mode):
@@ -3305,22 +3341,26 @@ def _merge_config(override):
         return validate_spec(_normalize_spec(base))
     merged = _deep_merge(base, dict(override))
     if _backend_mode_map(override.get("backend")):
-        merged["backend"] = copy.deepcopy(override["backend"])
+        backend = merged["backend"]
+        for name in _BACKENDS:
+            backend.pop(name, None)
     return validate_spec(_normalize_spec(merged))
 
 
-def _validate_scalar_key(key, value):
+def _validate_scalar_key(key, value, path=None):
+    label = path or key
     if isinstance(value, (list, tuple)):
         raise ValueError(
-            f"config {key} is a single value, got {value!r} (do not wrap it in a list)"
+            f"config {label} is a single value, got {value!r} "
+            "(do not wrap it in a list)"
         )
     if key == "samples":
         try:
             iv = int(value)
         except (TypeError, ValueError) as e:
-            raise ValueError(f"{key} must be an integer, got {value!r}") from e
+            raise ValueError(f"{label} must be an integer, got {value!r}") from e
         if iv < 1:
-            raise ValueError(f"{key} must be >= 1, got {value!r}")
+            raise ValueError(f"{label} must be >= 1, got {value!r}")
     elif key == "seed":
         if value is None:
             return
@@ -3329,18 +3369,11 @@ def _validate_scalar_key(key, value):
         try:
             int(value)
         except (TypeError, ValueError) as e:
-            raise ValueError(f"seed must be an integer or string, got {value!r}") from e
+            raise ValueError(
+                f"{label} must be an integer or string, got {value!r}"
+            ) from e
     elif key == "iterations":
-        if value is None:
-            return
-        if isinstance(value, dict):
-            return
-        try:
-            iv = int(value)
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"{key} must be an integer, got {value!r}") from e
-        if iv < 1:
-            raise ValueError(f"{key} must be >= 1, got {value!r}")
+        _validate_iterations_value(value, label)
 
 
 def _leaf_alternatives(path, entry):
@@ -3491,6 +3524,8 @@ def _filter_bench_columns(df):
             keep.append(c)
             continue
         if s.startswith("config."):
+            if s == "config.backend" or s.startswith("config.backend."):
+                continue
             keep.append(c)
             continue
         if s in ("time", "address", "size", "pid", "ip"):
@@ -3790,13 +3825,18 @@ def benchmark(
     debug=False,
 ):
     if config is None:
-        config = {"seed": 0}
+        config = {}
     elif isinstance(config, dict):
-        seed = config.get("seed")
-        if seed is None:
-            config = {**config, "seed": 0}
-        elif _is_random_seed(seed):
-            config = {**config, "seed": _generate_seed()}
+        backend_cfg = config.get("backend")
+        if isinstance(backend_cfg, dict) and "seed" in backend_cfg:
+            seed = backend_cfg.get("seed")
+            if seed is None:
+                config = {**config, "backend": {**backend_cfg, "seed": 0}}
+            elif _is_random_seed(seed):
+                config = {
+                    **config,
+                    "backend": {**backend_cfg, "seed": _generate_seed()},
+                }
     if isinstance(config, dict) and "mode" in config:
         raise ValueError(
             "config key 'mode' is analyze-only; use mode=... for benchmark"
@@ -3842,15 +3882,34 @@ def benchmark(
         _combos = combos[:1] if _entry_target and m == "throughput" else combos
         for combo in _combos:
             combo = copy.deepcopy(combo)
-            if _entry_target and m == "throughput":
-                _loop = dict((combo.get("backend") or {}).get("loop") or {})
-                _loop["count"] = 1
-                _backend = dict(combo.get("backend") or {})
-                _backend["loop"] = _loop
-                combo["backend"] = _backend
-                if _iterations_config(combo)[0] is None:
-                    combo["iterations"] = 1
             combo_backend = per_mode.get(m, None) if per_mode else backend
+            raw_backend = combo.get("backend")
+            if combo_backend is None and isinstance(raw_backend, str):
+                combo_backend = raw_backend
+            if isinstance(raw_backend, str) or raw_backend is None:
+                combo["backend"] = copy.deepcopy(_DEFAULT_BENCH["backend"])
+            else:
+                mode_map = _backend_mode_map(raw_backend)
+                if mode_map:
+                    if combo_backend is None:
+                        combo_backend = mode_map.get(m)
+                    merged_backend = copy.deepcopy(_DEFAULT_BENCH["backend"])
+                    for key in _BACKEND_SETTINGS:
+                        if key in raw_backend:
+                            merged_backend[key] = copy.deepcopy(raw_backend[key])
+                    combo["backend"] = merged_backend
+                for key in _BACKEND_SETTINGS:
+                    if key not in combo["backend"]:
+                        combo["backend"][key] = copy.deepcopy(
+                            _DEFAULT_BENCH["backend"][key]
+                        )
+            if _entry_target and m == "throughput":
+                backend_cfg = combo["backend"]
+                _loop = dict(backend_cfg.get("loop") or {})
+                _loop["count"] = 1
+                backend_cfg["loop"] = _loop
+                if _iterations_config(combo)[0] is None:
+                    backend_cfg["iterations"] = 1
 
             def _measure(input_data):
                 return _bench_one(
@@ -4975,7 +5034,18 @@ def _calibrated_overhead(result, mode=None):
     with np.errstate(invalid="ignore"), _ignore_runtime_warnings():
         if mode == "throughput":
             return np.asarray(np.nanmin(arr, axis=0), dtype=float)
-        return np.asarray(np.nanmedian(arr, axis=0), dtype=float)
+        out = []
+        for column in range(arr.shape[1]):
+            values = arr[:, column]
+            values = values[np.isfinite(values)]
+            if not values.size:
+                out.append(np.nan)
+                continue
+            if values.size >= 10:
+                keep = max(1, values.size - max(1, values.size // 10))
+                values = np.partition(values, keep - 1)[:keep]
+            out.append(float(np.mean(values)))
+    return np.asarray(out, dtype=float)
 
 
 def _fallback_all_nan_to_raw(diffs, raw_all, result, overhead, events, debug=False):
@@ -5672,10 +5742,15 @@ def _bench(
 ):
     if arch is None:
         arch = get_arch()
-    samples = config.get("samples", 100)
+    samples = _backend_setting(config, "samples", _DEFAULT_BENCH["backend"]["samples"])
     _backend_name = config.get("backend")
     if isinstance(_backend_name, dict):
-        _backend_name = next(iter(_backend_name), "loop")
+        names = [name for name in _BACKENDS if name in _backend_name]
+        if len(names) == 1:
+            _backend_name = names[0]
+        else:
+            _mode_map = _backend_mode_map(_backend_name)
+            _backend_name = next(iter(_mode_map), "loop") if _mode_map else "loop"
     _backend_name = _backend_name if isinstance(_backend_name, str) else "loop"
     runs = _resolve_runs(config, _backend_name)
 
@@ -6152,14 +6227,29 @@ def _bench_measure(
                         )
                     except Exception:
                         group_values = None
-                iterations = _plan_iterations(
-                    probe_series,
-                    target_rel_se,
-                    min_iterations,
-                    max_iterations,
-                    groups=n_groups,
-                    group_values=group_values,
-                )
+                if _low_signal_probe(probe_series):
+                    groups = max(1, int(n_groups))
+                    if group_values:
+                        groups = max(groups, len(group_values))
+                    iterations = int(
+                        np.clip(
+                            max(
+                                int(min_iterations),
+                                _MIN_GROUP_ITERATIONS * groups,
+                            ),
+                            max(1, int(min_iterations)),
+                            max(int(min_iterations), int(max_iterations)),
+                        )
+                    )
+                else:
+                    iterations = _plan_iterations(
+                        probe_series,
+                        target_rel_se,
+                        min_iterations,
+                        max_iterations,
+                        groups=n_groups,
+                        group_values=group_values,
+                    )
         if iterations_tracker is not None:
             try:
                 iterations_tracker.append(int(iterations))
@@ -6365,8 +6455,123 @@ def _pin_iterations(config, iterations):
         return None
     if count < 1:
         return None
-    config["iterations"] = count
+    _set_backend_setting(config, "iterations", count)
     return count
+
+
+def _predictable_config(config):
+    branch_cfg = _branch_config(config)
+    if branch_cfg is None:
+        return (config or {}).get("branch", "unpredictable") == "predictable"
+    return branch_cfg["prediction"] == "predictable"
+
+
+def _stable_branch_config(config):
+    branch_cfg = _branch_config(config)
+    if branch_cfg is None:
+        return _predictable_config(config)
+    if branch_cfg.get("prediction") != "predictable":
+        return False
+    if branch_cfg.get("regs") or branch_cfg.get("mem"):
+        return False
+    return True
+
+
+def _sequence_data_varies(data):
+    try:
+        columns = data_param_columns(data)
+    except Exception:
+        return True
+    for value in columns.values():
+        if not isinstance(value, (list, tuple)) or len(value) <= 1:
+            continue
+        try:
+            unique = {_stable(item) for item in value}
+        except Exception:
+            return True
+        if len(unique) > 1:
+            return True
+    return False
+
+
+def _binary_repeat_info(arch, project, start, end):
+    fn = getattr(arch, "repeat_safe_info_range", None)
+    if fn is not None:
+        try:
+            info = fn(project, start, end)
+            if isinstance(info, dict):
+                return {
+                    "safe": bool(info.get("safe")),
+                    "inputs": list(info.get("inputs") or ()),
+                }
+        except Exception:
+            return {"safe": False, "inputs": []}
+    fallback = getattr(arch, "repeat_safe_range", None)
+    if fallback is None:
+        return {"safe": False, "inputs": []}
+    try:
+        return {"safe": bool(fallback(project, start, end)), "inputs": []}
+    except Exception:
+        return {"safe": False, "inputs": []}
+
+
+def _file_chain_inputs(
+    arch,
+    project,
+    start,
+    end,
+    *,
+    region,
+    features,
+    config,
+    data,
+):
+    if region:
+        return None
+    info = _binary_repeat_info(arch, project, start, end)
+    if not info.get("safe"):
+        return None
+    if (features or {}).get("branches"):
+        if not _stable_branch_config(config):
+            return None
+        if _sequence_data_varies(data):
+            return None
+    return list(info.get("inputs") or ())
+
+
+def _paired_chain_slots(slots):
+    try:
+        if not slots:
+            return slots
+        last = slots[-1]
+        if isinstance(last, dict):
+            filtered = {}
+            for key, values in last.items():
+                if isinstance(values, (list, tuple, np.ndarray)):
+                    filtered[key] = list(values)[0::2]
+                else:
+                    filtered[key] = values
+            return [*slots[:-1], filtered]
+        if isinstance(last, (list, tuple, np.ndarray)):
+            return [*slots[:-1], list(last)[0::2]]
+    except Exception:
+        return slots
+    return slots
+
+
+def _paired_chain_result(result, group):
+    if not isinstance(result, pd.DataFrame):
+        result = pd.DataFrame(result)
+    names = [name for name in (group or ()) if name in result.columns]
+    if not names:
+        return result.iloc[0::2].reset_index(drop=True)
+    values = result[names].to_numpy(dtype=float, copy=False)
+    rows = int(values.shape[0]) // 2
+    values = values[: rows * 2]
+    if rows <= 0:
+        return pd.DataFrame({name: [] for name in names})
+    paired = np.maximum(values[0::2] - values[1::2], 0.0)
+    return pd.DataFrame(paired, columns=names)
 
 
 def _result_low_signal(result, group, threshold=2.0):
@@ -6677,31 +6882,34 @@ def _measure_group_single(
     simulated_ranges=None,
 ):
     extra = extra or {}
-    overhead_extra = {key: value for key, value in extra.items() if key != "stack_info"}
+    overhead_extra = dict(extra)
     _measure_threads_enter()
     try:
-        overhead_tracker = []
-        overhead_res, overhead_iterations = _unpack_bench(
-            _bench(
-                config=config,
-                mode=mode,
-                code=overhead_code,
-                setup=setup,
-                teardown=teardown,
-                solutions=solutions,
-                events=group,
-                data=data,
-                arch=arch,
-                map_name=map_name,
-                iterations_tracker=overhead_tracker,
-                models_tracker=models_tracker,
-                fallback_tracker=fallback_tracker,
-                debug=debug,
-                simulated_ranges=simulated_ranges,
-                **overhead_extra,
+        overhead = 0.0
+        overhead_iterations = None
+        if overhead_code is not None:
+            overhead_tracker = []
+            overhead_res, overhead_iterations = _unpack_bench(
+                _bench(
+                    config=config,
+                    mode=mode,
+                    code=overhead_code,
+                    setup=setup,
+                    teardown=teardown,
+                    solutions=solutions,
+                    events=group,
+                    data=data,
+                    arch=arch,
+                    map_name=map_name,
+                    iterations_tracker=overhead_tracker,
+                    models_tracker=models_tracker,
+                    fallback_tracker=fallback_tracker,
+                    debug=debug,
+                    simulated_ranges=simulated_ranges,
+                    **overhead_extra,
+                )
             )
-        )
-        overhead = _calibrated_overhead(overhead_res, mode=mode)
+            overhead = _calibrated_overhead(overhead_res, mode=mode)
         result, iterations = _unpack_bench(
             _bench(
                 config=config,
@@ -6729,6 +6937,32 @@ def _measure_group_single(
     finally:
         _measure_threads_exit()
     return result, iterations
+
+
+def _prepare_backend_config(config, mode, backend_arg):
+    if not isinstance(config, dict):
+        return backend_arg
+    raw = config.get("backend")
+    mode_map = _backend_mode_map(raw)
+    if isinstance(raw, dict):
+        if mode_map and backend_arg is None:
+            backend_arg = mode_map.get(mode)
+        for key in _BACKEND_SETTINGS:
+            if key not in raw:
+                raw[key] = copy.deepcopy(_DEFAULT_BENCH["backend"][key])
+    elif isinstance(raw, str):
+        if backend_arg is None:
+            backend_arg = raw
+        config["backend"] = copy.deepcopy(_DEFAULT_BENCH["backend"])
+    elif raw is None:
+        config["backend"] = copy.deepcopy(_DEFAULT_BENCH["backend"])
+    backend_cfg = config.get("backend")
+    if isinstance(backend_cfg, dict):
+        if backend_cfg.get("seed") is None:
+            backend_cfg["seed"] = 0
+        elif _is_random_seed(backend_cfg.get("seed")):
+            backend_cfg["seed"] = _generate_seed()
+    return backend_arg
 
 
 def _bench_one(**kwargs):
@@ -6762,12 +6996,8 @@ def _bench_one(**kwargs):
                 "config must not contain 'data'; pass data separately via data={...}"
             )
         validate_spec(config)
+        backend_arg = _prepare_backend_config(config, mode, backend_arg)
     data = _merge_data(None, kwargs.get("data"))
-
-    if config.get("seed") is None:
-        config["seed"] = 0
-    elif _is_random_seed(config.get("seed")):
-        config["seed"] = _generate_seed()
 
     entries = _thread_group(config)
     holder, _created = _thread_store(config)
@@ -7416,6 +7646,67 @@ def _bench_one(**kwargs):
                             simulated_ranges=simulated_ranges,
                         )
                         _scale_row_operations(result, _throughput_scale)
+                        _record_divisor = 1
+                        _chain_inputs = None
+                        if mode == "latency" and _result_low_signal(
+                            result,
+                            group,
+                            threshold=_BINARY_LOW_SIGNAL_THRESHOLD,
+                        ):
+                            _chain_inputs = _file_chain_inputs(
+                                arch,
+                                project,
+                                start,
+                                end,
+                                region=".." in str(target_label),
+                                features=features,
+                                config=config,
+                                data=data,
+                            )
+                        if _chain_inputs is not None:
+                            if debug:
+                                _debug_log(
+                                    f"{target_label!r}: loop latency is below timer "
+                                    "resolution; measuring paired serialized "
+                                    f"{_BINARY_CHAIN}-copy chains"
+                                )
+                            _chain_config = copy.deepcopy(config)
+                            _base_iterations = max(1, int(_iterations or 1))
+                            _pin_iterations(_chain_config, 2 * _base_iterations)
+                            _chain_slots = []
+                            with _call_stub_target(arch) as _stub_target:
+                                _chain_code = arch.call_chain_asm(
+                                    target,
+                                    _stub_target,
+                                    count=_BINARY_CHAIN,
+                                    fence=True,
+                                    preserve=_chain_inputs,
+                                )
+                            _chain_code = _with_align(_chain_code, _resolved_align)
+                            _chain_result, _chain_iterations = _measure_group(
+                                _chain_config,
+                                mode,
+                                setup,
+                                teardown,
+                                solutions,
+                                group,
+                                arch,
+                                target_label,
+                                [],
+                                data,
+                                None,
+                                _chain_code,
+                                extra=extra,
+                                debug=debug,
+                                models_tracker=_models_tracker,
+                                fallback_tracker=_fallback_tracker,
+                                slots_out=_chain_slots,
+                                simulated_ranges=simulated_ranges,
+                            )
+                            result = _paired_chain_result(_chain_result, group)
+                            if _chain_slots:
+                                _slots = _paired_chain_slots(_chain_slots)
+                            _record_divisor = _BINARY_CHAIN
                         _pin_group_iterations(_iterations)
                         operations = (
                             1
@@ -7432,6 +7723,7 @@ def _bench_one(**kwargs):
                             result,
                             group,
                             _slots,
+                            divisor=_record_divisor,
                             operations=operations,
                             threads=_thread_count,
                         )
@@ -7499,7 +7791,7 @@ def _bench_one(**kwargs):
     if _resolved_iterations is None:
         _resolved_iterations = _DEFAULT_ITER_MIN
     try:
-        config["iterations"] = int(_resolved_iterations)
+        _set_backend_setting(config, "iterations", int(_resolved_iterations))
     except (TypeError, ValueError):
         pass
     if not _backend_resolved(config, backend):
@@ -7686,7 +7978,7 @@ def _arch_asm(name, meta, data_ptr=None, arch=None, **kw):
 
 
 def _iterations_config(config):
-    spec = (config or {}).get("iterations")
+    spec = _backend_setting(config, "iterations", None)
     pinned = None
     lo = hi = None
     if isinstance(spec, dict):
@@ -7751,6 +8043,18 @@ def _iterations_needed(values, target_rel_se):
     if not np.isfinite(n):
         return 1 << 63
     return max(1, int(np.ceil(n)))
+
+
+def _low_signal_probe(values, threshold=10.0):
+    try:
+        arr = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        return False
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return False
+    median = float(np.median(arr))
+    return bool(np.isfinite(median) and median <= float(threshold))
 
 
 def _plan_iterations(
@@ -8152,18 +8456,28 @@ def _run_measured(
 
 
 @contextlib.contextmanager
-def _call_stub_code(arch, fence=False, copies=1):
+def _call_stub_target(arch):
+    page = _jit_page(arch.return_stub_bytes(), in_use=True)
+    try:
+        yield ctypes.addressof(ctypes.c_char.from_buffer(page))
+    finally:
+        _jit_release(page)
+
+
+@contextlib.contextmanager
+def _call_stub_code(arch, fence=False, copies=1, serialize=False, preserve=()):
     try:
         copies = max(1, int(copies))
     except (TypeError, ValueError):
         copies = 1
-    page = _jit_page(arch.return_stub_bytes(), in_use=True)
-    try:
-        target = ctypes.addressof(ctypes.c_char.from_buffer(page))
-        call = arch.call_seq_asm(target, fence=fence)
+    with _call_stub_target(arch) as target:
+        if serialize:
+            call = arch.call_seq_asm(
+                target, fence=fence, serialize=True, preserve=preserve
+            )
+        else:
+            call = arch.call_seq_asm(target, fence=fence)
         yield "\n".join([call] * copies)
-    finally:
-        _jit_release(page)
 
 
 def _store_model_bytes(addr, length, value):
@@ -8542,12 +8856,22 @@ def _used_backend_options(config, backend):
 
 def _backend_resolved(config, backend):
     spec = (config or {}).get("backend")
-    return isinstance(spec, dict) and set(spec) == {backend}
+    if not isinstance(spec, dict) or backend not in spec:
+        return False
+    return set(spec) - _BACKEND_SETTING_KEYS == {backend}
 
 
 def _select_backend(config, backend):
     used = _used_backend_options(config, backend)
-    config["backend"] = {backend: used}
+    spec = (config or {}).get("backend")
+    settings = {}
+    if isinstance(spec, dict):
+        for key in _BACKEND_SETTINGS:
+            if key in spec:
+                settings[key] = copy.deepcopy(spec[key])
+    out = {backend: used}
+    out.update(settings)
+    config["backend"] = out
     return used
 
 
@@ -8566,14 +8890,3 @@ def _topdown_group(events):
     if any(core._event_base(e) != "slots" for e in others):
         return []
     return topdown
-
-
-def __getattr__(name):
-    if name in _EXPLORE_COMPAT_NAMES:
-        import importlib
-
-        mca = importlib.import_module("perf.mca")
-        value = getattr(mca, name)
-        globals()[name] = value
-        return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

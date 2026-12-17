@@ -24,10 +24,10 @@ perf system test # measured vs documented
 ```
 
 ```sh
-perf benchmark 'mov rax, [rdi]' | perf plot
-perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
+perf benchmark 'mov rax, [rdi]' | less -S
 perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
 perf benchmark obj.o:begin..end -e @core | perf view -e instructions/cycles
+perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
 perf benchmark /usr/bin/ls:main -m latency --json
 ```
 

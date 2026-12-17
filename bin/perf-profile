@@ -29,8 +29,11 @@ from pathlib import Path
 import pandas as pd
 
 import perf
-from perf.data import (
-    _aliases as _data_aliases,
+from perf.cfg import (
+    _aliases as _cfg_aliases,
+    _known as _cfg_known,
+    apply_perfconfig as _cfg_apply_perfconfig,
+    perfconfig_entries,
 )
 from perf.data import (
     _filter_list_df,
@@ -38,14 +41,7 @@ from perf.data import (
     _resolve_list_columns,
     emit_json,
     format_trace_table,
-    perfconfig_entries,
     split_after_dashes,
-)
-from perf.data import (
-    _known as _data_known,
-)
-from perf.data import (
-    apply_perfconfig as _data_apply,
 )
 from perf.prof import _DEFAULT_BUFFER_SIZE, profile
 
@@ -54,7 +50,7 @@ _DOTTED_KEYS = ()
 
 
 def apply_perfconfig(parser, argv, config_path=None):
-    return _data_apply(
+    return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
@@ -68,11 +64,11 @@ def _config_entries(path=None):
 
 
 def _known(parser, key):
-    return _data_known(parser, key, _DOTTED_KEYS)
+    return _cfg_known(parser, key, _DOTTED_KEYS)
 
 
 def _aliases(parser, key):
-    return _data_aliases(parser, key, _DOTTED_KEYS)
+    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def main(args):

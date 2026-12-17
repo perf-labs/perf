@@ -1,6 +1,6 @@
 # REQUIRES: x86_64
-# RUN: perf benchmark 'mov rax, [rdi]' -m latency -e duration_time --data.rdi=0x41000000000 --data[0x41000000000]=42 --config.samples=1 --config.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2> %t.err
-# RUN: perf benchmark 'mov [rdi], rax' -m latency -e duration_time --data.rdi=0x41000000000 --data[0x41000000000]=42 --config.samples=1 --config.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>> %t.err
+# RUN: perf benchmark 'mov rax, [rdi]' -m latency -e duration_time --data.rdi=0x41000000000 --data[0x41000000000]=42 --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2> %t.err
+# RUN: perf benchmark 'mov [rdi], rax' -m latency -e duration_time --data.rdi=0x41000000000 --data[0x41000000000]=42 --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

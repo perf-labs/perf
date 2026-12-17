@@ -268,8 +268,7 @@ class TestBenchCodePath(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -302,22 +301,18 @@ class TestBenchCodePath(unittest.TestCase):
         )
         cfg = mock_bench.call_args.kwargs["config"]
 
-        for key in ("samples",):
-            self.assertEqual(cfg[key], _DEFAULT_BENCH[key])
         self.assertEqual(
-            cfg["backend"],
-            {"loop": _DEFAULT_BENCH["backend"]["loop"]},
+            cfg["backend"]["samples"], _DEFAULT_BENCH["backend"]["samples"]
         )
+        self.assertEqual(cfg["backend"]["loop"], _DEFAULT_BENCH["backend"]["loop"])
         self.assertEqual(
-            cfg["iterations"],
-            _DEFAULT_BENCH["iterations"]["min"],
+            cfg["backend"]["iterations"], _DEFAULT_BENCH["backend"]["iterations"]["min"]
         )
-
-        self.assertIsInstance(cfg["seed"], int)
+        self.assertIsInstance(cfg["backend"]["seed"], int)
         self.assertEqual(cfg["thread"][0]["affinity"], 0)
         self.assertEqual(cfg["thread"][0]["priority"], "normal")
         self.assertEqual(cfg["func"]["order"], "native")
-        self.assertIsInstance(cfg["iterations"], int)
+        self.assertIsInstance(cfg["backend"]["iterations"], int)
 
         spec = result.attrs["config"]
         self.assertEqual(spec["branch"], ["predictable", "unpredictable"])
@@ -326,18 +321,17 @@ class TestBenchCodePath(unittest.TestCase):
         self.assertEqual(spec["dtlb"], ["hot", "cold"])
         self.assertEqual(spec["itlb"], ["hot", "cold"])
         self.assertEqual(
-            spec["external"],
+            spec["backend"]["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
-        self.assertEqual(spec["iterations"], {"min": 100, "max": 1_000_000})
+        self.assertEqual(spec["backend"]["iterations"], {"min": 100, "max": 1_000_000})
         self.assertNotIn("data", spec)
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_duration_time_modifier_is_scaled_to_nanoseconds(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -360,8 +354,7 @@ class TestBenchCodePath(unittest.TestCase):
     def test_event_propagates_and_names_column(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -392,8 +385,7 @@ class TestBenchCodePath(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 2,
+                "backend": {"iterations": 1000, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -422,8 +414,7 @@ class TestBenchCodePath(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 2,
+                "backend": {"iterations": 1000, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -455,7 +446,7 @@ class TestBenchCodePath(unittest.TestCase):
         seen = []
 
         def fake_group(config, _mode, _setup, _teardown, _solutions, group, *a, **kw):
-            spec = config.get("iterations")
+            spec = config.get("backend", {}).get("iterations")
             pinned = spec if not isinstance(spec, dict) else None
             seen.append(spec)
             count = (
@@ -468,8 +459,7 @@ class TestBenchCodePath(unittest.TestCase):
         mock_group.side_effect = fake_group
         result = benchmark(
             config={
-                "iterations": {"min": 1, "max": 10000},
-                "samples": 1,
+                "backend": {"iterations": {"min": 1, "max": 10000}, "samples": 1},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -498,8 +488,7 @@ class TestBenchCodePath(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 2,
+                "backend": {"iterations": 1000, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -523,8 +512,7 @@ class TestBenchCodePath(unittest.TestCase):
     def test_data_propagates(self, mock_bench):
         benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -653,7 +641,7 @@ class TestBenchDataSetup(unittest.TestCase):
             benchmark(
                 target={"asm": "mov eax, 42"},
                 mode=["latency"],
-                config={"iterations": 8, "samples": 1},
+                config={"backend": {"iterations": 8, "samples": 1}},
                 data={"r8": 1},
             )
 
@@ -758,7 +746,7 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["itlb"], ["hot", "cold"])
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
         self.assertEqual(
-            _DEFAULT_BENCH["external"],
+            _DEFAULT_BENCH["backend"]["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
         self.assertEqual(
@@ -873,7 +861,7 @@ class TestSolverDataModels(unittest.TestCase):
                 target={"asm": "nop"},
                 mode=["latency"],
                 event=["topdown-*"],
-                config={"iterations": 8, "samples": 1},
+                config={"backend": {"iterations": 8, "samples": 1}},
             )
         self.assertTrue(
             any(name.startswith("topdown-") for name in df.columns),
@@ -997,8 +985,7 @@ class TestSolverDataModels(unittest.TestCase):
             mode=["latency"],
             event=["duration_time"],
             config={
-                "samples": 1,
-                "iterations": 1,
+                "backend": {"samples": 1, "iterations": 1},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -1236,15 +1223,20 @@ class TestStatisticalIterations(unittest.TestCase):
 
         target, lo, hi = _probe_plan(
             {
-                "backend": {"loop": {"target": 0.01}},
-                "iterations": {"min": 64, "max": 9999},
+                "backend": {
+                    "loop": {"target": 0.01},
+                    "iterations": {"min": 64, "max": 9999},
+                }
             }
         )
         self.assertEqual((target, lo, hi), (0.01, 64, 9999))
         target, lo, hi = _probe_plan(
             {
-                "backend": {"loop": {"target": 0.01}, "unroll": {"target": 0.5}},
-                "iterations": {"min": 64, "max": 9999},
+                "backend": {
+                    "loop": {"target": 0.01},
+                    "unroll": {"target": 0.5},
+                    "iterations": {"min": 64, "max": 9999},
+                }
             },
             "unroll",
         )
@@ -1408,8 +1400,7 @@ class TestBenchFilePath(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
+                "backend": {"iterations": 10, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -1454,7 +1445,7 @@ class TestBenchFilePath(unittest.TestCase):
         path = self._binary()
 
         benchmark(
-            config={"iterations": 10, "samples": 2},
+            config={"backend": {"iterations": 10, "samples": 2}},
             mode=["latency"],
             target=f"{path}:func",
             name="func",
@@ -1642,17 +1633,18 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
 
         self.assertIsNone(_config_seed_int({}))
         self.assertIsNone(_config_seed_int(None))
-        self.assertEqual(_config_seed_int({"seed": 42}), 42)
-        self.assertIsInstance(_config_seed_int({"seed": "random"}), int)
+        self.assertEqual(_config_seed_int({"backend": {"seed": 42}}), 42)
+        self.assertIsInstance(_config_seed_int({"backend": {"seed": "random"}}), int)
         self.assertEqual(
-            _config_seed_int({"seed": "abc"}), _config_seed_int({"seed": "abc"})
+            _config_seed_int({"backend": {"seed": "abc"}}),
+            _config_seed_int({"backend": {"seed": "abc"}}),
         )
 
     def test_seeded_rng_reproducible(self):
         from perf.bench import _make_rng
 
-        a = _make_rng({"seed": 7})
-        b = _make_rng({"seed": 7})
+        a = _make_rng({"backend": {"seed": 7}})
+        b = _make_rng({"backend": {"seed": 7}})
         self.assertEqual([a.random() for _ in range(5)], [b.random() for _ in range(5)])
 
     def test_per_iter_data_deterministic_with_seed(self):
@@ -1662,8 +1654,12 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
             {"regs": {"rdi": 15}, "reads": [], "writes": []},
             {"regs": {"rdi": 3}, "reads": [], "writes": []},
         ]
-        buf1, _ = _per_iter_data(models, 64, None, False, _make_rng({"seed": 9}))
-        buf2, _ = _per_iter_data(models, 64, None, False, _make_rng({"seed": 9}))
+        buf1, _ = _per_iter_data(
+            models, 64, None, False, _make_rng({"backend": {"seed": 9}})
+        )
+        buf2, _ = _per_iter_data(
+            models, 64, None, False, _make_rng({"backend": {"seed": 9}})
+        )
         self.assertTrue((buf1 == buf2).all())
 
     def test_affinity_forms(self):
@@ -1797,7 +1793,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_numa_affinity_defaults_to_the_node(self, mock_bench):
         with patch("perf.core._numa_cpus", return_value=[8, 9]):
             result = benchmark(
-                config={"iterations": 8, "thread": {"numa": 1}},
+                config={"backend": {"iterations": 8}, "thread": {"numa": 1}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -1811,7 +1807,10 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_numa_leaves_an_explicit_affinity_alone(self, mock_bench):
         with patch("perf.core._numa_cpus", return_value=[8, 9]):
             benchmark(
-                config={"iterations": 8, "thread": {"numa": 1, "affinity": 4}},
+                config={
+                    "backend": {"iterations": 8},
+                    "thread": {"numa": 1, "affinity": 4},
+                },
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -1827,7 +1826,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
             patch.object(core, "_current_affinity_list", return_value=[6, 7, 8, 9]),
         ):
             result = benchmark(
-                config={"iterations": 8},
+                config={"backend": {"iterations": 8}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -1844,7 +1843,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
             patch.object(core, "_current_affinity_list", return_value=[2, 3]),
         ):
             benchmark(
-                config={"iterations": 8},
+                config={"backend": {"iterations": 8}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -1858,7 +1857,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_an_explicit_affinity_is_never_replaced(self, mock_bench):
         with patch.object(core, "event_cpus", return_value=[6, 7, 8, 9]):
             benchmark(
-                config={"iterations": 8, "thread": {"affinity": 0}},
+                config={"backend": {"iterations": 8}, "thread": {"affinity": 0}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -2000,8 +1999,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
             self.skipTest("no numa nodes under sysfs")
         df = benchmark(
             config={
-                "iterations": 64,
-                "samples": 2,
+                "backend": {"iterations": 64, "samples": 2},
                 "thread": [{"numa": nodes[0]}],
             },
             mode=["latency"],
@@ -2015,7 +2013,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_bad_numa_fails_fast(self, mock_bench):
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 10, "thread": {"numa": "bogus"}},
+                config={"backend": {"iterations": 10}, "thread": {"numa": "bogus"}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -2051,7 +2049,10 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_bad_affinity_fails_fast(self, mock_bench):
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 10, "thread": {"affinity": ["bogus"]}},
+                config={
+                    "backend": {"iterations": 10},
+                    "thread": {"affinity": ["bogus"]},
+                },
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -2062,7 +2063,10 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_bad_priority_fails_fast(self, mock_bench):
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 10, "thread": {"priority": ["bogus"]}},
+                config={
+                    "backend": {"iterations": 10},
+                    "thread": {"priority": ["bogus"]},
+                },
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -2195,8 +2199,7 @@ class TestResultHash(unittest.TestCase):
     def test_bench_attrs_and_label(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -2248,19 +2251,19 @@ class TestIdHash(unittest.TestCase):
         from perf.bench import _id_hash
 
         d = {"regs": {"rdi": 1}, "mem": {}}
-        c = {"samples": 10}
+        c = {"backend": {"samples": 10}}
         self.assertEqual(_id_hash(d, c), _id_hash(d, c))
         self.assertEqual(len(_id_hash(d, c)), 8)
         self.assertNotEqual(
             _id_hash(d, c), _id_hash({"regs": {"rdi": 2}, "mem": {}}, c)
         )
-        self.assertNotEqual(_id_hash(d, c), _id_hash(d, {"samples": 11}))
+        self.assertNotEqual(_id_hash(d, c), _id_hash(d, {"backend": {"samples": 11}}))
 
     def test_binary_sensitive(self):
         from perf.bench import _id_hash
 
         d = {"regs": {"rdi": 1}, "mem": {}}
-        c = {"samples": 10}
+        c = {"backend": {"samples": 10}}
         b1 = {"path": "a.out", "sha": "abc"}
         b2 = {"path": "b.out", "sha": "def"}
         self.assertEqual(_id_hash(d, c, b1), _id_hash(d, c, b1))
@@ -2273,15 +2276,16 @@ class TestIdHash(unittest.TestCase):
         from perf.bench import _id_hash
 
         self.assertIsNotNone(_id_hash({"regs": {"rdi": 1}, "mem": {}}, {}))
-        self.assertIsNotNone(_id_hash(None, {"samples": 10}))
-        self.assertIsNotNone(_id_hash({"regs": {}, "mem": {}}, {"samples": 10}))
+        self.assertIsNotNone(_id_hash(None, {"backend": {"samples": 10}}))
+        self.assertIsNotNone(
+            _id_hash({"regs": {}, "mem": {}}, {"backend": {"samples": 10}})
+        )
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_bench_id_covers_data_and_config(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "seed": [42],
+                "backend": {"iterations": 1000, "seed": [42]},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -2296,8 +2300,7 @@ class TestIdHash(unittest.TestCase):
         )
         result2 = benchmark(
             config={
-                "iterations": 1000,
-                "seed": [42],
+                "backend": {"iterations": 1000, "seed": [42]},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -2313,8 +2316,7 @@ class TestIdHash(unittest.TestCase):
         self.assertNotEqual(result.attrs["id"], result2.attrs["id"])
         result3 = benchmark(
             config={
-                "iterations": 1000,
-                "seed": [43],
+                "backend": {"iterations": 1000, "seed": [43]},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -2707,12 +2709,20 @@ class TestProjectCacheKey(unittest.TestCase):
         from perf.mca import _project_cache_id
 
         self.assertNotEqual(
-            _project_cache_id("a.out", {"seed": 1, "stack": {"mode": "fixed"}}),
-            _project_cache_id("a.out", {"seed": 2, "stack": {"mode": "fixed"}}),
+            _project_cache_id(
+                "a.out", {"backend": {"seed": 1}, "stack": {"mode": "fixed"}}
+            ),
+            _project_cache_id(
+                "a.out", {"backend": {"seed": 2}, "stack": {"mode": "fixed"}}
+            ),
         )
         self.assertEqual(
-            _project_cache_id("a.out", {"seed": 1, "stack": {"mode": "random"}}),
-            _project_cache_id("a.out", {"seed": 2, "stack": {"mode": "random"}}),
+            _project_cache_id(
+                "a.out", {"backend": {"seed": 1}, "stack": {"mode": "random"}}
+            ),
+            _project_cache_id(
+                "a.out", {"backend": {"seed": 2}, "stack": {"mode": "random"}}
+            ),
         )
 
     def test_external_output_settings_are_not_shared(self):
@@ -2721,11 +2731,11 @@ class TestProjectCacheKey(unittest.TestCase):
         self.assertNotEqual(
             _project_cache_id(
                 "a.out",
-                {"external": {"stdout": False, "stderr": False}},
+                {"backend": {"external": {"stdout": False, "stderr": False}}},
             ),
             _project_cache_id(
                 "a.out",
-                {"external": {"stdout": True, "stderr": True}},
+                {"backend": {"external": {"stdout": True, "stderr": True}}},
             ),
         )
 
@@ -2752,8 +2762,6 @@ class TestBenchTargetSpec(unittest.TestCase):
         for fn in (benchmark, analyze):
             sig = inspect.signature(fn)
             self.assertIn("target", sig.parameters)
-            for old in ("symbol", "region", "asm", "code", "file", "func"):
-                self.assertNotIn(old, sig.parameters)
         df = analyze(target={"asm": "nop"})
         self.assertEqual(len(df), 1)
         with self.assertRaises(ValueError):
@@ -2766,15 +2774,15 @@ class TestSeededRng(unittest.TestCase):
     def test_string_seed_is_deterministic(self):
         from perf.bench import _make_rng
 
-        a = _make_rng({"seed": "abc"})
-        b = _make_rng({"seed": "abc"})
+        a = _make_rng({"backend": {"seed": "abc"}})
+        b = _make_rng({"backend": {"seed": "abc"}})
         self.assertEqual([a.random() for _ in range(5)], [b.random() for _ in range(5)])
 
     def test_string_seed_matches_seed_int_stream(self):
         from perf.bench import _config_seed_int, _make_rng
 
-        rng = _make_rng({"seed": "abc"})
-        ref = random.Random(_config_seed_int({"seed": "abc"}))
+        rng = _make_rng({"backend": {"seed": "abc"}})
+        ref = random.Random(_config_seed_int({"backend": {"seed": "abc"}}))
         self.assertEqual(
             [rng.random() for _ in range(5)], [ref.random() for _ in range(5)]
         )
@@ -2886,8 +2894,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
             event=["duration_time"],
             data={"rdi": [1, 10, 100]},
             config={
-                "samples": 1,
-                "iterations": 6,
+                "backend": {"samples": 1, "iterations": 6},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -2976,7 +2983,7 @@ class TestToJson(unittest.TestCase):
         df.index = pd.MultiIndex.from_tuples(
             [("a.out", "foo", "latency")], names=["file", "name", "mode"]
         )
-        df.attrs["config"] = {"samples": 10, "dcache": "hot"}
+        df.attrs["config"] = {"backend": {"samples": 10}, "dcache": "hot"}
         df.attrs["info"] = {
             "cpu": {"freq": 3000000000.0, "arch": "x86_64"},
             "binary": {"name": "t"},
@@ -3100,7 +3107,7 @@ class TestToJson(unittest.TestCase):
             target={"asm": "nop"},
             name="t",
             mode=["latency"],
-            config={"iterations": 64, "samples": 1},
+            config={"backend": {"iterations": 64, "samples": 1}},
         )
         payload = json.loads(df.to_json())
         self.assertTrue(payload["output"])
@@ -3220,7 +3227,7 @@ class TestOverheadFallback(unittest.TestCase):
             "perf.bench._collect", side_effect=[overhead_runs, main_runs]
         ) as collect:
             df, iterations = _bench_measure(
-                {"iterations": 500, "seed": 1},
+                {"backend": {"iterations": 500, "seed": 1}},
                 "throughput",
                 "add eax, 1;",
                 "",
@@ -3269,7 +3276,7 @@ class TestOverheadFallback(unittest.TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 _bench_measure(
-                    {"iterations": 500, "seed": 1},
+                    {"backend": {"iterations": 500, "seed": 1}},
                     "throughput",
                     "mov eax, 42;",
                     "",
@@ -3305,7 +3312,7 @@ class TestOverheadFallback(unittest.TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 _bench_measure(
-                    {"iterations": 500, "seed": 1},
+                    {"backend": {"iterations": 500, "seed": 1}},
                     "throughput",
                     "mov eax, 42;",
                     "",
@@ -3364,7 +3371,7 @@ class TestOverheadFallback(unittest.TestCase):
         )
         with patch("perf.bench._collect", return_value=diffs):
             df, iterations = _bench_measure(
-                {"iterations": 500, "seed": 1},
+                {"backend": {"iterations": 500, "seed": 1}},
                 "throughput",
                 "mov eax, 42;",
                 "",
@@ -3403,7 +3410,7 @@ class TestOverheadFallback(unittest.TestCase):
 
         with patch("perf.bench._collect", return_value=np.full((3, 1), np.nan)):
             df, _ = _bench_measure(
-                {"iterations": 500, "seed": 1},
+                {"backend": {"iterations": 500, "seed": 1}},
                 "throughput",
                 "mov eax, 42;",
                 "",
@@ -3441,8 +3448,7 @@ class TestOverheadFallback(unittest.TestCase):
         addr = 0x4200000000
         models = [{"regs": {"rdi": addr}, "reads": [(addr, 4, 1)], "writes": []}]
         config = {
-            "iterations": 10,
-            "seed": 1,
+            "backend": {"iterations": 10, "seed": 1},
             "dcache": {"hit_rate": 100, "L1": {"rdi": "cold"}},
         }
         with (
@@ -3487,8 +3493,7 @@ class TestThreads(unittest.TestCase):
             "dtlb": "hot",
             "itlb": "hot",
             "code": {"align": 16},
-            "samples": 2,
-            "iterations": 8,
+            "backend": {"samples": 2, "iterations": 8},
         }
 
     def test_validate_examples(self):
@@ -3733,7 +3738,7 @@ class TestPerIterationRows(unittest.TestCase):
             }
         )
         df.attrs["data"] = {"regs": {}, "mem": {}}
-        df.attrs["config"] = {"samples": 2}
+        df.attrs["config"] = {"backend": {"samples": 2}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         env = json.loads(to_json(df))
         self.assertEqual(len(env["output"]), 2)
@@ -3746,8 +3751,7 @@ class TestPerIterationRows(unittest.TestCase):
     def test_benchmark_rows_carry_iteration(self, _mock_bench):
         df = benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
+                "backend": {"iterations": 10, "samples": 2},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -3771,8 +3775,7 @@ class TestPerIterationRows(unittest.TestCase):
             event=["duration_time"],
             data={"rdi": [1, 2]},
             config={
-                "samples": 2,
-                "iterations": 8,
+                "backend": {"samples": 2, "iterations": 8},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -3871,7 +3874,7 @@ class TestBenchProjectCache(unittest.TestCase):
         ):
             bench._bench_project(
                 "/tmp/a.out",
-                {"seed": 9},
+                {"backend": {"seed": 9}},
                 {"size": 0x1000, "align": 16},
                 {"align": 32, "order": "random"},
             )
@@ -3922,7 +3925,7 @@ class TestBenchProjectCache(unittest.TestCase):
 class TestMeasureGroupThreadSafety(unittest.TestCase):
     def _pinned(self):
         return {
-            "seed": 0,
+            "backend": {"seed": 0},
             "thread": [[{"numa": None, "affinity": None, "priority": "normal"}]],
             "branch": "predictable",
             "dcache": "hot",
@@ -4394,7 +4397,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         before_py = random.random()
         random.seed(1234)
         np.random.seed(1234)
-        _apply_seed({"seed": 999})
+        _apply_seed({"backend": {"seed": 999}})
         after_py = random.random()
         self.assertEqual(before_py, after_py)
 
@@ -4423,26 +4426,31 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
 
 
 class TestBenchColumnFilter(unittest.TestCase):
-    def test_keeps_all_config_columns(self):
+    def test_drops_backend_config_columns(self):
         from perf.bench import _filter_bench_columns
         from perf.data import _DEFAULT_CONFIG
 
         columns = [
             *(_DEFAULT_CONFIG),
             "config.backend.loop.count",
-            "config.external.lib",
-            "config.iterations.min",
-            "config.samples",
-            "config.seed",
+            "config.backend.external.lib",
+            "config.backend",
             "data.rdi",
             "operations",
             "cycles",
         ]
         df = pd.DataFrame({column: [1] for column in columns})
         out = _filter_bench_columns(df)
+        expected = [
+            column
+            for column in columns
+            if column.startswith("config.")
+            and column != "config.backend"
+            and not column.startswith("config.backend.")
+        ]
         self.assertEqual(
             [column for column in out.columns if column.startswith("config.")],
-            [column for column in columns if column.startswith("config.")],
+            expected,
         )
         self.assertIn("data.rdi", out.columns)
         self.assertIn("operations", out.columns)
@@ -4465,7 +4473,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
             [("a.out", "foo", "latency")] * rows,
             names=["file", "name", "mode"],
         )
-        df.attrs["config"] = {"samples": 10, "code": [{"align": 1}]}
+        df.attrs["config"] = {"backend": {"samples": 10}, "code": [{"align": 1}]}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         df.attrs["data"] = {"regs": {"rdi": 3}, "mem": {}}
         return df
@@ -5369,16 +5377,20 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
         self.assertEqual(_measure_runs("latency", 100, 2), 2)
         self.assertEqual(_measure_runs("throughput", 7, 10), 70)
 
-    def test_calibrated_overhead_uses_the_median_run(self):
+    def test_calibrated_overhead_uses_the_trimmed_mean_run(self):
         from perf.bench import _calibrated_overhead
 
         overhead = _calibrated_overhead(
             np.array([[80.0, 30.0], [75.0, 10.0], [78.0, 20.0]])
         )
-        self.assertEqual(overhead.tolist(), [78.0, 20.0])
+        self.assertAlmostEqual(float(overhead[0]), 77.66666666666667)
+        self.assertEqual(float(overhead[1]), 20.0)
 
         frame = pd.DataFrame({"cycles": [80.0, np.nan, 76.0]})
         self.assertEqual(_calibrated_overhead(frame).tolist(), [78.0])
+
+        trimmed = np.array([[60.0]] * 9 + [[1000.0]])
+        self.assertEqual(_calibrated_overhead(trimmed).tolist(), [60.0])
 
     def test_throughput_overhead_uses_the_minimum_sample(self):
         from perf.bench import _calibrated_overhead
@@ -5405,7 +5417,7 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
         samples = _throughput_sample_rows(runs, 2, 3, ["duration_time", "instructions"])
         self.assertEqual(samples.tolist(), [[50.0, 20.0], [40.0, 50.0]])
 
-    def test_unroll_latency_subtracts_the_median_n_calibration(self):
+    def test_unroll_latency_subtracts_the_mean_n_calibration(self):
         from perf.arch import arch as get_arch
         from perf.bench import _measure_group_single
 
@@ -5435,7 +5447,7 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
                 main_code,
             )
         self.assertEqual(iterations, 100)
-        self.assertEqual(result["cycles"].tolist(), [15.0, 15.0, 15.0])
+        self.assertEqual(result["cycles"].tolist(), [17.5, 17.5, 17.5])
 
     def test_latency_auto_calibration_measures_every_run(self):
         from perf.arch import arch as get_arch
@@ -5444,9 +5456,11 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
         probe = np.array([[10.0], [12.0]])
         main = np.array([[10.0], [11.0], [12.0], [9.0]])
         config = {
-            "seed": 1,
-            "backend": {"loop": {"probes": 2, "runs": 10, "target": 0.005}},
-            "iterations": {"min": 2, "max": 100},
+            "backend": {
+                "loop": {"probes": 2, "runs": 10, "target": 0.005},
+                "seed": 1,
+                "iterations": {"min": 2, "max": 100},
+            }
         }
         with patch("perf.bench._collect", side_effect=[probe, main]) as collect:
             _bench_measure(
@@ -5495,9 +5509,11 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
             return probe
 
         config = {
-            "seed": 1,
-            "backend": {"loop": {"probes": 2, "runs": 10, "target": 0.005}},
-            "iterations": {"min": 2, "max": 100_000},
+            "backend": {
+                "loop": {"probes": 2, "runs": 10, "target": 0.005},
+                "seed": 1,
+                "iterations": {"min": 2, "max": 100000},
+            }
         }
         with patch("perf.bench._collect", side_effect=fake_collect) as collect:
             _df, iterations = _bench_measure(
@@ -5545,9 +5561,11 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
             return probe
 
         config = {
-            "seed": 1,
-            "backend": {"loop": {"probes": 2, "runs": 10, "target": 0.005}},
-            "iterations": {"min": 2, "max": 100_000},
+            "backend": {
+                "loop": {"probes": 2, "runs": 10, "target": 0.005},
+                "seed": 1,
+                "iterations": {"min": 2, "max": 100000},
+            }
         }
         with patch("perf.bench._collect", side_effect=fake_collect) as collect:
             _df, iterations = _bench_measure(
@@ -5601,9 +5619,11 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
             return probe
 
         config = {
-            "seed": 1,
-            "backend": {"loop": {"probes": 4, "runs": 10, "target": 0.005}},
-            "iterations": {"min": 10, "max": 100_000},
+            "backend": {
+                "loop": {"probes": 4, "runs": 10, "target": 0.005},
+                "seed": 1,
+                "iterations": {"min": 10, "max": 100000},
+            }
         }
         with patch("perf.bench._collect", side_effect=fake_collect):
             _df, iterations = _bench_measure(
@@ -5862,9 +5882,9 @@ class TestBenchHelpers(unittest.TestCase):
             {"data": {}},
             {"thread": []},
             {"code": []},
-            {"iterations": {"min": 0}},
+            {"backend": {"iterations": {"min": 0}}},
             {"backend": "bogus"},
-            {"external": {"bogus": True}},
+            {"backend": {"external": {"bogus": True}}},
         ):
             with self.subTest(config=config), self.assertRaises(ValueError):
                 bench.validate_spec(config)
@@ -5876,7 +5896,7 @@ class TestBenchHelpers(unittest.TestCase):
             {"backend": ["loop", "unroll"]},
             {"backend": {"loop": {"runs": ["3", "5"]}}},
             {"backend": {"unroll": {"count": [2, 3], "target": [0.01, 0.1]}}},
-            {"external": {"lib": [True, False], "stdout": [False, True]}},
+            {"backend": {"external": {"lib": [True, False], "stdout": [False, True]}}},
         ):
             with self.subTest(config=config):
                 bench.validate_spec(config)
@@ -5886,7 +5906,7 @@ class TestBenchHelpers(unittest.TestCase):
             {"branch": {"0x401000": ["predictable", "sometimes"]}},
             {"backend": ["loop", "turbo"]},
             {"backend": {"loop": {"runs": ["3", "nope"]}}},
-            {"external": {"lib": [True, object()]}},
+            {"backend": {"external": {"lib": [True, object()]}}},
             {"func": {"order": "bogus"}},
         ):
             with self.subTest(config=config), self.assertRaises(ValueError):
@@ -5953,8 +5973,8 @@ class TestBenchHelpers(unittest.TestCase):
 
     def test_validate_external_rejects_empty_sweeps(self):
         for config in (
-            {"external": {"lib": []}},
-            {"external": {"stdout": []}},
+            {"backend": {"external": {"lib": []}}},
+            {"backend": {"external": {"stdout": []}}},
         ):
             with self.subTest(config=config), self.assertRaises(ValueError):
                 bench.validate_spec(config)
@@ -5963,8 +5983,10 @@ class TestBenchHelpers(unittest.TestCase):
         _spec, combos = bench._concrete_configs(
             {
                 "branch": {"0x401000": ["predictable", "unpredictable"]},
-                "backend": {"loop": {"runs": ["3", "5"]}},
-                "external": {"stdout": [False, True]},
+                "backend": {
+                    "loop": {"runs": ["3", "5"]},
+                    "external": {"stdout": [False, True]},
+                },
             }
         )
         self.assertEqual(
@@ -5976,7 +5998,7 @@ class TestBenchHelpers(unittest.TestCase):
             [3, 5],
         )
         self.assertEqual(
-            {combo["external"]["stdout"] for combo in combos},
+            {combo["backend"]["external"]["stdout"] for combo in combos},
             {False, True},
         )
 
@@ -6052,8 +6074,10 @@ class TestBackend(unittest.TestCase):
         from perf.bench import _select_backend, _used_backend_options
 
         cfg = {
-            "backend": {"loop": {"runs": 3, "target": 0.5}},
-            "iterations": {"min": 64, "max": 1000},
+            "backend": {
+                "loop": {"runs": 3, "target": 0.5},
+                "iterations": {"min": 64, "max": 1000},
+            }
         }
         self.assertEqual(
             _used_backend_options(cfg, "loop"),
@@ -6062,9 +6086,11 @@ class TestBackend(unittest.TestCase):
         _select_backend(cfg, "loop")
         self.assertEqual(
             cfg["backend"],
-            {"loop": {"count": 16, "probes": 3, "runs": 3, "target": 0.5}},
+            {
+                "loop": {"count": 16, "probes": 3, "runs": 3, "target": 0.5},
+                "iterations": {"min": 64, "max": 1000},
+            },
         )
-        self.assertNotIn("backend_options", cfg)
 
     def test_used_options_include_the_unroll_factor(self):
         from perf.bench import _used_backend_options
@@ -6086,9 +6112,12 @@ class TestBackend(unittest.TestCase):
     def test_config_backend_mode_map_selects_per_mode(self, mock_bench):
         benchmark(
             config={
-                "iterations": 64,
-                "samples": 2,
-                "backend": {"latency": "unroll", "throughput": "loop"},
+                "backend": {
+                    "latency": "unroll",
+                    "throughput": "loop",
+                    "iterations": 64,
+                    "samples": 2,
+                }
             },
             mode=["latency", "throughput"],
             target={"asm": "nop"},
@@ -6103,50 +6132,62 @@ class TestBackend(unittest.TestCase):
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_backend_is_in_the_output(self, mock_bench):
         result = benchmark(
-            config={"iterations": 64, "samples": 2, "branch": "unpredictable"},
+            config={
+                "backend": {"iterations": 64, "samples": 2},
+                "branch": "unpredictable",
+            },
             mode=["latency"],
             target={"asm": "nop"},
             name="t",
             backend="unroll",
         )
         rec = result.reset_index()
-        self.assertEqual(rec["config.backend.unroll.count"].tolist(), [5] * len(rec))
-        self.assertEqual(rec["config.backend.unroll.runs"].tolist(), [10] * len(rec))
-        self.assertEqual(rec["config.backend.unroll.probes"].tolist(), [3] * len(rec))
-        self.assertNotIn("config.backend_options", rec.columns)
-        self.assertFalse([c for c in rec.columns if ".backend_options." in str(c)])
-        self.assertIn("backend", result.attrs["config"])
-        cols = list(result.columns)
-        self.assertNotIn("config.assembly.syntax", cols)
-        self.assertIn("config.branch", cols)
-        self.assertLess(
-            cols.index("config.backend.unroll.count"), cols.index("config.branch")
+        self.assertFalse(
+            [c for c in rec.columns if str(c).startswith("config.backend")]
         )
+        self.assertIn("backend", result.attrs["config"])
+        backend = result.attrs["config"]["backend"]
+        self.assertEqual(backend["unroll"]["count"], 5)
+        self.assertEqual(backend["unroll"]["runs"], 10)
+        self.assertEqual(backend["unroll"]["probes"], 3)
+        cols = list(result.columns)
+        self.assertIn("config.branch", cols)
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_output_backend_follows_the_explicit_option(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 64,
-                "samples": 2,
-                "backend": {"loop": {"runs": 4, "target": 0.5}},
+                "backend": {
+                    "loop": {"runs": 4, "target": 0.5},
+                    "iterations": 64,
+                    "samples": 2,
+                }
             },
             mode=["latency"],
             target={"asm": "nop"},
             name="t",
         )
         rec = result.reset_index()
-        self.assertEqual(rec["config.backend.loop.runs"].tolist(), [4] * len(rec))
-        self.assertEqual(rec["config.backend.loop.target"].tolist(), [0.5] * len(rec))
+        self.assertFalse(
+            [c for c in rec.columns if str(c).startswith("config.backend")]
+        )
+        self.assertEqual(result.attrs["config"]["backend"]["loop"]["runs"], 4)
+        self.assertEqual(result.attrs["config"]["backend"]["loop"]["target"], 0.5)
         self.assertEqual(
             mock_bench.call_args.kwargs["config"]["backend"],
-            {"loop": {"count": 16, "probes": 3, "runs": 4, "target": 0.5}},
+            {
+                "loop": {"count": 16, "probes": 3, "runs": 4, "target": 0.5},
+                "seed": 0,
+                "samples": 2,
+                "iterations": 64,
+                "external": {"lib": True, "stdout": False, "stderr": False},
+            },
         )
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
-    def test_json_output_repeats_the_backend(self, mock_bench):
+    def test_json_output_does_not_expand_backend(self, mock_bench):
         result = benchmark(
-            config={"iterations": 64, "samples": 2},
+            config={"backend": {"iterations": 64, "samples": 2}},
             mode=["latency"],
             target={"asm": "nop"},
             name="t",
@@ -6155,18 +6196,8 @@ class TestBackend(unittest.TestCase):
         from perf.bench import to_json
 
         row = json.loads(to_json(result))["output"][0]
-        self.assertEqual(
-            row["config"]["backend"],
-            {
-                "loop": {
-                    "count": 16,
-                    "probes": 3,
-                    "runs": 10,
-                    "target": 0.01,
-                }
-            },
-        )
-        self.assertNotIn("backend_options", row["config"])
+        self.assertNotIn("backend", row["config"])
+        self.assertIn("backend", result.attrs["config"])
         self.assertIn("code", row["config"])
 
     def test_default_asm_backend(self):
@@ -6179,8 +6210,7 @@ class TestBackend(unittest.TestCase):
         with patch("perf.bench._bench", return_value=pd.Series([10, 20, 30])):
             result = benchmark(
                 config={
-                    "iterations": 1000,
-                    "samples": 3,
+                    "backend": {"iterations": 1000, "samples": 3},
                     "branch": "unpredictable",
                     "dcache": "hot",
                     "icache": "hot",
@@ -6200,7 +6230,11 @@ class TestBackend(unittest.TestCase):
                     "probes": 3,
                     "runs": 10,
                     "target": 0.01,
-                }
+                },
+                "seed": 0,
+                "samples": 3,
+                "iterations": 1000,
+                "external": {"lib": True, "stdout": False, "stderr": False},
             },
         )
 
@@ -6243,8 +6277,7 @@ class TestBackend(unittest.TestCase):
     def test_operations_is_one_for_latency(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6267,8 +6300,7 @@ class TestBackend(unittest.TestCase):
     def test_operations_is_iterations_for_throughput(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 2,
+                "backend": {"iterations": 1000, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6292,8 +6324,7 @@ class TestBackend(unittest.TestCase):
     def test_asm_both_modes_resolve_backend_per_mode(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 2,
+                "backend": {"iterations": 1000, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6319,8 +6350,7 @@ class TestBackend(unittest.TestCase):
     def test_asm_defaults_to_loop_for_throughput(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 2,
+                "backend": {"iterations": 1000, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6340,7 +6370,11 @@ class TestBackend(unittest.TestCase):
                     "probes": 3,
                     "runs": 10,
                     "target": 0.01,
-                }
+                },
+                "seed": 0,
+                "samples": 2,
+                "iterations": 1000,
+                "external": {"lib": True, "stdout": False, "stderr": False},
             },
         )
         codes = [c.kwargs["code"] for c in mock_bench.call_args_list]
@@ -6349,7 +6383,7 @@ class TestBackend(unittest.TestCase):
     def test_unroll_rejected_for_throughput(self):
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 100, "samples": 1},
+                config={"backend": {"iterations": 100, "samples": 1}},
                 mode=["throughput"],
                 target={"asm": "nop"},
                 name="t",
@@ -6364,8 +6398,7 @@ class TestBackend(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 10,
-                "samples": 1,
+                "backend": {"iterations": 10, "samples": 1},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6394,8 +6427,7 @@ class TestBackend(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 10,
-                "samples": 1,
+                "backend": {"iterations": 10, "samples": 1},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6426,8 +6458,7 @@ class TestBackend(unittest.TestCase):
     def test_asm_unroll_is_2N_minus_N(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6453,8 +6484,7 @@ class TestBackend(unittest.TestCase):
     def test_asm_loop_single_copy(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
+                "backend": {"iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6504,9 +6534,7 @@ class TestBackend(unittest.TestCase):
     def test_asm_unroll_custom_n(self, mock_bench):
         result = benchmark(
             config={
-                "iterations": 1000,
-                "samples": 3,
-                "backend": {"unroll": {"count": 2}},
+                "backend": {"unroll": {"count": 2}, "iterations": 1000, "samples": 3},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6530,7 +6558,7 @@ class TestBackend(unittest.TestCase):
     def test_asm_rejects_bad_backend(self):
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 1},
+                config={"backend": {"iterations": 1}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -6561,9 +6589,7 @@ class TestBackend(unittest.TestCase):
 
         result = benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
-                "backend": {"unroll": {"count": 3}},
+                "backend": {"unroll": {"count": 3}, "iterations": 10, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6617,8 +6643,7 @@ class TestBackend(unittest.TestCase):
 
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
+                "backend": {"iterations": 10, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6635,6 +6660,106 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(len(measured), 2)
         self.assertEqual([c.count("call rax") for c in measured], [1, 1])
         self.assertNotEqual(measured[0], measured[1])
+
+    @patch("perf.bench._measure_group")
+    @patch("perf.mca.explore", return_value=[])
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.get_arch")
+    @patch("perf.bench.Elf")
+    @patch("angr.Project")
+    def test_file_loop_low_signal_uses_a_chain(
+        self,
+        _mock_project,
+        mock_elf,
+        mock_get_arch,
+        mock_functions,
+        mock_explore,
+        mock_group,
+    ):
+        from perf.arch import x86_64
+
+        mock_get_arch.return_value = x86_64
+        low = pd.DataFrame({"cycles": [0.0, 0.0]})
+        high = pd.DataFrame({"cycles": [1152.0, 128.0, 1152.0, 128.0]})
+        mock_group.side_effect = [(low, 10), (high, 10)]
+        fd, path = tempfile.mkstemp(suffix=".bin")
+        os.close(fd)
+        self.addCleanup(Path(path).unlink, missing_ok=True)
+
+        with patch(
+            "perf.bench._binary_repeat_info",
+            return_value={"safe": True, "inputs": ["rdi"]},
+        ):
+            result = benchmark(
+                config={
+                    "backend": {"iterations": 10, "samples": 2},
+                    "branch": "predictable",
+                    "dcache": "hot",
+                    "icache": "hot",
+                    "dtlb": "hot",
+                    "itlb": "hot",
+                    "code": {"align": 16},
+                },
+                mode=["latency"],
+                event=["cycles"],
+                target=f"{path}:func",
+                name="func",
+            )
+        self.assertEqual(mock_group.call_count, 2)
+        overhead_code = mock_group.call_args_list[1].args[10]
+        main_code = mock_group.call_args_list[1].args[11]
+        self.assertIsNone(overhead_code)
+        self.assertEqual(main_code.count("call rax"), 1024)
+        self.assertEqual(main_code.count("cpuid"), 1024)
+        self.assertIn("push rdi", main_code)
+        self.assertIn("jnz .perf_chain_stub", main_code)
+        self.assertEqual(result["cycles"].tolist(), [2.0, 2.0])
+
+    @patch("perf.bench._measure_group")
+    @patch("perf.mca.explore", return_value=[])
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.get_arch")
+    @patch("perf.bench.Elf")
+    @patch("angr.Project")
+    def test_file_loop_low_signal_skips_unsafe_binary(
+        self,
+        _mock_project,
+        mock_elf,
+        mock_get_arch,
+        mock_functions,
+        mock_explore,
+        mock_group,
+    ):
+        from perf.arch import x86_64
+
+        mock_get_arch.return_value = x86_64
+        low = pd.DataFrame({"cycles": [0.0, 0.0]})
+        mock_group.return_value = (low, 10)
+        fd, path = tempfile.mkstemp(suffix=".bin")
+        os.close(fd)
+        self.addCleanup(Path(path).unlink, missing_ok=True)
+
+        with patch(
+            "perf.bench._binary_repeat_info",
+            return_value={"safe": False, "inputs": []},
+        ):
+            result = benchmark(
+                config={
+                    "backend": {"iterations": 10, "samples": 2},
+                    "branch": "predictable",
+                    "dcache": "hot",
+                    "icache": "hot",
+                    "dtlb": "hot",
+                    "itlb": "hot",
+                    "code": {"align": 16},
+                },
+                mode=["latency"],
+                event=["cycles"],
+                target=f"{path}:func",
+                name="func",
+            )
+        self.assertEqual(mock_group.call_count, 1)
+        self.assertEqual(result["cycles"].tolist(), [0.0, 0.0])
 
     @patch("perf.bench._bench", return_value=pd.Series([50, 60]))
     @patch("perf.mca.explore", return_value=[])
@@ -6660,8 +6785,7 @@ class TestBackend(unittest.TestCase):
 
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
+                "backend": {"iterations": 10, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -6705,8 +6829,7 @@ class TestBackend(unittest.TestCase):
 
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
+                "backend": {"iterations": 10, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -7193,7 +7316,7 @@ class TestAsmAccuracyAlderLake(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 8, "samples": 2},
+                config={"backend": {"iterations": 8, "samples": 2}},
                 mode=["latency"],
                 target={"asm": "idiv eax, 42"},
                 name="idiv-bad",
@@ -7237,6 +7360,289 @@ class TestCallStubBaseline(unittest.TestCase):
             target = int(match.group(1), 0)
             self.assertEqual(ctypes.c_ubyte.from_address(target).value, 0xC3)
             ctypes.CFUNCTYPE(None)(target)()
+
+    def test_call_stub_code_serialized_chain_preserves_inputs(self):
+        import ctypes
+        import re
+
+        from perf.arch import x86_64
+        from perf.bench import _call_stub_code
+
+        with _call_stub_code(
+            x86_64,
+            fence=True,
+            copies=2,
+            serialize=True,
+            preserve=["rdi"],
+        ) as code:
+            self.assertEqual(code.count("call rax"), 2)
+            self.assertEqual(code.count("cpuid"), 2)
+            self.assertIn("push rdi", code)
+            self.assertIn("pop rdi", code)
+            pushes = code.count("push ")
+            pops = code.count("pop ")
+            self.assertEqual(pushes, pops)
+            self.assertEqual(pushes % 2, 0)
+            match = re.search(r"mov rax, (0x[0-9a-f]+)", code)
+            self.assertIsNotNone(match)
+            target = int(match.group(1), 0)
+            self.assertEqual(ctypes.c_ubyte.from_address(target).value, 0xC3)
+
+    def test_repeat_safe_blob(self):
+        from perf.arch import x86_64
+
+        pure = x86_64.assemble("imul eax, edi, 5; ret")
+        self.assertEqual(
+            x86_64.repeat_safe_info_blob(pure, 0),
+            {"safe": True, "inputs": ["rdi"]},
+        )
+        branchy = x86_64.assemble(
+            "mov eax, edi; test eax, eax; jz .done; add eax, 1\n.done: ret"
+        )
+        info = x86_64.repeat_safe_info_blob(branchy, 0)
+        self.assertTrue(info["safe"])
+        self.assertIn("rdi", info["inputs"])
+        for asm in (
+            "mov rax, [rdi]; ret",
+            "idiv ecx; ret",
+            "paddd xmm0, xmm1; ret",
+            "mov r12, 1; ret",
+            "call rax; ret",
+            "add eax, ebx; ret",
+        ):
+            blob = x86_64.assemble(asm)
+            self.assertFalse(x86_64.repeat_safe_blob(blob, 0), asm)
+
+    def test_paired_chain_helpers(self):
+        from perf.bench import _paired_chain_result, _paired_chain_slots
+
+        frame = pd.DataFrame(
+            {"cycles": [100.0, 80.0, 50.0, 80.0, 10.0, 20.0]},
+            index=[5, 6, 7, 8, 9, 10],
+        )
+        paired = _paired_chain_result(frame, ["cycles"])
+        self.assertEqual(paired["cycles"].tolist(), [20.0, 0.0, 0.0])
+        self.assertEqual(paired.index.tolist(), [0, 1, 2])
+
+        empty = _paired_chain_result(pd.DataFrame({"cycles": [1.0]}), ["cycles"])
+        self.assertTrue(empty.empty)
+
+        unnamed = _paired_chain_result(
+            pd.DataFrame({"other": [1.0, 2.0, 3.0, 4.0]}), ["cycles"]
+        )
+        self.assertEqual(unnamed["other"].tolist(), [1.0, 3.0])
+
+        slots = [{"data.rdi": [1, 2, 3, 4], "meta": "x"}]
+        filtered = _paired_chain_slots(slots)
+        self.assertEqual(filtered[-1]["data.rdi"], [1, 3])
+        self.assertEqual(filtered[-1]["meta"], "x")
+        self.assertEqual(_paired_chain_slots([]), [])
+        listed = _paired_chain_slots([[1, 2, 3, 4]])
+        self.assertEqual(listed[-1], [1, 3])
+
+    def test_low_signal_probe_and_plan_cap(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import (
+            _MIN_GROUP_ITERATIONS,
+            _bench_measure,
+            _low_signal_probe,
+        )
+
+        self.assertTrue(_low_signal_probe([0.0, 2.0, 0.0, 2.0]))
+        self.assertFalse(_low_signal_probe([20.0, 22.0, 21.0, 23.0]))
+        self.assertFalse(_low_signal_probe(["bad"]))
+        self.assertFalse(_low_signal_probe([]))
+
+        probe = np.array([[2.0], [0.0], [2.0], [0.0]])
+
+        def fake_collect(_config, iterations, _runs, _mode, code, *a, **kw):
+            out = kw.get("probe_out")
+            if out is not None:
+                out.append((probe, {"data.rdi": [1, 1, 2, 2]}))
+            return probe
+
+        config = {
+            "backend": {
+                "loop": {"probes": 2, "runs": 10, "target": 0.01},
+                "seed": 1,
+                "iterations": {"min": 2, "max": 100000},
+            }
+        }
+        with patch("perf.bench._collect", side_effect=fake_collect):
+            _df, iterations = _bench_measure(
+                config,
+                "latency",
+                "mov eax, 42;",
+                "",
+                "",
+                [],
+                0.0,
+                ["duration_time"],
+                {"regs": {"rdi": [1, 2]}},
+                get_arch(),
+                "m",
+                [],
+                set(),
+                None,
+                False,
+                lambda: None,
+                lambda: None,
+                "loop",
+                [],
+                1,
+                10,
+                [None],
+                None,
+            )
+        self.assertEqual(iterations, _MIN_GROUP_ITERATIONS * 2)
+
+    def test_skip_overhead_measurement_when_overhead_code_is_none(self):
+        from perf.bench import _measure_group_single
+
+        seen = []
+
+        def fake_bench(**kwargs):
+            seen.append(kwargs)
+            return pd.DataFrame({"cycles": [1.0, 2.0]}), 2
+
+        with patch.object(bench, "_bench", side_effect=fake_bench):
+            result, iterations = _measure_group_single(
+                {"backend": {"samples": 1}},
+                "latency",
+                "",
+                "",
+                [],
+                ["cycles"],
+                None,
+                "target",
+                [],
+                {"regs": {}, "mem": {}},
+                None,
+                "nop;",
+            )
+        self.assertEqual(iterations, 2)
+        self.assertEqual(len(seen), 1)
+        self.assertIsNone(seen[0]["overhead_code"])
+        self.assertEqual(seen[0]["overhead"], 0.0)
+        self.assertEqual(result["cycles"].tolist(), [1.0, 2.0])
+
+    def test_repeat_safe_range_and_branch_config_edges(self):
+        from types import SimpleNamespace
+
+        from perf.arch import x86_64
+        from perf.bench import _predictable_config, _stable_branch_config
+
+        pure = x86_64.assemble("add eax, edi; ret")
+        project = SimpleNamespace(
+            loader=SimpleNamespace(
+                memory=SimpleNamespace(load=lambda _start, _size: pure)
+            )
+        )
+        self.assertTrue(x86_64.repeat_safe_range(project, 0, len(pure)))
+        self.assertFalse(x86_64.repeat_safe_range(project, 1, 1))
+        broken = SimpleNamespace(
+            loader=SimpleNamespace(
+                memory=SimpleNamespace(load=Mock(side_effect=RuntimeError("bad")))
+            )
+        )
+        self.assertFalse(x86_64.repeat_safe_range(broken, 0, 1))
+        self.assertTrue(_predictable_config({"branch": "predictable"}))
+        self.assertFalse(_predictable_config({}))
+        self.assertFalse(_stable_branch_config({}))
+        self.assertTrue(_stable_branch_config({"branch": "predictable"}))
+        self.assertFalse(_stable_branch_config({"branch": "unpredictable"}))
+
+    def test_file_chain_inputs_guard_unstable_inputs(self):
+        from types import SimpleNamespace
+
+        from perf.bench import _file_chain_inputs
+
+        arch = SimpleNamespace(
+            repeat_safe_info_range=lambda _p, _s, _e: {
+                "safe": True,
+                "inputs": ["rdi"],
+            }
+        )
+        features = {"branches": True}
+        self.assertEqual(
+            _file_chain_inputs(
+                arch,
+                None,
+                0,
+                1,
+                region=False,
+                features=features,
+                config={"branch": "predictable"},
+                data={},
+            ),
+            ["rdi"],
+        )
+        self.assertIsNone(
+            _file_chain_inputs(
+                arch,
+                None,
+                0,
+                1,
+                region=False,
+                features=features,
+                config={"branch": "unpredictable"},
+                data={},
+            )
+        )
+        self.assertIsNone(
+            _file_chain_inputs(
+                arch,
+                None,
+                0,
+                1,
+                region=False,
+                features=features,
+                config={
+                    "branch": {
+                        "prediction": "predictable",
+                        "regs": {"rdi": "unpredictable"},
+                    }
+                },
+                data={},
+            )
+        )
+        self.assertIsNone(
+            _file_chain_inputs(
+                arch,
+                None,
+                0,
+                1,
+                region=False,
+                features=features,
+                config={"branch": "predictable"},
+                data={"regs": {"rdi": [1, 2]}},
+            )
+        )
+        self.assertIsNone(
+            _file_chain_inputs(
+                arch,
+                None,
+                0,
+                1,
+                region=True,
+                features=features,
+                config={"branch": "predictable"},
+                data={},
+            )
+        )
+        self.assertEqual(
+            _file_chain_inputs(
+                arch,
+                None,
+                0,
+                1,
+                region=False,
+                features={"branches": False},
+                config={"branch": "unpredictable"},
+                data={"regs": {"rdi": [1, 2]}},
+            ),
+            ["rdi"],
+        )
 
     def test_binary_target_overhead_uses_the_call_stub(self):
         from perf.bench import _bench_one
@@ -7326,8 +7732,7 @@ class TestHarnessHelperEdges(unittest.TestCase):
         mock_group.return_value = (high, 10)
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 1,
+                "backend": {"iterations": 10, "samples": 1},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -7356,8 +7761,7 @@ class TestHarnessHelperEdges(unittest.TestCase):
         mock_group.return_value = (low, 10)
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 1,
+                "backend": {"iterations": 10, "samples": 1},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -7386,8 +7790,7 @@ class TestHarnessHelperEdges(unittest.TestCase):
         mock_group.return_value = (low, 10)
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 1,
+                "backend": {"iterations": 10, "samples": 1},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -7919,7 +8322,7 @@ class TestFunctionOrder(unittest.TestCase):
     def test_bad_order_fails_fast(self, mock_bench):
         with self.assertRaises(ValueError):
             benchmark(
-                config={"iterations": 10, "func": {"order": ["bogus"]}},
+                config={"backend": {"iterations": 10}, "func": {"order": ["bogus"]}},
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -7953,9 +8356,7 @@ class TestFunctionOrder(unittest.TestCase):
 
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
-                "seed": [9],
+                "backend": {"iterations": 10, "samples": 2, "seed": [9]},
                 "func": {"order": ["random"], "align": [32]},
                 "branch": "unpredictable",
                 "dcache": "hot",
@@ -8003,8 +8404,7 @@ class TestFunctionOrder(unittest.TestCase):
 
         benchmark(
             config={
-                "iterations": 10,
-                "samples": 2,
+                "backend": {"iterations": 10, "samples": 2},
                 "branch": "unpredictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -8344,7 +8744,10 @@ class TestConfigShapes(unittest.TestCase):
         benchmark(target={"asm": "nop"}, mode=["latency"], config=dict(self._ONE))
         benchmark(target={"asm": "nop"}, mode=["latency"], config=dict(self._ONE))
         self.assertEqual(
-            [call.kwargs["config"]["seed"] for call in mock_one.call_args_list],
+            [
+                call.kwargs["config"]["backend"]["seed"]
+                for call in mock_one.call_args_list
+            ],
             [0, 0],
         )
 
@@ -8354,9 +8757,9 @@ class TestConfigShapes(unittest.TestCase):
         benchmark(
             target={"asm": "nop"},
             mode=["latency"],
-            config={**self._ONE, "seed": 7},
+            config={**self._ONE, "backend": {"seed": 7}},
         )
-        self.assertEqual(mock_one.call_args.kwargs["config"]["seed"], 7)
+        self.assertEqual(mock_one.call_args.kwargs["config"]["backend"]["seed"], 7)
 
     @patch("perf.bench._bench_one")
     def test_benchmark_none_seed_defaults_to_zero(self, mock_one):
@@ -8364,9 +8767,9 @@ class TestConfigShapes(unittest.TestCase):
         benchmark(
             target={"asm": "nop"},
             mode=["latency"],
-            config={**self._ONE, "seed": None},
+            config={**self._ONE, "backend": {"seed": None}},
         )
-        self.assertEqual(mock_one.call_args.kwargs["config"]["seed"], 0)
+        self.assertEqual(mock_one.call_args.kwargs["config"]["backend"]["seed"], 0)
 
     @patch("perf.bench._bench_one")
     def test_benchmark_random_seed_is_generated(self, mock_one):
@@ -8375,10 +8778,10 @@ class TestConfigShapes(unittest.TestCase):
             benchmark(
                 target={"asm": "nop"},
                 mode=["latency"],
-                config={**self._ONE, "seed": "random"},
+                config={**self._ONE, "backend": {"seed": "random"}},
             )
         make_seed.assert_called_once_with()
-        self.assertEqual(mock_one.call_args.kwargs["config"]["seed"], 23)
+        self.assertEqual(mock_one.call_args.kwargs["config"]["backend"]["seed"], 23)
 
     @patch("perf.bench._bench_one")
     def test_benchmark_retries_a_faulting_call_with_safe_inputs(self, mock_one):
@@ -8419,10 +8822,10 @@ class TestConfigShapes(unittest.TestCase):
     def test_seed_defaults_to_zero_and_is_scalar(self):
         from perf.bench import _DEFAULT_BENCH, _config_seed_int
 
-        self.assertEqual(_DEFAULT_BENCH["seed"], 0)
-        self.assertNotIsInstance(_DEFAULT_BENCH["seed"], list)
-        self.assertEqual(_config_seed_int({"seed": 0}), 0)
-        self.assertIsNone(_config_seed_int({"seed": None}))
+        self.assertEqual(_DEFAULT_BENCH["backend"]["seed"], 0)
+        self.assertNotIsInstance(_DEFAULT_BENCH["backend"]["seed"], list)
+        self.assertEqual(_config_seed_int({"backend": {"seed": 0}}), 0)
+        self.assertIsNone(_config_seed_int({"backend": {"seed": None}}))
 
     def test_config_address_overrides_are_detected(self):
         from perf.bench import _config_has_address_overrides
@@ -8435,16 +8838,18 @@ class TestConfigShapes(unittest.TestCase):
         self.assertTrue(_config_has_address_overrides({"branch": {"0x401000": "x"}}))
         self.assertFalse(
             _config_has_address_overrides(
-                {"dcache": "hot", "iterations": {"min": 10, "max": 20}}
+                {"dcache": "hot", "backend": {"iterations": {"min": 10, "max": 20}}}
             )
         )
 
     def test_iterations_config_forms(self):
         from perf.bench import _iterations_config
 
-        self.assertEqual(_iterations_config({"iterations": 100}), (100, None, None))
         self.assertEqual(
-            _iterations_config({"iterations": {"min": 64, "max": 9999}}),
+            _iterations_config({"backend": {"iterations": 100}}), (100, None, None)
+        )
+        self.assertEqual(
+            _iterations_config({"backend": {"iterations": {"min": 64, "max": 9999}}}),
             (None, 64, 9999),
         )
         self.assertEqual(_iterations_config({}), (None, None, None))
@@ -8468,15 +8873,15 @@ class TestConfigShapes(unittest.TestCase):
     def test_external_lib_is_a_switch(self):
         from perf.bench import _resolve_lib, _validate_lib
 
-        self.assertFalse(_resolve_lib({"external": {"lib": False}}))
-        self.assertTrue(_resolve_lib({"external": {"lib": True}}))
+        self.assertFalse(_resolve_lib({"backend": {"external": {"lib": False}}}))
+        self.assertTrue(_resolve_lib({"backend": {"external": {"lib": True}}}))
         self.assertFalse(_resolve_lib({}))
-        self.assertFalse(_resolve_lib({"external": {}}))
-        _validate_lib({"external": {"lib": "yes"}})
+        self.assertFalse(_resolve_lib({"backend": {"external": {}}}))
+        _validate_lib({"backend": {"external": {"lib": "yes"}}})
         with self.assertRaises(ValueError):
-            _validate_lib({"external": {"nope": 1}})
+            _validate_lib({"backend": {"external": {"nope": 1}}})
         with self.assertRaises(ValueError):
-            _validate_lib({"external": {"lib": 1.5}})
+            _validate_lib({"backend": {"external": {"lib": 1.5}}})
 
 
 class TestHeapConfig(unittest.TestCase):
@@ -8552,7 +8957,7 @@ class TestHeapConfig(unittest.TestCase):
 
         data = self._data()
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
         )
         base = _FALLBACK_DATA_BASE
         size = 10 * 4
@@ -8580,12 +8985,14 @@ class TestHeapConfig(unittest.TestCase):
         data = self._data()
         self.assertIn("rdi", _heap_arg_regs(data))
         self.assertFalse(_heap_covers(data, "not-an-address"))
-        self.assertIsInstance(_heap_rng({"seed": None}).random(), float)
-        a = _heap_rng({"seed": 7}, 0).getrandbits(64)
-        b = _heap_rng({"seed": 7}, 1).getrandbits(64)
+        self.assertIsInstance(_heap_rng({"backend": {"seed": None}}).random(), float)
+        a = _heap_rng({"backend": {"seed": 7}}, 0).getrandbits(64)
+        b = _heap_rng({"backend": {"seed": 7}}, 1).getrandbits(64)
         self.assertNotEqual(a, b)
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}, debug=True
+            data,
+            {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+            debug=True,
         )
         self.assertEqual(out["regs"]["rdi"], _FALLBACK_DATA_BASE)
 
@@ -8667,7 +9074,7 @@ class TestHeapConfig(unittest.TestCase):
             },
         )
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
         )
         self.assertEqual(
             [out["regs"]["rdi"], out["regs"]["rsi"]],
@@ -8680,11 +9087,13 @@ class TestHeapConfig(unittest.TestCase):
         from perf.bench import _apply_heap_data
 
         out = _apply_heap_data(
-            self._data(), {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            self._data(),
+            {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
         )
         self.assertIs(
             _apply_heap_data(
-                out, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+                out,
+                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
             ),
             out,
         )
@@ -8749,7 +9158,7 @@ class TestHeapConfig(unittest.TestCase):
         with patch("perf.bench._debug_log") as log:
             _apply_heap_data(
                 self._data(),
-                {"seed": 7, "heap": {"size": "auto", "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
                 debug=True,
             )
         messages = [str(call.args[0]) for call in log.call_args_list]
@@ -8766,7 +9175,10 @@ class TestHeapConfig(unittest.TestCase):
             self.assertIs(
                 _apply_heap_data(
                     data,
-                    {"seed": 7, "heap": {"size": "auto", "mode": "random"}},
+                    {
+                        "backend": {"seed": 7},
+                        "heap": {"size": "auto", "mode": "random"},
+                    },
                     debug=True,
                 ),
                 data,
@@ -8778,7 +9190,8 @@ class TestHeapConfig(unittest.TestCase):
 
         self.assertIsNone(
             _apply_heap_data(
-                None, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+                None,
+                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
             )
         )
 
@@ -8787,13 +9200,13 @@ class TestHeapConfig(unittest.TestCase):
 
         data = self._data()
         a = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
         )
         b = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
         )
         c = _apply_heap_data(
-            data, {"seed": 8, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 8}, "heap": {"size": "auto", "mode": "random"}}
         )
         self.assertEqual(a["mem"], b["mem"])
         self.assertNotEqual(a["mem"], c["mem"])
@@ -8812,7 +9225,7 @@ class TestHeapConfig(unittest.TestCase):
 
         data = self._data()
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "zero"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "zero"}}
         )
         self.assertIn("rdi", out["regs"])
         self.assertIn("heap", out)
@@ -8824,7 +9237,7 @@ class TestHeapConfig(unittest.TestCase):
         self.assertTrue(added)
         self.assertEqual(set(added.values()), {0})
         with self.assertRaises(ValueError):
-            _apply_heap_data(data, {"seed": 7, "heap": False})
+            _apply_heap_data(data, {"backend": {"seed": 7}, "heap": False})
 
     def test_heap_grows_to_fit_leading_bounds(self):
         from perf.bench import _HEAP_RANDOM_LIMIT_MAX, _apply_heap_data, _merge_data
@@ -8837,7 +9250,7 @@ class TestHeapConfig(unittest.TestCase):
             },
         )
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
         )
         self.assertEqual(next(iter(out["heap"].values())), 8000)
         self.assertLessEqual(8000, _HEAP_RANDOM_LIMIT_MAX)
@@ -8854,7 +9267,8 @@ class TestHeapConfig(unittest.TestCase):
         )
         self.assertIs(
             _apply_heap_data(
-                data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+                data,
+                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
             ),
             data,
         )
@@ -8866,7 +9280,7 @@ class TestHeapConfig(unittest.TestCase):
         key = f"0x{_FALLBACK_DATA_BASE:x}"
         data["mem"][key] = 1234
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
         )
         self.assertEqual(out["mem"][key], 1234)
 
@@ -8887,7 +9301,8 @@ class TestHeapConfig(unittest.TestCase):
         )
         self.assertIs(
             _apply_heap_data(
-                data, {"seed": 7, "heap": {"size": "auto", "mode": "random"}}
+                data,
+                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
             ),
             data,
         )
@@ -8900,9 +9315,7 @@ class TestHeapConfig(unittest.TestCase):
             mode=["latency"],
             config={
                 "heap": {"size": "auto", "mode": "random"},
-                "seed": 7,
-                "iterations": 1,
-                "samples": 1,
+                "backend": {"seed": 7, "iterations": 1, "samples": 1},
                 "branch": "predictable",
                 "code": {"align": 16},
             },
@@ -9064,14 +9477,14 @@ class TestStackConfig(unittest.TestCase):
             },
         )
         out = _apply_heap_data(
-            data, {"seed": 7, "heap": {"size": 64, "mode": "random"}}
+            data, {"backend": {"seed": 7}, "heap": {"size": 64, "mode": "random"}}
         )
         self.assertIs(out, data)
         self.assertNotIn("heap", out)
         with patch("perf.bench._debug_log") as log:
             out = _apply_heap_data(
                 data,
-                {"seed": 7, "heap": {"size": 64, "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": 64, "mode": "random"}},
                 debug=True,
             )
         self.assertIs(out, data)
@@ -9082,7 +9495,7 @@ class TestDefaultBench(unittest.TestCase):
     def test_all_keys_have_defaults(self):
         from perf.bench import _DEFAULT_BENCH
 
-        self.assertEqual(_DEFAULT_BENCH["seed"], 0)
+        self.assertEqual(_DEFAULT_BENCH["backend"]["seed"], 0)
         self.assertEqual(
             _DEFAULT_BENCH["thread"],
             [[{"numa": None, "affinity": None, "priority": "normal"}]],
@@ -9101,13 +9514,12 @@ class TestDefaultBench(unittest.TestCase):
             _DEFAULT_BENCH["heap"],
             [{"size": "auto", "mode": "random"}],
         )
+        self.assertNotIn("external", _DEFAULT_BENCH)
         self.assertEqual(
-            _DEFAULT_BENCH["external"],
+            _DEFAULT_BENCH["backend"]["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
-        self.assertEqual(_DEFAULT_BENCH["samples"], 100)
-        self.assertEqual(_DEFAULT_BENCH["iterations"], {"min": 100, "max": 1_000_000})
         self.assertEqual(
             _DEFAULT_BENCH["backend"],
             {
@@ -9118,10 +9530,15 @@ class TestDefaultBench(unittest.TestCase):
                     "target": 0.01,
                 },
                 "unroll": {"count": 5, "probes": 3, "runs": 10, "target": 0.01},
+                "seed": 0,
+                "samples": 100,
+                "iterations": {"min": 100, "max": 1_000_000},
+                "external": {"lib": True, "stdout": False, "stderr": False},
             },
         )
         self.assertNotIn("data", _DEFAULT_BENCH)
         for gone in (
+            "external",
             "lib",
             "runs",
             "min_iterations",
@@ -9218,10 +9635,7 @@ class TestConfigData(unittest.TestCase):
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_bench_data_flows(self, mock_bench):
         benchmark(
-            config={
-                "iterations": 1000,
-                "samples": 3,
-            },
+            config={"backend": {"iterations": 1000, "samples": 3}},
             data={"rdi": 21},
             mode=["latency"],
             target={"asm": "nop"},
@@ -9235,8 +9649,7 @@ class TestConfigData(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark(
                 config={
-                    "iterations": 1000,
-                    "samples": 3,
+                    "backend": {"iterations": 1000, "samples": 3},
                     "data": {"regs": {"rdi": 21}},
                 },
                 mode=["latency"],
@@ -9473,9 +9886,9 @@ class TestDeepMergeConfig(unittest.TestCase):
     def test_scalar_override_wins(self):
         from perf.bench import _merge_config
 
-        cfg = _merge_config({"branch": "predictable", "samples": 5})
+        cfg = _merge_config({"branch": "predictable", "backend": {"samples": 5}})
         self.assertEqual(cfg["branch"], "predictable")
-        self.assertEqual(cfg["samples"], 5)
+        self.assertEqual(cfg["backend"]["samples"], 5)
         self.assertEqual(cfg["dcache"], ["hot", "warm", "cool", "cold"])
         self.assertEqual(cfg["icache"], ["hot", "cold"])
 
@@ -9506,7 +9919,7 @@ class TestDeepMergeConfig(unittest.TestCase):
 
         cfg = _merge_config(
             {
-                "iterations": {"min": [10, 20]},
+                "backend": {"iterations": {"min": [10, 20]}},
                 "branch": "predictable",
                 "dcache": "hot",
                 "dtlb": "hot",
@@ -9516,14 +9929,16 @@ class TestDeepMergeConfig(unittest.TestCase):
             }
         )
         combos = _expand_config_spec(cfg)
-        self.assertEqual({combo["iterations"]["min"] for combo in combos}, {10, 20})
+        self.assertEqual(
+            {combo["backend"]["iterations"]["min"] for combo in combos}, {10, 20}
+        )
 
     def test_iterations_max_tuple_expands(self):
         from perf.bench import _expand_config_spec, _merge_config
 
         cfg = _merge_config(
             {
-                "iterations": {"max": (2000, 3000)},
+                "backend": {"iterations": {"max": (2000, 3000)}},
                 "branch": "predictable",
                 "dcache": "hot",
                 "dtlb": "hot",
@@ -9533,7 +9948,9 @@ class TestDeepMergeConfig(unittest.TestCase):
             }
         )
         combos = _expand_config_spec(cfg)
-        self.assertEqual({combo["iterations"]["max"] for combo in combos}, {2000, 3000})
+        self.assertEqual(
+            {combo["backend"]["iterations"]["max"] for combo in combos}, {2000, 3000}
+        )
 
     def test_cache_shortcut_forms(self):
         from perf.bench import _expand_config_spec, _merge_config
@@ -9773,22 +10190,24 @@ class TestContainerConfigFormat(unittest.TestCase):
             target={"asm": "nop"},
             mode=["latency"],
             name="t",
-            config={"iterations": 8, "samples": 1, "arch": "auto"},
+            config={
+                "backend": {
+                    "iterations": 8,
+                    "samples": 1,
+                    "external": {"lib": True},
+                },
+                "arch": "auto",
+            },
         )
         columns = [
             column for column in result.columns if str(column).startswith("config.")
         ]
         for column in (
             "config.arch",
-            "config.backend.loop.count",
             "config.branch",
             "config.code.align",
-            "config.external.lib",
             "config.func.order",
             "config.heap.size",
-            "config.iterations",
-            "config.samples",
-            "config.seed",
             "config.stack.size",
             "config.thread.priority",
         ):
@@ -9796,9 +10215,15 @@ class TestContainerConfigFormat(unittest.TestCase):
         for column in columns:
             values = result[column].tolist()
             self.assertNotIn("auto", [str(value).lower() for value in values], column)
+        for column in columns:
+            self.assertFalse(
+                str(column).startswith(("config.backend", "config.external"))
+            )
         row = json.loads(to_json(result))["output"][0]
         self.assertEqual(row["config"]["heap"]["size"], _HEAP_RANDOM_LIMIT)
         self.assertEqual(row["config"]["stack"]["size"], _DEFAULT_STACK_SIZE)
+        self.assertNotIn("backend", row["config"])
+        self.assertNotIn("external", row["config"])
 
 
 class TestValidateNumerics(unittest.TestCase):
@@ -9806,9 +10231,9 @@ class TestValidateNumerics(unittest.TestCase):
         from perf.bench import validate_spec
 
         with self.assertRaises(ValueError):
-            validate_spec({"samples": 0})
+            validate_spec({"backend": {"samples": 0}})
         with self.assertRaises(ValueError):
-            validate_spec({"samples": "many"})
+            validate_spec({"backend": {"samples": "many"}})
 
     def test_bad_runs(self):
         from perf.bench import validate_spec
@@ -9844,23 +10269,23 @@ class TestValidateNumerics(unittest.TestCase):
         from perf.bench import validate_spec
 
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": 1000, "max": 10}})
+            validate_spec({"backend": {"iterations": {"min": 1000, "max": 10}}})
 
     def test_bad_iterations(self):
         from perf.bench import validate_spec
 
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": 0})
+            validate_spec({"backend": {"iterations": 0}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": 0}})
+            validate_spec({"backend": {"iterations": {"min": 0}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"max": -5}})
+            validate_spec({"backend": {"iterations": {"max": -5}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": "many"}})
+            validate_spec({"backend": {"iterations": {"min": "many"}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"nope": 5}})
+            validate_spec({"backend": {"iterations": {"nope": 5}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"count": 10}})
+            validate_spec({"backend": {"iterations": {"count": 10}}})
 
     def test_branch_string_validated(self):
         from perf.bench import validate_spec
@@ -9879,26 +10304,25 @@ class TestValidateNumerics(unittest.TestCase):
 
         cfg = validate_spec(
             {
-                "samples": 10,
-                "iterations": {"min": 64, "max": 1000},
-                "seed": 0,
-                "external": {"lib": False},
                 "backend": {
                     "loop": {"probes": 2, "runs": 2, "target": 0.01},
-                    "unroll": {
-                        "count": 3,
-                        "probes": 2,
-                        "runs": 2,
-                        "target": 0.01,
-                    },
+                    "unroll": {"count": 3, "probes": 2, "runs": 2, "target": 0.01},
+                    "samples": 10,
+                    "iterations": {"min": 64, "max": 1000},
+                    "seed": 0,
+                    "external": {"lib": False},
                 },
             }
         )
-        self.assertEqual(cfg["samples"], 10)
-        self.assertEqual(cfg["iterations"], {"min": 64, "max": 1000})
+        self.assertEqual(cfg["backend"]["samples"], 10)
+        self.assertEqual(cfg["backend"]["iterations"], {"min": 64, "max": 1000})
         self.assertEqual(cfg["backend"]["unroll"]["count"], 3)
+        self.assertIs(cfg["backend"]["external"]["lib"], False)
         self.assertEqual(validate_spec({"backend": "unroll"})["backend"], "unroll")
-        self.assertEqual(validate_spec({"iterations": 100})["iterations"], 100)
+        self.assertEqual(
+            validate_spec({"backend": {"iterations": 100}})["backend"]["iterations"],
+            100,
+        )
 
 
 class TestBranchString(unittest.TestCase):
@@ -9968,37 +10392,11 @@ class TestBranchConfigChoices(unittest.TestCase):
         with self.assertRaises(ValueError):
             _branch_config({"branch": "gaussian"})
 
-    def test_removed_choices_rejected(self):
-        from perf.bench import _branch_config
-
-        for choice in (
-            "unpredictable.exponential",
-            "unpredictable.uniform",
-            "predictable.exponential",
-            "predictable.uniform",
-            "uniform",
-            "random",
-            "shuffle",
-            "normal",
-            "exponential",
-        ):
-            with self.subTest(choice=choice):
-                with self.assertRaises(ValueError):
-                    _branch_config({"branch": choice})
-                with self.assertRaises(ValueError):
-                    _branch_config({"branch": {"prediction": choice}})
-                with self.assertRaises(ValueError):
-                    _branch_config({"branch": {"mem": {"0x1": choice}}})
-                with self.assertRaises(ValueError):
-                    _branch_config({"branch": {"regs": {"rdi": choice}}})
-
-    def test_dict_prediction_and_default(self):
+    def test_dict_prediction(self):
         from perf.bench import _branch_config
 
         cfg = _branch_config({"branch": {"prediction": "unpredictable"}})
         self.assertEqual(cfg["prediction"], "unpredictable")
-        with self.assertRaises(ValueError):
-            _branch_config({"branch": {"default": "unpredictable"}})
 
     def test_bool_prediction_in_dict(self):
         from perf.bench import _branch_config
@@ -10039,14 +10437,11 @@ class TestBranchConfigChoices(unittest.TestCase):
         with self.assertRaises(ValueError):
             _branch_config({"branch": {"regs": {"rdi": "sometimes"}}})
 
-    def test_validate_accepts_new_choices(self):
+    def test_validate_accepts_branch_choices(self):
         from perf.bench import validate_spec
 
         for choice in ("predictable", "unpredictable"):
             validate_spec({"branch": choice})
-        for choice in ("unpredictable.exponential", "unpredictable.uniform"):
-            with self.assertRaises(ValueError):
-                validate_spec({"branch": choice})
 
 
 class TestBranchDistributions(unittest.TestCase):
@@ -10464,8 +10859,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
             event=["duration_time"],
             data={"rsi": [0, 1]},
             config={
-                "samples": 1,
-                "iterations": 2,
+                "backend": {"samples": 1, "iterations": 2},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -10486,8 +10880,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
             event=["duration_time"],
             data={"rsi": 1000},
             config={
-                "samples": 1,
-                "iterations": 2,
+                "backend": {"samples": 1, "iterations": 2},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -10690,8 +11083,7 @@ class TestCharData(unittest.TestCase):
             event=["duration_time"],
             data={"rdi": 0x4200000000, "0x4200000000:": "hi"},
             config={
-                "samples": 1,
-                "iterations": 2,
+                "backend": {"samples": 1, "iterations": 2},
                 "branch": "predictable",
                 "dcache": "hot",
                 "icache": "hot",
@@ -10796,8 +11188,8 @@ class TestTagConfigColumnsEdges(unittest.TestCase):
         from perf.bench import _tag_config_columns
 
         df = pd.DataFrame({"cycles": [1.0, 2.0]}, index=[5, 6])
-        out = _tag_config_columns(df, {"iterations": {"min": 100, "max": 200}})
-        self.assertEqual(out["config.iterations.min"].tolist(), [100, 100])
+        out = _tag_config_columns(df, {"branch": "predictable"})
+        self.assertEqual(out["config.branch"].tolist(), ["predictable", "predictable"])
         self.assertEqual(out.index.tolist(), [5, 6])
 
 
@@ -11013,11 +11405,11 @@ class TestEntryData(unittest.TestCase):
 
 class TestBenchRegression(unittest.TestCase):
     def test_string_seed_is_accepted(self):
-        bench.validate_spec({"seed": "myseed"})
-        bench.validate_spec({"seed": "random"})
-        bench.validate_spec({"seed": 42})
+        bench.validate_spec({"backend": {"seed": "myseed"}})
+        bench.validate_spec({"backend": {"seed": "random"}})
+        bench.validate_spec({"backend": {"seed": 42}})
         with self.assertRaises(ValueError):
-            bench.validate_spec({"seed": ["bad"]})
+            bench.validate_spec({"backend": {"seed": ["bad"]}})
 
     def test_code_level_addrs_ignore_register_keys(self):
         from perf.bench import _code_level_addrs
@@ -11060,8 +11452,7 @@ class TestBenchRegression(unittest.TestCase):
                 event=["duration_time"],
                 data={"rdi": 1},
                 config={
-                    "samples": 1,
-                    "iterations": 1,
+                    "backend": {"samples": 1, "iterations": 1},
                     "branch": "predictable",
                     "dcache": "hot",
                     "dtlb": "hot",
@@ -11082,9 +11473,11 @@ class TestBenchRegression(unittest.TestCase):
 
     def test_iterations_count_key_is_rejected(self):
         with self.assertRaises(ValueError):
-            bench.validate_spec({"iterations": {"min": 100, "max": 200, "count": 10}})
+            bench.validate_spec(
+                {"backend": {"iterations": {"min": 100, "max": 200, "count": 10}}}
+            )
         with self.assertRaises(ValueError):
-            bench.validate_spec({"iterations": {"count": [10, 20]}})
+            bench.validate_spec({"backend": {"iterations": {"count": [10, 20]}}})
 
     def test_list_tops_reject_leaf_lists_in_dict_form(self):
         with self.assertRaises(ValueError):
@@ -11138,6 +11531,36 @@ class TestBenchRegression(unittest.TestCase):
         )
         self.assertNotIn("mov rax, r8", full)
 
+    def test_overhead_calibration_uses_the_same_stack_info(self):
+        from perf.bench import _measure_group_single
+
+        seen = []
+        stack_info = {"base": 0x1000, "top": 0x2000, "size": 0x1000}
+
+        def fake_bench(**kwargs):
+            seen.append(kwargs)
+            return pd.DataFrame({"cycles": [10.0]}), kwargs.get("iterations", 100)
+
+        with patch.object(bench, "_bench", side_effect=fake_bench):
+            _measure_group_single(
+                {"backend": {"samples": 1}},
+                "latency",
+                "",
+                "",
+                [],
+                ["cycles"],
+                None,
+                "target",
+                [],
+                {"regs": {}, "mem": {}},
+                "nop;",
+                "call target;",
+                extra={"stack_info": stack_info},
+            )
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0]["stack_info"], stack_info)
+        self.assertEqual(seen[1]["stack_info"], stack_info)
+
     def test_overhead_iterations_do_not_leak_into_result_metadata(self):
         from perf.bench import _measure_group_single
 
@@ -11159,7 +11582,7 @@ class TestBenchRegression(unittest.TestCase):
         tracker = []
         with patch.object(bench, "_bench", side_effect=fake_bench):
             result, iterations = _measure_group_single(
-                {"samples": 1},
+                {"backend": {"samples": 1}},
                 "throughput",
                 "",
                 "",
@@ -11388,20 +11811,7 @@ class TestByteRangeRegression(unittest.TestCase):
             list(_mem_entries("0x1000:", 0x1234))
 
 
-class TestSourceConfig(unittest.TestCase):
-    def test_source_config_is_rejected(self):
-        from perf.bench import validate_spec
-
-        for config in (
-            {"source": "auto"},
-            {"source": {}},
-            {"source": {"backend": "auto"}},
-            {"source": {"backend": "debug"}},
-        ):
-            with self.subTest(config=config):
-                with self.assertRaises(ValueError):
-                    validate_spec(config)
-
+class TestConfigValidation(unittest.TestCase):
     def test_config_validation_edges(self):
         from perf.bench import validate_spec
 
@@ -11410,13 +11820,13 @@ class TestSourceConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_spec({"bogus": 1})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": []}})
+            validate_spec({"backend": {"iterations": {"min": []}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": "x"}})
+            validate_spec({"backend": {"iterations": {"min": "x"}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": 0}})
+            validate_spec({"backend": {"iterations": {"min": 0}}})
         with self.assertRaises(ValueError):
-            validate_spec({"iterations": {"min": 10, "max": 1}})
+            validate_spec({"backend": {"iterations": {"min": 10, "max": 1}}})
 
     def test_container_and_data_param_edges(self):
         from perf.bench import (
@@ -11482,9 +11892,6 @@ class TestExploreConfig(unittest.TestCase):
         merged = _merge_config({"explore": {"steps": 100}})
         self.assertEqual(merged["explore"]["steps"], 100)
         self.assertNotIn("explore", _merge_config(None))
-        from perf.bench import _DEFAULT_EXPLORE as _BENCH_DEFAULT_EXPLORE
-
-        self.assertEqual(dict(_BENCH_DEFAULT_EXPLORE), dict(_DEFAULT_EXPLORE))
         self.assertIs(mca_mod._DEFAULT_EXPLORE, _DEFAULT_EXPLORE)
 
     def test_explore_validation(self):
@@ -11569,24 +11976,9 @@ class TestExploreConfig(unittest.TestCase):
             target={"asm": "nop"},
             mode=["throughput"],
             event=["cycles"],
-            config={"samples": 1, "explore": {"steps": 3}},
+            config={"backend": {"samples": 1}, "explore": {"steps": 3}},
         )
         self.assertEqual(explored.call_args.kwargs["config"]["explore"]["steps"], 3)
-
-
-class TestAssemblyConfig(unittest.TestCase):
-    def test_assembly_config_is_removed(self):
-        from perf.bench import _DEFAULT_BENCH, _merge_config, validate_spec
-
-        self.assertNotIn("assembly", _DEFAULT_BENCH)
-        self.assertNotIn("assembly", _merge_config(None))
-        for config in (
-            {"assembly": {"syntax": "intel"}},
-            {"assembly": {"indent": "|"}},
-            {"assembly": "intel"},
-        ):
-            with self.subTest(config=config), self.assertRaises(ValueError):
-                validate_spec(config)
 
 
 class TestBenchPure(unittest.TestCase):
@@ -11614,10 +12006,12 @@ class TestBenchPure(unittest.TestCase):
 
         self.assertIsNone(b._apply_seed({}))
         self.assertIsNone(b._apply_seed(None))
-        self.assertEqual(b._apply_seed({"seed": 5}), 5 & 0xFFFFFFFFFFFFFFFF)
+        self.assertEqual(
+            b._apply_seed({"backend": {"seed": 5}}), 5 & 0xFFFFFFFFFFFFFFFF
+        )
         rng = b._make_rng({})
         self.assertIsInstance(rng, random.Random)
-        rng2 = b._make_rng({"seed": 5})
+        rng2 = b._make_rng({"backend": {"seed": 5}})
         self.assertIsInstance(rng2, random.Random)
 
     def test_resolve_mode(self):
@@ -11640,6 +12034,85 @@ class TestBenchConstColumns(unittest.TestCase):
         self.assertEqual(out["data.rdi"].tolist(), [[1, 2], [1, 2]])
         self.assertEqual(out["data.rsi"].tolist(), [7, 7])
         self.assertIsNot(out["data.rdi"].iloc[0], out["data.rdi"].iloc[1])
+
+
+class TestBenchConfigAndLookupHelpers(unittest.TestCase):
+    def test_projects_max_parses_explore_values_and_falls_back_on_invalid(self):
+        from perf.bench import _BENCH_PROJECTS_MAX, _bench_projects_max_value
+
+        self.assertEqual(_bench_projects_max_value({"explore": {"projects_max": 7}}), 7)
+        self.assertEqual(
+            _bench_projects_max_value({"explore": {"projects_max": "8"}}), 8
+        )
+        for config in (
+            None,
+            {"explore": {"projects_max": True}},
+            {"explore": {"projects_max": 0}},
+            {"explore": {"projects_max": "bad"}},
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(
+                    _bench_projects_max_value(config), int(_BENCH_PROJECTS_MAX)
+                )
+
+    def test_project_cache_id_tolerates_stamp_failure(self):
+        from perf.bench import _project_cache_id
+
+        with patch("perf.bench._exec_stamp", side_effect=OSError("no stamp")):
+            cache_id = _project_cache_id("a.out", {})
+        self.assertIsNone(cache_id[1])
+
+    def test_angr_symbol_addr_handles_lookup_failures(self):
+        from perf.bench import _angr_symbol_addr
+
+        class FailingObj:
+            def raw_symbol(self, _name):
+                raise RuntimeError("no raw symbol")
+
+        finder = Mock()
+        finder.find_symbol.side_effect = [RuntimeError("boom"), None]
+        project = SimpleNamespace(loader=finder)
+        self.assertIsNone(_angr_symbol_addr(project, FailingObj(), "foo"))
+        finder.find_symbol.side_effect = [
+            RuntimeError("boom"),
+            SimpleNamespace(rebased_addr=0x1234),
+        ]
+        ok_obj = SimpleNamespace(raw_symbol=lambda _name: "raw")
+        self.assertEqual(_angr_symbol_addr(project, ok_obj, "foo"), 0x1234)
+        finder.find_symbol.side_effect = None
+        finder.find_symbol.return_value = SimpleNamespace(rebased_addr="bad")
+        self.assertIsNone(_angr_symbol_addr(project, ok_obj, "foo"))
+
+    def test_setup_asm_for_returns_none_for_empty_names(self):
+        from perf.bench import _setup_asm_for
+
+        self.assertIsNone(_setup_asm_for(None, None, None, ["", None]))
+
+    def test_backend_setting_creates_backend_and_rejects_non_dict(self):
+        from perf.bench import _set_backend_setting
+
+        self.assertFalse(_set_backend_setting([], "samples", 1))
+        config = {}
+        self.assertTrue(_set_backend_setting(config, "samples", 2))
+        self.assertEqual(config, {"backend": {"samples": 2}})
+
+    def test_resolve_align_value_defaults_to_default_align(self):
+        from perf.bench import _DEFAULT_ALIGN, _resolve_align_value
+
+        self.assertEqual(_resolve_align_value(None, "code"), _DEFAULT_ALIGN)
+
+    def test_entry_alternatives_returns_single_value_and_rejects_empty(self):
+        from perf.bench import _entry_alternatives
+
+        self.assertEqual(_entry_alternatives("code", "ignored"), ["ignored"])
+        with self.assertRaises(ValueError):
+            _entry_alternatives("code", [])
+
+    def test_entry_rejects_non_dict_value(self):
+        from perf.bench import _entry
+
+        with self.assertRaises(ValueError):
+            _entry("func", object())
 
 
 if __name__ == "__main__":

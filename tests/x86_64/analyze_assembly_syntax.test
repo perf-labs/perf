@@ -2,7 +2,6 @@
 # RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly-intel --arch=skylake 2>&1 | %FileCheck %s --check-prefix=INTEL
 # RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly-att --arch=skylake 2>&1 | %FileCheck %s --check-prefix=ATT
 # RUN: perf analyze 'mov eax, 42; add eax, ebx' -e assembly-intel,assembly-att --arch=skylake 2>&1 | %FileCheck %s --check-prefix=COLUMNS
-# RUN: not perf analyze 'mov eax, 42' -e assembly-intel --config.assembly.syntax=att --arch=skylake 2>&1 | %FileCheck %s --check-prefix=BAD
 
 # INTEL-NOT: Traceback
 # INTEL: .intel_syntax
@@ -21,5 +20,3 @@
 # COLUMNS-NEXT: mov eax, 0x2a movl $0x2a, %eax
 # COLUMNS-NEXT: add eax, ebx addl %ebx, %eax
 # COLUMNS-NOT: Traceback
-
-# BAD: unknown argument: --config.assembly

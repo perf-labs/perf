@@ -30,16 +30,19 @@ from pathlib import Path
 import pandas as pd
 
 import perf
+from perf.cfg import (
+    _aliases as _cfg_aliases,
+    _known as _cfg_known,
+    apply_perfconfig as _cfg_apply_perfconfig,
+    perfconfig_entries,
+)
 from perf.cmp import _DEFAULT_ALPHA, _detect_variant, compare
 from perf.data import (
     _DEFAULT_CONFIG,
     _SOURCE_COL,
-    _aliases as _data_aliases,
     _as_records,
-    _known as _data_known,
     _write_frame,
     apply_filter,
-    apply_perfconfig as _data_apply,
     derived_metrics,
     emit_json,
     eval_events,
@@ -51,7 +54,6 @@ from perf.data import (
     metric_columns,
     parse,
     parse_value,
-    perfconfig_entries,
     split_after_dashes,
     split_spec,
     stdin_is_pipe,
@@ -66,7 +68,7 @@ _DEFAULT_GROUPBY = ",".join(["mode", *_DEFAULT_CONFIG, "data.*"])
 
 
 def apply_perfconfig(parser, argv, config_path=None):
-    return _data_apply(
+    return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
@@ -84,11 +86,11 @@ def _config_entries(path=None):
 
 
 def _known(parser, key):
-    return _data_known(parser, key, _DOTTED_KEYS)
+    return _cfg_known(parser, key, _DOTTED_KEYS)
 
 
 def _aliases(parser, key):
-    return _data_aliases(parser, key, _DOTTED_KEYS)
+    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def embed(ns):
@@ -203,7 +205,9 @@ def _code_from_analyze_payload(payload):
     if asm_parts:
         joined = "; ".join(asm_parts)
         return joined, joined
-    raise SystemExit("cannot compare: no assembly/encoding in analyze output")
+    raise SystemExit(
+        "cannot compare: no assembly-intel/assembly-att or encoding in analyze output"
+    )
 
 
 def _analyze_names(payload, path):
@@ -228,7 +232,8 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
         if payload is None:
             raise SystemExit(
                 f"cannot compare {path!r} as analyze output: missing "
-                "assembly columns or 'encoding' (expected `perf analyze --json` "
+                "assembly-intel/assembly-att columns or 'encoding' "
+                "(expected `perf analyze --json` "
                 "output)"
             )
         payloads.append(payload)
@@ -341,7 +346,7 @@ def main(args, unknown=None):
     explore_config = {**file_explore, **explore_cli}
     if explore_config:
         try:
-            from perf.bench import _validate_explore as _validate_explore_fn
+            from perf.mca import _validate_explore as _validate_explore_fn
 
             _validate_explore_fn({"explore": explore_config})
         except ValueError as ex:

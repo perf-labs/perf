@@ -115,10 +115,6 @@ _ATT_COLUMN = "assembly-att"
 _FLOW_SUFFIX = "-flow"
 _FLOW_INDENT = "| "
 _TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
-_FLOW_EVENT_ALIASES = {
-    "assembly": _INTEL_COLUMN,
-    "assembly-flow": f"{_INTEL_COLUMN}{_FLOW_SUFFIX}",
-}
 _LEAD_COLUMN = "index"
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
 _PAGE_MASK = 0xFFF
@@ -1549,7 +1545,6 @@ def _split_columns(event):
     columns = []
     for group in _event_groups(event):
         for name in group:
-            name = _FLOW_EVENT_ALIASES.get(name, name)
             if (
                 name.startswith(f"{_SOURCE}-")
                 and name not in _SOURCE_EVENT_NAMES

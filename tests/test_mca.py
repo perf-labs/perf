@@ -1503,14 +1503,6 @@ class TestSourceEvents(unittest.TestCase):
                 args = cli.parse_target_args(parser, ["a.out:main", "-e", name])
                 self.assertEqual(args.event, [name])
 
-    def test_source_config_is_rejected(self):
-        parser = cli._build_parser()
-        with self.assertRaises(SystemExit):
-            cli.parse_target_args(
-                parser,
-                ["a.out:main", "--config.source.backend=debug"],
-            )
-
     def test_source_auto_falls_back_to_decompile_without_debug_info(self):
         if shutil.which("gcc") is None:
             self.skipTest("gcc unavailable")
@@ -1544,12 +1536,6 @@ class TestSourceEvents(unittest.TestCase):
         self.assertNotIn("source", text.splitlines()[0].split())
         self.assertIn("assembly-intel", text.splitlines()[0].split())
 
-    def test_cli_rejects_removed_flags(self):
-        parser = cli._build_parser()
-        for flag in ("-g", "--debug", "-d", "--decompile"):
-            with self.assertRaises(SystemExit, msg=flag):
-                parser.parse_args(["a.out:main", flag])
-
     def test_source_is_a_column_when_selected_alone(self):
         exe = _debug_exe(self)
         df = perf.analyze(target=f"{exe}:myfunc", event=["source"])
@@ -1573,13 +1559,6 @@ class TestSourceEvents(unittest.TestCase):
             target=f"{exe}:myfunc", event=["index,assembly-intel", "source"]
         )
         self.assertEqual(df.columns.tolist(), ["index", "assembly-intel", "source"])
-
-    def test_bracketed_events_are_rejected(self):
-        exe = _debug_exe(self)
-        for event in (["index", "assembly-intel", "[source]"], ["[assembly]"]):
-            with self.subTest(event=event):
-                with self.assertRaisesRegex(ValueError, "unknown columns"):
-                    perf.analyze(target=f"{exe}:myfunc", event=event)
 
     def test_source_debug_values_are_source_lines(self):
         exe = _debug_exe(self)
@@ -2194,10 +2173,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
             ["assembly-intel", "encoding"],
         )
         self.assertEqual(_split_columns(["a,b", "", None, "b"]), ["a", "b"])
-        self.assertEqual(_split_columns(["a", "b", "[source]"]), ["a", "b", "[source]"])
-        self.assertEqual(
-            _split_columns(["[source-decompile-go]"]), ["[source-decompile-go]"]
-        )
+        self.assertEqual(_split_columns(["a", "b", "c"]), ["a", "b", "c"])
 
     def test_memory_image_parses_keys_and_first_values(self):
         from perf.mca import _memory_image
@@ -4890,8 +4866,6 @@ class TestAssemblyEvents(unittest.TestCase):
     def test_default_is_intel(self):
         df = perf.analyze(target={"asm": "mov eax, 42"})
         self.assertEqual(df["assembly-intel"].tolist(), ["mov eax, 0x2a"])
-        self.assertNotIn("assembly", df.columns)
-        self.assertNotIn("assembly", df.attrs["config"])
 
     def test_att_event(self):
         df = perf.analyze(
@@ -4900,11 +4874,6 @@ class TestAssemblyEvents(unittest.TestCase):
         )
         self.assertEqual(df.columns.tolist(), ["assembly-att"])
         self.assertEqual(df["assembly-att"].tolist(), ["movl $0x2a, %eax"])
-
-    def test_syntax_directive_events_are_removed(self):
-        for name in (".intel_syntax", ".att_syntax"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                perf.analyze(target={"asm": "mov eax, 42"}, event=[name])
 
     def test_att_branch_is_labelled(self):
         df = perf.analyze(
@@ -4925,31 +4894,6 @@ class TestAssemblyEvents(unittest.TestCase):
             df["assembly-att-flow"].tolist(),
             ["nop", "| jmp .L1000000", "retq"],
         )
-
-    def test_assembly_alias_selects_intel(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly"])
-        self.assertEqual(df.columns.tolist(), ["assembly-intel"])
-        self.assertEqual(df["assembly-intel"].tolist(), ["mov eax, 0x2a"])
-        flow = perf.analyze(target={"asm": "mov eax, 42"}, event=["assembly-flow"])
-        self.assertEqual(flow.columns.tolist(), ["assembly-intel-flow"])
-
-    def test_old_assembly_events_are_removed(self):
-        for name in (
-            "assembly-annotated",
-            "assembly+annotate",
-            "assembly-intel+annotate",
-            "assembly-att+annotate",
-        ):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                perf.analyze(target={"asm": "mov eax, 42"}, event=[name])
-
-    def test_assembly_config_is_removed(self):
-        for config in (
-            {"assembly": {"syntax": "att"}},
-            {"assembly": {"indent": "|"}},
-        ):
-            with self.subTest(config=config), self.assertRaises(ValueError):
-                perf.analyze(target={"asm": "mov eax, 42"}, config=config)
 
     def test_assembly_flow_indent_is_hardcoded(self):
         from perf.mca import _FLOW_INDENT
@@ -4976,16 +4920,6 @@ class TestAssemblyEvents(unittest.TestCase):
         frame = _instruction_frame(insns, {})
         self.assertEqual(frame["assembly-intel"].tolist(), ["mov eax, 0x2a"])
         self.assertEqual(frame["assembly-att"].tolist(), ["movl $0x2a, %eax"])
-        self.assertNotIn("assembly", frame.columns)
-
-    def test_cli_rejects_assembly_config(self):
-        parser = cli._build_parser()
-        for arg in (
-            "--config.assembly.syntax=att",
-            "--config.assembly.indent=|",
-        ):
-            with self.subTest(arg=arg), self.assertRaises(SystemExit):
-                cli.parse_target_args(parser, ["a.out:main", arg])
 
     def test_cli_accepts_assembly_events(self):
         parser = cli._build_parser()

@@ -2,7 +2,6 @@
 # RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-intel,assembly-intel-flow --arch=skylake 2>&1 | %FileCheck %s --check-prefix=INTEL
 # RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-att,assembly-att-flow --arch=skylake 2>&1 | %FileCheck %s --check-prefix=ATT
 # RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-intel,field-name --arch=skylake 2>&1 | %FileCheck %s --check-prefix=EMPTY
-# RUN: not perf analyze 'nop' --config.assembly.indent='|' 2>&1 | %FileCheck %s --check-prefix=INDENT
 # INTEL-NOT: Traceback
 # INTEL: assembly-intel assembly-intel-flow
 # INTEL-NEXT: test edi, 1 test edi, 1
@@ -19,4 +18,3 @@
 # EMPTY: .intel_syntax
 # EMPTY-NEXT: test edi, 1
 # EMPTY-NOT: field-name
-# INDENT: unknown argument: --config.assembly

@@ -37,16 +37,18 @@ except OSError:
     pass
 
 import perf
+from perf.cfg import (
+    _aliases as _cfg_aliases,
+    _known as _cfg_known,
+    _truthy,
+    apply_perfconfig as _cfg_apply_perfconfig,
+    perfconfig_entries,
+)
 from perf.data import (
-    _aliases as _data_aliases,
     _json_records,
-    _known as _data_known,
-    _truthy as _truthy,
-    apply_perfconfig as _data_apply,
     emit_json,
     format_trace_table,
     parse_option_value as _profile_value,
-    perfconfig_entries,
     split_after_dashes,
 )
 from perf.tune import _system_test_script, resolve_profile
@@ -67,7 +69,7 @@ def apply_perfconfig(parser, argv, config_path=None):
     def skip(key, _value, _command, _given):
         return key.startswith("profile.") and command not in ("tune", "status")
 
-    return _data_apply(
+    return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
@@ -80,11 +82,11 @@ def apply_perfconfig(parser, argv, config_path=None):
 
 
 def _known(parser, key):
-    return _data_known(parser, key, _DOTTED_KEYS)
+    return _cfg_known(parser, key, _DOTTED_KEYS)
 
 
 def _aliases(parser, key):
-    return _data_aliases(parser, key, _DOTTED_KEYS)
+    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def embed(ns):

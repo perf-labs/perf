@@ -28,15 +28,17 @@ import sys
 from pathlib import Path
 
 import perf
+from perf.cfg import (
+    _aliases as _cfg_aliases,
+    _known as _cfg_known,
+    apply_perfconfig as _cfg_apply_perfconfig,
+    expand_config_args as _cfg_expand_config_args,
+    perfconfig_entries,
+)
 from perf.data import (
-    _aliases as _data_aliases,
-    _known as _data_known,
-    apply_perfconfig as _data_apply,
     emit_json,
-    expand_config_args as _expand_config_args,
     format_frame,
     loads_json,
-    perfconfig_entries,
     split_after_dashes,
 )
 from perf.opt import default_output, describe, merge_config, report_json
@@ -46,7 +48,7 @@ _DOTTED_KEYS = ("config.",)
 
 
 def apply_perfconfig(parser, argv, config_path=None):
-    return _data_apply(
+    return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
@@ -61,11 +63,11 @@ def _config_entries(path=None):
 
 
 def _known(parser, key):
-    return _data_known(parser, key, _DOTTED_KEYS)
+    return _cfg_known(parser, key, _DOTTED_KEYS)
 
 
 def _aliases(parser, key):
-    return _data_aliases(parser, key, _DOTTED_KEYS)
+    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def _profiling_data(paths):
@@ -86,7 +88,7 @@ def _profiling_data(paths):
 
 
 def parse_exec_args(parser, argv):
-    argv = _expand_config_args(parser, argv, _DOTTED_KEYS, ("opt",))
+    argv = _cfg_expand_config_args(parser, argv, _DOTTED_KEYS, ("opt",))
     args, unknown = parser.parse_known_args(argv)
     config = {}
     if getattr(args, "config", None):

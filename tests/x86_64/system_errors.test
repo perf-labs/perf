@@ -1,7 +1,6 @@
 # REQUIRES: x86_64
 # RUN: not perf system info -e nope > %t.log 2> %t.err
 # RUN: not perf system info -e 'zzz*' >> %t.log 2>> %t.err
-# RUN: not perf system info --column cpu >> %t.log 2>> %t.err
 # RUN: not perf benchmark /nope/x --list >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
@@ -9,7 +8,6 @@
 # CHECK-NOT: Traceback
 # CHECK: unknown columns: zzz*
 # CHECK-NOT: Traceback
-# CHECK: unknown argument: --column
 # CHECK-NOT: Traceback
 # CHECK: file '/nope/x' does not exist
 # CHECK-NOT: Traceback

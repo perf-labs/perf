@@ -66,8 +66,6 @@ __all__ = [
     "tsc_freq",
 ]
 
-_arch_fn = get_arch  # backward-compat alias; canonical name is get_arch
-
 _PROC_CPUINFO = "/proc/cpuinfo"
 _PROC_CPUINFO_KEYS = {
     "vendor_id": ("vendor_id", str),

@@ -3780,5 +3780,39 @@ class TestElfCornerCases(unittest.TestCase):
         self.assertEqual(obj.applied_relocs, [])
 
 
+class TestCoreGroupAndMemoryState(unittest.TestCase):
+    def test_group_flags_ignores_invalid_group_descriptor(self):
+        self.assertEqual(core._group_flags(0x55, "not-a-fd"), 0x55)
+
+    def test_duration_event_returns_false_when_string_strip_fails(self):
+        class BadString(str):
+            def strip(self):
+                raise RuntimeError("no strip")
+
+        self.assertFalse(core._is_duration_event(BadString("duration_time")))
+
+    def test_memory_snapshot_returns_defaults_for_corrupt_state(self):
+        corrupt = SimpleNamespace(value={"per_call": "bad", "calls": "bad"})
+        with patch.object(core, "_MEMORY_STATE", corrupt):
+            self.assertEqual(core._memory_snapshot(), (0.0, 0))
+
+    def test_memory_record_initializes_missing_state_and_ignores_bad_values(self):
+        reset = SimpleNamespace(value=None)
+        with patch.object(core, "_MEMORY_STATE", reset):
+            state = core._memory_record("bad", "bad")
+        self.assertIs(state, reset.value)
+        self.assertEqual(state["calls"], 0)
+        self.assertEqual(state["per_call"], 0.0)
+
+    def test_page_mappable_returns_false_for_invalid_addresses(self):
+        self.assertFalse(core._page_mappable("not-an-address"))
+        self.assertFalse(core._page_mappable(object()))
+
+    def test_map_scratch_reg_pages_skips_invalid_values(self):
+        core._map_scratch_reg_pages(
+            [{"regs": {"rax": ["bad", "0x1"], "rbx": object()}}]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

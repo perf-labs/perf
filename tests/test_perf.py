@@ -45,8 +45,7 @@ from perf.bench import _as_records, _entry_data, _record_envelope, benchmark
 _pbench = importlib.import_module("perf.bench")
 _pcfg = importlib.import_module("perf.bench")
 _FAST = {
-    "iterations": 128,
-    "samples": 2,
+    "backend": {"iterations": 128, "samples": 2},
     "branch": "unpredictable",
     "dcache": "hot",
     "icache": "hot",
@@ -141,7 +140,7 @@ def _env_df():
             "duration_time": [2.0, 3.0],
         }
     )
-    df.attrs["config"] = {"samples": 100}
+    df.attrs["config"] = {"backend": {"samples": 100}}
     df.attrs["data"] = {"regs": {"rdi": 5}, "mem": {}}
     df.attrs["info"] = {
         "cpu": {"arch": "x86_64"},
@@ -614,7 +613,7 @@ class TestEnvelope(unittest.TestCase):
                 "cycles": [10.0, 20.0],
             }
         )
-        df.attrs["config"] = {"samples": 2}
+        df.attrs["config"] = {"backend": {"samples": 2}}
         df.attrs["data"] = {"regs": {}, "mem": {}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         env = _record_envelope(df)
@@ -635,7 +634,7 @@ class TestEnvelope(unittest.TestCase):
                 "cycles": [10.0, 20.0],
             }
         )
-        df.attrs["config"] = {"samples": 2}
+        df.attrs["config"] = {"backend": {"samples": 2}}
         df.attrs["data"] = {"regs": {}, "mem": {}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         env = _record_envelope(df)
@@ -1035,7 +1034,7 @@ class TestInteractiveBenchDf(unittest.TestCase):
                 names=["file", "name", "mode"],
             )
         )
-        df.attrs["config"] = {"samples": 2}
+        df.attrs["config"] = {"backend": {"samples": 2}}
         df.attrs["data"] = {"regs": {"rdi": 15}, "mem": {}}
         return df
 
@@ -1056,7 +1055,7 @@ class TestInteractiveBenchDf(unittest.TestCase):
     def test_attrs_preserved(self):
         rec = cli.bm._interactive_df(self._bench_df(), [["duration_time"]])
         self.assertEqual(rec.attrs["data"], {"regs": {"rdi": 15}, "mem": {}})
-        self.assertEqual(rec.attrs["config"], {"samples": 2})
+        self.assertEqual(rec.attrs["config"], {"backend": {"samples": 2}})
 
 
 class TestIsTraceNumeric(unittest.TestCase):
@@ -1462,7 +1461,7 @@ class TestPrintBenchVerbose(unittest.TestCase):
         args = SimpleNamespace(json=False)
         df = _df()
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
-        df.attrs["config"] = {"samples": 10}
+        df.attrs["config"] = {"backend": {"samples": 10}}
         df.attrs["data"] = {"regs": {"rdi": 5}}
         fake = io.StringIO()
         with patch("sys.stdout", fake):
@@ -1751,10 +1750,10 @@ class TestDataOverridesParse(unittest.TestCase):
     def test_analyze_config_shorthand(self):
         args = cli.a.parse_target_args(
             cli.a._build_parser(),
-            ["--mode=auto", "--samples=5"],
+            ["--mode=auto", "--backend.samples=5"],
         )
         self.assertEqual(args.config["mode"], "auto")
-        self.assertEqual(args.config["samples"], 5)
+        self.assertEqual(args.config["backend"]["samples"], 5)
 
     def test_config_tracks_explicit_keys(self):
         args = self._parse()
@@ -1821,12 +1820,16 @@ class TestConfigFile(unittest.TestCase):
         )
 
     def test_iterations_scalar_and_nested(self):
-        args = self._parse_config({}, "--config.iterations=100")
-        self.assertEqual(args.config["iterations"], 100)
-        args = self._parse_config({}, "--config.iterations.max=10000")
-        self.assertEqual(args.config["iterations"], {"min": 100, "max": 10000})
-        args = self._parse_config({}, "--config.iterations.min=64")
-        self.assertEqual(args.config["iterations"], {"min": 64, "max": 1_000_000})
+        args = self._parse_config({}, "--config.backend.iterations=100")
+        self.assertEqual(args.config["backend"]["iterations"], 100)
+        args = self._parse_config({}, "--config.backend.iterations.max=10000")
+        self.assertEqual(
+            args.config["backend"]["iterations"], {"min": 100, "max": 10000}
+        )
+        args = self._parse_config({}, "--config.backend.iterations.min=64")
+        self.assertEqual(
+            args.config["backend"]["iterations"], {"min": 64, "max": 1_000_000}
+        )
 
     def test_backend_select_and_options(self):
         args = self._parse_config({}, "--config.backend=unroll")
@@ -1839,6 +1842,10 @@ class TestConfigFile(unittest.TestCase):
             {
                 "loop": {"count": 16, "probes": 3, "runs": 10, "target": 0.01},
                 "unroll": {"count": 4, "probes": 3, "runs": 10, "target": 0.01},
+                "seed": 0,
+                "samples": 100,
+                "iterations": {"min": 100, "max": 1_000_000},
+                "external": {"lib": True, "stdout": False, "stderr": False},
             },
         )
         args = self._parse_config({}, "--config.backend.loop.target=0.5")
@@ -1858,37 +1865,37 @@ class TestConfigFile(unittest.TestCase):
             self._parse_config({}, "--config.backend.nope=1")
 
     def test_external_lib_override(self):
-        args = self._parse_config({}, "--config.external.lib=true")
-        self.assertTrue(args.config["external"]["lib"])
-        args = self._parse_config({}, "--config.external.lib=false")
-        self.assertIs(args.config["external"]["lib"], False)
+        args = self._parse_config({}, "--config.backend.external.lib=true")
+        self.assertTrue(args.config["backend"]["external"]["lib"])
+        args = self._parse_config({}, "--config.backend.external.lib=false")
+        self.assertIs(args.config["backend"]["external"]["lib"], False)
 
     def test_external_output_override(self):
-        args = self._parse_config({}, "--config.external.stdout=false")
-        self.assertIs(args.config["external"]["stdout"], False)
-        args = self._parse_config({}, "--config.external.stderr=true")
-        self.assertIs(args.config["external"]["stderr"], True)
+        args = self._parse_config({}, "--config.backend.external.stdout=false")
+        self.assertIs(args.config["backend"]["external"]["stdout"], False)
+        args = self._parse_config({}, "--config.backend.external.stderr=true")
+        self.assertIs(args.config["backend"]["external"]["stderr"], True)
 
     def test_external_output_defaults_to_faked(self):
         args = self._parse_config({})
         self.assertEqual(
-            args.config["external"],
+            args.config["backend"]["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
 
-    def test_iterations_option_rejected(self):
-        with self.assertRaises(SystemExit):
-            self._parse_config({}, "--config.iterations.nope=5")
-        with self.assertRaises(SystemExit):
-            self._parse_config({}, "--config.iterations.count=5")
-        with self.assertRaises(SystemExit):
-            self._parse_config({}, "--config.external.nope=5")
-        with self.assertRaises(SystemExit):
-            self._parse_config({}, "--config.external.nope=true")
+    def test_backend_options_rejected(self):
+        for arg in (
+            "--config.backend.iterations.nope=5",
+            "--config.backend.iterations.count=5",
+            "--config.backend.external.nope=5",
+            "--config.backend.external.nope=true",
+        ):
+            with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                self._parse_config({}, arg)
 
     def test_seed_override(self):
-        args = self._parse_config({}, "--config.seed=7")
-        self.assertEqual(args.config["seed"], 7)
+        args = self._parse_config({}, "--config.backend.seed=7")
+        self.assertEqual(args.config["backend"]["seed"], 7)
 
     def test_default_config_keeps_the_list_form(self):
         args = self._parse_config({})
@@ -2147,7 +2154,16 @@ class TestConfigFile(unittest.TestCase):
     def test_backend_mode_map_from_config_file(self):
         configured = {"latency": "unroll", "throughput": "loop"}
         args = self._parse_config({"backend": configured}, "-m", "latency")
-        self.assertEqual(args.config["backend"], configured)
+        self.assertEqual(
+            args.config["backend"],
+            {
+                **configured,
+                "seed": 0,
+                "samples": 100,
+                "iterations": {"min": 100, "max": 1_000_000},
+                "external": {"lib": True, "stdout": False, "stderr": False},
+            },
+        )
         with self.assertRaises(SystemExit):
             self._parse_config({"backend": {"latency": "turbo"}})
         with self.assertRaises(SystemExit):
@@ -2858,9 +2874,9 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         argv = self.apply(
             "analyze",
             ["mov eax, 42"],
-            "[analyze]\nevent = assembly\n",
+            "[analyze]\nevent = assembly-intel\n",
         )
-        self.assertEqual(argv, ["--event=assembly", "mov eax, 42"])
+        self.assertEqual(argv, ["--event=assembly-intel", "mov eax, 42"])
 
     def test_profile_event_does_not_override_the_flag(self):
         argv = self.apply(
@@ -4333,11 +4349,11 @@ class TestAsmCommands(unittest.TestCase):
                     self.assertGreaterEqual(len(df), 1)
                     rec = df.reset_index()
                     if mode == "latency":
-                        self.assertEqual(len(rec), _FAST["iterations"])
+                        self.assertEqual(len(rec), _FAST["backend"]["iterations"])
                         self.assertNotIn("iteration", rec.columns)
                         self.assertNotIn("samples", rec.columns)
                     else:
-                        self.assertEqual(len(rec), _FAST["samples"])
+                        self.assertEqual(len(rec), _FAST["backend"]["samples"])
                         self.assertNotIn("iteration", rec.columns)
                         self.assertNotIn("samples", rec.columns)
 
@@ -4350,7 +4366,13 @@ class TestAsmCommands(unittest.TestCase):
         self.assertEqual(df["operations"].tolist(), [1] * len(df))
         self.assertEqual(
             df.attrs["config"]["backend"],
-            {"loop": _DEFAULT_BENCH["backend"]["loop"]},
+            {
+                "loop": _DEFAULT_BENCH["backend"]["loop"],
+                "seed": 0,
+                "samples": _FAST["backend"]["samples"],
+                "iterations": _FAST["backend"]["iterations"],
+                "external": _DEFAULT_BENCH["backend"]["external"],
+            },
         )
 
         df = benchmark(target={"asm": "nop"}, mode=["throughput"], config=dict(_FAST))
@@ -4358,7 +4380,13 @@ class TestAsmCommands(unittest.TestCase):
         self.assertIn("operations", df.columns)
         self.assertEqual(
             df.attrs["config"]["backend"],
-            {"loop": _DEFAULT_BENCH["backend"]["loop"]},
+            {
+                "loop": _DEFAULT_BENCH["backend"]["loop"],
+                "seed": 0,
+                "samples": _FAST["backend"]["samples"],
+                "iterations": _FAST["backend"]["iterations"],
+                "external": _DEFAULT_BENCH["backend"]["external"],
+            },
         )
         if len(df) and not pd.isna(df["operations"].iloc[0]):
             self.assertGreater(df["operations"].iloc[0], 1)
@@ -4378,27 +4406,20 @@ class TestAsmCommands(unittest.TestCase):
         throughput = rec[rec["mode"] == "throughput"]
         self.assertFalse(latency.empty)
         self.assertFalse(throughput.empty)
-        unroll_cols = [
-            c for c in rec.columns if str(c).startswith("config.backend.unroll.")
-        ]
-        loop_cols = [
-            c for c in rec.columns if str(c).startswith("config.backend.loop.")
-        ]
-        self.assertTrue(unroll_cols)
-        self.assertTrue(loop_cols)
-        self.assertTrue(latency[unroll_cols].notna().all().all())
-        self.assertTrue(throughput[loop_cols].notna().all().all())
-        self.assertTrue(latency[loop_cols].isna().all().all())
-        self.assertTrue(throughput[unroll_cols].isna().all().all())
-        self.assertNotIn("config.backend_options.count", rec.columns)
+        self.assertFalse(
+            [c for c in rec.columns if str(c).startswith("config.backend")]
+        )
         self.assertIn("backend", df.attrs["config"])
         self.assertEqual(latency["operations"].tolist(), [1] * len(latency))
         self.assertEqual(
             throughput["operations"].tolist(),
-            [_FAST["iterations"] * _DEFAULT_BENCH["backend"]["loop"]["count"]]
-            * _FAST["samples"],
+            [
+                _FAST["backend"]["iterations"]
+                * _DEFAULT_BENCH["backend"]["loop"]["count"]
+            ]
+            * _FAST["backend"]["samples"],
         )
-        self.assertEqual(len(throughput), _FAST["samples"])
+        self.assertEqual(len(throughput), _FAST["backend"]["samples"])
 
     def test_both_modes_report_the_same_samples_per_config(self):
         df = self._bench_retry(
@@ -4412,9 +4433,9 @@ class TestAsmCommands(unittest.TestCase):
                 rows = rec[rec["mode"] == mode]
                 self.assertGreaterEqual(len(rows), 1)
                 if mode == "latency":
-                    self.assertEqual(len(rows), _FAST["iterations"])
+                    self.assertEqual(len(rows), _FAST["backend"]["iterations"])
                 else:
-                    self.assertEqual(len(rows), _FAST["samples"])
+                    self.assertEqual(len(rows), _FAST["backend"]["samples"])
                 self.assertNotIn("iteration", rows.columns)
                 self.assertNotIn("samples", rows.columns)
 
@@ -4749,7 +4770,7 @@ class TestArgvCommands(unittest.TestCase):
             config=dict(_FAST),
         )
         self.assertFalse(df.empty)
-        self.assertEqual(df["config.backend.loop.count"].unique().tolist(), [1])
+        self.assertEqual(df.attrs["config"]["backend"]["loop"]["count"], 1)
 
     def test_a_deep_frame_does_not_overwrite_argv(self):
         df = benchmark(

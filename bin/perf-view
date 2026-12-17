@@ -29,21 +29,24 @@ import sys
 import pandas as pd
 
 import perf
+from perf.cfg import (
+    _aliases as _cfg_aliases,
+    _given,
+    _known as _cfg_known,
+    apply_perfconfig as _cfg_apply_perfconfig,
+    perfconfig_entries,
+)
 from perf.core import _split_list
 from perf.data import (
     _BASELINE_RE as _BASELINE_RE,
     _DEFAULT_GROUPBY,
     _SOURCE_COL as _SOURCE_COL,
-    _aliases as _data_aliases,
     _as_records,
     _baseline_values as _baseline_values,
     _find_baseline_rows as _find_baseline_rows,
-    _given as _given,
     _group_series as _group_series,
     _inject_baselines as _inject_baselines,
-    _known as _data_known,
     apply_filter,
-    apply_perfconfig as _data_apply,
     derived_metrics,
     emit_json,
     eval_events,
@@ -53,7 +56,6 @@ from perf.data import (
     format_table,
     load,
     metric_columns,
-    perfconfig_entries,
     print_table as _data_print_table,
     resolve_groupby,
     split_after_dashes,
@@ -67,7 +69,7 @@ _DOTTED_KEYS = ()
 
 
 def apply_perfconfig(parser, argv, config_path=None):
-    return _data_apply(
+    return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
@@ -81,11 +83,11 @@ def _config_entries(path=None):
 
 
 def _known(parser, key):
-    return _data_known(parser, key, _DOTTED_KEYS)
+    return _cfg_known(parser, key, _DOTTED_KEYS)
 
 
 def _aliases(parser, key):
-    return _data_aliases(parser, key, _DOTTED_KEYS)
+    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 _DEFAULT_EVENTS = [

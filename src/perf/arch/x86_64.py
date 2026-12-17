@@ -430,7 +430,7 @@ _NOP_BYTE = 0x90
 _BRANCH_REACH = 2**31
 _STACK_ENTRY_ALIGN = 16
 _ABS_MOV_OPCODES = (b"\xa0", b"\xa1", b"\xa2", b"\xa3")
-_LEGACY_PREFIXES = frozenset(
+_INSTRUCTION_PREFIXES = frozenset(
     (0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0, 0xF2, 0xF3)
 )
 _NATIVE_RET_TYPE = ctypes.c_long
@@ -1417,12 +1417,120 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None)
     return "\n".join(lines)
 
 
-def call_seq_asm(target, fence=False):
+_CALL_SEQ_PRESERVED_REGS = (
+    "rax",
+    "rbx",
+    "rcx",
+    "rdx",
+    "rsi",
+    "rdi",
+    "rbp",
+    "r8",
+    "r9",
+    "r10",
+    "r11",
+)
+_CALL_SEQ_ORDER = (
+    "rax",
+    "rcx",
+    "rdx",
+    "rsi",
+    "rdi",
+    "rbx",
+    "rbp",
+    "r8",
+    "r9",
+    "r10",
+    "r11",
+)
+_REPEAT_SAFE_GPRS = frozenset(
+    {
+        "rax",
+        "rcx",
+        "rdx",
+        "rsi",
+        "rdi",
+        "r8",
+        "r9",
+        "r10",
+        "r11",
+    }
+)
+
+
+def call_seq_asm(
+    target=None,
+    fence=False,
+    serialize=False,
+    preserve=(),
+    target_reg=None,
+):
+    if serialize:
+        # CPUID is architecturally serializing: it waits for every earlier
+        # instruction (including the call and its target) to complete, and
+        # blocks later instructions until it finishes. Save/restore the
+        # live-in target inputs so every copy sees identical state, and keep
+        # an even number of pushes so the ABI stack alignment at the call is
+        # unchanged.
+        wanted = set()
+        for reg in preserve or ():
+            try:
+                canon = _canonical_reg(reg)
+            except Exception:
+                continue
+            if canon in _CALL_SEQ_ORDER:
+                wanted.add(canon)
+        regs = [reg for reg in _CALL_SEQ_ORDER if reg in wanted]
+        if len(regs) % 2:
+            regs.insert(0, "rax") if "rax" not in regs else regs.append("rax")
+        pre = "\n".join(f"push {reg}" for reg in regs)
+        post = "\n".join(f"pop {reg}" for reg in reversed(regs))
+        body = f"{pre}\n" if pre else ""
+        tail = f"\n{post}" if post else ""
+        call_source = str(target_reg) if target_reg else imm(target)
+        return f"{body}mov rax, {call_source}\ncall rax\nxor eax, eax\ncpuid{tail}"
     body = "call rax\nlfence\n" if fence else "call rax\n"
     return (
         f"push r8\npush r9\npush r10\npush r11\n"
         f"mov rax, {imm(target)}\n{body}"
         "pop r11\npop r10\npop r9\npop r8"
+    )
+
+
+def call_chain_asm(
+    target,
+    stub,
+    count=1,
+    fence=True,
+    preserve=(),
+    selector_reg="r8",
+):
+    try:
+        count = max(1, int(count))
+    except (TypeError, ValueError):
+        count = 1
+    target_seq = call_seq_asm(
+        target,
+        fence=fence,
+        serialize=True,
+        preserve=preserve,
+    )
+    stub_seq = call_seq_asm(
+        stub,
+        fence=fence,
+        serialize=True,
+        preserve=preserve,
+    )
+    target_body = "\n".join([target_seq] * count)
+    stub_body = "\n".join([stub_seq] * count)
+    return (
+        f"test {selector_reg}b, 1\n"
+        f"jnz .perf_chain_stub\n"
+        f"{target_body}\n"
+        f"jmp .perf_chain_done\n"
+        f".perf_chain_stub:\n"
+        f"{stub_body}\n"
+        f".perf_chain_done:"
     )
 
 
@@ -1435,6 +1543,195 @@ def call_seq_nop_asm(fence=False):
 
 def return_stub_bytes():
     return assemble("ret")
+
+
+def repeat_safe_info_blob(blob, base=0):
+    """Analyze machine code for safe repeated serialized calls.
+
+    Returns {"safe": bool, "inputs": [gprs]} where inputs are the GPRs that
+    are live-in at function entry (the registers that must be restored before
+    every repeated call). Only deterministic, memoryless GPR code without
+    calls, stateful/privileged instructions, vector/segment registers, stack
+    pointer manipulation, or callee-saved register use is accepted.
+    """
+    out = {"safe": False, "inputs": []}
+    try:
+        raw = bytes(blob or b"")
+        base = int(base)
+    except Exception:
+        return out
+    if not raw:
+        return out
+    md = detailed_disassembler()
+    try:
+        insns = list(md.disasm(raw, base))
+    except Exception:
+        return out
+    if not insns:
+        return out
+    if sum(int(getattr(insn, "size", 0) or 0) for insn in insns) != len(raw):
+        return out
+    end = base + len(raw)
+    has_ret = False
+    entries = []
+    for insn in insns:
+        try:
+            mnemonic = str(insn.mnemonic or "").lower()
+        except Exception:
+            return out
+        if not mnemonic or mnemonic.startswith("rep"):
+            return out
+        try:
+            if any(int(value) for value in (getattr(insn, "prefix", ()) or ())):
+                return out
+        except Exception:
+            return out
+        try:
+            groups = set(insn.groups or ())
+        except Exception:
+            return out
+        for group_name in ("X86_GRP_CALL", "X86_GRP_INT", "X86_GRP_PRIVILEGE"):
+            group = getattr(capstone.x86, group_name, None)
+            if group is not None and group in groups:
+                return out
+        is_ret = mnemonic in ("ret", "retq", "retn")
+        if is_ret:
+            has_ret = True
+        elif mnemonic in _STATEFUL_MNEMONICS or mnemonic in _FAULT_MNEMONICS:
+            return out
+        jump_target = None
+        group_jump = getattr(capstone.x86, "X86_GRP_JUMP", None)
+        if group_jump is not None and group_jump in groups:
+            jump_target = immediate_target(insn)
+            if jump_target is None or not (base <= int(jump_target) < end):
+                return out
+        try:
+            operands = list(insn.operands or ())
+        except Exception:
+            return out
+        for op in operands:
+            try:
+                otype = op.type
+            except Exception:
+                return out
+            if otype == capstone.x86.X86_OP_MEM:
+                if mnemonic not in ("lea", "leaq"):
+                    return out
+                for reg, allow_rip in (
+                    (op.mem.base, True),
+                    (op.mem.index, False),
+                ):
+                    if not reg:
+                        continue
+                    name = md.reg_name(reg)
+                    canon = _canonical_reg(name)
+                    if canon == "rip" and allow_rip:
+                        continue
+                    if canon not in _REPEAT_SAFE_GPRS:
+                        return out
+                seg = getattr(op.mem, "segment", 0)
+                if seg:
+                    seg_name = md.reg_name(seg)
+                    if seg_name not in ("ds", "ss", "cs", "es"):
+                        return out
+                continue
+            if otype != capstone.x86.X86_OP_REG:
+                continue
+            name = md.reg_name(op.reg)
+            canon = _canonical_reg(name)
+            if canon not in _REPEAT_SAFE_GPRS:
+                return out
+        reads, writes = set(), set()
+        try:
+            raw_reads, raw_writes = insn.regs_access()
+        except Exception:
+            raw_reads, raw_writes = (), ()
+        for raw_reg in raw_reads:
+            name = str(md.reg_name(raw_reg) or "").lower()
+            canon = _canonical_reg(name)
+            if canon in ("rsp", "rip"):
+                continue
+            if canon in ("eflags", "rflags", "flags"):
+                reads.add("_flags")
+                continue
+            if canon in _REPEAT_SAFE_GPRS:
+                reads.add(canon)
+            elif name:
+                return out
+        for raw_reg in raw_writes:
+            name = str(md.reg_name(raw_reg) or "").lower()
+            canon = _canonical_reg(name)
+            if canon in ("rsp", "rip"):
+                continue
+            if canon in ("eflags", "rflags", "flags"):
+                writes.add("_flags")
+                continue
+            if canon in _REPEAT_SAFE_GPRS:
+                writes.add(canon)
+            elif name:
+                return out
+        try:
+            address = int(insn.address)
+            size = int(insn.size)
+        except Exception:
+            return out
+        entries.append(
+            {
+                "address": address,
+                "size": size,
+                "mnemonic": mnemonic,
+                "is_ret": is_ret,
+                "jump": jump_target,
+                "reads": reads,
+                "writes": writes,
+            }
+        )
+    if not has_ret:
+        return out
+    index_by_addr = {entry["address"]: i for i, entry in enumerate(entries)}
+    successors = []
+    for i, entry in enumerate(entries):
+        succ = []
+        next_i = i + 1
+        if entry["is_ret"]:
+            pass
+        elif entry["jump"] is not None:
+            target = index_by_addr.get(int(entry["jump"]))
+            if target is None:
+                return out
+            succ.append(target)
+            if not is_unconditional_jump(entry["mnemonic"]):
+                if next_i >= len(entries):
+                    return out
+                succ.append(next_i)
+        else:
+            if next_i < len(entries):
+                succ.append(next_i)
+        successors.append(succ)
+    live_in = [set() for _ in entries]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(entries) - 1, -1, -1):
+            live_out = set()
+            for succ in successors[i]:
+                live_out |= live_in[succ]
+            new_live = entries[i]["reads"] | (live_out - entries[i]["writes"])
+            if new_live != live_in[i]:
+                live_in[i] = new_live
+                changed = True
+    inputs = live_in[0]
+    if "_flags" in inputs:
+        return out
+    if any(reg not in _REPEAT_SAFE_GPRS for reg in inputs):
+        return out
+    out["safe"] = True
+    out["inputs"] = sorted(inputs)
+    return out
+
+
+def repeat_safe_blob(blob, base=0):
+    return bool(repeat_safe_info_blob(blob, base).get("safe"))
 
 
 def differential_safe(asm_text, addr=0):
@@ -3328,6 +3625,22 @@ def range_features(project, start, end):
     return asm_features(blob, start)
 
 
+def repeat_safe_info_range(project, start, end):
+    try:
+        start = int(start)
+        end = int(end)
+        if end <= start:
+            return {"safe": False, "inputs": []}
+        blob = project.loader.memory.load(start, end - start)
+    except Exception:
+        return {"safe": False, "inputs": []}
+    return repeat_safe_info_blob(blob, start)
+
+
+def repeat_safe_range(project, start, end):
+    return bool(repeat_safe_info_range(project, start, end).get("safe"))
+
+
 def range_has_calls(project, start, end):
     return bool(range_features(project, start, end).get("calls"))
 
@@ -3998,7 +4311,7 @@ def _is_duration_event(event):
 
 def _opcode_body(raw):
     index = 0
-    while index < len(raw) and raw[index] in _LEGACY_PREFIXES:
+    while index < len(raw) and raw[index] in _INSTRUCTION_PREFIXES:
         index += 1
     if index < len(raw) and 0x40 <= raw[index] <= 0x4F:
         index += 1

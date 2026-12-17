@@ -99,8 +99,6 @@ __all__ = [
     "write_mem",
 ]
 
-_get_arch = get_arch  # backward-compat alias; canonical name is get_arch
-
 
 class _LazyModule:
     __slots__ = ("_module_name", "_attributes", "_module")
@@ -2236,7 +2234,7 @@ def _check_growth(iterations, map_name=None, index=None, used=None, budget=None)
         f"{int(iterations)} iterations would need {projected / 2**30:.1f} GiB "
         f"of the {budget / 2**30:.1f} GiB available"
         + (f", which leaves room for about {fits} more calls" if fits else "")
-        + f". Benchmark{what} with fewer iterations (--config.iterations) or "
+        + f". Benchmark{what} with fewer iterations (--config.backend.iterations) or "
         "samples, or a target that does not allocate per call."
     )
 
@@ -2511,7 +2509,10 @@ def _fake_output(config):
 
 
 def _external_cfg(config):
-    return (config or {}).get("external") or {}
+    backend = (config or {}).get("backend") if isinstance(config, dict) else None
+    if not isinstance(backend, dict):
+        return {}
+    return backend.get("external") or {}
 
 
 def _lib_value(spec):

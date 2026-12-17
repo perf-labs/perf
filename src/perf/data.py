@@ -35,7 +35,6 @@ from pathlib import Path
 import meteorjson as orjson
 import pandas as pd
 
-from . import cfg as _cfg
 from .core import (
     _is_duration_event,
     _split_list,
@@ -92,18 +91,6 @@ __all__ = [
     "token_spans",
     "write_json_text",
 ]
-
-_aliases = _cfg._aliases
-_flag_only = _cfg._flag_only
-_given = _cfg._given
-_known = _cfg._known
-_optional_value = _cfg._optional_value
-_option_name = _cfg._option_name
-_perfconfig_path = _cfg._perfconfig_path
-_truthy = _cfg._truthy
-apply_perfconfig = _cfg.apply_perfconfig
-expand_config_args = _cfg.expand_config_args
-perfconfig_entries = _cfg.perfconfig_entries
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _CONFIG_PREFIX = "config."

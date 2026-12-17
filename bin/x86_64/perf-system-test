@@ -38,14 +38,16 @@ except OSError:
     pass
 
 import perf
+from perf.cfg import (
+    _truthy,
+    expand_config_args,
+    perfconfig_entries,
+)
 from perf.data import (
     _json_records,
-    _truthy,
     emit_json,
-    expand_config_args,
     format_trace_table,
     parse_option_value as _config_value,
-    perfconfig_entries,
 )
 
 _CONFIG_DEFAULTS = {"cpu": None, "iterations": 20, "samples": 1}
@@ -231,8 +233,10 @@ def _st_bench(
     samples=1,
 ):
     cfg = dict(_SELFTEST_PIN)
-    cfg["samples"] = int(samples)
-    cfg["iterations"] = int(iterations)
+    cfg["backend"] = {
+        "samples": int(samples),
+        "iterations": int(iterations),
+    }
     if cpu is not None:
         cfg["thread"] = [[{"numa": None, "affinity": int(cpu), "priority": "normal"}]]
     if config:

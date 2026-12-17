@@ -53,22 +53,25 @@ from perf.bench import (
     normalize_container,
     validate_spec,
 )
+from perf.cfg import (
+    _aliases as _cfg_aliases,
+    _known as _cfg_known,
+    apply_perfconfig as _cfg_apply_perfconfig,
+    expand_config_args as _cfg_expand_config_args,
+    perfconfig_entries,
+)
 from perf.core import _stable
 from perf.data import (
-    _aliases as _data_aliases,
     _filter_list_df,
     _format_list_table,
     _is_asm_source_file,
-    _known as _data_known,
     _list_cell,
     _list_patterns,
     _read_result_paths,
     _resolve_list_columns,
-    apply_perfconfig as _data_apply,
     bench_code,
     emit_json,
     envelope_frame,
-    expand_config_args as _expand_config_args,
     format_table,
     is_record,
     json_frame,
@@ -76,7 +79,6 @@ from perf.data import (
     merge_envelope_data,
     parse,
     parse_value,
-    perfconfig_entries,
     split_after_dashes,
     table_to_df,
     target_text,
@@ -98,7 +100,7 @@ _DOTTED_KEYS = ("config.", "data.")
 
 
 def apply_perfconfig(parser, argv, config_path=None):
-    return _data_apply(
+    return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
@@ -113,11 +115,11 @@ def _config_entries(path=None):
 
 
 def _known(parser, key):
-    return _data_known(parser, key, _DOTTED_KEYS)
+    return _cfg_known(parser, key, _DOTTED_KEYS)
 
 
 def _aliases(parser, key):
-    return _data_aliases(parser, key, _DOTTED_KEYS)
+    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 _ANALYZE_CONFIG_KEYS = frozenset(_VALID_TOP_KEYS)
@@ -235,7 +237,7 @@ def load_paths(paths):
 
 
 def parse_target_args(parser, argv):
-    argv = _expand_config_args(parser, argv, _DOTTED_KEYS)
+    argv = _cfg_expand_config_args(parser, argv, _DOTTED_KEYS)
     args, unknown = parser.parse_known_args(argv)
     config = copy.deepcopy(_DEFAULT_BENCH)
     explicit = set()
@@ -414,8 +416,6 @@ def parse_target_args(parser, argv):
             "code": ("align",),
             "stack": ("size", "align", "mode"),
             "heap": ("size", "mode"),
-            "iterations": ("min", "max"),
-            "external": ("lib", "stdout", "stderr"),
             "explore": (
                 "steps",
                 "states",
@@ -434,10 +434,33 @@ def parse_target_args(parser, argv):
             )
         if top == "backend":
             name = leaf
+            if name in ("seed", "samples"):
+                if len(parts) > 2:
+                    parser.error(f"unknown argument: --config.{'.'.join(parts)}")
+                return
+            if name == "iterations":
+                if len(parts) >= 3 and parts[2] not in ("min", "max"):
+                    parser.error(
+                        f"unknown argument: --config.backend.iterations.{parts[2]} "
+                        "(expected 'min' or 'max')"
+                    )
+                if len(parts) > 3:
+                    parser.error(f"unknown argument: --config.{'.'.join(parts)}")
+                return
+            if name == "external":
+                if len(parts) >= 3 and parts[2] not in ("lib", "stdout", "stderr"):
+                    parser.error(
+                        f"unknown argument: --config.backend.external.{parts[2]} "
+                        "(expected 'lib', 'stdout' or 'stderr')"
+                    )
+                if len(parts) > 3:
+                    parser.error(f"unknown argument: --config.{'.'.join(parts)}")
+                return
             if name not in _BACKENDS:
                 parser.error(
                     f"unknown argument: --config.backend.{name} (expected "
-                    f"{' or '.join(_BACKENDS)}, or one of "
+                    f"{' or '.join(_BACKENDS)}, one of "
+                    f"seed, samples, iterations, external, or one of "
                     f"{', '.join(sorted(_BACKEND_OPTION_KEYS))})"
                 )
             if len(parts) >= 3 and parts[2] not in _BACKEND_OPTION_KEYS:
@@ -557,7 +580,9 @@ def parse_target_args(parser, argv):
         explicit.update(loaded.keys())
         merged = _deep_merge(config, loaded)
         if _backend_mode_map(loaded.get("backend")):
-            merged["backend"] = copy.deepcopy(loaded["backend"])
+            backend = merged["backend"]
+            for name in _BACKENDS:
+                backend.pop(name, None)
         config = _normalize_spec(merged)
 
     for arg in unknown:
@@ -1100,8 +1125,7 @@ def _build_parser():
         "operand touches (field-name, field-offset, field-size, e.g. "
         "field-name=record.value), a joined counter per ip (cycles, from -- "
         "perf.data) or an expression over them (instructions/cycles); assembly "
-        "is selected with assembly-intel or assembly-att (assembly is shorthand "
-        "for assembly-intel) and displayed with an "
+        "is selected with assembly-intel or assembly-att and displayed with an "
         ".intel_syntax/.att_syntax header; add `-flow` (assembly-intel-flow, "
         "assembly-att-flow) for per-level branch indentation hardcoded to '|'; "
         f"`{_SOURCE}` adds the source column and picks DWARF when available, "

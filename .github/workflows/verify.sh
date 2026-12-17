@@ -53,7 +53,7 @@ grep -qw 'hot' dcache.log
 grep -qw 'cold' dcache.log
 perf benchmark 'mov eax, 42' -e cycles --config.branch=predictable,unpredictable
 perf benchmark 'mov eax, 42' -e cycles --config.code.align=1,16
-perf benchmark 'mov eax, 42' -e cycles --config.seed=123
+perf benchmark 'mov eax, 42' -e cycles --config.backend.seed=123
 perf benchmark 'mov eax, 42' -e cycles --config.thread.affinity=0
 perf benchmark 'mov eax, 42' -e cycles --config.stack.size=4096
 perf benchmark 'mov rax, [rdi]' -e cycles --config.heap.size=4096

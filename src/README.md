@@ -112,7 +112,7 @@ other commands produce.
   `throughput`, `uops`, `ports`, `assembly-intel`, and `data.*`.
 - `event=["assembly-intel"]` or `event=["assembly-att"]` selects the syntax;
   a lone assembly column is displayed with an `.intel_syntax` or `.att_syntax`
-  header. Plain `assembly` is no longer an event.
+  header.
 - Add `-flow` (`assembly-intel-flow`, `assembly-att-flow`) for per-level branch
   indentation hardcoded to `| `.
 - Table output hides columns that are empty for every row; the DataFrame and
@@ -279,7 +279,6 @@ Default config, before the target prunining:
 
 ```json
 {
-  "seed": 0,
   "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
   "branch": ["predictable", "unpredictable"],
   "dcache": ["hot", "warm", "cool", "cold"],
@@ -290,36 +289,43 @@ Default config, before the target prunining:
   "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
   "heap": [{"size": "auto", "mode": "random"}],
   "func": [{"align": 16, "order": "native"}],
-  "external": {"lib": true, "stdout": false, "stderr": false}
+  "backend": {
+    "loop": {"count": 16, "probes": 3, "runs": 10, "target": 0.01},
+    "unroll": {"count": 5, "probes": 3, "runs": 10, "target": 0.01},
+    "seed": 0,
+    "samples": 100,
+    "iterations": {"min": 100, "max": 1000000},
+    "external": {"lib": true, "stdout": false, "stderr": false}
+  }
 }
 ```
 
-| Key                      | Meaning                                                                                                          |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `seed`                   | input/sample seed; an integer or string (`"random"` draws a fresh seed)                                          |
-| `samples`                | samples per throughput configuration                                                                             |
-| `iterations`             | pinned trip count, or `{"min": ..., "max": ...}` calibration window                                              |
-| `thread`                 | placement alternatives; each alternative is a list of concurrent threads with `numa`, `affinity`, and `priority` |
-| `branch`                 | `predictable`, `unpredictable`, bool, or dict with `prediction` and per-`mem`/`regs` overrides                   |
-| `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides    |
-| `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                     |
-| `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                             |
-| `stack`                  | `size` (`auto` = 2 MiB, or bytes), `align` (`auto` = 16, or power of two), `mode` (`random`, `zero`, `fixed`)    |
-| `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                     |
-| `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                     |
-| `backend`                | `loop`/`unroll`, a per-mode map, or options `count`, `probes`, `runs`, `target`                                  |
-| `external`               | `lib` (model shared libraries), `stdout`/`stderr` (pass target output through)                                   |
+| Key                      | Meaning                                                                                                                                                                                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thread`                 | placement alternatives; each alternative is a list of concurrent threads with `numa`, `affinity`, and `priority`                                                                                                                                                                    |
+| `branch`                 | `predictable`, `unpredictable`, bool, or dict with `prediction` and per-`mem`/`regs` overrides                                                                                                                                                                                      |
+| `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides                                                                                                                                                                       |
+| `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                                                                                                                                                        |
+| `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                                                                                                                                                                                                |
+| `stack`                  | `size` (`auto` = 2 MiB, or bytes), `align` (`auto` = 16, or power of two), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                       |
+| `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                                                                        |
+| `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                                                                                                                                                                                        |
+| `backend`                | `loop`/`unroll`, a per-mode map, options `count`, `probes`, `runs`, `target`, and settings `seed` (integer or `random`), `samples`, `iterations` (pinned count or `{"min", "max"}`), `external` (`lib` for model shared libraries, `stdout`/`stderr` for target output passthrough) |
 
-Result frames and JSON envelopes carry every config parameter that produced each row.
+Result frames and JSON envelopes carry every non-backend config parameter that produced each row;
+the resolved backend stays in the pandas `attrs["config"]["backend"]`.
 `auto` values are expanded to the effective value, so `stack.size` and `heap.size` are
 byte counts rather than placeholders.
 
 ```py
 config = {
-    "seed": 123,
-    "samples": 100,
-    "iterations": {"min": 100, "max": 1_000_000},
-    "backend": {"latency": "unroll", "throughput": "loop"},
+    "backend": {
+        "latency": "unroll",
+        "throughput": "loop",
+        "seed": 123,
+        "samples": 100,
+        "iterations": {"min": 100, "max": 1_000_000},
+    },
     "branch": ["predictable", "unpredictable"],
     "dcache": ["hot", "cold"],
     "thread": {"affinity": 0},
@@ -353,7 +359,11 @@ bench = perf.benchmark(
     "a.out:func",
     mode=["latency"],
     event=["cycles", "instructions"],
-    config={"seed": 123, "branch": "unpredictable", "dcache": ["hot", "cold"]},
+    config={
+        "backend": {"seed": 123},
+        "branch": "unpredictable",
+        "dcache": ["hot", "cold"],
+    },
 )
 bench[["cycles", "instructions"]]
 bench.to_json(indent=2)
@@ -624,8 +634,19 @@ lfence
 pop rcx
 ```
 
-- `loop` subtracts an empty snippet or a `ret` stub; sub-timer snippets are
-  measured as a 64-copy chain. `unroll` measures N versus 2N.
+- `loop` subtracts an empty snippet or a `ret` stub. Sub-timer snippets and
+  repeat-safe, register-only binary calls (no memory, calls, stateful
+  instructions, or unstable branch inputs) are measured as a chain: snippets
+  use a 64-copy chain, while safe binary calls use a paired 512-copy chain
+  whose calls are serialized with `cpuid` and restore live-in input registers.
+  `unroll` measures N versus 2N.
+- A binary chain alternates target and `ret`-stub loop trips in the same loop
+  and subtracts adjacent samples, so timer quantization and CPU-frequency
+  drift cancel; it is skipped for regions, memory/call/stateful code, and
+  unpredictable or varying branch inputs.
+- Latency overhead calibration averages the lowest 90% of overhead samples,
+  matching the minimum-over-runs aggregation and preventing timer quantisation
+  from canceling short targets to zero.
 - For throughput, timing events report the minimum over whole-loop runs and count
   events the mean; `unpredictable` branch runs average every event instead.
 - `unpredictable` runs draw fresh random inputs.

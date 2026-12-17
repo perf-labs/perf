@@ -799,7 +799,7 @@ perf benchmark 'mov rax, [rdi]' -m latency -e cycles \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
   --config.dcache=hot,cold --config.dtlb=hot --config.icache=hot \
   --config.itlb=hot --config.branch=predictable --config.code.align=16 \
-  --config.samples=20 --json cache.json
+  --config.backend.samples=20 --json cache.json
 perf view -e 'config.dcache,cycles' -g 'config.dcache' \
   --stat min,median,p90 -- cache.json
 ```
@@ -1304,22 +1304,22 @@ print(df["duration_time"].median())
 A benchmark is reproducible only when the state is. Start with this rule: change
 one axis, hold everything else, and record the config with the artifact.
 
-| Axis               | CLI                                                         | What it answers                      |
-| ------------------ | ----------------------------------------------------------- | ------------------------------------ |
-| input registers    | `--data.arg0=15`, `--data.arg0='[1,3,5]'`                   | does the input change the cost?      |
-| input memory       | `--data[0x42000000000]=123`, `--data[0x42000000000:]=bytes` | does this address/value matter?      |
-| data cache         | `--config.dcache=hot,warm,cool,cold`                        | L1/L2/L3/DRAM residency              |
-| data TLB           | `--config.dtlb=hot,cold`                                    | page-walk cost                       |
-| instruction cache  | `--config.icache=hot,cold`                                  | code footprint                       |
-| instruction TLB    | `--config.itlb=hot,cold`                                    | code translation                     |
-| branch prediction  | `--config.branch=predictable,unpredictable`                 | misprediction cost                   |
-| alignment / layout | `--config.code.align=1,16`, `--config.func.align=16`        | front-end fetch/layout               |
-| backend            | `--backend loop`, `--backend unroll`                        | loop overhead vs unroll differential |
-| sample size        | `--config.samples=100`, `--config.iterations=100`           | noise floor and trip count           |
-| placement          | `--config.thread.affinity=0`, `--config.thread.numa=0`      | which CPU/core/node                  |
-| seed               | `--config.seed=123`                                         | deterministic input sampling         |
+| Axis               | CLI                                                               | What it answers                      |
+| ------------------ | ----------------------------------------------------------------- | ------------------------------------ |
+| input registers    | `--data.arg0=15`, `--data.arg0='[1,3,5]'`                         | does the input change the cost?      |
+| input memory       | `--data[0x42000000000]=123`, `--data[0x42000000000:]=bytes`       | does this address/value matter?      |
+| data cache         | `--config.dcache=hot,warm,cool,cold`                              | L1/L2/L3/DRAM residency              |
+| data TLB           | `--config.dtlb=hot,cold`                                          | page-walk cost                       |
+| instruction cache  | `--config.icache=hot,cold`                                        | code footprint                       |
+| instruction TLB    | `--config.itlb=hot,cold`                                          | code translation                     |
+| branch prediction  | `--config.branch=predictable,unpredictable`                       | misprediction cost                   |
+| alignment / layout | `--config.code.align=1,16`, `--config.func.align=16`              | front-end fetch/layout               |
+| backend            | `--backend loop`, `--backend unroll`                              | loop overhead vs unroll differential |
+| sample size        | `--config.backend.samples=100`, `--config.backend.iterations=100` | noise floor and trip count           |
+| placement          | `--config.thread.affinity=0`, `--config.thread.numa=0`            | which CPU/core/node                  |
+| seed               | `--config.backend.seed=123`                                       | deterministic input sampling         |
 
-Without an explicit `--config.iterations`, the trip count auto-calibrates over
+Without an explicit `--config.backend.iterations`, the trip count auto-calibrates over
 `100..1_000_000` toward the backend's target relative standard error (default
 `0.01`). `samples` defaults to `100` for throughput; latency reports one row per
 trip and ignores it.
@@ -1578,10 +1578,9 @@ Columns stay blank without DWARF or when the operand cannot be tied to a field;
 columns that are empty for every row are hidden from the table (but stay in the
 DataFrame and `--json`).
 
-Use `-e assembly-intel` or `-e assembly-att` for plain output (`-e assembly` is
-shorthand for `-e assembly-intel`); add `-flow` (`assembly-intel-flow`,
-`assembly-att-flow`) for a branch-indented listing (`| ` per nesting level). A
-table with only one of these assembly events is
+Use `-e assembly-intel` or `-e assembly-att` for plain output; add `-flow`
+(`assembly-intel-flow`, `assembly-att-flow`) for a branch-indented listing
+(`| ` per nesting level). A table with only one of these assembly events is
 displayed with an `.intel_syntax` or `.att_syntax` header, so it is a valid
 assembler script:
 

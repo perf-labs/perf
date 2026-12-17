@@ -133,16 +133,16 @@ Do not combine a code change with a config change. Do not sweep two axes and
 read the corner. Do not change the workload to flatter the candidate. Baseline
 and candidate must be identical in every other respect:
 
-| Control        | How                                                                       |
-| -------------- | ------------------------------------------------------------------------- |
-| Mode / events  | Same `-m` and `-e` groups on both sides                                   |
-| Target         | Same symbol, region, or snippet; same binary for config experiments       |
-| Samples / runs | `--config.samples`, `--config.backend.<name>.runs`, `--config.iterations` |
-| Backend        | `--backend loop` or `unroll`, same on both sides                          |
-| Cache / TLB    | Pin `dtlb`, `itlb`, and the non-varied cache tier to `hot`                |
-| Branch         | `--config.branch=predictable` unless branch is the axis                   |
-| Placement      | Same `--config.thread.affinity`, `numa`, `priority`                       |
-| Host           | Same tune profile, governor, turbo, SMT, kernel, session                  |
+| Control        | How                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| Mode / events  | Same `-m` and `-e` groups on both sides                                                   |
+| Target         | Same symbol, region, or snippet; same binary for config experiments                       |
+| Samples / runs | `--config.backend.samples`, `--config.backend.<name>.runs`, `--config.backend.iterations` |
+| Backend        | `--backend loop` or `unroll`, same on both sides                                          |
+| Cache / TLB    | Pin `dtlb`, `itlb`, and the non-varied cache tier to `hot`                                |
+| Branch         | `--config.branch=predictable` unless branch is the axis                                   |
+| Placement      | Same `--config.thread.affinity`, `numa`, `priority`                                       |
+| Host           | Same tune profile, governor, turbo, SMT, kernel, session                                  |
 
 `--config.thread.affinity=0` is a valid pin on most hosts; choose a PMU-capable
 CPU and keep it. On hybrid CPUs, top-down events may exist on only one core type.
@@ -175,7 +175,7 @@ perf compare -b old --json "$EXP/compare.json" -- "$EXP/old.json" "$EXP/new.json
 For a config experiment, keep the binary identical and change exactly one
 whitelisted axis in `PIN`. For a code experiment, keep `PIN` identical and change
 only the binary. When loop-trip count affects the workload, pin
-`--config.iterations` as well.
+`--config.backend.iterations` as well.
 
 ### 2.4 Evaluate with the shipped statistical test
 
@@ -457,14 +457,16 @@ perf c2c record -g -o c2c.data -- ./a.out
 
 ## 5. Reading benchmark output
 
-| Column                        | Meaning                                                            |
-| ----------------------------- | ------------------------------------------------------------------ |
-| `file`/`name`/`mode`          | Identity of the run                                                |
-| `config.*`                    | Every config parameter that produced the row, with `auto` expanded |
-| `data.*`                      | Scalar/explored inputs; latency rows carry the slot input          |
-| `operations`                  | Denominator for every ratio; `1` in a latency row                  |
-| `cycles`, `instructions`, ... | Measured counters; `null` means unread, not zero                   |
-| `config.backend.<name>.*`     | Resolved backend and parameters                                    |
+| Column                        | Meaning                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `file`/`name`/`mode`          | Identity of the run                                                            |
+| `config.*`                    | Every non-backend config parameter that produced the row, with `auto` expanded |
+| `data.*`                      | Scalar/explored inputs; latency rows carry the slot input                      |
+| `operations`                  | Denominator for every ratio; `1` in a latency row                              |
+| `cycles`, `instructions`, ... | Measured counters; `null` means unread, not zero                               |
+
+The resolved backend and its `seed`/`samples`/`iterations` stay available in the
+pandas frame as `df.attrs["config"]["backend"]`.
 
 `@config` expands to the standard benchmark parameters used by `group-by`
 defaults; `@data` expands to `data.*`.
@@ -495,7 +497,7 @@ multi-value x-axis is selected. Use `-g '' -s ''` for raw rows.
 | Eyeballing medians                       | Use `perf compare`; a non-significant delta is not a speedup                                 |
 | Reusing memory without checking identity | A past number is not a current measurement                                                   |
 | Reporting a model as a measurement       | `perf analyze` latency/throughput are models                                                 |
-| Target stdout in the JSON stream         | Keep `--config.external.stdout=false` when `--json` must own stdout                          |
+| Target stdout in the JSON stream         | Keep `--config.backend.external.stdout=false` when `--json` must own stdout                  |
 
 ## 7. Reporting
 
