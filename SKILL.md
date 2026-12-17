@@ -427,7 +427,7 @@ perf analyze a.out:fizz_buzz -- perf.data
 perf analyze a.out:fizz_buzz --filter 'latency > 4'
 perf analyze a.out:fizz_buzz --filter '15 in `data.rdi`'
 perf analyze a.out:fizz_buzz -e assembly-intel | llvm-mca -mcpu=alderlake
-perf analyze a.out:fizz_buzz -e index,assembly-intel-flow   # branch-indented with '| '
+perf analyze a.out:fizz_buzz -e index,assembly-intel-flow   # branch-indented with ' '
 
 # optimize: DATA is required; --output is the binary, --json is the report
 perf optimize a.out -- bench.json

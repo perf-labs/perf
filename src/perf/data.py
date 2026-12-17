@@ -26,6 +26,7 @@ import math
 import os
 import re
 import stat
+import string
 import subprocess
 import sys
 import threading
@@ -34,6 +35,7 @@ from pathlib import Path
 
 import meteorjson as orjson
 import pandas as pd
+import tabulate
 
 from .core import (
     _is_duration_event,
@@ -91,6 +93,8 @@ __all__ = [
     "token_spans",
     "write_json_text",
 ]
+
+tabulate.PRESERVE_WHITESPACE = True
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _CONFIG_PREFIX = "config."
@@ -512,6 +516,8 @@ def table_to_df(text):
     if not lines:
         return pd.DataFrame()
     header = lines[0]
+    if header.lstrip().startswith("|"):
+        return _read_markdown(lines)
     if "," in header or "\t" in header:
         return _read_delimited(lines, header)
     return _read_fixed(lines, header)
@@ -728,6 +734,7 @@ def print_table(df, max_rows=None, chunk_rows=1000, formatter=None):
     except Exception:
         frame = df
     try:
+        print(flush=True)
         _write_frame(frame, chunk_rows)
     except Exception:
         try:
@@ -1398,6 +1405,154 @@ def _parse_lines(text, fields=None):
     return pd.DataFrame(rows, columns=field_names)
 
 
+_MARKDOWN_ESCAPES = str.maketrans(
+    {
+        "\\": "\\\\",
+        "`": "\\`",
+        "*": "\\*",
+        "~": "\\~",
+        "^": "\\^",
+        "$": "\\$",
+        "|": "\\|",
+    }
+)
+_MARKDOWN_PUNCTUATION = frozenset(string.punctuation)
+
+
+def _markdown_escape(text):
+    return str(text).translate(_MARKDOWN_ESCAPES)
+
+
+def _markdown_unescape(text):
+    if "\\" not in text:
+        return text
+    out = []
+    escaped = False
+    for char in text:
+        if escaped:
+            if char in _MARKDOWN_PUNCTUATION:
+                out.append(char)
+            else:
+                out.append("\\")
+                out.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        else:
+            out.append(char)
+    if escaped:
+        out.append("\\")
+    return "".join(out)
+
+
+def _markdown_raw_cells(line):
+    text = str(line).strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|"):
+        text = text[:-1]
+    cells = []
+    start = 0
+    escaped = False
+    for index, char in enumerate(text):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == "|":
+            cells.append(text[start:index])
+            start = index + 1
+    cells.append(text[start:])
+    return cells
+
+
+def _markdown_cells(line):
+    return [_markdown_unescape(cell.strip()) for cell in _markdown_raw_cells(line)]
+
+
+def _is_markdown_separator(cells):
+    if not cells:
+        return False
+    for cell in cells:
+        text = cell.strip()
+        if text.startswith(":"):
+            text = text[1:]
+        if text.endswith(":"):
+            text = text[:-1]
+        if not text or text.strip("-"):
+            return False
+    return True
+
+
+def _markdown_alignment(cell):
+    text = cell.strip()
+    if text.startswith(":"):
+        return "center" if text.endswith(":") else "left"
+    if text.endswith(":"):
+        return "right"
+    return "center"
+
+
+def _markdown_cell_value(cell, alignment, width):
+    if len(cell) != width or width < 2:
+        return cell.strip()
+    inner = cell[1:-1]
+    if alignment == "left":
+        return inner.rstrip()
+    if alignment == "right":
+        return inner.lstrip()
+    return inner.strip()
+
+
+def _read_markdown(lines):
+    rows = []
+    for line in lines:
+        text = line.strip()
+        if text.startswith("|"):
+            rows.append(_markdown_raw_cells(text))
+    if len(rows) < 2:
+        raise ValueError("unrecognized perf result table")
+    separator_index = next(
+        (index for index, row in enumerate(rows) if _is_markdown_separator(row)),
+        None,
+    )
+    header = rows[0]
+    data_rows = [
+        row for index, row in enumerate(rows[1:], 1) if index != separator_index
+    ]
+    if not data_rows:
+        raise ValueError("unrecognized perf result table")
+    separator = rows[separator_index] if separator_index is not None else None
+    widths = [len(cell) for cell in separator] if separator else []
+    alignments = [_markdown_alignment(cell) for cell in separator] if separator else []
+    aligned = bool(separator) and len(separator) == len(header)
+    if aligned:
+        for row in data_rows:
+            if len(row) != len(widths) or any(
+                len(cell) != width for cell, width in zip(row, widths)
+            ):
+                aligned = False
+                break
+    if aligned:
+        columns = [
+            _markdown_unescape(_markdown_cell_value(cell, alignment, width))
+            for cell, alignment, width in zip(header, alignments, widths)
+        ]
+        data = [
+            [
+                _markdown_unescape(_markdown_cell_value(cell, alignment, width))
+                for cell, alignment, width in zip(row, alignments, widths)
+            ]
+            for row in data_rows
+        ]
+    else:
+        columns = [_markdown_unescape(cell.strip()) for cell in header]
+        data = [[_markdown_unescape(cell.strip()) for cell in row] for row in data_rows]
+    width = len(columns)
+    data = [(row + [""] * width)[:width] for row in data]
+    return _convert_columns(pd.DataFrame(data, columns=columns))
+
+
 def _read_delimited(lines, header):
     sep = "\t" if "\t" in header else ","
     raw = io.StringIO("\n".join(lines))
@@ -1896,14 +2051,36 @@ def _render_frame(frame, columns, headers, widths, header=True):
     return "\n".join(lines)
 
 
+def _markdown_frame(frame):
+    out = frame.copy()
+    for column in out.columns:
+        try:
+            out[column] = [_markdown_escape(_cell_text(value)) for value in out[column]]
+        except Exception:
+            pass
+    try:
+        out = out.astype(object).where(pd.notna(out), "")
+    except Exception:
+        pass
+    return out
+
+
+def _to_markdown(frame):
+    return frame.to_markdown(index=False, disable_numparse=True)
+
+
 def format_frame(frame):
     if frame is None:
         return ""
     try:
-        columns, headers, widths = _frame_layout(frame)
-        if not columns:
-            return ""
-        return _render_frame(frame, columns, headers, widths)
+        columns = list(frame.columns)
+    except Exception:
+        columns = []
+    if not columns:
+        return ""
+    try:
+        out = _markdown_frame(format_table(frame))
+        return _to_markdown(out)
     except Exception:
         try:
             return frame.to_string(index=False)
@@ -1912,25 +2089,19 @@ def format_frame(frame):
 
 
 def _write_frame(frame, chunk_rows=1000):
+    if frame is None:
+        return
     try:
-        columns, headers, widths = _frame_layout(frame)
-        if not columns:
+        if not list(frame.columns):
             print(frame.to_string(index=False), flush=True)
             return
-        total = len(frame)
+        out = _markdown_frame(frame)
+        print(_to_markdown(out), flush=True)
     except Exception:
-        print(frame.to_string(index=False), flush=True)
-        return
-    chunk = max(1, int(chunk_rows or 1000))
-    sys.stdout.write(
-        " ".join(h.rjust(w) for h, w in zip(headers, widths)).rstrip() + "\n"
-    )
-    for start in range(0, total, chunk):
-        part = frame.iloc[start : start + chunk]
-        text = _render_frame(part, columns, headers, widths, header=False)
-        if text:
-            sys.stdout.write(text + "\n")
-    sys.stdout.flush()
+        try:
+            print(frame.to_string(index=False), flush=True)
+        except Exception:
+            print(str(frame), flush=True)
 
 
 def _split_seq(text):

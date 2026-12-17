@@ -91,6 +91,10 @@ def _nonempty(df, column):
     ]
 
 
+def _flow(text):
+    return f"{mca_mod._FLOW_INDENT}{text}"
+
+
 def _args(**kw):
     code = kw.pop("code", None)
     file = kw.pop("file", None)
@@ -448,19 +452,17 @@ class TestAsm(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
-    def test_table_is_left_aligned(self):
+    def test_table_renders_assembly(self):
         text = _run(_args(code="mov eax, 42; add eax, ebx"))
-        lines = [ln for ln in text.strip().splitlines() if ln.strip()]
-        start = lines[0].index("assembly-intel")
-        for line, asm in zip(lines[1:], ["mov eax, 0x2a", "add eax, ebx"]):
-            self.assertEqual(line.index(asm, start), start, line)
+        parsed = cli.table_to_df(text)
+        self.assertEqual(
+            parsed["assembly-intel"].tolist(), ["mov eax, 0x2a", "add eax, ebx"]
+        )
 
-    def test_encoding_is_left_aligned(self):
+    def test_encoding_renders_assembly(self):
         text = _run(_args(code="mov eax, 42; add eax, ebx"))
-        lines = [ln for ln in text.strip().splitlines() if ln.strip()]
-        start = lines[0].index("encoding")
-        for line, encoding in zip(lines[1:], ["b8 2a 00 00 00", "01 d8"]):
-            self.assertEqual(line.index(encoding, start), start, line)
+        parsed = cli.table_to_df(text)
+        self.assertEqual(parsed["encoding"].tolist(), ["b8 2a 00 00 00", "01 d8"])
 
     def test_printed_table_round_trips_through_the_reader(self):
         import pandas as pd
@@ -496,12 +498,10 @@ class TestCli(unittest.TestCase):
             }
         )
         df.attrs["config"] = {"assembly-intel": {"syntax": "intel"}}
-        lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly-intel")
-        self.assertEqual(lines[1][start:], "test edi, 1")
-        self.assertEqual(lines[2][start:], "je .L1007")
-        self.assertEqual(lines[3][start:], "add eax, 1")
-        self.assertEqual(lines[4][start:], "nop")
+        parsed = cli.table_to_df(cli.format_analyze_table(df))
+        self.assertEqual(
+            parsed["assembly-intel"].tolist(), df["assembly-intel"].tolist()
+        )
 
     def test_analyze_adds_assembly_and_assembly_flow(self):
         df = perf.analyze(
@@ -515,7 +515,7 @@ class TestCli(unittest.TestCase):
         )
         self.assertEqual(
             df["assembly-intel-flow"].tolist(),
-            ["test edi, 1", "je .L100000b", "| add eax, 1", "nop"],
+            ["test edi, 1", "je .L100000b", _flow("add eax, 1"), "nop"],
         )
 
     def test_assembly_flow_indents_a_loop_body(self):
@@ -525,7 +525,13 @@ class TestCli(unittest.TestCase):
         )
         self.assertEqual(
             df["assembly-intel-flow"].tolist(),
-            ["xor eax, eax", "| add eax, 1", "| cmp eax, 5", "| jne .L1000000", "ret"],
+            [
+                "xor eax, eax",
+                _flow("add eax, 1"),
+                _flow("cmp eax, 5"),
+                _flow("jne .L1000000"),
+                "ret",
+            ],
         )
 
     def test_branch_to_a_lower_address_keeps_the_listing_order(self):
@@ -536,7 +542,7 @@ class TestCli(unittest.TestCase):
         )
         self.assertEqual(df["index"].tolist(), [0, 1, 2])
         self.assertEqual(
-            df["assembly-intel-flow"].tolist(), ["nop", "| jmp .L1000000", "ret"]
+            df["assembly-intel-flow"].tolist(), ["nop", _flow("jmp .L1000000"), "ret"]
         )
 
     def test_analyze_display_keeps_assembly_flow(self):
@@ -544,9 +550,8 @@ class TestCli(unittest.TestCase):
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
             event=["index", "assembly-intel-flow"],
         )
-        lines = cli.format_analyze_table(df).splitlines()
-        start = lines[0].index("assembly-intel-flow")
-        self.assertEqual(lines[3][start:], "| add eax, 1")
+        parsed = cli.table_to_df(cli.format_analyze_table(df))
+        self.assertEqual(parsed["assembly-intel-flow"].iloc[2], _flow("add eax, 1"))
 
     def test_empty_columns_are_hidden_but_kept_in_the_frame(self):
         df = pd.DataFrame(
@@ -557,7 +562,9 @@ class TestCli(unittest.TestCase):
             }
         )
         text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[0].split(), ["index", "assembly-intel"])
+        self.assertEqual(
+            cli.table_to_df(text).columns.tolist(), ["index", "assembly-intel"]
+        )
         self.assertIn("field-name", df.columns)
 
     def test_all_empty_columns_hide_the_table(self):
@@ -1234,9 +1241,27 @@ class TestDebugTable(unittest.TestCase):
         )
         text = cli.format_analyze_table(df)
         self.assertEqual(
-            text.splitlines()[0].split(), ["index", "assembly-intel", "source-debug"]
+            cli.table_to_df(text).columns.tolist(),
+            ["index", "assembly-intel", "source-debug"],
         )
         self.assertIn("long sum = 0;", text)
+
+    def test_source_keeps_indentation_in_combined_table(self):
+        df = pd.DataFrame(
+            {
+                "index": [0, 1],
+                "assembly-intel": ["mov", "ret"],
+                "source": [None, None],
+            }
+        )
+        df.attrs["debug"] = [
+            ("<missing>", 1, "int f() {"),
+            ("<missing>", 2, "    return 0;"),
+        ]
+        text = cli.format_analyze_table(df)
+        self.assertIn("    return 0;", text)
+        parsed = cli.table_to_df(text)
+        self.assertEqual(parsed["source"].tolist(), ["int f() {", "    return 0;"])
 
     def test_source_is_interleaved_without_context(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1326,10 +1351,10 @@ class TestDebugTable(unittest.TestCase):
             ("<missing>", 1, "line1"),
             ("<missing>", 2, "line2"),
         ]
-        rows = cli.format_analyze_table(df).splitlines()
-        self.assertEqual(rows[0].split(), ["source", "assembly-intel"])
+        parsed = cli.table_to_df(cli.format_analyze_table(df))
+        self.assertEqual(parsed.columns.tolist(), ["source", "assembly-intel"])
         self.assertEqual(
-            [row.split() for row in rows[1:]],
+            parsed[["source", "assembly-intel"]].values.tolist(),
             [
                 ["line3", "a3"],
                 ["line1", "a1"],
@@ -1349,18 +1374,22 @@ class TestDebugTable(unittest.TestCase):
                 (str(source), 1, "line1"),
             ]
             text = cli.format_analyze_table(df)
-        rows = text.splitlines()
-        self.assertEqual(rows[0].split(), ["source", "assembly-intel"])
-        self.assertEqual(rows[1].split(), ["line4", "last"])
-        self.assertEqual(rows[2].split(), ["line1", "first"])
+        parsed = cli.table_to_df(text)
+        self.assertEqual(parsed.columns.tolist(), ["source", "assembly-intel"])
+        self.assertEqual(
+            parsed[["source", "assembly-intel"]].values.tolist(),
+            [["line4", "last"], ["line1", "first"]],
+        )
 
     def test_combined_source_uses_the_row_text_when_the_outline_misses_it(self):
         df = pd.DataFrame({"source": [None], "assembly-intel": ["a"]})
         df.attrs["debug"] = [("<decompiled f>", 4, "line4")]
         df.attrs["decompile"] = "a\nb"
-        rows = cli.format_analyze_table(df).splitlines()
-        self.assertEqual(rows[0].split(), ["source", "assembly-intel"])
-        self.assertEqual(rows[1].split(), ["line4", "a"])
+        parsed = cli.table_to_df(cli.format_analyze_table(df))
+        self.assertEqual(parsed.columns.tolist(), ["source", "assembly-intel"])
+        self.assertEqual(
+            parsed[["source", "assembly-intel"]].values.tolist(), [["line4", "a"]]
+        )
 
     def test_source_only_decompile_output_uses_the_full_text(self):
         df = pd.DataFrame({"source": [None, None]})
@@ -1547,7 +1576,8 @@ class TestSourceEvents(unittest.TestCase):
         self.assertEqual(df.columns.tolist(), ["index", "assembly-intel", "source"])
         text = cli.format_analyze_table(df)
         self.assertEqual(
-            text.splitlines()[0].split(), ["index", "assembly-intel", "source"]
+            cli.table_to_df(text).columns.tolist(),
+            ["index", "assembly-intel", "source"],
         )
         values = _nonempty(df, "source")
         self.assertTrue(values)
@@ -1576,7 +1606,7 @@ class TestSourceEvents(unittest.TestCase):
         self.assertEqual(df.columns.tolist(), ["index", "assembly-intel", "source"])
         rendered = cli.format_analyze_table(df)
         self.assertEqual(
-            rendered.splitlines()[0].split(),
+            cli.table_to_df(rendered).columns.tolist(),
             ["index", "assembly-intel", "source"],
         )
         self.assertIn("long sum = 0;", rendered)
@@ -1603,7 +1633,8 @@ class TestSourceEvents(unittest.TestCase):
             cli.main(args, [])
         text = output.getvalue()
         self.assertEqual(
-            text.splitlines()[0].split(), ["kind", "begin", "end", "size", "name"]
+            cli.table_to_df(text).columns.tolist(),
+            ["kind", "begin", "end", "size", "name"],
         )
         self.assertIn("myfunc", text)
 
@@ -1648,7 +1679,7 @@ class TestDecompile(unittest.TestCase):
         )
         rendered = cli.format_analyze_table(df)
         self.assertEqual(
-            rendered.splitlines()[0].split(),
+            cli.table_to_df(rendered).columns.tolist(),
             ["index", "assembly-intel", "source-decompile-c"],
         )
         self.assertIn("return", rendered)
@@ -4888,17 +4919,16 @@ class TestAssemblyEvents(unittest.TestCase):
             event=["assembly-intel-flow", "assembly-att-flow"],
         )
         self.assertEqual(
-            df["assembly-intel-flow"].tolist(), ["nop", "| jmp .L1000000", "ret"]
+            df["assembly-intel-flow"].tolist(), ["nop", _flow("jmp .L1000000"), "ret"]
         )
         self.assertEqual(
             df["assembly-att-flow"].tolist(),
-            ["nop", "| jmp .L1000000", "retq"],
+            ["nop", _flow("jmp .L1000000"), "retq"],
         )
 
-    def test_assembly_flow_indent_is_hardcoded(self):
-        from perf.mca import _FLOW_INDENT
-
-        self.assertEqual(_FLOW_INDENT, "| ")
+    def test_assembly_flow_indent_is_markdown_safe(self):
+        self.assertEqual(mca_mod._FLOW_INDENT, " ")
+        self.assertNotIn("|", mca_mod._FLOW_INDENT)
 
     def test_indent_assembly_texts_edges(self):
         from perf.mca import _indent_assembly_texts
@@ -4942,9 +4972,8 @@ class TestAssemblyEvents(unittest.TestCase):
         ):
             with self.subTest(event=event):
                 df = perf.analyze(target={"asm": "mov eax, 42"}, event=[event])
-                self.assertEqual(
-                    cli.format_analyze_table(df).splitlines()[0].strip(), header
-                )
+                text = cli.format_analyze_table(df)
+                self.assertEqual(cli.table_to_df(text).columns.tolist(), [header])
                 self.assertEqual(df.columns.tolist(), [event])
 
     def test_assembly_event_works_from_perfconfig(self):

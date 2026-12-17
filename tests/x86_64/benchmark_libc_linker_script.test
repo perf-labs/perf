@@ -1,5 +1,5 @@
-# REQUIRES: x86_64, system-libc-script
-# RUN: perf benchmark %gnu_ld_script:strstr -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 > %t.log 2>&1
+# REQUIRES: x86_64, system-libc-script, pandoc
+# RUN: perf benchmark %gnu_ld_script:strstr -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %pandoc -f markdown -t plain --columns=1000 > %t.log
 # RUN: cat %t.log | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

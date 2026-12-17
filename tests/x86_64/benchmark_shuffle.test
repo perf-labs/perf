@@ -1,7 +1,7 @@
-# REQUIRES: x86_64, gcc
+# REQUIRES: x86_64, gcc, pandoc
 # RUN: gcc -O2 -fPIE -pie -o %t %S/optimize_layout.c
-# RUN: perf benchmark %t:hot -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --config.func.order=random --config.backend.seed=11 > %t.log 2> %t.err
-# RUN: perf benchmark %t:hot -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --config.func.order=random --config.backend.seed=12 >> %t.log 2>> %t.err
+# RUN: perf benchmark %t:hot -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --config.func.order=random --config.backend.seed=11 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
+# RUN: perf benchmark %t:hot -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --config.func.order=random --config.backend.seed=12 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: config.func.order

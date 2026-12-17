@@ -103,7 +103,10 @@ def main(args):
     if getattr(args, "json", False):
         emit_json((getattr(df, "attrs", {}) or {}).get("payload", []), args.json)
     else:
-        print(format_trace_table(df))
+        table = format_trace_table(df)
+        if table:
+            print()
+            print(table)
 
 
 def _is_numeric(df, column):

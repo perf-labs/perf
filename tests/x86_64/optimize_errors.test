@@ -1,7 +1,7 @@
-// REQUIRES: x86_64, gcc
+// REQUIRES: x86_64, gcc, pandoc
 // RUN: gcc -O2 -fPIE -pie -o %t %S/optimize_layout.c
 // RUN: echo '{"file":"a.out","name":"track","id":"x","time":"t","info":{},"output":[{"name":"hot","iteration":0,"operations":1,"cycles":100}]}' > %t.data.json
-// RUN: perf optimize %t --opt peephole -- %t.data.json > %t.default.log 2>&1
+// RUN: perf optimize %t --opt peephole -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 > %t.default.log
 // RUN: cat %t.default.log | %FileCheck %s --check-prefix=DEFAULT
 // RUN: bash -c 'test -x "$(sed -n "s/^wrote //p" "$1")"' _ %t.default.log
 // RUN: not perf optimize %t --output %t.opt --opt bogus -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=BADPASS
@@ -13,7 +13,7 @@
 // RUN: not perf optimize %t --output %t.nodata.opt -- 2>&1 | %FileCheck %s --check-prefix=NODATA
 // RUN: echo '[]' > %t.empty.json
 // RUN: not perf optimize %t --output %t.nodata.opt -- %t.empty.json 2>&1 | %FileCheck %s --check-prefix=EMPTY
-// RUN: perf optimize %t --output %t.opt --opt peephole -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=OK
+// RUN: perf optimize %t --output %t.opt --opt peephole -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=OK
 // DEFAULT-NOT: Traceback
 // DEFAULT: wrote
 // BADPASS-NOT: Traceback

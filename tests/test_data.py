@@ -990,6 +990,58 @@ class TestTableFixedWidth(unittest.TestCase):
         self.assertEqual(df["duration_time"].tolist()[0], 1.0)
         self.assertEqual(df["duration_time"].tolist()[512], "oops")
 
+    def test_markdown_round_trip_keeps_leading_whitespace(self):
+        frame = pd.DataFrame(
+            {"index": [0, 1], "source": ["int f() {", "    return 0;"]}
+        )
+        text = pr.format_frame(frame)
+        self.assertIn("    return 0;", text)
+        parsed = pr.table_to_df(text)
+        self.assertEqual(parsed["source"].tolist(), ["int f() {", "    return 0;"])
+
+    def test_markdown_helpers_handle_escapes_and_alignment(self):
+        self.assertEqual(pr._markdown_escape("a*b|c"), "a\\*b\\|c")
+        self.assertEqual(pr._markdown_unescape(r"a\*b\|c"), "a*b|c")
+        self.assertEqual(pr._markdown_unescape("a\\xb"), "a\\xb")
+        self.assertEqual(pr._markdown_unescape("tail\\"), "tail\\")
+        self.assertEqual(pr._markdown_raw_cells(r"a \| b | c"), [r"a \| b ", " c"])
+        self.assertEqual(pr._markdown_cells(r"| a \| b | c |"), ["a | b", "c"])
+        self.assertFalse(pr._is_markdown_separator([]))
+        self.assertTrue(pr._is_markdown_separator([":---:"]))
+        self.assertFalse(pr._is_markdown_separator([""]))
+        self.assertFalse(pr._is_markdown_separator(["---", "oops"]))
+        self.assertEqual(pr._markdown_alignment("---:"), "right")
+        self.assertEqual(pr._markdown_alignment(":---"), "left")
+        self.assertEqual(pr._markdown_alignment("---"), "center")
+        self.assertEqual(pr._markdown_cell_value(" a ", "left", 1), "a")
+        self.assertEqual(pr._markdown_cell_value(" a   ", "left", 5), "a")
+        self.assertEqual(pr._markdown_cell_value("   a ", "right", 5), "a")
+        self.assertEqual(pr._markdown_cell_value("  a  ", "center", 5), "a")
+
+    def test_markdown_parses_aligned_columns(self):
+        df = pr.table_to_df(
+            "| Name  | Count | Center |\n"
+            "|:------|------:|:------:|\n"
+            "| a     |     1 |   x    |\n"
+        )
+        self.assertEqual(df.columns.tolist(), ["Name", "Count", "Center"])
+        self.assertEqual(df["Name"].tolist(), ["a"])
+        self.assertEqual(df["Count"].tolist(), [1.0])
+        self.assertEqual(df["Center"].tolist(), ["x"])
+
+    def test_markdown_invalid_and_unaligned_tables(self):
+        with self.assertRaises(ValueError):
+            pr.table_to_df("| only header |")
+        with self.assertRaises(ValueError):
+            pr.table_to_df("| a | b |\n| --- | --- |")
+        df = pr.table_to_df("| a | b |\n| --- |\nnot a row\n| 1 | 2 |")
+        self.assertEqual(df.columns.tolist(), ["a", "b"])
+        self.assertEqual(df["a"].tolist(), [1.0])
+        self.assertEqual(df["b"].tolist(), [2.0])
+        df = pr.table_to_df("| a | b |\n| --- | --- |\n| 1 |")
+        self.assertEqual(df["a"].tolist(), [1.0])
+        self.assertTrue(pd.isna(df["b"].tolist()[0]))
+
 
 class TestTableDelimited(unittest.TestCase):
     def test_csv(self):

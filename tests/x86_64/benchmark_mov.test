@@ -1,12 +1,12 @@
-# REQUIRES: x86_64
-# RUN: perf benchmark 'mov eax, 42' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, pandoc
+# RUN: perf benchmark 'mov eax, 42' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
 # CHECK: file name mode
 # CHECK: config.branch
 # CHECK: config.dcache
 # CHECK: operations duration_time
-# CHECK-NEXT: mov eax, 42 latency
+# CHECK: mov eax, 42 latency
 # CHECK: predictable 16.00 hot hot
 # CHECK: normal 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback

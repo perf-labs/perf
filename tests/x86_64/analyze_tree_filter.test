@@ -1,5 +1,5 @@
-# REQUIRES: x86_64, tree
-# RUN: perf analyze %tree:main -e index,assembly-intel,latency,throughput,uops,ports -f 'latency >= 0' --arch=skylake 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, tree, pandoc
+# RUN: perf analyze %tree:main -e index,assembly-intel,latency,throughput,uops,ports -f 'latency >= 0' --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: index assembly-intel latency throughput uops ports
 # CHECK-DAG: push r15 11.00 1.00 2.00 1*p237+1*p4

@@ -1,6 +1,6 @@
-# REQUIRES: x86_64, gcc
+# REQUIRES: x86_64, gcc, pandoc
 # RUN: gcc -O2 -fno-inline -fPIE -pie -I%S/../../lib -o %t %S/profile_filter.c
-# RUN: perf profile --list -- %t > %t.list 2> %t.err
+# RUN: perf profile --list -- %t 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.list
 # RUN: awk '$1 == "label" && $4 == "hot" { print $2; exit }' %t.list > %t.addr
 # RUN: bash -c 'perf profile -f "$(cat %t.addr)" -e duration_time --json %t.json -- %t 2>> %t.err'
 # RUN: cat %t.json %t.err | %FileCheck %s

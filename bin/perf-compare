@@ -199,7 +199,7 @@ def _code_from_analyze_payload(payload):
             None,
         )
         if isinstance(asm, str) and asm.strip():
-            asm_parts.append(asm.strip().lstrip("| ").strip())
+            asm_parts.append(asm.strip().lstrip("|│ ").strip())
     if has_enc and enc_bytes:
         return bytes(enc_bytes), "; ".join(asm_parts)
     if asm_parts:

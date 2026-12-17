@@ -311,7 +311,7 @@ perf analyze a.out:func -- per.data profile.json
 - `assembly-intel` and `assembly-att` select the disassembly syntax. A lone
   assembly column is displayed with an `.intel_syntax` or `.att_syntax` header.
 - Add `-flow` to an assembly event (`assembly-intel-flow`,
-  `assembly-att-flow`) for per-level branch indentation hardcoded to `| `.
+  `assembly-att-flow`) for per-level branch indentation hardcoded to `' '`.
 - Columns that never hold a value (for example `field-name` without DWARF data)
   are hidden from the table but remain in the DataFrame and `--json` output.
 - `--config.explore.steps|states|branches|timeout` bounds symbolic exploration

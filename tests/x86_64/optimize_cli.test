@@ -1,23 +1,23 @@
-// REQUIRES: x86_64, gcc
+// REQUIRES: x86_64, gcc, pandoc
 // RUN: gcc -O2 -fPIE -pie -o %t %S/optimize_layout.c
 // RUN: echo '{"file":"a.out","name":"track","id":"x","time":"t","info":{},"output":[{"name":"hot","iteration":0,"operations":1,"cycles":100}]}' > %t.data.json
 // RUN: rm -f %t.opt
 // RUN: perf optimize %t --output %t.opt --opt peephole --dry-run -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=DRY
 // RUN: bash -c 'test ! -e %t.opt'
 // RUN: perf optimize %t --list -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=LIST
-// RUN: perf optimize %t --output %t.opt --opt peephole -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=TABLE
+// RUN: perf optimize %t --output %t.opt --opt peephole -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=TABLE
 // RUN: %t.opt
-// RUN: perf optimize %t --output %t.binary.json --opt peephole -- %t.data.json > %t.binary.log 2>&1
+// RUN: perf optimize %t --output %t.binary.json --opt peephole -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 > %t.binary.log
 // RUN: test -x %t.binary.json
 // RUN: python3 -c "import pathlib; data = pathlib.Path('%t.binary.json').read_bytes(); assert data[:1] != b'{'; print('BINARY-JSON-NAME')" | %FileCheck %s --check-prefix=BINARY
 // RUN: perf optimize %t --list --json %t.list.json -- %t.data.json 2>&1
 // RUN: python3 -c "import json; rows = json.load(open('%t.list.json')); assert rows and {'name', 'address', 'size', 'hotness'} <= set(rows[0]); print('LIST-JSON')" | %FileCheck %s --check-prefix=LISTJSON
 // RUN: mkdir -p %t.dir
 // RUN: cp %t %t.dir/tool
-// RUN: cd %t.dir && perf optimize tool --opt peephole -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=DEFAULT1
+// RUN: cd %t.dir && perf optimize tool --opt peephole -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=DEFAULT1
 // RUN: %t.dir/tool.opt
 // RUN: cp %t %t.dir/a.out
-// RUN: cd %t.dir && perf optimize a.out --opt peephole -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=DEFAULT2
+// RUN: cd %t.dir && perf optimize a.out --opt peephole -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=DEFAULT2
 // RUN: %t.dir/a.opt.out
 // DRY-NOT: Traceback
 // DRY: opt: peephole

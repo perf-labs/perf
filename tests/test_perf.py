@@ -984,11 +984,12 @@ class TestFormatTraceTable(unittest.TestCase):
         self.assertIn("name", result)
         self.assertIn("val", result)
 
-    def test_numeric_right_justified(self):
+    def test_numeric_table_round_trips(self):
+        from perf.data import table_to_df
+
         df = pd.DataFrame({"n": [1, 22, 333]})
         result = cli.s.format_trace_table(df)
-        lines = result.strip().split("\n")
-        self.assertTrue(len(lines) == 4)
+        self.assertEqual(table_to_df(result)["n"].tolist(), [1, 22, 333])
 
     def test_string_left_justified(self):
         df = pd.DataFrame({"s": ["hi", "hello"]})
@@ -996,25 +997,35 @@ class TestFormatTraceTable(unittest.TestCase):
         self.assertIn("hi", result)
 
     def test_newlines_sanitized_no_embedded_blank_lines(self):
+        from perf.data import table_to_df
+
         df = pd.DataFrame({"name": ["a\nb", "c\rd"], "val": [1, 2]})
         result = cli.s.format_trace_table(df)
-        self.assertEqual(len(result.strip().split("\n")), 3)
+        self.assertEqual(table_to_df(result)["name"].tolist(), ["a b", "c d"])
         self.assertNotIn("a\nb", result)
         self.assertIn("a b", result)
+        self.assertNotIn("\n\n", result)
 
     def test_one_line_per_record_without_trailing_whitespace(self):
+        from perf.data import table_to_df
+
         df = pd.DataFrame({"kind": ["label", "func"], "name": ["a", "bb"]})
-        lines = cli.s.format_trace_table(df).split("\n")
-        self.assertEqual(len(lines), 3)
+        text = cli.s.format_trace_table(df)
+        lines = text.splitlines()
+        self.assertEqual(len(table_to_df(text)), 2)
         for line in lines:
             self.assertEqual(line, line.rstrip())
 
     def test_missing_values_render_empty(self):
+        from perf.data import table_to_df
+
         df = pd.DataFrame({"size": pd.array([pd.NA, 4], dtype="Int64")})
-        lines = cli.s.format_trace_table(df).split("\n")
-        self.assertEqual(len(lines), 3)
-        self.assertNotIn("NA", lines[1])
-        self.assertNotIn("nan", lines[1])
+        result = cli.s.format_trace_table(df)
+        parsed = table_to_df(result)
+        self.assertTrue(pd.isna(parsed["size"].iloc[0]))
+        self.assertEqual(parsed["size"].iloc[1], 4)
+        self.assertNotIn("NA", result)
+        self.assertNotIn("nan", result)
 
 
 class TestInteractiveBenchDf(unittest.TestCase):

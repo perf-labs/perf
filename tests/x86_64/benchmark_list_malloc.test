@@ -1,5 +1,5 @@
-# REQUIRES: x86_64, system-libc
-# RUN: perf benchmark %libc --list -e kind,name 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, system-libc, pandoc
+# RUN: perf benchmark %libc --list -e kind,name 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: kind name
 # CHECK: func malloc{{( |$)}}

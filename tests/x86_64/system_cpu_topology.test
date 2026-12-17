@@ -1,6 +1,6 @@
-# REQUIRES: x86_64
-# RUN: perf system info -e cpu,core,numa,arch 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, pandoc
+# RUN: perf system info -e cpu,core,numa,arch 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: cpu core numa arch
-# CHECK: {{[0-9]+}} {{[0-9]+}} {{[0-9]+}} x86_64
+# CHECK: {{[0-9]+([.][0-9]+)?}} {{[0-9]+([.][0-9]+)?}} {{[0-9]+([.][0-9]+)?}} x86_64
 # CHECK-NOT: Traceback

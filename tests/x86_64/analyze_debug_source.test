@@ -1,7 +1,7 @@
-# REQUIRES: x86_64, gcc
-# RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O0 -g -fno-inline -o %t analyze_debug.c && perf analyze %t:myfunc -e index,assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze %t:myfunc -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
-# RUN: perf analyze %t:myfunc -e assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
+# REQUIRES: x86_64, gcc, pandoc
+# RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O0 -g -fno-inline -o %t analyze_debug.c && perf analyze %t:myfunc -e index,assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
+# RUN: perf analyze %t:myfunc -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
+# RUN: perf analyze %t:myfunc -e assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: not perf analyze %t:myfunc --arch=skylake -- /nope/x.json >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback

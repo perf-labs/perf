@@ -3019,13 +3019,13 @@ class TestBugFixes(unittest.TestCase):
                 },
             ]
         )
+        from perf.data import table_to_df
+
         text = mod.format_report(df)
         self.assertIn("moved", text)
-        lines = [line for line in text.splitlines() if line.strip()]
-        data_lines = lines[1:]
-        moved_lines = [line for line in data_lines if "moved" in line]
-        self.assertEqual(len(moved_lines), 1)
-        self.assertTrue(moved_lines[0].strip().startswith("a"))
+        parsed = table_to_df(text)
+        moved = parsed[parsed["moved"] == "moved"]
+        self.assertEqual(moved["name"].tolist(), ["a"])
 
     def test_format_report_blanks_nonfinite_numbers(self):
         df = pd.DataFrame(

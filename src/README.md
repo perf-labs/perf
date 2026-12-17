@@ -114,7 +114,7 @@ other commands produce.
   a lone assembly column is displayed with an `.intel_syntax` or `.att_syntax`
   header.
 - Add `-flow` (`assembly-intel-flow`, `assembly-att-flow`) for per-level branch
-  indentation hardcoded to `| `.
+  indentation hardcoded to `' '`.
 - Table output hides columns that are empty for every row; the DataFrame and
   JSON output keep them.
 - `event=["source"]` adds a source column; repeated events are combined.

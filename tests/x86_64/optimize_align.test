@@ -1,7 +1,7 @@
-// REQUIRES: x86_64, gcc
+// REQUIRES: x86_64, gcc, pandoc
 // RUN: gcc -O2 -falign-functions=32 -fPIE -pie -o %t %S/optimize_layout.c
 // RUN: echo '{"file":"a.out","name":"track","id":"x","time":"t","info":{},"output":[{"name":"cold","iteration":0,"operations":1,"cycles":1000},{"name":"hot","iteration":0,"operations":1,"cycles":10}]}' > %t.data.json
-// RUN: perf optimize %t --output %t.opt --opt align --config.layout.align=8 -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=TABLE
+// RUN: perf optimize %t --output %t.opt --opt align --config.layout.align=8 -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=TABLE
 // RUN: %t
 // RUN: %t.opt
 // RUN: perf optimize %t --output %t.align8 --opt align --config.layout.align=8 --json %t.align8.json -- %t.data.json

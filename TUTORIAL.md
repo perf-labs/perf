@@ -1580,7 +1580,7 @@ DataFrame and `--json`).
 
 Use `-e assembly-intel` or `-e assembly-att` for plain output; add `-flow`
 (`assembly-intel-flow`, `assembly-att-flow`) for a branch-indented listing
-(`| ` per nesting level). A table with only one of these assembly events is
+(`' '` per nesting level). A table with only one of these assembly events is
 displayed with an `.intel_syntax` or `.att_syntax` header, so it is a valid
 assembler script:
 

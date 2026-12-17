@@ -1,5 +1,5 @@
-# REQUIRES: x86_64, gcc
-# RUN: gcc -O2 -fPIE -pie -o %t %S/benchmark_c_mem.c && perf benchmark %t:lsum -m latency -e duration_time --data.rdi=0x41000000000 --data[0x41000000000]=7 --data.rsi=4 --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, gcc, pandoc
+# RUN: gcc -O2 -fPIE -pie -o %t %S/benchmark_c_mem.c && perf benchmark %t:lsum -m latency -e duration_time --data.rdi=0x41000000000 --data[0x41000000000]=7 --data.rsi=4 --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
 # CHECK: file name mode
@@ -8,7 +8,7 @@
 # CHECK: data.0x41000000000
 # CHECK: data.rdi
 # CHECK: operations duration_time
-# CHECK-NEXT: lsum latency
+# CHECK: lsum latency
 # CHECK: predictable 16.00 hot hot
 # CHECK: normal 7.00 0.00 0.00 0.00 4466765987840.00 4.00 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback

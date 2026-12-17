@@ -1,6 +1,6 @@
-# REQUIRES: x86_64, pmu
+# REQUIRES: x86_64, pmu, pandoc
 # RUN: perf benchmark 'mov eax, 42' -m latency -e cycles,instructions --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.cycles.json
-# RUN: perf view -e cycles/instructions -- %t.cycles.json 2>&1 | %FileCheck %s
+# RUN: perf view -e cycles/instructions -- %t.cycles.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: stat cycles/instructions
 # CHECK: min {{[0-9.]+}}

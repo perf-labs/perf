@@ -1,5 +1,5 @@
-# REQUIRES: x86_64
-# RUN: perf benchmark 'mov al, [rdi]' -m latency -e duration_time --data.rdi=0x4200000000 --data[0x4200000000:]=hello --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, pandoc
+# RUN: perf benchmark 'mov al, [rdi]' -m latency -e duration_time --data.rdi=0x4200000000 --data[0x4200000000:]=hello --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: mov al, [rdi]
 # CHECK: h e l l o
@@ -14,6 +14,6 @@
 # RUN: not perf analyze 'mov eax, 42' --data '{"0x4200000000:": [999]}' 2>&1 | %FileCheck %s --check-prefix=ANALYZE_JSON
 # ANALYZE_JSON-NOT: Traceback
 # ANALYZE_JSON: must be 0..255
-# RUN: perf benchmark 'adc eax, 0' --setup 'stc' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %FileCheck %s --check-prefix=FLAGS
+# RUN: perf benchmark 'adc eax, 0' --setup 'stc' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=10 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=FLAGS
 # FLAGS-NOT: Traceback
 # FLAGS: adc eax, 0

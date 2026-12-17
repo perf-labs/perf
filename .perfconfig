@@ -16,8 +16,6 @@
 @asm-att-flow = assembly-att-flow
 
 @config = config.branch,config.code.align,config.dcache,config.dtlb,config.func.align,config.func.order,config.heap.mode,config.heap.size,config.icache,config.itlb,config.stack.align,config.stack.mode,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
-@data = data.*
-@field = field.*
 
 [profile]
 buffer-size = 65536
@@ -32,7 +30,7 @@ mode = latency,throughput
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
 arch = native ; native|<arch-name>
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,@data,@field,source
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12

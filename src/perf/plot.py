@@ -813,7 +813,7 @@ def _empty_flow(name=""):
 
 
 def _plain_asm_text(asm):
-    return str(asm or "").strip().lstrip("| ").strip()
+    return str(asm or "").strip().lstrip("|│ ").strip()
 
 
 def _asm_parts(asm):

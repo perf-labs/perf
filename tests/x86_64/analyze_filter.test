@@ -1,12 +1,12 @@
-# REQUIRES: x86_64
-# RUN: perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput,uops,ports -f 'throughput > 0' --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput,uops,ports -f 'latency > 100' --arch=skylake >> %t.log 2>> %t.err
-# RUN: perf analyze 'mov eax, 1; add eax, 2; ret' -e assembly-intel,size,latency,throughput,uops,ports -f 'size < 4' --arch=skylake >> %t.log 2>> %t.err
-# RUN: perf analyze 'mov rax, rdi; add rax, 1; ret' --data.rdi=15 -e assembly-intel,data.rdi,latency,throughput,uops,ports -f '15 in data.rdi' --arch=skylake >> %t.log 2>> %t.err
+# REQUIRES: x86_64, pandoc
+# RUN: perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput,uops,ports -f 'throughput > 0' --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
+# RUN: perf analyze 'mov eax, 42' -e assembly-intel,latency,throughput,uops,ports -f 'latency > 100' --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
+# RUN: perf analyze 'mov eax, 1; add eax, 2; ret' -e assembly-intel,size,latency,throughput,uops,ports -f 'size < 4' --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
+# RUN: perf analyze 'mov rax, rdi; add rax, 1; ret' --data.rdi=15 -e assembly-intel,data.rdi,latency,throughput,uops,ports -f '15 in data.rdi' --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK-NEXT: mov eax, 0x2a 0.33 1.00 1*p0156
+# CHECK: mov eax, 0x2a 0.33 1.00 1*p0156
 # CHECK-NOT: Traceback
 # CHECK: Empty DataFrame
 # CHECK: Columns: [assembly-intel, latency, throughput, uops, ports]
@@ -14,11 +14,11 @@
 # CHECK-NOT: Traceback
 # CHECK-NOT: mov eax, 1
 # CHECK: assembly-intel size latency throughput uops ports
-# CHECK-NEXT: add eax, 2 3 1.00 0.25 1.00 1*p0156
+# CHECK: add eax, 2 3 1.00 0.25 1.00 1*p0156
 # CHECK: ret 1 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel data.rdi latency throughput uops ports
-# CHECK-NEXT: mov rax, rdi [15] 0.00 0.31 0.00
+# CHECK: mov rax, rdi [15] 0.00 0.31 0.00
 # CHECK: add rax, 1 [15] 1.00 0.25 1.00 1*p0156
 # CHECK: ret [15] 15.69 6.00 3*p015+1*p06+3*p23+1*p4
 # CHECK-NOT: Traceback

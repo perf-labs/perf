@@ -1,6 +1,6 @@
-# REQUIRES: x86_64
-# RUN: perf analyze 'imul rax, rbx' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %FileCheck %s
+# REQUIRES: x86_64, pandoc
+# RUN: perf analyze 'imul rax, rbx' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK-NEXT: imul rax, rbx 3.00 1.00 1.00 1*p1
+# CHECK: imul rax, rbx 3.00 1.00 1.00 1*p1
 # CHECK-NOT: Traceback

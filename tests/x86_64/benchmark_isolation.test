@@ -1,6 +1,6 @@
-# REQUIRES: x86_64, gcc
+# REQUIRES: x86_64, gcc, pandoc
 # RUN: gcc -O2 -fPIE -pie -o %t %S/benchmark_isolation.c
-# RUN: perf benchmark %t:stay -m latency -e duration_time --data.rdi=3 --config.backend.samples=1 --config.backend.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 > %t.log 2> %t.err
+# RUN: perf benchmark %t:stay -m latency -e duration_time --data.rdi=3 --config.backend.samples=1 --config.backend.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
 # RUN: not perf benchmark %t:leave -m latency -e duration_time --data.rdi=3 --config.backend.samples=1 --config.backend.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 >> %t.log 2>> %t.err
 # RUN: not perf benchmark %t:crash -m latency -e duration_time --data.rdi=3 --config.backend.samples=1 --config.backend.iterations=8 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=1 >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s

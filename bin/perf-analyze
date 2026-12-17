@@ -65,13 +65,13 @@ from perf.data import (
     _filter_list_df,
     _format_list_table,
     _is_asm_source_file,
-    _list_cell,
     _list_patterns,
     _read_result_paths,
     _resolve_list_columns,
     bench_code,
     emit_json,
     envelope_frame,
+    format_frame,
     format_table,
     is_record,
     json_frame,
@@ -672,15 +672,23 @@ def format_analyze_table(df):
         return ""
     table = perf.info.hex_addresses(format_table(out), columns=("address",))
     table = table.astype(str)
-    lines = _fixed_width_table(table)
-    if len(out.columns) == 1:
-        header = _ASM_DISPLAY_HEADERS.get(str(out.columns[0]))
-        if header:
-            lines[0] = header
+    header = (
+        _ASM_DISPLAY_HEADERS.get(str(out.columns[0]))
+        if len(out.columns) == 1
+        else None
+    )
+    if header:
+        lines = [header, *table.iloc[:, 0].tolist()]
+        header_rows = 1
+    else:
+        lines = format_frame(table).splitlines()
+        header_rows = (
+            2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
+        )
     if not handled:
         text = str(decompile).splitlines() if decompile else []
         if text:
-            lines = [lines[0], *text, *lines[1:]]
+            lines = [*lines[:header_rows], *text, *lines[header_rows:]]
         elif debug and source_column not in out.columns:
             lines = _with_debug(lines, debug)
     return "\n".join(lines)
@@ -999,12 +1007,16 @@ def _source_presentation(out, rows, outline, source=_SOURCE):
 
 
 def _with_debug(lines, debug):
-    if not lines or not debug or len(lines) - 1 != len(debug):
+    if not lines or not debug:
         return lines
-    out = [lines[0]]
+    header = 2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
+    rows = lines[header:]
+    if len(rows) != len(debug):
+        return lines
+    out = list(lines[:header])
     cache = {}
     shown = {}
-    for row, entry in zip(lines[1:], debug):
+    for row, entry in zip(rows, debug):
         entries = entry if isinstance(entry, list) else [entry]
         for item in entries:
             if item is None:
@@ -1022,28 +1034,6 @@ def _with_debug(lines, debug):
             _emit_debug(out, source_code(src, num, cache, code))
         out.append(row)
     return out
-
-
-def _fixed_width_table(df):
-    columns = list(df.columns)
-    try:
-        rows = [[_list_cell(v) for v in df[c].tolist()] for c in columns]
-    except Exception:
-        return [str(df)]
-    widths = [
-        max([len(str(c))] + [len(values[i]) for i in range(len(df))])
-        for c, values in zip(columns, rows)
-    ]
-    lines = [
-        " ".join(str(c).ljust(width) for c, width in zip(columns, widths)).rstrip()
-    ]
-    for i in range(len(df)):
-        lines.append(
-            " ".join(
-                values[i].ljust(width) for values, width in zip(rows, widths)
-            ).rstrip()
-        )
-    return lines
 
 
 def _build_parser():
@@ -1127,7 +1117,7 @@ def _build_parser():
         "perf.data) or an expression over them (instructions/cycles); assembly "
         "is selected with assembly-intel or assembly-att and displayed with an "
         ".intel_syntax/.att_syntax header; add `-flow` (assembly-intel-flow, "
-        "assembly-att-flow) for per-level branch indentation hardcoded to '|'; "
+        "assembly-att-flow) for per-level branch indentation hardcoded to ' '; "
         f"`{_SOURCE}` adds the source column and picks DWARF when available, "
         f"otherwise decompiles using the detected language; `{_SOURCE}-debug`, "
         f"`{_SOURCE}-decompile-c`, "

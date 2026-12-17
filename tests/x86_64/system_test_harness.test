@@ -1,10 +1,10 @@
-# REQUIRES: x86_64
+# REQUIRES: x86_64, pandoc
 # RUN: sed -n -e 's/^#@ //p' -e 's/^#@$//p' %s > %t.runner.py
 # RUN: chmod +x %t.runner.py
 # RUN: perf system test --config.test=%t.runner.py --config.iterations=7 --config.samples=3 --json %t.json 2> %t.err
 # RUN: python3 -c "import json; rows = json.load(open('%t.json')); assert isinstance(rows, list) and len(rows) == 2, rows; fields = ('property', 'measured', 'documented', 'unit', 'delta', 'status', 'detail', 'source'); assert all(isinstance(row, dict) and all(field in row for field in fields) for row in rows), rows; assert all(row['status'] in ('ok', 'fail') for row in rows), rows; print('validated', len(rows), 'rows')"
 # RUN: %FileCheck %s --check-prefix=JSON < %t.json
-# RUN: perf system test --config.test=%t.runner.py --config.iterations=7 --config.samples=3 > %t.table 2> %t.table.err
+# RUN: perf system test --config.test=%t.runner.py --config.iterations=7 --config.samples=3 2> %t.table.err | %pandoc -f markdown -t plain --columns=1000 > %t.table
 # RUN: %FileCheck %s --check-prefix=TABLE < %t.table
 # RUN: test ! -s %t.err
 # RUN: test ! -s %t.table.err

@@ -1,15 +1,15 @@
-# REQUIRES: x86_64
-# RUN: perf analyze 'vmovaps ymm0, ymm1; vaddpd ymm0, ymm0, ymm1; vmulpd ymm0, ymm0, ymm1; vaddps ymm0, ymm0, ymm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake > %t.log 2> %t.err
-# RUN: perf analyze 'vbroadcastss xmm0, xmm1; vbroadcastsd ymm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake >> %t.log 2>> %t.err
+# REQUIRES: x86_64, pandoc
+# RUN: perf analyze 'vmovaps ymm0, ymm1; vaddpd ymm0, ymm0, ymm1; vmulpd ymm0, ymm0, ymm1; vaddps ymm0, ymm0, ymm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
+# RUN: perf analyze 'vbroadcastss xmm0, xmm1; vbroadcastsd ymm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK-NEXT: vmovaps ymm0, ymm1 0.00 0.25 0.00
-# CHECK-NEXT: vaddpd ymm0, ymm0, ymm1 4.00 0.50 1.00 1*p01
-# CHECK-NEXT: vmulpd ymm0, ymm0, ymm1 4.00 0.50 1.00 1*p01
-# CHECK-NEXT: vaddps ymm0, ymm0, ymm1 4.00 0.50 1.00 1*p01
+# CHECK: vmovaps ymm0, ymm1 0.00 0.25 0.00
+# CHECK: vaddpd ymm0, ymm0, ymm1 4.00 0.50 1.00 1*p01
+# CHECK: vmulpd ymm0, ymm0, ymm1 4.00 0.50 1.00 1*p01
+# CHECK: vaddps ymm0, ymm0, ymm1 4.00 0.50 1.00 1*p01
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK-NEXT: vbroadcastss xmm0, xmm1 1.00 1.00 1.00 1*p5
-# CHECK-NEXT: vbroadcastsd ymm0, xmm1 3.00 1.00 1.00 1*p5
+# CHECK: vbroadcastss xmm0, xmm1 1.00 1.00 1.00 1*p5
+# CHECK: vbroadcastsd ymm0, xmm1 3.00 1.00 1.00 1*p5
 # CHECK-NOT: Traceback
