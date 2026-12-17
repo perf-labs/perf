@@ -5,5 +5,5 @@
 # CHECK: 0 0x1000000 mov rax, 0x2a 0.44 1.00 1*p0156
 # CHECK: 1 0x1000007 add rax, rbx 1.00 0.31 1.00 1*p0156
 # CHECK: 2 0x100000a imul rax, rbx 3.00 1.00 1.00 1*p1
-# CHECK: 3 0x100000e ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
+# CHECK: 3 0x100000e ret 15.69 6.00 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback

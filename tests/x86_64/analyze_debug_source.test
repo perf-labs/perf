@@ -8,7 +8,7 @@
 # CHECK: index assembly-intel source-debug latency throughput uops ports
 # CHECK-DAG: long myfunc(long x){
 # CHECK-DAG: endbr64
-# CHECK-DAG: push rbp 11.00 1.00 2.00 1*p237+1*p4
+# CHECK-DAG: push rbp 11.00 1.00 2.00 1p237+1p4
 # CHECK-DAG: long sum = 0;
 # CHECK-DAG: for (int i = 0; i < 4; i++) {
 # CHECK-DAG: if (x > 2) sum += x * i;

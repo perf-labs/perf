@@ -95,6 +95,7 @@ __all__ = [
 ]
 
 tabulate.PRESERVE_WHITESPACE = True
+tabulate.MIN_PADDING = 0
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _CONFIG_PREFIX = "config."
@@ -114,6 +115,7 @@ _NON_METRIC_COLUMNS = frozenset(
         "address",
         "size",
         "index",
+        "depth",
         "pid",
         "ip",
     }
@@ -153,6 +155,7 @@ _PLAIN_COLUMNS = (
     "index",
     "address",
     "size",
+    "depth",
 )
 _PERFILE1 = b"PERFILE1"
 _PERFILE2 = b"PERFILE2"
@@ -1409,7 +1412,6 @@ _MARKDOWN_ESCAPES = str.maketrans(
     {
         "\\": "\\\\",
         "`": "\\`",
-        "*": "\\*",
         "~": "\\~",
         "^": "\\^",
         "$": "\\$",

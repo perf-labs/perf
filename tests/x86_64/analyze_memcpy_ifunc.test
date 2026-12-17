@@ -5,5 +5,5 @@
 # CHECK: endbr64
 # CHECK: mov rax, rdi 0.00 0.31 0.00
 # CHECK: {{(v?movdqu|v?movups|v?movdqa|v?movaps|rep movs)}}
-# CHECK: ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
+# CHECK: ret 15.69 6.00 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback

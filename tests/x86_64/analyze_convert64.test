@@ -2,5 +2,5 @@
 # RUN: perf analyze 'cvtss2si rax, xmm0' -e assembly-intel,latency,throughput,encoding,size,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: cvtss2si rax, xmm0 8.00 1.00 {{.*}}f3 48 0f 2d c0 5 3.00 1*p0+1*p01+1*p5
+# CHECK: cvtss2si rax, xmm0 8.00 1.00 {{.*}}f3 48 0f 2d c0 5 3.00 1p0+1p01+1*p5
 # CHECK-NOT: Traceback

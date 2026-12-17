@@ -2,5 +2,5 @@
 # RUN: perf analyze 'ret' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: ret 15.69 6.00 3*p015+1*p06+3*p23+1*p4
+# CHECK: ret 15.69 6.00 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback

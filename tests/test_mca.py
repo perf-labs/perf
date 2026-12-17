@@ -91,10 +91,6 @@ def _nonempty(df, column):
     ]
 
 
-def _flow(text):
-    return f"{mca_mod._FLOW_INDENT}{text}"
-
-
 def _args(**kw):
     code = kw.pop("code", None)
     file = kw.pop("file", None)
@@ -196,9 +192,11 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
+                "depth",
                 "assembly-intel",
             ],
         )
+        self.assertEqual(df["depth"].tolist(), [0, 0])
         self.assertEqual(df["index"].tolist(), [0, 1])
         self.assertEqual(len(df), 2)
         self.assertNotIn("mode", df.columns)
@@ -221,6 +219,7 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
+                "depth",
                 "assembly-intel",
                 "data.*",
             ],
@@ -378,12 +377,11 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
+                "depth",
                 "assembly-intel",
                 "assembly-att",
                 "file",
                 "name",
-                "assembly-intel-flow",
-                "assembly-att-flow",
             ],
         )
         only = perf.analyze(target={"asm": "mov eax, 42"}, event=["size"])
@@ -503,55 +501,48 @@ class TestCli(unittest.TestCase):
             parsed["assembly-intel"].tolist(), df["assembly-intel"].tolist()
         )
 
-    def test_analyze_adds_assembly_and_assembly_flow(self):
+    def test_analyze_adds_assembly_and_depth(self):
         df = perf.analyze(
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["assembly-intel", "assembly-intel-flow"],
+            event=["depth", "assembly-intel"],
         )
-        self.assertEqual(df.columns.tolist(), ["assembly-intel", "assembly-intel-flow"])
+        self.assertEqual(df.columns.tolist(), ["depth", "assembly-intel"])
         self.assertEqual(
             df["assembly-intel"].tolist(),
             ["test edi, 1", "je .L100000b", "add eax, 1", "nop"],
         )
-        self.assertEqual(
-            df["assembly-intel-flow"].tolist(),
-            ["test edi, 1", "je .L100000b", _flow("add eax, 1"), "nop"],
-        )
+        self.assertEqual(df["depth"].tolist(), [0, 0, 1, 0])
 
-    def test_assembly_flow_indents_a_loop_body(self):
+    def test_depth_marks_a_loop_body(self):
         df = perf.analyze(
             target={"asm": "xor eax, eax; add eax, 1; cmp eax, 5; jne 0x1000000; ret"},
-            event=["assembly-intel-flow"],
+            event=["depth"],
         )
-        self.assertEqual(
-            df["assembly-intel-flow"].tolist(),
-            [
-                "xor eax, eax",
-                _flow("add eax, 1"),
-                _flow("cmp eax, 5"),
-                _flow("jne .L1000000"),
-                "ret",
-            ],
-        )
+        self.assertEqual(df["depth"].tolist(), [0, 1, 1, 1, 0])
 
     def test_branch_to_a_lower_address_keeps_the_listing_order(self):
         df = perf.analyze(
             target={"asm": "nop; jmp 0x1000000; ret"},
-            event=["index", "assembly-intel-flow"],
+            event=["index", "depth"],
             config={"mode": "disassemble"},
         )
         self.assertEqual(df["index"].tolist(), [0, 1, 2])
-        self.assertEqual(
-            df["assembly-intel-flow"].tolist(), ["nop", _flow("jmp .L1000000"), "ret"]
-        )
+        self.assertEqual(df["depth"].tolist(), [0, 1, 0])
 
-    def test_analyze_display_keeps_assembly_flow(self):
+    def test_analyze_display_keeps_depth(self):
         df = perf.analyze(
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["index", "assembly-intel-flow"],
+            event=["index", "depth"],
         )
         parsed = cli.table_to_df(cli.format_analyze_table(df))
-        self.assertEqual(parsed["assembly-intel-flow"].iloc[2], _flow("add eax, 1"))
+        self.assertEqual(parsed["depth"].tolist(), [0, 0, 1, 0])
+
+    def test_removed_flow_columns_are_rejected(self):
+        with self.assertRaises(ValueError):
+            perf.analyze(
+                target={"asm": "mov eax, 42"},
+                event=["assembly-intel-flow"],
+            )
 
     def test_empty_columns_are_hidden_but_kept_in_the_frame(self):
         df = pd.DataFrame(
@@ -4913,33 +4904,45 @@ class TestAssemblyEvents(unittest.TestCase):
         )
         self.assertIn("jl .L1000007", df["assembly-att"].tolist())
 
-    def test_flow_suffix(self):
+    def test_depth_event(self):
         df = perf.analyze(
             target={"asm": "nop; jmp 0x1000000; ret"},
-            event=["assembly-intel-flow", "assembly-att-flow"],
+            event=["depth"],
         )
-        self.assertEqual(
-            df["assembly-intel-flow"].tolist(), ["nop", _flow("jmp .L1000000"), "ret"]
-        )
-        self.assertEqual(
-            df["assembly-att-flow"].tolist(),
-            ["nop", _flow("jmp .L1000000"), "retq"],
-        )
+        self.assertEqual(df["depth"].tolist(), [0, 1, 0])
 
-    def test_assembly_flow_indent_is_markdown_safe(self):
-        self.assertEqual(mca_mod._FLOW_INDENT, " ")
-        self.assertNotIn("|", mca_mod._FLOW_INDENT)
-
-    def test_indent_assembly_texts_edges(self):
-        from perf.mca import _indent_assembly_texts
-
-        self.assertEqual(_indent_assembly_texts([], [], "  "), [])
-        self.assertEqual(
-            _indent_assembly_texts([None, "", "add", "ret"], [3, 1, 1, 0], "| "),
-            [None, "", "| add", "ret"],
+    def test_depth_matches_assembly_syntaxes(self):
+        df = perf.analyze(
+            target={"asm": "nop; jmp 0x1000000; ret"},
+            event=["depth", "assembly-intel", "assembly-att"],
         )
-        self.assertEqual(_indent_assembly_texts(["add"], [1], None), ["add"])
-        self.assertEqual(_indent_assembly_texts(["add"], [object()], "  "), ["add"])
+        self.assertEqual(df["depth"].tolist(), [0, 1, 0])
+        self.assertEqual(df["assembly-intel"].tolist(), ["nop", "jmp .L1000000", "ret"])
+        self.assertEqual(df["assembly-att"].tolist(), ["nop", "jmp .L1000000", "retq"])
+
+    def test_assembly_indents_edges(self):
+        from perf.mca import _assembly_indents
+
+        self.assertEqual(_assembly_indents([]), [])
+        self.assertEqual(_assembly_indents(None), [])
+
+    def test_add_depth_edge_cases(self):
+        from perf.mca import _add_depth
+
+        self.assertIsNone(_add_depth(None, []))
+        df = pd.DataFrame(
+            {
+                "address": [0x1000, "bad"],
+                "assembly-intel": ["nop", "ret"],
+            }
+        )
+        out = _add_depth(df, [])
+        self.assertEqual(out["depth"].tolist(), [0, 0])
+        self.assertEqual(out.columns.tolist(), ["address", "depth", "assembly-intel"])
+        df = pd.DataFrame({"address": [0x1000], "depth": [9]})
+        self.assertEqual(_add_depth(df, [])["depth"].tolist(), [0])
+        df = pd.DataFrame({"assembly-intel": ["nop", "ret"]})
+        self.assertEqual(_add_depth(df, [])["depth"].tolist(), [0, 0])
 
     def test_instruction_frame_renders_both_syntaxes(self):
         from perf.mca import _instruction_frame
@@ -4953,12 +4956,7 @@ class TestAssemblyEvents(unittest.TestCase):
 
     def test_cli_accepts_assembly_events(self):
         parser = cli._build_parser()
-        for name in (
-            "assembly-intel",
-            "assembly-att",
-            "assembly-intel-flow",
-            "assembly-att-flow",
-        ):
+        for name in ("depth", "assembly-intel", "assembly-att"):
             with self.subTest(name=name):
                 args = parser.parse_args(["a.out:main", "-e", name])
                 self.assertEqual(args.event, [name])
@@ -4966,9 +4964,7 @@ class TestAssemblyEvents(unittest.TestCase):
     def test_cli_table_header_matches_syntax_event(self):
         for event, header in (
             ("assembly-intel", ".intel_syntax"),
-            ("assembly-intel-flow", ".intel_syntax"),
             ("assembly-att", ".att_syntax"),
-            ("assembly-att-flow", ".att_syntax"),
         ):
             with self.subTest(event=event):
                 df = perf.analyze(target={"asm": "mov eax, 42"}, event=[event])

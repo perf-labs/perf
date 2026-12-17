@@ -1,5 +1,8 @@
-# See https://github.com/perf-labs/perf/blob/main/bin/README.md#perfconfig
+# See .perfconfig - https://github.com/perf-labs/perf/blob/main/bin/README.md#perfconfig
 
+# Groups
+@hw = cycles,instructions,cache-references,cache-misses,branch-instructions,branch-misses,bus-cycles,ref-cycles
+@sw = cpu-clock,task-clock,page-faults,context-switches,cpu-migrations,minor-faults,major-faults,alignment-faults,emulation-faults
 @core = cycles,instructions
 @cache = cache-references,cache-misses
 @branch = branch-instructions,branch-misses
@@ -8,13 +11,49 @@
 @stalls = stalled-cycles-frontend,stalled-cycles-backend
 @topdown = topdown-*
 
+# Metrics
+@ipc = (instructions/cycles)
+@cpi = (cycles/instructions)
+@instructions-per-cycle = (instructions/cycles)
+@cycles-per-instruction = (cycles/instructions)
+@branch-miss-rate = (branch-misses/branch-instructions)
+@branch-hit-rate = (1-branch-misses/branch-instructions)
+@cache-miss-rate = (cache-misses/cache-references)
+@cache-hit-rate = (1-cache-misses/cache-references)
+@l1-dcache-miss-rate = (L1-dcache-load-misses/L1-dcache-loads)
+@l1-dcache-hit-rate = (1-L1-dcache-load-misses/L1-dcache-loads)
+@l1-dcache-load-miss-rate = (L1-dcache-load-misses/L1-dcache-loads)
+@l1d-miss-rate = (L1-dcache-load-misses/L1-dcache-loads)
+@l1d-hit-rate = (1-L1-dcache-load-misses/L1-dcache-loads)
+@l1i-miss-rate = (L1-icache-load-misses/L1-icache-loads)
+@l1i-hit-rate = (1-L1-icache-load-misses/L1-icache-loads)
+@l1-icache-miss-rate = (L1-icache-load-misses/L1-icache-loads)
+@llc-miss-rate = (LLC-load-misses/LLC-loads)
+@llc-hit-rate = (1-LLC-load-misses/LLC-loads)
+@llc-load-miss-rate = (LLC-load-misses/LLC-loads)
+@llc-load-hit-rate = (1-LLC-load-misses/LLC-loads)
+@dtlb-miss-rate = (dTLB-load-misses/dTLB-loads)
+@dtlb-hit-rate = (1-dTLB-load-misses/dTLB-loads)
+@dtlb-load-miss-rate = (dTLB-load-misses/dTLB-loads)
+@dtlb-load-hit-rate = (1-dTLB-load-misses/dTLB-loads)
+@itlb-miss-rate = (iTLB-load-misses/iTLB-loads)
+@itlb-hit-rate = (1-iTLB-load-misses/iTLB-loads)
+@itlb-load-miss-rate = (iTLB-load-misses/iTLB-loads)
+@itlb-load-hit-rate = (1-iTLB-load-misses/iTLB-loads)
+@frontend-stall-rate = (stalled-cycles-frontend/cycles)
+@backend-stall-rate = (stalled-cycles-backend/cycles)
+@stall-rate = ((stalled-cycles-frontend+stalled-cycles-backend)/cycles)
+@cycles-per-operation = (cycles/operations)
+@instructions-per-operation = (instructions/operations)
+@duration-per-operation = (duration_time/operations)
+@context-switch-rate = (context-switches/operations)
+@page-fault-rate = (page-faults/operations)
+@cpu-migration-rate = (cpu-migrations/operations)
+
+# Aliases
 @asm = assembly-intel
 @asm-intel = assembly-intel
-@asm-flow = assembly-intel-flow
-@asm-intel-flow = assembly-intel-flow
 @asm-att = assembly-att
-@asm-att-flow = assembly-att-flow
-
 @config = config.branch,config.code.align,config.dcache,config.dtlb,config.func.align,config.func.order,config.heap.mode,config.heap.size,config.icache,config.itlb,config.stack.align,config.stack.mode,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
 
 [profile]
@@ -30,7 +69,7 @@ mode = latency,throughput
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
 arch = native ; native|<arch-name>
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,data.*,field.*,source
+event = index,address,encoding,size,latency,throughput,uops,ports,depth,assembly-intel,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12
@@ -38,7 +77,7 @@ explore.timeout = 10.0
 
 [compare]
 event = duration_time/operations
-group-by = mode,@config,@data
+group-by = mode,@config,data.*
 alpha = 0.05
 
 [optimize]
@@ -49,12 +88,12 @@ explore.branches = 12
 explore.timeout = 2.0
 
 [view]
-group-by = file,name,mode,@config,@data
+group-by = file,name,mode,@config,data.*
 stat = min,median,p10,p50,p90,p99,max
 
 [plot]
 type = auto
-group-by = file,name,mode,@config,@data
+group-by = file,name,mode,@config,data.*
 backend = auto ; window|ascii|sixel|qtagg,module://...
 style = dark_background
 figure.figsize = [25, 20]

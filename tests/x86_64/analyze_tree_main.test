@@ -3,7 +3,7 @@
 # CHECK-NOT: Traceback
 # CHECK: index assembly-intel latency throughput uops ports
 # CHECK: endbr64
-# CHECK-DAG: push r15 11.00 1.00 2.00 1*p237+1*p4
-# CHECK-DAG: push r14 11.00 1.00 2.00 1*p237+1*p4
-# CHECK: call {{.*}} 9.50 3.00 1*p06+1*p237+1*p4
+# CHECK-DAG: push r15 11.00 1.00 2.00 1p237+1p4
+# CHECK-DAG: push r14 11.00 1.00 2.00 1p237+1p4
+# CHECK: call {{.*}} 9.50 3.00 1p06+1p237+1*p4
 # CHECK-NOT: Traceback

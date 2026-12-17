@@ -4,6 +4,6 @@
 # CHECK: assembly-intel data.rdi latency throughput uops ports
 # CHECK: mov rax, rdi [15] 0.00 0.31 0.00
 # CHECK: add rax, 1 [15] 1.00 0.25 1.00 1*p0156
-# CHECK: ret [15] 15.69 6.00 3*p015+1*p06+3*p23+1*p4
+# CHECK: ret [15] 15.69 6.00 3p015+1p06+3p23+1p4
 # CHECK-NOT: 15.00
 # CHECK-NOT: Traceback

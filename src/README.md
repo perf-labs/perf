@@ -109,12 +109,11 @@ other commands produce.
   flow then performs symbolic exploration. `auto` explores only when the target
   has calls, branches, memory access, setup/teardown, or a faulting instruction.
 - Default columns: `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `uops`, `ports`, `assembly-intel`, and `data.*`.
+  `throughput`, `uops`, `ports`, `depth`, `assembly-intel`, and `data.*`.
 - `event=["assembly-intel"]` or `event=["assembly-att"]` selects the syntax;
   a lone assembly column is displayed with an `.intel_syntax` or `.att_syntax`
   header.
-- Add `-flow` (`assembly-intel-flow`, `assembly-att-flow`) for per-level branch
-  indentation hardcoded to `' '`.
+- `depth` is the branch nesting level (`0`, `1`, `2`, ...).
 - Table output hides columns that are empty for every row; the DataFrame and
   JSON output keep them.
 - `event=["source"]` adds a source column; repeated events are combined.

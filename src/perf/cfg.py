@@ -23,6 +23,7 @@
 import argparse
 import configparser
 import copy
+import re
 from pathlib import Path
 
 __all__ = [
@@ -169,17 +170,26 @@ def _alias_events(value, aliases, seen):
         token = token.strip()
         if not token:
             continue
-        name = sep = mods = ""
         if token.startswith("@"):
             name, sep, mods = token[1:].partition(":")
-        key = name.lower()
-        if key and key in aliases and key not in seen:
-            parts = _alias_events(aliases[key], aliases, seen | {key})
-            if sep:
-                parts = [f"{part}:{mods}" for part in parts]
-            out.extend(parts)
-        else:
-            out.append(token)
+            key = name.lower()
+            if key and key in aliases:
+                if key in seen:
+                    out.append(token)
+                else:
+                    parts = _alias_events(aliases[key], aliases, seen | {key})
+                    if sep:
+                        parts = [f"{part}:{mods}" for part in parts]
+                    out.extend(parts)
+                continue
+
+        def _expand(match):
+            key = match.group(1).lower()
+            if key not in aliases or key in seen:
+                return match.group(0)
+            return ",".join(_alias_events(aliases[key], aliases, seen | {key}))
+
+        out.append(re.sub(r"@([A-Za-z_][A-Za-z0-9_-]*)", _expand, token))
     return out
 
 

@@ -156,8 +156,6 @@ _serialized = serialized(_PLOT_LOCK)
 _ASM_COLUMNS = (
     "assembly-intel",
     "assembly-att",
-    "assembly-intel-flow",
-    "assembly-att-flow",
     ".intel_syntax",
     ".att_syntax",
 )
@@ -813,7 +811,7 @@ def _empty_flow(name=""):
 
 
 def _plain_asm_text(asm):
-    return str(asm or "").strip().lstrip("|│ ").strip()
+    return str(asm or "").strip()
 
 
 def _asm_parts(asm):

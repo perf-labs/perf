@@ -154,10 +154,22 @@ class TestEventAliases(unittest.TestCase):
             self.assertIn(name, aliases)
         for name in ("asm", "asm-intel"):
             self.assertEqual(aliases[name], "assembly-intel")
-        for name in ("asm-flow", "asm-intel-flow"):
-            self.assertEqual(aliases[name], "assembly-intel-flow")
-        for name in ("asm-att", "asm-att-flow"):
-            self.assertEqual(aliases[name], f"assembly-{name.removeprefix('asm-')}")
+        self.assertEqual(aliases["asm-att"], "assembly-att")
+        for name in (
+            "asm-flow",
+            "asm-intel-flow",
+            "asm-att-flow",
+            "assembly-intel-flow",
+            "assembly-att-flow",
+        ):
+            self.assertNotIn(name, aliases)
+        self.assertEqual(aliases["ipc"], "(instructions/cycles)")
+        for name in ("hw", "sw", "cpi", "branch-miss-rate", "cache-miss-rate"):
+            self.assertIn(name, aliases)
+        for name in ("l1d-miss-rate", "l1i-miss-rate", "llc-miss-rate"):
+            self.assertIn(name, aliases)
+        for name in ("dtlb-miss-rate", "itlb-miss-rate", "stall-rate"):
+            self.assertIn(name, aliases)
 
     def test_aliases_are_read_from_the_global_section(self):
         path = self._write(
@@ -212,6 +224,34 @@ class TestEventAliases(unittest.TestCase):
     def test_alias_cycles_are_left_unexpanded(self):
         path = self._write("@a = @b\n@b = @a\n")
         self.assertEqual(cg.expand_event_aliases("@a", path=path), "@a")
+
+    def test_aliases_compose_inside_expressions(self):
+        path = self._write(
+            "@ipc = (instructions/cycles)\n"
+            "@slow = (@ipc/operations)\n"
+            "@total = (@ipc+@cpi)\n"
+            "@cpi = (cycles/instructions)\n"
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@ipc", path=path), "(instructions/cycles)"
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@ipc/operations", path=path),
+            "(instructions/cycles)/operations",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@slow", path=path),
+            "((instructions/cycles)/operations)",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@total", path=path),
+            "((instructions/cycles)+(cycles/instructions))",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@ipc,@cpi", path=path),
+            "(instructions/cycles),(cycles/instructions)",
+        )
+        self.assertEqual(cg.expand_event_aliases("ipc", path=path), "ipc")
 
     def test_apply_perfconfig_expands_config_and_cli_events(self):
         parser = argparse.ArgumentParser()

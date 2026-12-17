@@ -1280,15 +1280,29 @@ class TestAnalyzeCompare(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cli._code_from_analyze_payload({"output": [{"index": 0}]})
 
-    def test_code_extraction_strips_assembly_flow_indent(self):
+    def test_code_extraction_ignores_removed_flow_columns(self):
+        payload = {
+            "output": [
+                {
+                    "index": 0,
+                    "assembly-intel-flow": "jmp .L1000000",
+                    "address": 0x1000000,
+                    "size": 5,
+                }
+            ]
+        }
+        self.assertFalse(cli._is_analyze_payload(payload))
+        with self.assertRaises(SystemExit):
+            cli._code_from_analyze_payload(payload)
+
+    def test_code_extraction_uses_plain_assembly_with_depth(self):
         payload = self._analyze_envelope(
             "nop; jmp 0x1000000; ret",
-            event=["index", "assembly-intel-flow", "address", "size"],
+            event=["index", "depth", "assembly-intel", "address", "size"],
         )
         self.assertTrue(cli._is_analyze_payload(payload))
         code, asm = cli._code_from_analyze_payload(payload)
         self.assertIsInstance(code, str)
-        self.assertNotIn("|", code)
         self.assertIn("jmp .L1000000", code)
         self.assertEqual(code, asm)
 

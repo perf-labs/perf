@@ -112,8 +112,7 @@ _ADDRESS_COLUMNS = ("ip", "address", "addr")
 _INSN_COLUMNS = ("index", "address", "encoding", "size")
 _INTEL_COLUMN = "assembly-intel"
 _ATT_COLUMN = "assembly-att"
-_FLOW_SUFFIX = "-flow"
-_FLOW_INDENT = " "
+_DEPTH_COLUMN = "depth"
 _TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
 _LEAD_COLUMN = "index"
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
@@ -140,6 +139,7 @@ _SOURCE_COLUMN = "source_column"
 _DEFAULT_EVENTS = [
     *_INSN_COLUMNS,
     *_UOPS_COLUMNS,
+    _DEPTH_COLUMN,
     _INTEL_COLUMN,
     "data.*",
 ]
@@ -510,7 +510,7 @@ def analyze(
     if fields_requested:
         _add_field_columns(df, insns, field_values)
     df = _merge_args(df, inputs, file_label, label)
-    df = _add_assembly_events(df, insns)
+    df = _add_depth(df, insns)
     df = _apply_filter(df, filter)
     debug_rows = _debug_rows(df["address"].tolist(), debug_map) if debug_map else None
     decompile_rows = (
@@ -551,32 +551,39 @@ def analyze(
     return df
 
 
-def _add_assembly_events(df, insns):
+def _add_depth(df, insns):
     if not isinstance(df, pd.DataFrame):
         return df
-    if _INTEL_COLUMN not in df.columns or _ATT_COLUMN not in df.columns:
-        return df
-    try:
-        addresses = [int(address) for address in df["address"].tolist()]
-    except (KeyError, TypeError, ValueError):
-        addresses = []
     levels_by_addr = {}
     try:
         levels = _assembly_indents(insns)
         levels_by_addr = {
-            int(insn.address): level for insn, level in zip(insns, levels)
+            int(insn.address): int(level) for insn, level in zip(insns, levels)
         }
     except Exception:  # pragma: no cover - defensive
         pass
-    intel = df[_INTEL_COLUMN].tolist()
-    att = df[_ATT_COLUMN].tolist()
-    row_levels = [levels_by_addr.get(address, 0) for address in addresses]
-    flow_intel = _indent_assembly_texts(intel, row_levels, _FLOW_INDENT)
-    flow_att = _indent_assembly_texts(att, row_levels, _FLOW_INDENT)
-    df[_INTEL_COLUMN] = intel
-    df[_ATT_COLUMN] = att
-    df[f"{_INTEL_COLUMN}{_FLOW_SUFFIX}"] = flow_intel
-    df[f"{_ATT_COLUMN}{_FLOW_SUFFIX}"] = flow_att
+    depths = []
+    try:
+        addresses = df["address"].tolist() if "address" in df.columns else []
+        for address in addresses:
+            try:
+                depths.append(levels_by_addr.get(int(address), 0))
+            except (TypeError, ValueError):
+                depths.append(0)
+    except Exception:  # pragma: no cover - defensive
+        depths = []
+    if len(depths) != len(df):
+        depths = [0] * len(df)
+    depth = pd.Series(depths, index=df.index, dtype="int64")
+    if _DEPTH_COLUMN in df.columns:
+        df[_DEPTH_COLUMN] = depth
+    else:
+        position = (
+            list(df.columns).index(_INTEL_COLUMN)
+            if _INTEL_COLUMN in df.columns
+            else len(df.columns)
+        )
+        df.insert(position, _DEPTH_COLUMN, depth)
     return df
 
 
@@ -4665,28 +4672,6 @@ def _assembly_indents(insns, arch=None):
             ends, position
         )
         out.append(max(0, int(level)))
-    return out
-
-
-def _indent_assembly_texts(texts, levels, indent="  "):
-    try:
-        pad = "" if indent is None else str(indent)
-    except Exception:
-        pad = "  "
-    out = []
-    for text, level in zip(texts or (), levels or ()):
-        try:
-            depth = max(0, int(level))
-        except Exception:
-            depth = 0
-        if text is None or not depth or not pad:
-            out.append(text)
-            continue
-        try:
-            out.append(f"{pad * depth}{text}" if str(text).strip() else text)
-        except Exception:
-            out.append(text)
-    out.extend(list((texts or ())[len(out) :]))
     return out
 
 

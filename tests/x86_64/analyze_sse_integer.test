@@ -5,7 +5,7 @@
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: paddq xmm0, xmm1 1.00 0.33 1.00 1*p015
-# CHECK: ptest xmm0, xmm1 4.00 1.00 2.00 1*p0+1*p5
+# CHECK: ptest xmm0, xmm1 4.00 1.00 2.00 1p0+1p5
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: movdqa xmm0, xmm1 0.00 0.27 0.00

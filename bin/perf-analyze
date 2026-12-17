@@ -834,18 +834,15 @@ _ALWAYS_DISPLAY_COLUMNS = frozenset(
         "throughput",
         "uops",
         "ports",
+        "depth",
         "assembly-intel",
         "assembly-att",
-        "assembly-intel-flow",
-        "assembly-att-flow",
     }
 )
 
 _ASM_DISPLAY_HEADERS = {
     "assembly-intel": ".intel_syntax",
-    "assembly-intel-flow": ".intel_syntax",
     "assembly-att": ".att_syntax",
-    "assembly-att-flow": ".att_syntax",
 }
 
 
@@ -1116,8 +1113,8 @@ def _build_parser():
         "field-name=record.value), a joined counter per ip (cycles, from -- "
         "perf.data) or an expression over them (instructions/cycles); assembly "
         "is selected with assembly-intel or assembly-att and displayed with an "
-        ".intel_syntax/.att_syntax header; add `-flow` (assembly-intel-flow, "
-        "assembly-att-flow) for per-level branch indentation hardcoded to ' '; "
+        ".intel_syntax/.att_syntax header; depth gives the branch nesting level "
+        "(0, 1, 2, ...); "
         f"`{_SOURCE}` adds the source column and picks DWARF when available, "
         f"otherwise decompiles using the detected language; `{_SOURCE}-debug`, "
         f"`{_SOURCE}-decompile-c`, "

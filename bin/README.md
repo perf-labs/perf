@@ -275,7 +275,7 @@ them.
 perf analyze a.out:func
 perf analyze a.out:func -e index,assembly-intel,latency
 perf analyze a.out:func -e assembly-intel | llvm-mca
-perf analyze a.out:func -e assembly-intel-flow
+perf analyze a.out:func -e depth,assembly-intel
 perf analyze a.out:func -e assembly-intel,source
 perf analyze a.out:func -e assembly-intel,field-name,field-offset,field-size
 perf analyze a.out:func -e assembly-intel -e latency
@@ -310,8 +310,7 @@ perf analyze a.out:func -- per.data profile.json
 - `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
 - `assembly-intel` and `assembly-att` select the disassembly syntax. A lone
   assembly column is displayed with an `.intel_syntax` or `.att_syntax` header.
-- Add `-flow` to an assembly event (`assembly-intel-flow`,
-  `assembly-att-flow`) for per-level branch indentation hardcoded to `' '`.
+- `depth` is the branch nesting level (`0`, `1`, `2`, ...).
 - Columns that never hold a value (for example `field-name` without DWARF data)
   are hidden from the table but remain in the DataFrame and `--json` output.
 - `--config.explore.steps|states|branches|timeout` bounds symbolic exploration
@@ -456,7 +455,7 @@ dcache = cold
 
 [analyze]
 mode = auto
-event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel-flow,@data,@field,source
+event = index,address,encoding,size,latency,throughput,uops,ports,depth,assembly-intel,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12
@@ -499,13 +498,33 @@ event = @core
 
 ```sh
 perf benchmark a.out:func -e @frontend
-perf analyze a.out:func -e @asm-flow
+perf analyze a.out:func -e @asm
 perf view -e @mem -- bench.json
 ```
 
 Aliases can reference other aliases. A modifier applies to every expanded event, so
-`@core:u` becomes `cycles:u,instructions:u`. The shipped `.perfconfig` defines
-`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`,
-`@config`, and the assembly shorthands `@asm`/`@asm-intel`, `@asm-flow`,
-`@asm-att`, and `@asm-att-flow`. `@config` expands to the standard benchmark
-parameters used by `group-by` defaults and the benchmark DataFrame output.
+`@core:u` becomes `cycles:u,instructions:u`.
+
+Metric aliases also use the `@name` syntax and map a name to an expression, so they
+compose with each other and with surrounding expressions:
+
+```ini
+@ipc = (instructions/cycles)
+@branch-miss-rate = (branch-misses/branch-instructions)
+@ipc-per-operation = (@ipc/operations)
+```
+
+```sh
+perf view -e @ipc -- bench.json
+perf compare -e @branch-miss-rate -- baseline.json challenger.json
+perf view -e @ipc/operations -- bench.json
+```
+
+The shipped `.perfconfig` defines
+`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`, `@hw`,
+`@sw`, `@config`, and the assembly shorthands `@asm`/`@asm-intel` and
+`@asm-att`. `@config` expands to the standard benchmark
+parameters used by `group-by` defaults and the benchmark DataFrame output. It also
+defines common metrics such as `@ipc`, `@cpi`, `@branch-miss-rate`,
+`@cache-miss-rate`, `@l1-dcache-miss-rate`, `@llc-miss-rate`, `@dtlb-miss-rate`,
+`@itlb-miss-rate`, and stall/per-operation rates.

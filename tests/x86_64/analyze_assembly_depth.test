@@ -1,0 +1,22 @@
+# REQUIRES: x86_64, pandoc
+# RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e depth,assembly-intel --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=INTEL
+# RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e depth,assembly-att --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=ATT
+# RUN: perf analyze 'test edi, 1; jz 0x100000b; add eax, 1; nop' -e assembly-intel,field-name --arch=skylake 2>&1 | %FileCheck %s --check-prefix=EMPTY
+# RUN: not perf analyze 'mov eax, 42' -e assembly-intel-flow --arch=skylake 2>&1 | %FileCheck %s --check-prefix=REMOVED
+# INTEL-NOT: Traceback
+# INTEL: depth assembly-intel
+# INTEL: 0 test edi, 1
+# INTEL: 0 je .L100000b
+# INTEL: 1 add eax, 1
+# INTEL: 0 nop
+# ATT-NOT: Traceback
+# ATT: depth assembly-att
+# ATT: 0 testl $1, %edi
+# ATT: 0 je .L100000b
+# ATT: 1 addl $1, %eax
+# ATT: 0 nop
+# EMPTY-NOT: Traceback
+# EMPTY: .intel_syntax
+# EMPTY: test edi, 1
+# EMPTY-NOT: field-name
+# REMOVED: invalid expression 'assembly-intel-flow'
