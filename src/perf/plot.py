@@ -68,7 +68,7 @@ _has_dict = _cfg._has_dict
 _group_series = _data._group_series
 
 _CHART = {
-    "ecdf": lambda df, e, **k: _dist(df, e, sns.ecdfplot, complementary=False, **k),
+    "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
     "point": lambda df, e, **k: _cat(df, e, sns.pointplot, **k),
     "scatter": lambda df, e, **k: _xy(df, e, sns.scatterplot, **k),
     "line": lambda df, e, **k: _xy(df, e, sns.lineplot, **k),
@@ -2098,6 +2098,93 @@ def _dist(df, event, fn, group=_UNSET, palette=None, hue_order=None, **kw):
     kw.pop("x", None)
     group = _default_group(df, group)
     return fn(data=df, x=event, **_hue_kw(group, palette, hue_order, **kw))
+
+
+def _ecdf_median_line(ax, value, color="gray"):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return
+    if value != value or value in (float("inf"), float("-inf")):
+        return
+    try:
+        ax.axvline(
+            value,
+            color=color,
+            linestyle=":",
+            linewidth=1.0,
+            alpha=0.8,
+        )
+    except Exception:
+        pass
+
+
+def _ecdf_medians(df, event, ax, group=None, palette=None, hue_order=None):
+    try:
+        values = pd.to_numeric(df[event], errors="coerce")
+    except Exception:
+        return
+    if group is not None and group in df.columns:
+        labels = list(hue_order or ())
+        if not labels:
+            try:
+                labels = [str(v) for v in pd.unique(df[group].dropna())]
+            except Exception:
+                labels = []
+        try:
+            grouped = df[group].astype(str)
+        except Exception:
+            grouped = None
+        for label in labels:
+            label = str(label)
+            try:
+                if grouped is not None:
+                    subset = values[grouped == label]
+                else:
+                    subset = values[df[group] == label]
+                median = subset.median()
+            except Exception:
+                continue
+            color = palette.get(label, "gray") if isinstance(palette, dict) else "gray"
+            _ecdf_median_line(ax, median, color)
+        return
+    try:
+        median = values.median()
+    except Exception:
+        return
+    _ecdf_median_line(ax, median)
+
+
+def _ecdf(df, event, group=_UNSET, palette=None, hue_order=None, **kw):
+    out = _dist(
+        df,
+        event,
+        sns.ecdfplot,
+        group=group,
+        palette=palette,
+        hue_order=hue_order,
+        complementary=False,
+        **kw,
+    )
+    ax = kw.get("ax")
+    if ax is None:
+        try:
+            ax = plt.gca()
+        except Exception:
+            ax = None
+    if ax is not None:
+        resolved = kw.get("hue")
+        if resolved is None:
+            resolved = _default_group(df, group)
+        _ecdf_medians(
+            df,
+            event,
+            ax,
+            resolved,
+            palette=palette,
+            hue_order=hue_order,
+        )
+    return out
 
 
 def _cat(df, event, fn, group=_UNSET, palette=None, hue_order=None, **kw):

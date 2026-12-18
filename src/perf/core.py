@@ -46,6 +46,7 @@ import meteorjson as orjson
 import pandas as pd
 
 from .arch import arch as get_arch
+from .cfg import _split_commas
 
 __all__ = [
     "PerfCounter",
@@ -1712,7 +1713,7 @@ def _split_list(values, expand=True):
         if v is None:
             continue
         if isinstance(v, str):
-            out.extend([x.strip() for x in v.split(",") if x.strip()])
+            out.extend(_split_commas(v))
         elif isinstance(v, int) and not isinstance(v, bool):
             out.append(v)
         else:
@@ -1727,7 +1728,7 @@ def _split_list(values, expand=True):
                 if x is None:
                     continue
                 if isinstance(x, str):
-                    out.extend([y.strip() for y in x.split(",") if y.strip()])
+                    out.extend(_split_commas(x))
                 elif isinstance(x, int) and not isinstance(x, bool):
                     out.append(x)
                 elif str(x).strip():
@@ -1742,7 +1743,7 @@ def _split_groups(value, default, expand=True):
     if value is None:
         return [list(default)]
     if isinstance(value, str):
-        parts = [p.strip() for p in value.split(",") if p.strip()]
+        parts = _split_commas(value)
         parts = _names(parts)
         return [parts] if parts else [list(default)]
     if isinstance(value, (list, tuple)):
@@ -1756,7 +1757,7 @@ def _split_groups(value, default, expand=True):
                     if sub is None:
                         continue
                     if isinstance(sub, str):
-                        names.extend([e.strip() for e in sub.split(",") if e.strip()])
+                        names.extend(_split_commas(sub))
                     elif isinstance(sub, int) and not isinstance(sub, bool):
                         names.append(sub)
                     elif str(sub).strip():
@@ -1765,7 +1766,7 @@ def _split_groups(value, default, expand=True):
                 if names:
                     groups.append(names)
             elif isinstance(item, str):
-                parts = [p.strip() for p in item.split(",") if p.strip()]
+                parts = _split_commas(item)
                 parts = _names(parts)
                 if parts:
                     groups.append(parts)

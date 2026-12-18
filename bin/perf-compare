@@ -43,6 +43,7 @@ from perf.data import (
     _as_records,
     _write_frame,
     apply_filter,
+    apply_sort,
     derived_metrics,
     emit_json,
     eval_events,
@@ -370,6 +371,7 @@ def main(args, unknown=None):
                 raise
             except Exception as ex:
                 raise SystemExit(str(ex))
+            out = apply_sort(out, getattr(args, "sort_by", None))
             if getattr(args, "json", False):
                 emit_json(out.to_dict(orient="records"), args.json)
             else:
@@ -424,6 +426,7 @@ def main(args, unknown=None):
         )
     except ValueError as ex:
         raise SystemExit(str(ex))
+    out = apply_sort(out, getattr(args, "sort_by", None))
     if getattr(args, "json", False):
         emit_json(out.to_dict(orient="records"), args.json)
     else:
@@ -603,6 +606,14 @@ def _build_parser():
         dest="filter",
         default=None,
         help="pandas query filter for rows, e.g. --filter 'name == \"fizz_buzz\"'",
+    )
+    parser.add_argument(
+        "--sort-by",
+        dest="sort_by",
+        default=None,
+        help="sort rows by column(s), comma-separated; prefix a column with `-` "
+        "or suffix `:desc` for descending, e.g. --sort-by=diff or "
+        "--sort-by=-p_adjusted",
     )
     parser.add_argument(
         "-b",

@@ -47,6 +47,7 @@ from perf.data import (
     _group_series as _group_series,
     _inject_baselines as _inject_baselines,
     apply_filter,
+    apply_sort,
     derived_metrics,
     emit_json,
     eval_events,
@@ -144,8 +145,10 @@ def main(args):
         spec = _present(df, expand_names(df, list(_DEFAULT_EVENTS)))
     columns, events = _select(df, spec)
     groupby = resolve_groupby(df, args.groupby)
+    sort_by = getattr(args, "sort_by", None)
     if given and not events:
         frame = df[[c for c in spec if c in df.columns]]
+        frame = apply_sort(frame, sort_by)
         if getattr(args, "json", False):
             emit_json(frame.to_dict(orient="records"), args.json)
         else:
@@ -171,6 +174,7 @@ def main(args):
     else:
         out = _aggregate(df, groupby, events, stats, auto_mode=False)
         frame = out[_show_columns(columns, groupby, out, events)]
+    frame = apply_sort(frame, sort_by)
     if getattr(args, "json", False):
         emit_json(frame.to_dict(orient="records"), args.json)
     else:
@@ -371,6 +375,13 @@ def _build_parser():
         default=",".join(_DEFAULT_STATS),
         help="how to aggregate (default: min,median,p10,p50,p90,p99,max; pass '' for "
         "raw rows)",
+    )
+    parser.add_argument(
+        "--sort-by",
+        dest="sort_by",
+        default=None,
+        help="sort rows by column(s), comma-separated; prefix a column with `-` "
+        "or suffix `:desc` for descending, e.g. --sort-by=-cycles/operations",
     )
     parser.add_argument(
         "--json",

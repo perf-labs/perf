@@ -104,6 +104,37 @@ class TestBaselineRefs(unittest.TestCase):
         self.assertEqual(out, ["cycles/instructions"])
         self.assertEqual(df[out[0]].tolist(), [0.5, 0.25, 2.0, 4.0])
 
+    def test_pandas_call_expression_is_one_event(self):
+        df, out = cli.eval_events(_df(), ["(instructions/cycles).clip(0, 3)"])
+        self.assertEqual(out, ["(instructions/cycles).clip(0, 3)"])
+        self.assertEqual(df[out[0]].tolist(), [2.0, 3.0, 0.5, 0.25])
+
+    def test_pandas_calls_work_with_aliases_and_combinations(self):
+        from perf.cfg import expand_event_aliases
+
+        path = Path(__file__).resolve().parent.parent / ".perfconfig"
+        expanded = expand_event_aliases(
+            "@ipc.clip(0, 3),(@ipc).rolling(2).mean()", path=path
+        )
+        self.assertEqual(
+            expanded,
+            "(instructions/cycles).clip(0, 3),"
+            "((instructions/cycles)).rolling(2).mean()",
+        )
+        df, out = cli.eval_events(_df(), cli.split_spec(expanded))
+        self.assertEqual(
+            out,
+            [
+                "(instructions/cycles).clip(0, 3)",
+                "((instructions/cycles)).rolling(2).mean()",
+            ],
+        )
+        self.assertEqual(df[out[0]].tolist(), [2.0, 3.0, 0.5, 0.25])
+        self.assertEqual(
+            [str(v) for v in df[out[1]].tolist()],
+            ["nan", "3.0", "2.25", "0.375"],
+        )
+
     def test_unknown_group_skipped(self):
         df, out = cli.eval_events(_df(), ["cycles/'nope'.cycles", "cycles"])
         self.assertEqual(out, ["cycles"])

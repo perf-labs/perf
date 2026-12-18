@@ -1671,6 +1671,81 @@ class TestDataHelperEdges(unittest.TestCase):
                 pr._read_envelope_json(path, strict=True)
 
 
+class TestApplySort(unittest.TestCase):
+    def _df(self):
+        return pd.DataFrame(
+            {
+                "name": ["b", "a", "c", "d"],
+                "cycles": [3.0, 1.0, 4.0, 2.0],
+                "group": ["z", "a", "z", "a"],
+            }
+        )
+
+    def test_none_and_empty_keep_frame(self):
+        df = self._df()
+        self.assertIs(pr.apply_sort(df, None), df)
+        self.assertIs(pr.apply_sort(df, ""), df)
+        self.assertIs(pr.apply_sort(df, ","), df)
+
+    def test_ascending_descending_and_multi_key(self):
+        df = self._df()
+        self.assertEqual(
+            pr.apply_sort(df, "cycles")["name"].tolist(), ["a", "d", "b", "c"]
+        )
+        self.assertEqual(
+            pr.apply_sort(df, "-cycles")["name"].tolist(), ["c", "b", "d", "a"]
+        )
+        self.assertEqual(
+            pr.apply_sort(df, "group,-cycles")["name"].tolist(), ["d", "a", "c", "b"]
+        )
+        self.assertEqual(
+            pr.apply_sort(df, "cycles:desc")["name"].tolist(), ["c", "b", "d", "a"]
+        )
+        self.assertEqual(
+            pr.apply_sort(df, "+cycles")["name"].tolist(), ["a", "d", "b", "c"]
+        )
+        self.assertEqual(
+            pr.apply_sort(df, ["group", "cycles:asc"])["name"].tolist(),
+            ["a", "d", "b", "c"],
+        )
+        self.assertEqual(pr.apply_sort(df, "-")["name"].tolist(), df["name"].tolist())
+
+    def test_attrs_are_kept(self):
+        df = self._df()
+        df.attrs["alpha"] = 0.05
+        out = pr.apply_sort(df, "cycles")
+        self.assertEqual(out.attrs["alpha"], 0.05)
+
+    def test_missing_column_exits(self):
+        with self.assertRaisesRegex(SystemExit, "sort-by column not found"):
+            pr.apply_sort(self._df(), "missing")
+
+    def test_mixed_types_fall_back_to_text(self):
+        df = pd.DataFrame({"name": ["b", "a", "c"], "value": [1, "x", 2]})
+        out = pr.apply_sort(df, "value")
+        self.assertEqual(out["name"].tolist(), ["b", "c", "a"])
+
+    def test_unorderable_frame_exits(self):
+        class _BadFrame:
+            columns = ["value"]
+            attrs = {}
+
+            def sort_values(self, **kwargs):
+                raise TypeError("bad order")
+
+            def copy(self):
+                return self
+
+            def __getitem__(self, key):
+                raise TypeError("bad get")
+
+            def __setitem__(self, key, value):
+                pass
+
+        with self.assertRaisesRegex(SystemExit, "cannot sort"):
+            pr.apply_sort(_BadFrame(), "value")
+
+
 class TestDataFormattingAndTypeChecks(unittest.TestCase):
     def test_format_char_handles_nan_objects_and_negative_numbers(self):
         self.assertEqual(pr._format_char(float("nan")), "")

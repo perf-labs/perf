@@ -47,6 +47,7 @@ from .info import is_asm_source
 
 __all__ = [
     "apply_filter",
+    "apply_sort",
     "bench_code",
     "data_columns",
     "derived_metrics",
@@ -902,6 +903,74 @@ def apply_filter(df, filter):
         return query(df, filter)
     except Exception as ex:
         raise SystemExit(f"invalid --filter {filter!r}: {ex}")
+
+
+def apply_sort(df, sort_by):
+    if not sort_by:
+        return df
+    if isinstance(sort_by, (list, tuple)):
+        tokens = []
+        for item in sort_by:
+            tokens.extend(str(item).split(","))
+    else:
+        tokens = str(sort_by).split(",")
+    keys, ascending = [], []
+    for token in tokens:
+        token = token.strip()
+        if not token:
+            continue
+        desc = False
+        if token.startswith("-"):
+            desc = True
+            token = token[1:].strip()
+        elif token.startswith("+"):
+            token = token[1:].strip()
+        elif token.lower().endswith(":desc"):
+            desc = True
+            token = token[:-5].strip()
+        elif token.lower().endswith(":asc"):
+            token = token[:-4].strip()
+        if not token:
+            continue
+        if token not in df.columns:
+            raise SystemExit(
+                f"sort-by column not found: {token!r}; available: "
+                f"{', '.join(str(c) for c in df.columns)}"
+            )
+        keys.append(token)
+        ascending.append(not desc)
+    if not keys:
+        return df
+    try:
+        out = df.sort_values(
+            by=keys,
+            ascending=ascending,
+            kind="stable",
+            na_position="last",
+            ignore_index=True,
+        )
+    except Exception:
+        work = df.copy()
+        for key in keys:
+            try:
+                work[key] = work[key].astype(str)
+            except Exception:
+                pass
+        try:
+            out = work.sort_values(
+                by=keys,
+                ascending=ascending,
+                kind="stable",
+                na_position="last",
+                ignore_index=True,
+            )
+        except Exception as ex:
+            raise SystemExit(f"cannot sort by {', '.join(keys)}: {ex}")
+    try:
+        out.attrs.update(getattr(df, "attrs", {}) or {})
+    except Exception:
+        pass
+    return out
 
 
 def merge_envelope_data(payload, df):

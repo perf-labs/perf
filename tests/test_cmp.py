@@ -835,6 +835,35 @@ class TestCompareCmd(unittest.TestCase):
         self.assertEqual(args.groupby, "mode,data.*,config.*")
         self.assertEqual(parser.parse_args([]).groupby, cli._DEFAULT_GROUPBY)
 
+    def test_compare_accepts_sort_by(self):
+        parser = cli._build_parser()
+        self.assertIsNone(parser.parse_args([]).sort_by)
+        self.assertEqual(parser.parse_args(["--sort-by=diff"]).sort_by, "diff")
+        self.assertEqual(
+            parser.parse_args(["--sort-by=-p_adjusted"]).sort_by, "-p_adjusted"
+        )
+
+    def test_compare_sorts_json_records(self):
+        rng = np.random.default_rng(21)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, mean in (("a", 100.0), ("b", 80.0), ("c", 120.0)):
+                Path(tmp, f"{name}.json").write_text(
+                    json.dumps(self._envelope(name, rng.normal(mean, 3, 60).tolist()))
+                )
+            args = self._args(tmp, json=True, event=["cycles"])
+            args.sort_by = "diff"
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args)
+            records = json.loads(buf.getvalue())
+            self.assertEqual([r["challenger"] for r in records], ["b", "c"])
+            args.sort_by = "-diff"
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args)
+            records = json.loads(buf.getvalue())
+            self.assertEqual([r["challenger"] for r in records], ["c", "b"])
+
     def test_variant_prefers_names(self):
         self.assertEqual(cli._compare_variant(_df()), "name")
         self.assertEqual(cli._compare_variant(_file_df()), "file")

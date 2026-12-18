@@ -41,6 +41,27 @@ _PERFCONFIG_COMMENTS = ("#", ";")
 _GLOBAL_ALIASES = "perfconfig.global-aliases"
 
 
+def _split_commas(value):
+    out, chunk, depth, quote = [], [], 0, None
+    for ch in str(value):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        if ch == "," and not depth and not quote:
+            out.append("".join(chunk).strip())
+            chunk = []
+        else:
+            chunk.append(ch)
+    out.append("".join(chunk).strip())
+    return [part for part in out if part]
+
+
 class _PerfconfigDict(dict):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -166,7 +187,7 @@ def perfconfig_aliases(path=None):
 
 def _alias_events(value, aliases, seen):
     out = []
-    for token in str(value).split(","):
+    for token in _split_commas(value):
         token = token.strip()
         if not token:
             continue
@@ -216,15 +237,13 @@ def _expand_cli_aliases(argv, aliases):
             break
         if not isinstance(arg, str) or "@" not in arg:
             out.append(arg)
-        elif arg.startswith("@"):
-            out.append(expand_event_aliases(arg, aliases=aliases))
         elif "=" in arg:
             key, value = arg.split("=", 1)
             out.append(f"{key}={expand_event_aliases(value, aliases=aliases)}")
         elif arg.startswith("-e") and len(arg) > 2:
             out.append(f"-e{expand_event_aliases(arg[2:], aliases=aliases)}")
         else:
-            out.append(arg)
+            out.append(expand_event_aliases(arg, aliases=aliases))
     return out
 
 
@@ -389,9 +408,14 @@ def apply_perfconfig(
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
                 continue
-            if key in ("event", "e", "groupby", "group-by") or _option_name(
-                options, key
-            ) in ("event", "group-by"):
+            if key in (
+                "event",
+                "e",
+                "groupby",
+                "group-by",
+                "sort-by",
+                "sort_by",
+            ) or _option_name(options, key) in ("event", "group-by", "sort-by"):
                 value = expand_event_aliases(value, aliases=aliases)
             if not _known(options, key, dotted_keys):
                 if not config_fallback:

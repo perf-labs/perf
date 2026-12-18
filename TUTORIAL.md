@@ -1802,6 +1802,7 @@ print(verdict[["baseline", "challenger", "event", "p_value", "significant", "dif
 ```sh
 perf compare --baseline cpp --alpha 0.01 -- cmp_cpp.json cmp_rust.json
 perf compare -e cycles/operations -f 'mode == "throughput"' -- cmp_cpp.json cmp_rust.json
+perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' --sort-by=diff -- cmp_cpp.json cmp_rust.json
 perf compare -g mode,@config,@data -- cmp_cpp.json cmp_rust.json
 perf compare --baseline cpp --json verdict.json -- cmp_cpp.json cmp_rust.json
 perf view -- verdict.json
@@ -2092,6 +2093,27 @@ sweep:
 perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p90 -- cache.json
 perf view -e 'cycles/operations' -g 'file,name' --stat min,median -- sum_v1.json sum_v2.json
 perf view -e 'cycles/operations' -g 'file,name,mode,data.rdi' --stat min,median -- fizz_c.json fizz_cpp.json
+perf view -e 'cycles/operations,instructions/operations,@ipc' -g 'name,mode' \
+  --stat min,median,p99 --sort-by=-cycles/operations -- bench.json
+```
+
+Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`, ...) expand inside
+`-e` expressions, compose with each other, and work with pandas methods such as
+`clip` and `round`. `--sort-by` sorts the final table by comma-separated columns;
+prefix a column with `-` (or suffix `:desc`) for descending. `perf view -i` opens
+an IPython session with the row frame as `df`:
+
+```sh
+perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
+  -g 'name,mode' --stat min,median,p90,p99 -- bench.json
+perf view -e '@ipc.clip(0, 1),@cpi.round(2)' --stat min,median -- bench.json
+perf view -i -e '@ipc,@branch-miss-rate,@cycles-per-operation' -- bench.json
+```
+
+```py
+df.assign(ipc=df["instructions"] / df["cycles"]).groupby("name")["ipc"].median()
+df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
+df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].median()
 ```
 
 ### 9.2 ASCII ECDF and bar charts
@@ -2100,7 +2122,7 @@ perf view -e 'cycles/operations' -g 'file,name,mode,data.rdi' --stat min,median 
 terminal window (`COLUMNS`/`LINES`) plus `figure.figsize`; use a small figure
 for a compact chart.
 
-ECDF of per-operation cost:
+ECDF of per-operation cost (dotted vertical lines mark each group's median):
 
 ```sh
 COLUMNS=80 LINES=25 perf plot --config.backend=ascii \
@@ -2254,7 +2276,7 @@ perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel --data.arg0=15 
 | Type      | Use                                               |
 | --------- | ------------------------------------------------- |
 | `auto`    | pick `cfg`, `line`, or `ecdf` from the data       |
-| `ecdf`    | distribution of per-operation samples (default)   |
+| `ecdf`    | distribution of per-operation samples; dotted median lines |
 | `hist`    | step histogram                                    |
 | `kde`     | smooth density                                    |
 | `rug`     | one tick per sample; overlay with a density chart |

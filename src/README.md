@@ -160,11 +160,14 @@ other commands produce.
 ### view and plot
 
 - `view` reshapes and aggregates; `plot` charts.
+- `view` and `compare` accept `--sort-by` columns (comma-separated; `-` prefix or
+  `:desc` suffix for descending).
 - Terminal output uses sixel, else ASCII, else matplotlib (Agg when writing a file).
 - `config={"backend": "window"}` opens a GUI backend.
 - `type=["cfg"]` draws a control-flow graph from analyze rows with `address`,
   `size`, and `assembly-intel` or `assembly-att` columns.
 - `type=["auto"]` chooses `cfg`, `line`, or `ecdf` from the data.
+- `ecdf` charts draw dotted vertical median lines per group.
 - `type=["hist+ecdf"]` overlays both on the same axes; the ECDF uses a
   secondary right-hand axis. Use `+` to overlay, `,` for side-by-side axes in
   the same row (`["ecdf,hist"]`), and repeated list items for new rows

@@ -1466,12 +1466,6 @@ def call_seq_asm(
     target_reg=None,
 ):
     if serialize:
-        # CPUID is architecturally serializing: it waits for every earlier
-        # instruction (including the call and its target) to complete, and
-        # blocks later instructions until it finishes. Save/restore the
-        # live-in target inputs so every copy sees identical state, and keep
-        # an even number of pushes so the ABI stack alignment at the call is
-        # unchanged.
         wanted = set()
         for reg in preserve or ():
             try:

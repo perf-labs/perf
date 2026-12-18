@@ -54,7 +54,7 @@
 @asm = assembly-intel
 @asm-intel = assembly-intel
 @asm-att = assembly-att
-@config = config.branch,config.code.align,config.dcache,config.dtlb,config.func.align,config.func.order,config.heap.mode,config.heap.size,config.icache,config.itlb,config.stack.align,config.stack.mode,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
+@config = config.branch,config.code.align,config.dcache,config.icache,config.dtlb,config.itlb,config.func.align,config.func.order,config.heap.mode,config.heap.size,config.stack.align,config.stack.mode,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
 
 [profile]
 buffer-size = 65536

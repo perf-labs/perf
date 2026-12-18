@@ -382,8 +382,31 @@ Re-measure on the current host; do not copy notebook numbers.
 | Can the binary improve without a rebuild? | `perf optimize a.out --list -- bench.json`, then `perf optimize a.out -- bench.json`  |
 | Is the host stable?                       | `perf system status --profile=latency`, `--dry-run`, `perf system test`               |
 | Is a change faster?                       | `perf compare -b old -- old.json new.json`                                            |
+| Which change is fastest?                  | `perf compare -e '@ipc,@branch-miss-rate' --sort-by=diff -- old.json new.json`         |
 | What is the noise floor?                  | `perf view -s min,median,p10,p50,p90,p99 -- bench.json`                               |
+| Rank bottlenecks?                         | `perf view -e 'cycles/operations,@ipc,@branch-miss-rate' --sort-by=-cycles/operations -- bench.json` |
 | Re-open a result                          | `perf view -- bench.json` or `perf plot -- bench.json`                                |
+
+Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`,
+`@cycles-per-operation`, ...) compose inside `-e` expressions and with pandas
+calls (`@ipc.clip(0, 1)`). `--sort-by` sorts `view` and `compare` rows by
+comma-separated columns; prefix `-` or suffix `:desc` for descending. `-i` opens
+an IPython session with the pandas `df`:
+
+```sh
+perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
+  --stat min,median,p99 -- bench.json
+perf view -e 'cycles/operations,@ipc' -g 'name,mode' \
+  --stat min,median,p99 --sort-by=-cycles/operations -- bench.json
+perf compare -e '@ipc,@branch-miss-rate' --sort-by=diff -- old.json new.json
+perf view -i -e '@ipc,@branch-miss-rate,@cycles-per-operation' -- bench.json
+```
+
+```py
+df.assign(ipc=df["instructions"] / df["cycles"]).groupby("name")["ipc"].median()
+df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
+df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].median()
+```
 
 List targets before naming one:
 

@@ -531,6 +531,98 @@ class TestChartRegistry(unittest.TestCase):
             plt.close("all")
 
     @patch("perf.plot.plt.show")
+    def test_ecdf_median_dotted_lines(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame(
+            {
+                "name": ["a"] * 4 + ["b"] * 4,
+                "cycles": [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0],
+            }
+        )
+        try:
+            pl.plot(df, ["ecdf"], ["cycles"], groupby=["name"])
+            ax = plt.gcf().axes[0]
+            dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
+            self.assertEqual(len(dotted), 2)
+            medians = sorted(float(line.get_xdata()[0]) for line in dotted)
+            self.assertEqual(medians, [2.5, 25.0])
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_ecdf_median_without_groups(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame({"cycles": [1.0, 2.0, 3.0, 4.0]})
+        try:
+            pl.plot(df, ["ecdf"], ["cycles"], groupby=[])
+            ax = plt.gcf().axes[0]
+            dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
+            self.assertEqual(len(dotted), 1)
+            self.assertAlmostEqual(float(dotted[0].get_xdata()[0]), 2.5)
+        finally:
+            plt.close("all")
+
+    def test_ecdf_median_helpers_handle_empty(self):
+        import matplotlib.pyplot as plt
+
+        try:
+            fig, ax = plt.subplots()
+            pl._ecdf_median_line(ax, float("nan"))
+            pl._ecdf_median_line(ax, "bad")
+            pl._ecdf_medians(pd.DataFrame({"cycles": [1.0]}), "missing", ax)
+            pl._ecdf_medians(
+                pd.DataFrame({"name": ["a"], "cycles": [1.0]}),
+                "cycles",
+                ax,
+                group="name",
+                palette=["black"],
+            )
+            self.assertEqual(len(ax.lines), 1)
+            self.assertAlmostEqual(float(ax.lines[0].get_xdata()[0]), 1.0)
+        finally:
+            plt.close("all")
+
+    def test_ecdf_median_helper_errors_are_ignored(self):
+        import matplotlib.pyplot as plt
+
+        class _BadAx:
+            def axvline(self, *args, **kwargs):
+                raise RuntimeError("boom")
+
+        pl._ecdf_median_line(_BadAx(), 1.0)
+        with patch.object(pl.pd, "to_numeric", side_effect=RuntimeError("boom")):
+            pl._ecdf_medians(pd.DataFrame({"cycles": [1.0]}), "cycles", None)
+        try:
+            fig, ax = plt.subplots()
+            with patch.object(pl.pd, "unique", side_effect=RuntimeError("boom")):
+                pl._ecdf_medians(
+                    pd.DataFrame({"name": ["a"], "cycles": [1.0]}),
+                    "cycles",
+                    ax,
+                    group="name",
+                )
+            self.assertEqual(len(ax.lines), 0)
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_ecdf_chart_accepts_direct_hue(self, mock_show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame(
+            {"name": ["a", "a", "b", "b"], "cycles": [1.0, 2.0, 10.0, 20.0]}
+        )
+        try:
+            pl._CHART["ecdf"](df, "cycles", hue="name")
+            ax = plt.gcf().axes[0]
+            dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
+            self.assertEqual(len(dotted), 2)
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot.plt.show")
     def test_single_ecdf_has_no_secondary_axis(self, mock_show):
         import matplotlib.pyplot as plt
 

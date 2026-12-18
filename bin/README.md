@@ -331,7 +331,9 @@ perf benchmark a.out:func -e cycles --json old.json
 perf benchmark b.out:func -e cycles --json new.json
 perf compare -- old.json new.json
 perf compare -e cycles/operations --baseline old -- old.json new.json
-perf compare -g mode,@config,@data -- old.json new.json
+perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' -- old.json new.json
+perf compare --sort-by=diff -- old.json new.json
+perf compare --sort-by=-p_adjusted -g mode,@config,@data -- old.json new.json
 perf compare --alpha 0.05 --correction holm -- old.json new.json
 perf compare --filter "mode == 'latency'" -- old.json new.json
 ```
@@ -341,7 +343,9 @@ The verdict uses the intersection-union rule: every finite p-value must reject.
 `p_adjusted` applies `holm` (default), `bh`, or `none`. Runs match on the
 `-g/--group-by` keys (default `mode` plus the standard config/data parameters),
 not on name or binary.
-`diff < 0` means the challenger is faster.
+`diff < 0` means the challenger is faster. `--sort-by` sorts the verdict table and
+JSON records by comma-separated columns (`diff`, `p_adjusted`, `event`, `challenger`,
+...); prefix a column with `-` or suffix it with `:desc` for descending.
 
 Analyze outputs are compared by proof, not statistics:
 
@@ -382,6 +386,10 @@ perf optimize a.out --list --json -- data/
 perf benchmark a.out:func -e cycles,instructions --json bench.json
 perf view -- bench.json
 perf view --stat p50,p99 -e cycles/instructions -- bench.json
+perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
+  --stat min,median,p99 -- bench.json
+perf view -e 'cycles/operations,instructions/operations,@ipc' \
+  -g 'name,mode' --stat min,median,p99 --sort-by=-cycles/operations -- bench.json
 perf view -e 'data*' -s '' -- bench.json
 perf benchmark a.out:func | perf view
 ```
@@ -389,6 +397,38 @@ perf benchmark a.out:func | perf view
 Defaults: group by `file,name,mode` plus the standard config/data parameters;
 aggregate with
 `min,median,p10,p50,p90,p99,max`; show per-operation duration. Use `-s ''` for raw rows.
+`--sort-by` sorts after aggregation by comma-separated columns; prefix a column with
+`-` or suffix it with `:desc` for descending.
+
+Metric aliases compose inside `-e` expressions and with pandas calls:
+
+```sh
+perf benchmark a.out:func -m latency,throughput \
+  -e cycles,instructions,branch-instructions,branch-misses,cache-references,cache-misses \
+  --config.branch=predictable,unpredictable --config.dcache=hot,cold --json bench.json
+perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
+  -g 'file,name,mode,config.branch,config.dcache' --stat min,median,p90,p99 -- bench.json
+perf view -e '@ipc.clip(0, 1),@cpi.round(2)' --stat min,median -- bench.json
+perf view -i -e '@ipc,@branch-miss-rate,@cycles-per-operation' -- bench.json
+```
+
+In the `-i` pandas shell, `df` is the row frame (with evaluated event columns):
+
+```py
+df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
+(df["instructions"] / df["cycles"]).groupby(df["name"]).median()
+df.query("config.branch == 'unpredictable'")[["cycles", "instructions"]].median()
+df.assign(cycles_per_op=df["cycles"] / df["operations"]).groupby("name")[
+    "cycles_per_op"
+].median()
+```
+
+`perf compare -i` gives the sorted verdict frame:
+
+```py
+df[df.significant][["event", "challenger", "diff", "p_adjusted"]]
+df.sort_values("diff")[["event", "challenger", "diff", "p_adjusted"]]
+```
 
 ## perf plot
 
@@ -406,7 +446,8 @@ perf plot -t ecdf -e cycles -g '' -- bench.json
 Chart types: `auto`, `ecdf`, `hist`, `kde`, `rug`, `box`, `boxen`, `violin`, `strip`,
 `swarm`, `bar`, `point`, `scatter`, `line`, `cfg`. `auto` chooses `cfg`, `line`, or
 `ecdf`. Overlaying `ecdf` with `hist` or `kde` draws the ECDF on a secondary right-hand
-axis so both scales stay readable. Combine types generically: `+` overlays on the
+axis so both scales stay readable. ECDF charts draw a dotted vertical line at each
+group's median. Combine types generically: `+` overlays on the
 same axes (`-t ecdf+hist`), `,` puts separate axes side-by-side in the same row
 (`-t ecdf,hist`), repeated `-t` starts a new row (`-t ecdf -t hist`), and any
 combination works (`-t ecdf+hist+line -t bar`). Terminal output uses sixel when
@@ -518,6 +559,21 @@ compose with each other and with surrounding expressions:
 perf view -e @ipc -- bench.json
 perf compare -e @branch-miss-rate -- baseline.json challenger.json
 perf view -e @ipc/operations -- bench.json
+perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
+  --stat min,median,p99 -- bench.json
+perf view -e '@ipc.clip(0, 1),@cpi.round(2)' --stat min,median,p90 -- bench.json
+perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' \
+  --sort-by=diff -- baseline.json challenger.json
+perf view -i -e '@ipc,@branch-miss-rate' -- bench.json
+```
+
+In the `-i` pandas shell, `df` has raw rows and evaluated event columns such as
+`df["cycles"]` and `df["instructions"]`; compute with pandas directly:
+
+```py
+df.assign(ipc=df["instructions"] / df["cycles"]).groupby("name")["ipc"].median()
+df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
+df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].median()
 ```
 
 The shipped `.perfconfig` defines

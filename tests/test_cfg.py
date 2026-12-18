@@ -253,6 +253,71 @@ class TestEventAliases(unittest.TestCase):
         )
         self.assertEqual(cg.expand_event_aliases("ipc", path=path), "ipc")
 
+    def test_aliases_combine_with_pandas_expressions(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-e", "--event", action="append")
+        parser.add_argument("target", nargs="*")
+        path = self._write(
+            "@ipc = (instructions/cycles)\n@cpi = (cycles/instructions)\n"
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@ipc.clip(0, 1)", path=path),
+            "(instructions/cycles).clip(0, 1)",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("(@ipc).rolling(2).mean()", path=path),
+            "((instructions/cycles)).rolling(2).mean()",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@ipc/@cpi", path=path),
+            "(instructions/cycles)/(cycles/instructions)",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("@ipc.clip(0, 1),@cpi", path=path),
+            "(instructions/cycles).clip(0, 1),(cycles/instructions)",
+        )
+        self.assertEqual(
+            cg.expand_event_aliases("ipc.clip(0, 1)", path=path),
+            "ipc.clip(0, 1)",
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser, ["-e", "@ipc.clip(0, 1)", "data/"], "view", path
+            ),
+            ["-e", "(instructions/cycles).clip(0, 1)", "data/"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser, ["-e", "(@ipc).rolling(2).mean()", "data/"], "view", path
+            ),
+            ["-e", "((instructions/cycles)).rolling(2).mean()", "data/"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser,
+                ["--event=@ipc.clip(0, 1)", "data/"],
+                "view",
+                path,
+            ),
+            ["--event=(instructions/cycles).clip(0, 1)", "data/"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser, ["--sort-by=@ipc.clip(0, 1)", "data/"], "view", path
+            ),
+            ["--sort-by=(instructions/cycles).clip(0, 1)", "data/"],
+        )
+
+    def test_split_commas_respects_nesting_and_quotes(self):
+        self.assertEqual(cg._split_commas("a, b"), ["a", "b"])
+        self.assertEqual(
+            cg._split_commas("f(a, b), g([1, 2], 'x, y')"),
+            ["f(a, b)", "g([1, 2], 'x, y')"],
+        )
+        self.assertEqual(cg._split_commas(""), [])
+        self.assertEqual(cg._split_commas("a\\,b,c"), ["a\\", "b", "c"])
+        self.assertEqual(cg._split_commas("a{b, c},d"), ["a{b, c}", "d"])
+
     def test_apply_perfconfig_expands_config_and_cli_events(self):
         parser = argparse.ArgumentParser()
         parser.add_argument("-e", "--event", action="append")

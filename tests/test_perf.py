@@ -2462,6 +2462,30 @@ class TestViewCmd(unittest.TestCase):
         self.assertEqual(out.columns.tolist(), ["cycles"])
         self.assertEqual(out["cycles"].tolist(), [100.0, 200.0, 300.0, 400.0])
 
+    def test_view_sorts_by_column(self):
+        args = self._args(
+            event=["file,name,mode,cycles"],
+            groupby="file,name,mode",
+            stat="min,max",
+        )
+        args.sort_by = "-cycles"
+        out = self._main(args, _view_df())
+        self.assertEqual(out["cycles"].tolist(), [400.0, 300.0, 200.0, 100.0])
+        args.sort_by = "cycles"
+        out = self._main(args, _view_df())
+        self.assertEqual(out["cycles"].tolist(), [100.0, 200.0, 300.0, 400.0])
+
+    def test_view_sort_missing_column_exits(self):
+        args = self._args(event=["cycles"], stat="min")
+        args.sort_by = "missing"
+        with self.assertRaises(SystemExit):
+            self._main(args, _view_df())
+
+    def test_view_sort_by_parser(self):
+        parser = cli.v._build_parser()
+        self.assertIsNone(parser.parse_args([]).sort_by)
+        self.assertEqual(parser.parse_args(["--sort-by=-cycles"]).sort_by, "-cycles")
+
 
 class TestPlotCmd(unittest.TestCase):
     def test_plot_backend_config(self):
