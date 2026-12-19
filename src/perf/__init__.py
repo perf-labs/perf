@@ -24,7 +24,16 @@ import importlib as _importlib
 import logging as _logging
 import sys as _sys
 import types as _types
+from importlib.metadata import (
+    PackageNotFoundError as _PackageNotFoundError,
+    version as _version,
+)
 from types import SimpleNamespace as _SimpleNamespace
+
+try:
+    __version__ = _version("perf-labs")
+except _PackageNotFoundError:
+    __version__ = "0.0.0"
 
 _logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITICAL)
 
@@ -105,6 +114,7 @@ class _PerfModule(_types.ModuleType):
 _sys.modules[__name__].__class__ = _PerfModule
 
 __all__ = [
+    "__version__",
     "system",
     "benchmark",
     "profile",

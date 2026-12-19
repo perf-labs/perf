@@ -351,41 +351,41 @@ whole-loop attribution, not as one instruction in isolation.
 
 The worked notebooks are the reference for method, not a source of numbers:
 
-| Notebook                                                              | Shows                                         |
-| --------------------------------------------------------------------- | --------------------------------------------- |
-| [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                     | IPC and dispatch width from a NOP-width sweep |
-| [bad_speculation/cond](studies/x86_64/bad_speculation/cond.ipynb)     | Predictable vs unpredictable branches         |
-| [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)     | Conditional move vs branch                    |
-| [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb) | Branch layout for an if/else shape            |
-| [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)   | Code alignment and instruction footprint      |
-| [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)     | Cache tiers, load latency, top-down shares    |
-| [backend_bound/dsize](studies/x86_64/backend_bound/dsize.ipynb)       | `qsort` input-size scaling                    |
+| Notebook                                                              | Shows                                      |
+| --------------------------------------------------------------------- | ------------------------------------------ |
+| [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                     | IPC and dispatch width from saturated NOPs |
+| [bad_speculation/cond](studies/x86_64/bad_speculation/cond.ipynb)     | Predictable vs unpredictable branches      |
+| [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)     | Conditional move vs branch                 |
+| [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb) | Branch layout for an if/else shape         |
+| [frontend_bound/icache](studies/x86_64/frontend_bound/icache.ipynb)   | Code alignment and instruction footprint   |
+| [backend_bound/dcache](studies/x86_64/backend_bound/dcache.ipynb)     | Cache tiers, load latency, top-down shares |
+| [backend_bound/dsize](studies/x86_64/backend_bound/dsize.ipynb)       | `qsort` input-size scaling                 |
 
 Re-measure on the current host; do not copy notebook numbers.
 
 ## 4. Command map
 
-| Question                                  | Command                                                                               |
-| ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| What is this machine?                     | `perf system info`                                                                    |
-| What does an op cost in isolation?        | `perf benchmark 'imul eax, 42' -m latency -e cycles,duration_time`                    |
-| What does a function/region cost?         | `perf benchmark a.out:fizz_buzz -m latency -e cycles,instructions`                    |
-| Latency or throughput bound?              | `-m latency` vs `-m throughput` on the same target                                    |
-| Does it depend on input?                  | `--data.arg0=1` / `--data.arg0='[1,3,5]'` (observation only)                          |
-| Program cost with real arguments?         | `perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder`                     |
-| Branch mispredicts?                       | `--config.branch=predictable` vs `unpredictable`                                      |
-| Cache bound?                              | `--config.dcache=hot,warm,cool,cold`, then `-e L1-dcache-load-misses,LLC-load-misses` |
-| TLB bound?                                | `--config.dtlb=hot,cold`, then `-e dTLB-load-misses,iTLB-load-misses`                 |
-| Microarchitectural bound?                 | `-e 'topdown-*'`                                                                      |
-| Which instructions?                       | `perf analyze a.out:fizz_buzz -- perf.data`                                           |
-| Which state do they run with?             | `perf analyze a.out:fizz_buzz` (`data.*`) and `--filter`                              |
-| Can the binary improve without a rebuild? | `perf optimize a.out --list -- bench.json`, then `perf optimize a.out -- bench.json`  |
-| Is the host stable?                       | `perf system status --profile=latency`, `--dry-run`, `perf system test`               |
-| Is a change faster?                       | `perf compare -b old -- old.json new.json`                                            |
-| Which change is fastest?                  | `perf compare -e '@ipc,@branch-miss-rate' --sort-by=diff -- old.json new.json`         |
-| What is the noise floor?                  | `perf view -s min,median,p10,p50,p90,p99 -- bench.json`                               |
+| Question                                  | Command                                                                                              |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| What is this machine?                     | `perf system info`                                                                                   |
+| What does an op cost in isolation?        | `perf benchmark 'imul eax, 42' -m latency -e cycles,duration_time`                                   |
+| What does a function/region cost?         | `perf benchmark a.out:fizz_buzz -m latency -e cycles,instructions`                                   |
+| Latency or throughput bound?              | `-m latency` vs `-m throughput` on the same target                                                   |
+| Does it depend on input?                  | `--data.arg0=1` / `--data.arg0='[1,3,5]'` (observation only)                                         |
+| Program cost with real arguments?         | `perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder`                                    |
+| Branch mispredicts?                       | `--config.branch=predictable` vs `unpredictable`                                                     |
+| Cache bound?                              | `--config.dcache=hot,warm,cool,cold`, then `-e L1-dcache-load-misses,LLC-load-misses`                |
+| TLB bound?                                | `--config.dtlb=hot,cold`, then `-e dTLB-load-misses,iTLB-load-misses`                                |
+| Microarchitectural bound?                 | `-e 'topdown-*'`                                                                                     |
+| Which instructions?                       | `perf analyze a.out:fizz_buzz -- perf.data`                                                          |
+| Which state do they run with?             | `perf analyze a.out:fizz_buzz` (`data.*`) and `--filter`                                             |
+| Can the binary improve without a rebuild? | `perf optimize a.out --list -- bench.json`, then `perf optimize a.out -- bench.json`                 |
+| Is the host stable?                       | `perf system status --profile=latency`, `--dry-run`, `perf system test`                              |
+| Is a change faster?                       | `perf compare -b old -- old.json new.json`                                                           |
+| Which change is fastest?                  | `perf compare -e '@ipc,@branch-miss-rate' --sort-by=diff -- old.json new.json`                       |
+| What is the noise floor?                  | `perf view -s min,median,p10,p50,p90,p99 -- bench.json`                                              |
 | Rank bottlenecks?                         | `perf view -e 'cycles/operations,@ipc,@branch-miss-rate' --sort-by=-cycles/operations -- bench.json` |
-| Re-open a result                          | `perf view -- bench.json` or `perf plot -- bench.json`                                |
+| Re-open a result                          | `perf view -- bench.json` or `perf plot -- bench.json`                                               |
 
 Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`,
 `@cycles-per-operation`, ...) compose inside `-e` expressions and with pandas

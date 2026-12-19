@@ -64,6 +64,9 @@ jobs:
       - name: ruff format
         run: ruff format --check src tests bin
 
+      - name: lean
+        run: for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done
+
   notebooks:
     runs-on: ubuntu-latest
     timeout-minutes: 60

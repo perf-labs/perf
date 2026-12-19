@@ -76,6 +76,26 @@ _ALIASES = {
 
 
 class TestLazyImports(unittest.TestCase):
+    def test_version_matches_distribution_metadata(self):
+        import importlib.metadata
+
+        self.assertEqual(perf.__version__, importlib.metadata.version("perf-labs"))
+        self.assertIn("__version__", perf.__all__)
+
+    def test_version_falls_back_when_distribution_is_not_installed(self):
+        code = (
+            "import importlib.metadata as metadata\n"
+            "def missing(name):\n"
+            "    raise metadata.PackageNotFoundError(name)\n"
+            "metadata.version = missing\n"
+            "import perf\n"
+            "assert perf.__version__ == '0.0.0', perf.__version__\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_import_perf_does_not_load_angr_or_matplotlib(self):
         code = (
             "import sys, perf; "

@@ -1,6 +1,6 @@
 ## Architecture
 
-`import perf` is the public API. 
+`import perf` is the public API.
 The `bin/` layer parses arguments, prints tables, and writes JSON; most behavior lives in `src/perf/`.
 
 ```mermaid

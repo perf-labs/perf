@@ -83,6 +83,8 @@ def embed(ns):
 _SELFTEST_ADDR = 0x4200000000
 _SELFTEST_LINES = 64
 _SELFTEST_CHAIN = 64
+_SELFTEST_NOP = 768
+_SELFTEST_CLOCK_NOP = 16384
 _SELFTEST_BITS = 8
 _SELFTEST_BRANCH_VALUES = 4096
 _SELFTEST_INT_REGS = ("rax", "rbx", "rcx", "rdx", "rsi", "r12", "r14", "r15")
@@ -343,6 +345,26 @@ def _st_capacity(rows, factor):
     return None
 
 
+def _st_nop_bench(n, name, cpu, iterations, samples):
+    frame = _st_bench(
+        "nop\n" * n,
+        ("cycles", "instructions", "duration_time"),
+        backend="loop",
+        name=name,
+        cpu=cpu,
+        iterations=iterations,
+        samples=samples,
+    )
+    med = _st_median(frame, ("cycles", "instructions", "duration_time"))
+    if not (med["cycles"] > 0 and med["instructions"] > 0 and med["duration_time"] > 0):
+        raise RuntimeError(
+            "hardware counters are unavailable; run "
+            "`perf system tune --profile=latency` and check "
+            "/sys/devices/*/rdpmc"
+        )
+    return med
+
+
 def _st_measure(cpu=None, iterations=20, samples=1):
     from perf.info import cpuinfo
 
@@ -365,39 +387,10 @@ def _st_measure(cpu=None, iterations=20, samples=1):
         "ops": {},
     }
 
-    clock = []
-    for n in (6, 12, 24, 48, 96):
-        asm = (
-            "mov r13d, 10000\n.L:\n"
-            + "\n".join(["nop"] * n)
-            + "\ndec r13d\nnop\njnz .L"
-        )
-        frame = _st_bench(
-            asm,
-            ("cycles", "instructions", "duration_time"),
-            backend="loop",
-            name=f"test-nop{n}",
-            cpu=cpu,
-            iterations=iterations,
-            samples=samples,
-        )
-        med = _st_median(frame, ("cycles", "instructions", "duration_time"))
-        if not (
-            med["cycles"] > 0 and med["instructions"] > 0 and med["duration_time"] > 0
-        ):
-            raise RuntimeError(
-                "hardware counters are unavailable; run "
-                "`perf system tune --profile=latency` and check "
-                "/sys/devices/*/rdpmc"
-            )
-        clock.append(
-            {
-                "ipc": med["instructions"] / med["cycles"],
-                "ghz": med["cycles"] / med["duration_time"],
-            }
-        )
-    result["clock"] = float(pd.Series([row["ghz"] for row in clock]).median())
-    result["dispatch"] = max(row["ipc"] for row in clock)
+    ipc = _st_nop_bench(_SELFTEST_NOP, "test-ipc", cpu, iterations, samples)
+    clock = _st_nop_bench(_SELFTEST_CLOCK_NOP, "test-clock", cpu, iterations, samples)
+    result["clock"] = clock["cycles"] / clock["duration_time"]
+    result["dispatch"] = ipc["instructions"] / ipc["cycles"]
 
     for name, asm, data in _SELFTEST_OPS:
         try:

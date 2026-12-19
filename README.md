@@ -15,10 +15,10 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/notebook4130a74567.8d1f2a66-aab8-48fe-98a7-aa831a3bf1f1.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261219/auto/storage/goog4_request%26X-Goog-Date%3D20261219T133916Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D8ce274787d928e118ac6bd5b472dacd4df8440e5d1857293b20ea3a6e4ed3758bd639b9367b0b1bb10793c19fc962180c29a733b65e165d1048a084ebee160da0f0d08be2084447c88e0ed92aa7403ce4ccdf59de47dd1a0b679d41ca059b36631dabef3de766a64f59cc08cb898eefe55dc3d2fdd60569657373c1ea263615d38d6594213975ab492f803c92f6059b8f133794660acd44a39a5f4437d026144b571c2892fc6dc5971e585b75ee867578f3ceda6b79293f78a5733a3d26f154c93be6b7135ebcc7c17be73cd199fa58d12b24da500a8554bdd9a4ca52177d64a1e275ad2b523275821f18b1ce15f3b99a266e4b31872de4e4492ceebcdc9ee19)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/notebook4130a74567.aabd31ae-1977-48b1-b364-b2701294409d.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261219/auto/storage/goog4_request%26X-Goog-Date%3D20261219T235459Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D81acdf60888f04751ca1374405db333bdbc2d20ef77f66e1b54513276ede5e79c3f764d658f6123fbf9986239ccf2e54b83bbf5cc55460f5ec25cadfe75741706ba2e18f0d9df9570e334a64cd53f03b09fc0b1a93425cf567195c4fab8f01ba995ab54b47ff9fafbdc72bf4fe2ff5a327eabd94e09111ebe2880665956c3ba591ca7a8cb314068b866a0a5d0121dc14e68691fd2cf36fc8fe38beb58f10a3cec43ad2670a30c786268dfb4cfe40d4872caabf8e93d8be779f193c3cbf50faf99dfb4dd46e18b7fe6f84567e01f016be22a88452a0dd3b5f53c9f70581696bb937d3ccb8f5039315c058b6db69bbdf92809d582c99d9f4c6397287c9733a6210)
 
 ```sh
-perf system info # --cpu
+perf system info # -e cpu,core,L1d
 perf system tune # --user --dry-run
 perf system test # measured vs documented
 ```
@@ -48,6 +48,7 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
+- [Proofs](proofs/README.md) - Lean harness proofs
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 ---
@@ -55,7 +56,9 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 - [AMD](https://docs.amd.com) - Reference Manual
 - [ARM](https://developer.arm.com/documentation/ddi0487/latest) - Architecture Reference Manual
 - [Nvidia](https://docs.nvidia.com) - Reference Manual
+---
 - [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Referenced Specifications
+- [Kernel](https://docs.kernel.org) - The Linux Kernel documentation
 
 ## License
 

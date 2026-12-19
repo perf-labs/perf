@@ -145,7 +145,6 @@ from .exec import (
     Elf,
     _exec_stamp,
     host_symbol,
-    is_shared_library,
     resolve_exec,
     retire_exit_hooks,
     write_perf_map,
@@ -2828,7 +2827,7 @@ def _fill_dynamic(
             continue
         mem_src[a] = [0] * len(models)
     for index, m in enumerate(models):
-        for a, _, value in m["reads"] + m["writes"]:
+        for a, _, value in m["writes"] + m["reads"]:
             target = mem_src.get(a)
             if target is not None:
                 target[index] = value & mask
@@ -3923,7 +3922,7 @@ def benchmark(
                             merged_backend[key] = copy.deepcopy(raw_backend[key])
                     combo["backend"] = merged_backend
                 for key in _BACKEND_SETTINGS:
-                    if key not in combo["backend"]:
+                    if key not in combo["backend"] and key in _DEFAULT_BENCH["backend"]:
                         combo["backend"][key] = copy.deepcopy(
                             _DEFAULT_BENCH["backend"][key]
                         )
@@ -4675,6 +4674,7 @@ def _collect(
     sample_runs=None,
     force_guard=False,
     probe_out=None,
+    repeat=1,
 ):
     events = _names(events)
     n_events = len(events)
@@ -4708,6 +4708,7 @@ def _collect(
             heap_mode=heap_mode,
             stack_info=stack_info,
             force_guard=force_guard,
+            repeat=repeat,
         )
     except Exception as ex:
         _asm_error(code, ex)
@@ -4787,6 +4788,7 @@ def _collect(
                 stack_key,
                 str(heap_mode or ""),
                 str(map_name or ""),
+                int(repeat),
             ),
             config=config,
         )
@@ -5764,6 +5766,7 @@ def _bench(
     simulated_ranges=None,
     stack_info=None,
     force_guard=False,
+    repeat=1,
 ):
     if arch is None:
         arch = get_arch()
@@ -5876,6 +5879,7 @@ def _bench(
             requested_events=requested_events,
             stack_info=stack_info,
             force_guard=force_guard,
+            repeat=repeat,
         )
     finally:
         close()
@@ -5919,6 +5923,7 @@ def _bench_measure(
     requested_events=None,
     stack_info=None,
     force_guard=False,
+    repeat=1,
 ):
     if simulated_ranges is None:
         with _STATE_LOCK:
@@ -6069,6 +6074,7 @@ def _bench_measure(
                 tlb_levels=tlb_levels,
                 argv_frame=argv_frame,
                 heap_mode=heap_mode,
+                repeat=repeat,
             )
             code_bytes = arch.assemble(full_asm)
             page = _jit_page(code_bytes, in_use=True)
@@ -6184,6 +6190,7 @@ def _bench_measure(
                     sample_runs=probe_runs if mode == "throughput" else None,
                     stack_info=stack_info,
                     force_guard=force_guard,
+                    repeat=repeat,
                 )
                 probe_overhead = _calibrated_overhead(probe_oh, mode=mode)
                 probe_overhead_iterations = probe_iterations
@@ -6217,6 +6224,7 @@ def _bench_measure(
                 stack_info=stack_info,
                 force_guard=force_guard,
                 probe_out=probe_detail if mode != "throughput" else None,
+                repeat=repeat,
             )
             if probe.ndim > 1:
                 timing_index = next(
@@ -6318,6 +6326,7 @@ def _bench_measure(
                 sample_runs=runs if mode == "throughput" else None,
                 stack_info=stack_info,
                 force_guard=force_guard,
+                repeat=repeat,
             )
             overhead = _calibrated_overhead(overhead_series, mode=mode)
             overhead = np.asarray(overhead, dtype=float).reshape(len(events))
@@ -6360,6 +6369,7 @@ def _bench_measure(
             stack_info=stack_info,
             sample_runs=runs if mode == "throughput" else None,
             force_guard=force_guard,
+            repeat=repeat,
         )
     finally:
         close()
@@ -6973,7 +6983,7 @@ def _prepare_backend_config(config, mode, backend_arg):
         if mode_map and backend_arg is None:
             backend_arg = mode_map.get(mode)
         for key in _BACKEND_SETTINGS:
-            if key not in raw:
+            if key not in raw and key in _DEFAULT_BENCH["backend"]:
                 raw[key] = copy.deepcopy(_DEFAULT_BENCH["backend"][key])
     elif isinstance(raw, str):
         if backend_arg is None:
@@ -7194,12 +7204,14 @@ def _bench_one(**kwargs):
                 _throughput_scale = _resolve_throughput_scale(config, mode)
                 _main_code = _unroll_code(code, _throughput_scale)
                 _sink = _latency_sink(arch, code) if mode == "latency" else ""
+                _overhead_code = _align_only(_code_align)
                 if _sink:
                     if debug:
                         _debug_log(
                             f"{name!r}: adding a dependency sink for loop latency"
                         )
                     _main_code = _join_asm(_main_code, _sink)
+                    _overhead_code = _with_align(_sink, _code_align)
                 result, _iterations = _measure_group(
                     config,
                     mode,
@@ -7211,7 +7223,7 @@ def _bench_one(**kwargs):
                     name,
                     _iterations_tracker,
                     data,
-                    _align_only(_code_align),
+                    _overhead_code,
                     _with_align(_main_code, _code_align),
                     extra=_asm_extra,
                     debug=debug,
@@ -7242,7 +7254,13 @@ def _bench_one(**kwargs):
                         name,
                         _iterations_tracker,
                         data,
-                        _align_only(_code_align),
+                        (
+                            _with_align(
+                                _unroll_code(_sink, _LATENCY_CHAIN), _code_align
+                            )
+                            if _sink
+                            else _align_only(_code_align)
+                        ),
                         _with_align(
                             _unroll_code(_main_code, _LATENCY_CHAIN), _code_align
                         ),
@@ -7588,9 +7606,8 @@ def _bench_one(**kwargs):
                     for group in measure_groups:
                         _pin_group_iterations(None)
                         if backend == "unroll":
-                            code_n = "\n".join([code_asm] * unroll_n)
-                            stub_n = "\n".join([_stub_call] * unroll_n)
                             _slots = []
+                            _unroll_extra = {**extra, "repeat": unroll_n}
                             result, _iterations = _measure_group(
                                 config,
                                 mode,
@@ -7602,9 +7619,9 @@ def _bench_one(**kwargs):
                                 target_label,
                                 _iterations_tracker,
                                 data,
-                                stub_n,
-                                code_n,
-                                extra=extra,
+                                _stub_call,
+                                code_asm,
+                                extra=_unroll_extra,
                                 debug=debug,
                                 models_tracker=_models_tracker,
                                 fallback_tracker=_fallback_tracker,
@@ -7626,30 +7643,14 @@ def _bench_one(**kwargs):
                             results.append(recs)
                             continue
                         _slots = []
-                        try:
-                            _host_target = call_target is not None or is_shared_library(
-                                file
-                            )
-                        except Exception:
-                            _host_target = call_target is not None
-                        _throughput_scale = _resolve_throughput_scale(
-                            config, mode, host_target=_host_target
-                        )
-                        if mode == "throughput" and _host_target and debug:
+                        _throughput_scale = _resolve_throughput_scale(config, mode)
+                        _loop_extra = {**extra, "repeat": _throughput_scale}
+                        if mode == "throughput" and _throughput_scale > 1 and debug:
                             _debug_log(
-                                f"{target_label!r}: using loop.count=1 for a "
-                                "host-loaded symbol"
+                                f"{target_label!r}: repeating call "
+                                f"{_throughput_scale}x per trip with per-copy "
+                                "state restore"
                             )
-                        _code = (
-                            "\n".join([code_asm] * _throughput_scale)
-                            if _throughput_scale > 1
-                            else code_asm
-                        )
-                        _stub = (
-                            "\n".join([_stub_call] * _throughput_scale)
-                            if _throughput_scale > 1
-                            else _stub_call
-                        )
                         result, _iterations = _measure_group(
                             config,
                             mode,
@@ -7661,9 +7662,9 @@ def _bench_one(**kwargs):
                             target_label,
                             _iterations_tracker,
                             data,
-                            _stub,
-                            _code,
-                            extra=extra,
+                            _stub_call,
+                            code_asm,
+                            extra=_loop_extra,
                             debug=debug,
                             models_tracker=_models_tracker,
                             fallback_tracker=_fallback_tracker,
@@ -7952,16 +7953,10 @@ def _align_only(align):
     return f"{directive}\n" if directive else ""
 
 
-def _unroll_code(code, count):
-    text = str(code or "")
-    count = max(int(count), 1)
-    if count == 1:
-        return text
+def _unroll_copies(text, count):
     labels = set(_LABEL_DEF.findall(text))
     if not labels:
-        if text.endswith((";", "\n")):
-            return text * count
-        return "\n".join([text] * count)
+        return [text] * count
     copies = []
     for index in range(count):
         copy = text
@@ -7973,7 +7968,44 @@ def _unroll_code(code, count):
                 copy,
             )
         copies.append(copy)
-    return "\n".join(copies)
+    return copies
+
+
+def _unroll_code(code, count):
+    text = str(code or "")
+    count = max(int(count), 1)
+    if count == 1:
+        return text
+    labels = set(_LABEL_DEF.findall(text))
+    if not labels:
+        if text.endswith((";", "\n")):
+            return text * count
+        return "\n".join([text] * count)
+    return "\n".join(_unroll_copies(text, count))
+
+
+def _repeat_code_asm(code, count, between=""):
+    text = str(code or "")
+    count = max(int(count), 1)
+    if count == 1:
+        return text
+    lines = text.splitlines()
+    prefix = []
+    while lines and lines[0].strip().lower().startswith(".align"):
+        prefix.append(lines.pop(0))
+    body = "\n".join(lines)
+    between = str(between or "").strip("\n")
+    if not body.strip():
+        inner = "\n".join([between] * (count - 1)) if between else ""
+    else:
+        copies = _unroll_copies(body, count)
+        parts = []
+        for index, block in enumerate(copies):
+            if index and between:
+                parts.append(between)
+            parts.append(block)
+        inner = "\n".join(parts)
+    return "\n".join([*prefix, inner]) if prefix else inner
 
 
 @functools.lru_cache(maxsize=256)
@@ -8258,6 +8290,68 @@ def _join_asm(*parts):
     return "\n".join(str(p).strip("\n") for p in parts if str(p or "").strip())
 
 
+def _restore_state_addrs(models, meta):
+    val_col = meta.get("val_col") or {}
+    write_addrs = set(meta.get("write_addrs") or ())
+    table_addrs = [a for a in write_addrs if a in val_col]
+    if not table_addrs:
+        return []
+    if not models:
+        return sorted(table_addrs)
+    reads = {}
+    writes = []
+    for model in models or ():
+        if not isinstance(model, dict):
+            continue
+        for entry in model.get("reads") or ():
+            try:
+                addr = int(entry[0])
+                length = max(int(entry[1]), 1) if len(entry) > 1 else 8
+            except (TypeError, ValueError, IndexError):
+                continue
+            if addr in val_col:
+                reads[addr] = max(reads.get(addr, 0), length)
+        for entry in model.get("writes") or ():
+            try:
+                addr = int(entry[0])
+                length = max(int(entry[1]), 1) if len(entry) > 1 else 8
+            except (TypeError, ValueError, IndexError):
+                continue
+            if addr in val_col:
+                writes.append((addr, length))
+    seed = set()
+    if reads and writes:
+        for addr, length in reads.items():
+            if addr not in write_addrs:
+                continue
+            lo, hi = addr, addr + max(length, 1)
+            if any(not (hi <= waddr or lo >= waddr + wlen) for waddr, wlen in writes):
+                seed.add(addr)
+    known = set(reads)
+    for key in meta.get("explicit_mem") or {}:
+        try:
+            addr = int(key, 0) if isinstance(key, str) else int(key)
+        except (TypeError, ValueError):
+            continue
+        if addr in write_addrs and addr in val_col:
+            seed.add(addr)
+            known.add(addr)
+    if not seed:
+        return []
+    candidates = [a for a in table_addrs if a in known]
+    restore = set(seed)
+    changed = True
+    while changed:
+        changed = False
+        for addr in candidates:
+            if addr in restore:
+                continue
+            if any(addr < other + 8 and other < addr + 8 for other in restore):
+                restore.add(addr)
+                changed = True
+    return sorted(restore)
+
+
 def _build_loop_asm(
     iterations,
     mode,
@@ -8280,11 +8374,21 @@ def _build_loop_asm(
     heap_mode=None,
     stack_info=None,
     force_guard=False,
+    repeat=1,
 ):
     events = _names(events)
+    if isinstance(repeat, (bool, float)):
+        raise ValueError(f"repeat must be an integer, got {repeat!r}")
+    try:
+        repeat = int(repeat)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(f"repeat must be an integer, got {repeat!r}") from ex
+    if repeat < 1:
+        raise ValueError(f"repeat must be >= 1, got {repeat!r}")
     data_script = ""
     data2_script = ""
     data_iter = ""
+    inter_reload = ""
     throughput_restore = ""
     per_iter_buf = None
     meta = None
@@ -8327,6 +8431,17 @@ def _build_loop_asm(
                     reload_regs[reg] = val
             reload_data = {"regs": reload_regs} if reload_regs else None
             explicit_reload = arch.data_reload_asm(reload_data) if reload_data else ""
+            restore_addrs = _restore_state_addrs(models, meta)
+            restore_mem = ""
+            restore_fn = getattr(arch, "restore_values_asm", None)
+            if restore_addrs and restore_fn is not None:
+                try:
+                    restore_mem = str(
+                        restore_fn(meta, buf.ctypes.data, restore_addrs) or ""
+                    )
+                except Exception:
+                    restore_mem = ""
+            inter_reload = _join_asm(restore_mem, prime, explicit_reload)
             if mode == "throughput":
                 _hoist_values = bool(
                     meta.get("values_static") and not meta.get("target_writes")
@@ -8362,11 +8477,13 @@ def _build_loop_asm(
         else:
             if data:
                 data2_script = arch.data_reload_asm(data)
+                inter_reload = data2_script
                 if mode == "throughput":
                     throughput_restore = data2_script
                     data_iter = _join_asm(data_iter, throughput_restore)
     elif data:
         data2_script = arch.data_reload_asm(data)
+        inter_reload = data2_script
         if mode == "throughput":
             throughput_restore = data2_script
             data_iter = _join_asm(data_iter, throughput_restore)
@@ -8375,6 +8492,7 @@ def _build_loop_asm(
     if argv_load:
         data2_script = _join_asm(data2_script, argv_load)
         data_iter = _join_asm(data_iter, argv_load)
+        inter_reload = _join_asm(inter_reload, argv_load)
     if argv_frame:
         setup = _join_asm(setup, argv_enter)
         teardown = _join_asm(argv_leave, teardown)
@@ -8399,6 +8517,8 @@ def _build_loop_asm(
             setup = _join_asm(setup, _enter)
             teardown = _join_asm(_leave, teardown)
     tlb_restore = _arch_asm("tlb_restore_asm", meta, arch=arch)
+    if repeat > 1:
+        code = _repeat_code_asm(code, repeat, inter_reload)
     avoid = _timed_regs_avoid(code, None, None, data, arch)
     avoid.add(arch._PRIME_SCRATCH_REG)
     if meta is not None:
@@ -8589,7 +8709,7 @@ def _model_returns(arch, probe_asm, setup_asm, teardown_asm, model, config=None)
     page = _jit_page(encoding, in_use=True)
     try:
         fn = ctypes.CFUNCTYPE(None)(ctypes.addressof(ctypes.c_char.from_buffer(page)))
-        writes = list(model.get("reads") or []) + list(model.get("writes") or [])
+        writes = list(model.get("writes") or []) + list(model.get("reads") or [])
         return _run_once(fn, writes, config)
     finally:
         _jit_release(page)
@@ -8822,10 +8942,8 @@ def _resolve_loop_count(config):
     return _resolve_backend_count(None, config, "loop", default)
 
 
-def _resolve_throughput_scale(config, mode, host_target=False):
+def _resolve_throughput_scale(config, mode):
     if mode != "throughput":
-        return 1
-    if host_target:
         return 1
     return _resolve_loop_count(config)
 

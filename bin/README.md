@@ -41,13 +41,13 @@ target whose explored models fault during measurement is retried the same way.
 
 ## Common options
 
-| Option                | Meaning                                                        |
-| --------------------- | -------------------------------------------------------------- |
-| `--json [FILE]`       | JSON envelope to FILE, or to stdout without FILE               |
-| `-i`, `--interactive` | IPython session with `df`                                      |
-| `-e EVENT`            | columns, counters, or expressions (comma-separated/repeatable) |
-| `-f FILTER`           | pandas query filter                                            |
-| `--list`              | list targets/functions instead of running                      |
+| Option                | Meaning                                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json [FILE]`       | JSON envelope to FILE, or to stdout without FILE                                                                                          |
+| `-i`, `--interactive` | IPython session with `df`                                                                                                                 |
+| `-e EVENT`            | columns, counters, or expressions (comma-separated/repeatable)                                                                            |
+| `-f FILTER`           | pandas query filter                                                                                                                       |
+| `--list`              | list targets/functions instead of running                                                                                                 |
 | `-q`, `--quiet`       | hide the progress bar on stderr (shown by default on a terminal during benchmark/analyze/compare/optimize/profile, labelled `name/stage`) |
 
 `-e` accepts expressions such as `instructions/cycles`. A repeated `-e` is a separate
@@ -254,7 +254,7 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 
 ```sh
 perf benchmark 'mov al, [rdi]' --data.rdi=0x4200000000 '--data[0x4200000000:]=hello'
-perf benchmark %libc:strlen --data.rdi=0x4200000000 '--data[0x4200000000:]=x1234'
+perf benchmark /usr/lib/x86_64-linux-gnu/libc.so.6:strlen --data.rdi=0x4200000000 '--data[0x4200000000:]=x1234'
 ```
 
 ### Program arguments

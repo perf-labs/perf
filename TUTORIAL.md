@@ -2273,23 +2273,23 @@ perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel --data.arg0=15 
 
 ### 9.4 Chart types and backends
 
-| Type      | Use                                               |
-| --------- | ------------------------------------------------- |
-| `auto`    | pick `cfg`, `line`, or `ecdf` from the data       |
+| Type      | Use                                                        |
+| --------- | ---------------------------------------------------------- |
+| `auto`    | pick `cfg`, `line`, or `ecdf` from the data                |
 | `ecdf`    | distribution of per-operation samples; dotted median lines |
-| `hist`    | step histogram                                    |
-| `kde`     | smooth density                                    |
-| `rug`     | one tick per sample; overlay with a density chart |
-| `box`     | box-and-whisker per group                         |
-| `boxen`   | letter-value summary for larger samples           |
-| `violin`  | mirrored kernel density per group                 |
-| `strip`   | jittered sample dots per group                    |
-| `swarm`   | non-overlapping sample dots per group             |
-| `bar`     | mean bar with standard-deviation error bars       |
-| `point`   | connected means with error bars                   |
-| `scatter` | metric vs `-x` (default `time`)                   |
-| `line`    | mean line vs `-x`                                 |
-| `cfg`     | control-flow graph from analyze rows              |
+| `hist`    | step histogram                                             |
+| `kde`     | smooth density                                             |
+| `rug`     | one tick per sample; overlay with a density chart          |
+| `box`     | box-and-whisker per group                                  |
+| `boxen`   | letter-value summary for larger samples                    |
+| `violin`  | mirrored kernel density per group                          |
+| `strip`   | jittered sample dots per group                             |
+| `swarm`   | non-overlapping sample dots per group                      |
+| `bar`     | mean bar with standard-deviation error bars                |
+| `point`   | connected means with error bars                            |
+| `scatter` | metric vs `-x` (default `time`)                            |
+| `line`    | mean line vs `-x`                                          |
+| `cfg`     | control-flow graph from analyze rows                       |
 
 `+` overlays types on the same axes (`-t ecdf+hist`), `,` puts separate axes
 side-by-side in the same row (`-t ecdf,hist`), and a repeated `-t` starts a new
@@ -2404,7 +2404,7 @@ portable numbers):
 
 | Slot            | Notebook                                                              | Shows                                 |
 | --------------- | --------------------------------------------------------------------- | ------------------------------------- |
-| Retiring        | [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                     | IPC vs NOP width                      |
+| Retiring        | [retiring/ipc](studies/x86_64/retiring/ipc.ipynb)                     | IPC and dispatch width                |
 | Bad speculation | [bad_speculation/cond](studies/x86_64/bad_speculation/cond.ipynb)     | predictable vs unpredictable branches |
 | Bad speculation | [bad_speculation/cmov](studies/x86_64/bad_speculation/cmov.ipynb)     | cmov vs branch                        |
 | Bad speculation | [bad_speculation/branch](studies/x86_64/bad_speculation/branch.ipynb) | if/else layout                        |

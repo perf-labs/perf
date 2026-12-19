@@ -1,0 +1,9 @@
+# REQUIRES: x86_64, pmu, gcc
+# RUN: gcc -c -o %t.o %S/benchmark_harness_counting.s
+# RUN: perf benchmark 'imul eax, [rdi]' -m latency -e instructions --backend loop --data.rdi=0x42000000000 '--data[0x42000000000]=42' --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.branch=predictable --config.code.align=16 --config.backend.samples=1 --config.backend.iterations=10 --config.backend.loop.runs=1 --config.backend.loop.probes=1 --json %t.imul.json 2> %t.imul.err
+# RUN: python3 -c "import json; d=json.load(open('%t.imul.json')); vals=[r['instructions'] for r in d['output'] if r.get('instructions') is not None]; assert vals and all(abs(v-1.0)<1e-6 for v in vals), vals; print('IMUL-SINK-OK')" 2>&1 | %FileCheck %s --check-prefix=IMUL
+# RUN: perf benchmark %t.o:harness_tiny -m latency -e instructions,cycles --data.rdi=5 --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.branch=predictable --config.code.align=16 --config.func.align=16 --config.backend.samples=1 --config.backend.iterations=10 --config.backend.loop.runs=1 --config.backend.loop.probes=1 --json %t.chain.json 2> %t.chain.err
+# RUN: python3 -c "import json; d=json.load(open('%t.chain.json')); vals=[r['instructions'] for r in d['output'] if r.get('instructions') is not None]; assert vals and all(abs(v-1.0)<1e-6 for v in vals), vals; print('CHAIN-OK')" 2>&1 | %FileCheck %s --check-prefix=CHAIN
+# RUN: not grep -q -e Traceback -e faulted %t.imul.err %t.chain.err
+# IMUL: IMUL-SINK-OK
+# CHAIN: CHAIN-OK

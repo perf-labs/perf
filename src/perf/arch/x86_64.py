@@ -1503,28 +1503,29 @@ def call_chain_asm(
         count = max(1, int(count))
     except (TypeError, ValueError):
         count = 1
-    target_seq = call_seq_asm(
-        target,
+    selector = _canonical_reg(selector_reg)
+    reserved = {_canonical_reg(reg) for reg in (preserve or ())}
+    free = [reg for reg in ("rbp", "rbx") if reg != selector and reg not in reserved]
+    if len(free) < 2:
+        raise ValueError(
+            f"call_chain_asm needs two scratch registers disjoint from "
+            f"{selector!r} and {sorted(reserved)}"
+        )
+    holder, scratch = free
+    call_seq = call_seq_asm(
+        None,
         fence=fence,
         serialize=True,
-        preserve=preserve,
+        preserve=[*(preserve or ()), holder],
+        target_reg=holder,
     )
-    stub_seq = call_seq_asm(
-        stub,
-        fence=fence,
-        serialize=True,
-        preserve=preserve,
-    )
-    target_body = "\n".join([target_seq] * count)
-    stub_body = "\n".join([stub_seq] * count)
+    body = "\n".join([call_seq] * count)
     return (
+        f"mov {holder}, {imm(target)}\n"
+        f"mov {scratch}, {imm(stub)}\n"
         f"test {selector_reg}b, 1\n"
-        f"jnz .perf_chain_stub\n"
-        f"{target_body}\n"
-        f"jmp .perf_chain_done\n"
-        f".perf_chain_stub:\n"
-        f"{stub_body}\n"
-        f".perf_chain_done:"
+        f"cmovnz {holder}, {scratch}\n"
+        f"{body}"
     )
 
 
@@ -4960,6 +4961,36 @@ def _value_write_loop(meta, data_ptr):
     pop r13
     pop r12
 """
+
+
+def restore_values_asm(meta, data_ptr, addrs=None):
+    if not meta or not addrs:
+        return ""
+    try:
+        K = int(meta["K"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    base = int(data_ptr or 0)
+    val_col = meta.get("val_col") or {}
+    lines = []
+    for addr in addrs:
+        try:
+            a = int(addr)
+        except (TypeError, ValueError):
+            continue
+        row = val_col.get(a)
+        if row is None:
+            continue
+        values = base + int(row) * K * 8
+        lines.extend(
+            (
+                f"movabs r11, {imm(values)}",
+                "mov rax, [r11 + r8*8]",
+                f"movabs r11, {imm(a)}",
+                "mov [r11], rax",
+            )
+        )
+    return "\n".join(lines)
 
 
 def _canonical_reg(NAME):

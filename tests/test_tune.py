@@ -2099,6 +2099,31 @@ class TestSystemTestBranch(unittest.TestCase):
         self.assertEqual(len(values), module._SELFTEST_BRANCH_VALUES)
         self.assertGreaterEqual(len(set(values)), 128)
 
+    def test_nop_bench_measures_a_straight_nop_block(self):
+        module = _system_test()
+        frame = pd.DataFrame(
+            {
+                "cycles": [128.0, 128.0],
+                "instructions": [768.0, 768.0],
+                "duration_time": [30.0, 30.0],
+            }
+        )
+        with patch.object(module, "_st_bench", return_value=frame) as bench:
+            med = module._st_nop_bench(768, "test-ipc", 0, 20, 1)
+        self.assertEqual(bench.call_args.args[0], "nop\n" * 768)
+        self.assertEqual(med["cycles"], 128.0)
+        self.assertEqual(med["instructions"], 768.0)
+        self.assertEqual(med["duration_time"], 30.0)
+
+    def test_nop_bench_requires_counters(self):
+        module = _system_test()
+        frame = pd.DataFrame(
+            {"cycles": [0.0], "instructions": [768.0], "duration_time": [30.0]}
+        )
+        with patch.object(module, "_st_bench", return_value=frame):
+            with self.assertRaises(RuntimeError):
+                module._st_nop_bench(768, "test-ipc", 0, 20, 1)
+
     def test_documented_clock_prefers_the_effective_maximum(self):
         module = _system_test()
 

@@ -10,6 +10,10 @@ pip install -e '.[test]' # installs the perf-* commands and test tools
 
 ## Run
 
+> [!NOTE]
+> Coverage must stay at or above 90% (`fail_under` in [pyproject.toml](../pyproject.toml)).
+> Use `# pragma: no cover` only for defensive or platform-specific branches.
+
 ```
 pytest --cov
 coverage report
@@ -22,6 +26,7 @@ deptry src
 find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | xargs -0 -I{} papermill {} /dev/null
 ```
 
-> [!NOTE]
-> Coverage must stay at or above 90% (`fail_under` in [pyproject.toml](../pyproject.toml)).
-> Use `# pragma: no cover` only for defensive or platform-specific branches.
+## References
+
+- [LIT](https://llvm.org/docs/CommandGuide/lit.html)
+- [Jupyter](https://jupyter.org)
