@@ -707,14 +707,16 @@ def _compute_cpuinfo_rows():
     if not cpus:
         raise RuntimeError("no online CPUs found under /sys/devices/system/cpu")
     rows = []
+    fallback_sizes = None
     for cpu in cpus:
         sizes = _sysfs_cache_sizes(cpu)
         if not sizes:
-            raise RuntimeError(
-                f"no cache info for cpu{cpu} under "
-                f"/sys/devices/system/cpu/cpu{cpu}/cache; "
-                "sysfs may be unavailable in this environment"
-            )
+            if fallback_sizes is None:
+                try:
+                    fallback_sizes = _fallback_cache_sizes()
+                except Exception:
+                    fallback_sizes = {}
+            sizes = fallback_sizes or {}
         rows.append(
             {
                 "cpu": int(cpu),
@@ -996,13 +998,18 @@ def _cpuinfo():
 @functools.lru_cache(maxsize=1)
 def _proc_cpuinfo():
     out = {}
+    processor_count = 0
     try:
         with open(_PROC_CPUINFO) as fh:
             for line in fh:
                 key, sep, value = line.partition(":")
                 if not sep:
                     continue
-                entry = _PROC_CPUINFO_KEYS.get(key.strip().lower())
+                k = key.strip().lower()
+                if k == "processor":
+                    processor_count += 1
+                    continue
+                entry = _PROC_CPUINFO_KEYS.get(k)
                 if entry is None or entry[0] in out:
                     continue
                 name, cast = entry
@@ -1012,6 +1019,8 @@ def _proc_cpuinfo():
                     continue
     except OSError:
         return {}
+    if processor_count > 0:
+        out["count"] = processor_count
     return out
 
 
@@ -1032,12 +1041,27 @@ def _online_cpus():
             return sorted(found)
     except Exception:
         pass
+    proc = None
     try:
-        n = int(_proc_cpuinfo().get("count") or 0)
+        proc = _proc_cpuinfo()
+        n = int(proc.get("count") or 0)
         if n > 0:
             return list(range(n))
     except Exception:
         pass
+    if not proc and not os.path.exists(_PROC_CPUINFO):
+        try:
+            n = int(os.cpu_count() or 0)
+            if n > 0:
+                return list(range(n))
+        except Exception:
+            pass
+        try:
+            cpus = sorted(os.sched_getaffinity(0))
+            if cpus:
+                return cpus
+        except Exception:
+            pass
     return [0]
 
 
@@ -1109,6 +1133,41 @@ def _sysfs_cache_sizes(cpu):
             out["L2"] = _format_size(size)
         elif lv == 3:
             out["L3"] = _format_size(size)
+    return out
+
+
+_CACHE_SIZE_INFO_KEYS = (
+    ("L1d", ("l1d_cache_size", "l1_data_cache_size", "l1d_cache")),
+    ("L1i", ("l1i_cache_size", "l1_instruction_cache_size", "l1i_cache")),
+    ("L2", ("l2_cache_size", "l2_cache")),
+    ("L3", ("l3_cache_size", "l3_cache")),
+)
+
+
+def _fallback_cache_sizes():
+    out = {}
+    sources = []
+    try:
+        sources.append(_cpuinfo() or {})
+    except Exception:
+        pass
+    try:
+        sources.append(dict(_cpuinfo_pkg.get_cpu_info() or {}))
+    except Exception:
+        pass
+    for info in sources:
+        if not isinstance(info, dict):
+            continue
+        for name, keys in _CACHE_SIZE_INFO_KEYS:
+            if name in out:
+                continue
+            for key in keys:
+                if key not in info:
+                    continue
+                size = _format_size(info.get(key))
+                if size is not None:
+                    out[name] = size
+                    break
     return out
 
 

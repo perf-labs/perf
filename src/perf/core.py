@@ -2182,13 +2182,137 @@ def _reset_fatal_handlers():
             continue
 
 
-def _available_memory():
+def _memory_text(path):
     try:
-        with open("/proc/meminfo", "rb") as f:
-            for line in f:
-                if line.startswith(b"MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
+        raw = _read_text(path)
+    except Exception:
+        return None
+    if raw is None:
+        return None
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", "ignore").strip()
+    return str(raw).strip()
+
+
+def _parse_memory_size(value):
+    text = str(value).strip()
+    if not text or text.lower() == "max":
+        return None
+    try:
+        parsed = int(text, 0)
+    except (TypeError, ValueError):
+        return None
+    if parsed <= 0 or parsed >= (1 << 60):
+        return None
+    return parsed
+
+
+def _cgroup_available_memory():
+    limit_paths = []
+    proc_cgroup = _memory_text("/proc/self/cgroup")
+    if proc_cgroup:
+        for line in proc_cgroup.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) != 3:
+                continue
+            _hierarchy, controllers, relative = parts
+            relative = relative.lstrip("/")
+            if controllers == "":
+                base = "/sys/fs/cgroup"
+            elif "memory" in controllers.split(","):
+                base = "/sys/fs/cgroup/memory"
+            else:
+                continue
+            current = os.path.join(base, relative) if relative else base
+            while True:
+                limit_paths.append(current)
+                if current == base:
+                    break
+                parent = os.path.dirname(current)
+                if parent == current or not parent.startswith(base):
+                    break
+                current = parent
+    limit_paths.extend(("/sys/fs/cgroup", "/sys/fs/cgroup/memory"))
+    available = None
+    seen = set()
+    for directory in limit_paths:
+        if directory in seen:
+            continue
+        seen.add(directory)
+        for limit_name, usage_name in (
+            ("memory.max", "memory.current"),
+            ("memory.limit_in_bytes", "memory.usage_in_bytes"),
+        ):
+            limit = _parse_memory_size(
+                _memory_text(os.path.join(directory, limit_name)) or ""
+            )
+            if limit is None:
+                continue
+            usage = _parse_memory_size(
+                _memory_text(os.path.join(directory, usage_name)) or ""
+            )
+            remaining = max(0, limit - (usage or 0))
+            available = remaining if available is None else min(available, remaining)
+    return available
+
+
+def _sysconf_available_memory():
+    try:
+        pages = int(os.sysconf("SC_AVPHYS_PAGES"))
+        page_size = int(os.sysconf("SC_PAGESIZE"))
+        if pages > 0 and page_size > 0:
+            return pages * page_size
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass
+    return 0
+
+
+def _available_memory():
+    meminfo_available = 0
+    meminfo = _memory_text("/proc/meminfo")
+    if meminfo:
+        values = {}
+        for line in meminfo.splitlines():
+            key, sep, rest = line.partition(":")
+            if not sep:
+                continue
+            name = key.strip()
+            if name not in (
+                "MemAvailable",
+                "MemFree",
+                "Buffers",
+                "Cached",
+                "SReclaimable",
+            ):
+                continue
+            try:
+                values[name] = int(rest.split()[0]) * 1024
+            except (IndexError, TypeError, ValueError):
+                continue
+        if "MemAvailable" in values:
+            meminfo_available = values["MemAvailable"]
+        elif "MemFree" in values:
+            meminfo_available = (
+                values.get("MemFree", 0)
+                + values.get("Buffers", 0)
+                + values.get("Cached", 0)
+                + values.get("SReclaimable", 0)
+            )
+    cgroup_available = None
+    try:
+        cgroup_available = _cgroup_available_memory()
+    except Exception:
+        cgroup_available = None
+    if meminfo_available > 0 and cgroup_available is not None:
+        return int(min(meminfo_available, cgroup_available))
+    if cgroup_available is not None:
+        return int(cgroup_available)
+    if meminfo_available > 0:
+        return int(meminfo_available)
+    try:
+        if meminfo is None and not os.path.exists("/proc/meminfo"):
+            return int(_sysconf_available_memory())
+    except Exception:
         pass
     return 0
 
@@ -2196,16 +2320,32 @@ def _available_memory():
 def _run_memory(pid="self"):
     try:
         with open(f"/proc/{pid}/statm", "rb") as f:
-            return int(f.read().split()[0]) * mmap.PAGESIZE
-    except (OSError, IndexError, ValueError):
+            fields = f.read().split()
+            if len(fields) >= 2:
+                return int(fields[1]) * mmap.PAGESIZE
+    except (OSError, IndexError, TypeError, ValueError):
         pass
     try:
         with open(f"/proc/{pid}/status", "rb") as f:
             for line in f:
-                if line.startswith(b"VmSize:"):
+                if line.startswith(b"VmRSS:"):
                     return int(line.split()[1]) * 1024
-    except OSError:
+    except (OSError, IndexError, TypeError, ValueError):
         pass
+    try:
+        is_self = str(pid) in ("self", str(os.getpid()))
+    except Exception:
+        is_self = False
+    if is_self:
+        try:
+            import resource
+
+            rss = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+            if rss > 0:
+                unit = 1 if sys.platform == "darwin" else 1024
+                return rss * unit
+        except Exception:
+            pass
     return 0
 
 
@@ -2230,7 +2370,7 @@ def _check_growth(iterations, map_name=None, index=None, used=None, budget=None)
         else "it does not give memory back"
     )
     raise MemoryError(
-        f"the measurement harness is at {used / 2**30:.1f} GiB of address space "
+        f"the measurement harness is using {used / 2**30:.1f} GiB of memory "
         f"and perf measures in this process: {cost}, so run {index} of "
         f"{int(iterations)} iterations would need {projected / 2**30:.1f} GiB "
         f"of the {budget / 2**30:.1f} GiB available"

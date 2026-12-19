@@ -748,17 +748,40 @@ class TestCpuinfo(unittest.TestCase):
 
 
 class TestCpuinfoErrors(unittest.TestCase):
-    def test_missing_cache_sizes_raise_runtime_error(self):
+    def test_missing_cache_sizes_fall_back_without_failing(self):
         import importlib
 
         info_mod = importlib.import_module("perf.info")
 
+        info_mod._cpuinfo_rows_cached.cache_clear()
         with (
             patch.object(info_mod, "_online_cpus", return_value=[0]),
             patch.object(info_mod, "_sysfs_cache_sizes", return_value={}),
+            patch.object(
+                info_mod, "_fallback_cache_sizes", return_value={"L1d": "32Kb"}
+            ),
         ):
-            with self.assertRaises(RuntimeError):
-                info_mod.cpuinfo()
+            df = info_mod.cpuinfo()
+        info_mod._cpuinfo_rows_cached.cache_clear()
+        self.assertEqual(df.iloc[0]["L1d"], "32Kb")
+        self.assertIsNone(df.iloc[0]["L2"])
+
+    def test_missing_cache_sizes_and_fallbacks_keep_none_values(self):
+        import importlib
+
+        info_mod = importlib.import_module("perf.info")
+
+        info_mod._cpuinfo_rows_cached.cache_clear()
+        with (
+            patch.object(info_mod, "_online_cpus", return_value=[0]),
+            patch.object(info_mod, "_sysfs_cache_sizes", return_value={}),
+            patch.object(info_mod, "_fallback_cache_sizes", return_value={}),
+        ):
+            df = info_mod.cpuinfo()
+        info_mod._cpuinfo_rows_cached.cache_clear()
+        self.assertEqual(df.iloc[0]["cpu"], 0)
+        self.assertIsNone(df.iloc[0]["L1d"])
+        self.assertIsNone(df.iloc[0]["L2"])
 
     def test_no_online_cpus_raise_runtime_error(self):
         import importlib
