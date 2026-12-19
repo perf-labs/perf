@@ -1766,3 +1766,58 @@ class TestDataFormattingAndTypeChecks(unittest.TestCase):
             pr.pd.api.types, "is_bool_dtype", side_effect=TypeError("bad")
         ):
             self.assertFalse(pr.is_numeric(df, "value"))
+
+
+class TestFrameRenderingCoverage(unittest.TestCase):
+    def test_frame_layout_and_render(self):
+        df = pd.DataFrame({"n": [1, 20], "text": ["x", "longer"]})
+        columns, headers, widths = pr._frame_layout(df)
+        self.assertEqual(columns, ["n", "text"])
+        self.assertEqual(headers, ["n", "text"])
+        self.assertEqual(widths, [3, 6])
+        rendered = pr._render_frame(df, columns, headers, widths)
+        lines = rendered.splitlines()
+        self.assertEqual(lines[0], "  n   text")
+        self.assertEqual(lines[1], "  1      x")
+        self.assertEqual(lines[2], " 20 longer")
+        self.assertEqual(
+            pr._render_frame(df, columns, headers, widths, header=False),
+            "\n".join(lines[1:]),
+        )
+
+    def test_format_frame_handles_missing_columns_and_fallbacks(self):
+        self.assertEqual(pr.format_frame(None), "")
+        self.assertEqual(pr.format_frame([1, 2]), "")
+        self.assertEqual(pr.format_frame(pd.DataFrame()), "")
+        df = pd.DataFrame({"a": [1], "b": [None]})
+        self.assertIn("a", pr.format_frame(df))
+        with patch.object(pr, "_to_markdown", side_effect=RuntimeError("bad")):
+            self.assertIn("a", pr.format_frame(df))
+
+        class _BadFrame:
+            columns = ["a"]
+
+            def to_string(self, index=False):
+                raise RuntimeError("no")
+
+            def __str__(self):
+                return "bad-frame"
+
+        with patch.object(pr, "format_table", side_effect=RuntimeError("bad")):
+            self.assertEqual(pr.format_frame(_BadFrame()), "bad-frame")
+
+    def test_markdown_frame_tolerates_formatting_failures(self):
+        df = pd.DataFrame({"a": [None]})
+        with patch.object(pr, "_markdown_escape", side_effect=RuntimeError("bad")):
+            out = pr._markdown_frame(df)
+        self.assertEqual(out.loc[0, "a"], "")
+        with patch.object(pr.pd.DataFrame, "astype", side_effect=RuntimeError("bad")):
+            out = pr._markdown_frame(df)
+        self.assertEqual(out.loc[0, "a"], "")
+
+    def test_write_frame_handles_none_and_rows(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            pr._write_frame(None)
+            self.assertEqual(out.getvalue(), "")
+            pr._write_frame(pd.DataFrame({"a": [1]}))
+            self.assertIn("a", out.getvalue())

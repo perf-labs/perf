@@ -69,7 +69,7 @@ mode = latency,throughput
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
 arch = native ; native|<arch-name>
-event = index,address,encoding,size,latency,throughput,uops,ports,depth,assembly-intel,data.*,field.*,source
+event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
 explore.branches = 12

@@ -81,6 +81,7 @@ from .info import (
     functions,
     targets as resolve_targets,
 )
+from .util import begin_stage, end_stage, set_label, with_progress
 
 __all__ = [
     "ProofResult",
@@ -440,6 +441,7 @@ def _explore_key(config=None):
     )
 
 
+@with_progress(None, "analyzing")
 def analyze(
     target=None,
     name=None,
@@ -451,6 +453,7 @@ def analyze(
     setup=None,
     teardown=None,
     filter=None,
+    quiet=False,
 ):
     _validate_explore(config)
     file, resolved_target, snippet, name, raw = _bench._resolve_target(target, name)
@@ -470,9 +473,23 @@ def analyze(
     strict = bool(columns)
     records = {}
     debug_map = {}
+    _label = str(
+        name
+        or (resolved_target if isinstance(resolved_target, str) else None)
+        or snippet
+        or file
+        or "analyzing"
+    )
+    set_label(_label)
     if snippet is not None:
         code, insns = _asm_instructions(
-            snippet, setup, records, data, teardown, config=config, mode=mode
+            snippet,
+            setup,
+            records,
+            data,
+            teardown,
+            config=config,
+            mode=mode,
         )
         file_label, label = None, name or code
         debug_map = {}
@@ -1928,6 +1945,7 @@ def _block_insn_addrs(project, addrs, start, end, ranges=None, probe=None):
 def _asm_instructions(
     asm, setup=None, records=None, data=None, teardown=None, config=None, mode="explore"
 ):
+    begin_stage("trace" if mode in ("trace", "explore") else "disassemble")
     arch = get_arch()
     code = arch.normalize_asm(f"{asm};")
     base = arch._SETUP_BASE
@@ -1960,10 +1978,12 @@ def _asm_instructions(
                 features.get(key) for key in ("calls", "branches", "memory", "fault")
             )
         )
+    end_stage()
     if skip:
         if mode == "auto" and records is not None:
             records.update(_explicit_data_records(arch, insns, data))
         return code, insns
+    begin_stage("explore")
     _, data_records = _explored_asm_addrs(
         arch,
         code,
@@ -1974,6 +1994,7 @@ def _asm_instructions(
         teardown_text,
         config=config,
     )
+    end_stage()
     if records is not None:
         records.update(data_records)
     return code, insns
@@ -2050,6 +2071,7 @@ def _binary_instructions(
     mode="explore",
     fields=False,
 ):
+    begin_stage("trace" if mode in ("trace", "explore") else "disassemble")
     backend = source
     spec = _bench._merge_config(config)
     path = resolve_exec(file)
@@ -2123,11 +2145,13 @@ def _binary_instructions(
                 features.get(key) for key in ("calls", "branches", "memory", "fault")
             )
         )
+    end_stage()
     if skip:
         if mode == "auto" and records is not None:
             records.update(_explicit_data_records(arch, insns, data))
     else:
         data = _safe_explore_data(project, path, label, start, end, arch, spec, data)
+        begin_stage("explore")
         _, data_records = _explored_binary_addrs(
             project,
             arch,
@@ -2142,15 +2166,23 @@ def _binary_instructions(
             teardown,
             ranges=ranges,
         )
+        end_stage()
         if records is not None:
             records.update(data_records)
-    debug_map = _debug_entries(project) if want_debug else {}
+    debug_map = {}
+    if want_debug:
+        begin_stage("debug")
+        debug_map = _debug_entries(project)
+        end_stage()
     if fields:
+        begin_stage("fields")
         debug_map[_FIELDS_KEY] = _field_values(project, path, insns)
+        end_stage()
     addresses = {int(insn.address) for insn in insns}
     if backend == "auto":
         want_decompile = not _debug_sources_available(debug_map, addresses)
     if want_decompile:
+        begin_stage("decompile")
         language = language or _auto_source_language(project)
         try:
             info = _decompile_info(project, label, start, insns, language=language)
@@ -2159,6 +2191,7 @@ def _binary_instructions(
                 raise ValueError(f"cannot decompile {label!r}: {ex}") from ex
         else:
             debug_map[_DECOMPILE_KEY] = info
+        end_stage()
     return (
         label,
         _file_label(file),

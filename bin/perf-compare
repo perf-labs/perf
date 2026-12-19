@@ -423,6 +423,7 @@ def main(args, unknown=None):
             variant=_compare_variant(df),
             correction=getattr(args, "correction", "holm"),
             groupby=getattr(args, "groupby", None),
+            quiet=bool(getattr(args, "quiet", False)),
         )
     except ValueError as ex:
         raise SystemExit(str(ex))
@@ -657,6 +658,14 @@ def _build_parser():
         "--config.explore.timeout=2 (steps, states, branches, timeout, "
         "projects_max, explore_cache_max, solve_cache_max, "
         "static_table_cache_max)",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        dest="quiet",
+        action="store_true",
+        help="hide the progress bar on stderr (shown by default on a "
+        "terminal). The table/JSON on stdout is unaffected",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser

@@ -43,6 +43,7 @@ from .data import (
     resolve_groupby,
     strip_run_id as _strip_run_id,
 )
+from .util import begin_stage, end_stage, with_progress
 
 __all__ = [
     "bootstrap_ci",
@@ -333,6 +334,7 @@ def clt_test(a, b, alpha=_DEFAULT_ALPHA):
     return out
 
 
+@with_progress(3, "comparing")
 def compare(
     df,
     event=None,
@@ -343,7 +345,9 @@ def compare(
     filter=None,
     correction="holm",
     groupby=None,
+    quiet=False,
 ):
+    begin_stage("prepare")
     if not isinstance(df, pd.DataFrame):
         raise ValueError("compare expects a pandas DataFrame")
     if filter:
@@ -481,6 +485,8 @@ def compare(
                 for mode_out in mode_values:
                     _inconclusive(match, event, base_name, "", mode_out)
 
+    end_stage()
+    begin_stage("compare")
     for sub in groups:
         if group_keys:
             try:
@@ -663,6 +669,8 @@ def compare(
                         )
         if len(rows) == group_rows:
             _baseline_rows(sub, match, variants)
+    end_stage()
+    begin_stage("adjust")
     if not rows:
         raise ValueError(
             f"no comparable groups: need at least 2 {variant} variants sharing "
@@ -798,6 +806,7 @@ def compare(
     out.attrs["on"] = keys
     out.attrs["variant"] = variant
     out.attrs["correction"] = correction
+    end_stage()
     return out
 
 

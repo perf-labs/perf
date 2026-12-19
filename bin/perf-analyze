@@ -722,6 +722,7 @@ def main(args, paths):
             setup=getattr(args, "setup", None),
             teardown=getattr(args, "teardown", None),
             filter=getattr(args, "filter", None),
+            quiet=bool(getattr(args, "quiet", False)),
         )
     except Exception as ex:
         raise SystemExit(str(ex) or f"cannot analyze {file!r}")
@@ -1140,6 +1141,14 @@ def _build_parser():
         "stdout without FILE, instead of the table",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        dest="quiet",
+        action="store_true",
+        help="hide the progress bar on stderr (shown by default on a "
+        "terminal). The table/JSON on stdout is unaffected",
+    )
     return parser
 
 

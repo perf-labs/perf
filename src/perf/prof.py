@@ -66,6 +66,13 @@ from .core import (
 from .data import region as _region
 from .exec import is_shared_library, resolve_exec
 from .info import _region_offset, functions, perf_labels
+from .util import (
+    begin_stage,
+    end_stage,
+    set_label,
+    stop_progress,
+    with_progress,
+)
 
 __all__ = [
     "RingReader",
@@ -371,17 +378,20 @@ class RingReader:
 
 @_serialized
 @_fork_serialized
+@with_progress(3, "profiling")
 def profile(
     cmd,
     event=None,
     filter=None,
     buffer_size=_DEFAULT_BUFFER_SIZE,
+    quiet=False,
 ):
     if isinstance(cmd, str):
         cmd = shlex.split(cmd)
     cmd = [str(c) for c in cmd]
     if not cmd:
         raise ValueError("no command to track")
+    set_label(cmd[0])
     try:
         buffer_size = int(buffer_size)
     except (TypeError, ValueError) as e:
@@ -401,6 +411,7 @@ def profile(
     except Exception:
         _force_typ = None
     _is_group = is_group(ev_list)
+    begin_stage("resolve")
     selected = _resolve_track_points(exec_path, filter)
     if not selected:
         if filter:
@@ -410,6 +421,8 @@ def profile(
             'pass filter= (e.g. filter=["hot"] or filter=["hot_begin..hot_end"]) '
             "or --filter on the CLI (e.g. --filter fizz_buzz)"
         )
+    end_stage()
+    begin_stage("setup")
     ring_fd, ring_path = tempfile.mkstemp(prefix="perf-track-", suffix=".ring")
     try:
         try:
@@ -563,6 +576,8 @@ def profile(
                             shadow_top + _i * 8,
                             struct.pack("<Q", _top),
                         )
+            end_stage()
+            begin_stage("patch")
 
             tramp_addrs, blobs = [None] * len(selected), [None] * len(selected)
             cursor = cave
@@ -713,6 +728,8 @@ def profile(
                         b"\x90" * (plen - _ARCH._PATCH_SIZE),
                     )
             setregs(pid, frozen)
+            end_stage()
+            stop_progress()
 
             ptrace(_PTRACE_DETACH, pid, 0, 0)
             try:
@@ -789,6 +806,7 @@ def profile(
         failed = True
         raise
     finally:
+        stop_progress()
         for _sig, _old in (
             (signal.SIGTERM, old_sigterm),
             (signal.SIGHUP, old_sighup),

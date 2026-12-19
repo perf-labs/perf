@@ -17,8 +17,8 @@
 # CHECK: index address encoding size latency throughput uops ports depth assembly-intel assembly-att name
 # CHECK: 0 0x1000000 b8 2a 00 00 00 5 0.33 1.00 1*p0156 0 mov eax, 0x2a
 # CHECK-NOT: Traceback
-# CHECK: index address encoding size latency throughput uops ports depth assembly-intel
-# CHECK: 0 0x1000000 b8 2a 00 00 00 5 0.33 1.00 1*p0156 0 mov eax, 0x2a
+# CHECK: index address encoding size latency throughput uops ports assembly-intel
+# CHECK: 0 0x1000000 b8 2a 00 00 00 5 0.33 1.00 1*p0156 mov eax, 0x2a
 # CHECK-NOT: mode
 # CHECK-NOT: Traceback
 # CHECK: "assembly-intel": "mov eax, 0x2a"

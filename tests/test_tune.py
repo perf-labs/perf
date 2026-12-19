@@ -25,6 +25,7 @@ import importlib
 import importlib.machinery
 import importlib.util
 import json
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -2140,6 +2141,171 @@ class TestSystemTestExit(unittest.TestCase):
         self.assertEqual(module._st_compare(125.1, 100.0)[0], "fail")
         self.assertEqual(module._st_compare(1.9, 1.0)[0], "ok")
         self.assertEqual(module._st_compare(2.1, 1.0)[0], "fail")
+
+
+class TestTunerCoverageGaps(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.tuner = tune_mod.Tuner(self.root)
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_is_writable_path_handles_readonly_and_errors(self):
+        self.assertTrue(self.tuner._is_writable_path("nohz_full"))
+        with patch.object(self.tuner, "paths", side_effect=OSError("bad")):
+            self.assertFalse(self.tuner._is_writable_path("aslr"))
+        self.write("proc/sys/kernel/randomize_va_space", "0\n")
+        with patch.object(tune_mod.os, "access", side_effect=OSError("bad")):
+            self.assertFalse(self.tuner._is_writable_path("aslr"))
+        root_tuner = tune_mod.Tuner("/")
+        with (
+            patch.object(root_tuner, "paths", return_value=[self.root / "value"]),
+            patch.object(tune_mod.os, "access", side_effect=OSError("bad")),
+        ):
+            self.assertFalse(root_tuner._is_writable_path("aslr"))
+
+    def test_user_includes_handles_read_and_display_errors(self):
+        with (
+            patch.object(self.tuner, "_is_writable_path", return_value=False),
+            patch.object(self.tuner, "_current_value", side_effect=RuntimeError("bad")),
+        ):
+            self.assertFalse(self.tuner._user_includes("aslr", False))
+        with (
+            patch.object(self.tuner, "_is_writable_path", return_value=False),
+            patch.object(self.tuner, "_current_value", return_value=0),
+            patch.object(tune_mod, "_display", side_effect=RuntimeError("bad")),
+        ):
+            self.assertTrue(self.tuner._user_includes("aslr", 0))
+
+    def test_current_user_falls_back_when_profile_resolution_fails(self):
+        with patch.object(tune_mod, "resolve_profile", side_effect=RuntimeError("bad")):
+            values = self.tuner.current(user=True)
+        self.assertIsInstance(values, dict)
+
+    def test_current_value_handles_missing_and_duplicate_paths(self):
+        missing = self.root / "missing"
+        with patch.object(self.tuner, "paths", return_value=[missing]):
+            self.assertIsNone(self.tuner._current_value("swappiness"))
+        first = self.write("first", "60\n")
+        second = self.write("second", "60\n")
+        with patch.object(self.tuner, "paths", return_value=[first, second]):
+            self.assertEqual(self.tuner._current_value("swappiness"), 60)
+
+    def test_current_profile_value_rejects_out_of_range_numbers(self):
+        self.assertIsNone(self.tuner._current_profile_value("aslr", "99"))
+        self.assertTrue(self.tuner._current_profile_value("aslr", "on"))
+
+    def test_current_frequency_returns_none_for_unreadable_limit(self):
+        self.write("sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq", "1000000")
+        self.write("sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq", "bad")
+        self.assertIsNone(self.tuner._current_frequency())
+
+    def test_current_turbo_msr_paths_and_errors(self):
+        self.write("proc/cpuinfo", "GenuineIntel\n")
+        real_path = self.tuner._path
+
+        class _Raises:
+            def exists(self):
+                raise OSError("denied")
+
+        def fake_path(value):
+            if str(value) == "/sys/devices/system/cpu/intel_pstate/no_turbo":
+                return _Raises()
+            return real_path(value)
+
+        with patch.object(self.tuner, "_path", side_effect=fake_path):
+            self.assertIsNone(self.tuner._current_turbo_msr())
+        self.assertIsNone(self.tuner._current_turbo_msr())
+        self.write("dev/cpu/0/msr", "")
+        with patch.object(self.tuner, "_msr_value", side_effect=OSError("bad")):
+            self.assertIsNone(self.tuner._current_turbo_msr())
+        self.write("dev/cpu/1/msr", "")
+        with patch.object(self.tuner, "_msr_value", return_value=True):
+            self.assertTrue(self.tuner._current_turbo_msr())
+
+    def test_freq_targets_and_turbo_disabled_errors(self):
+        directory = self.root / "cpufreq"
+        directory.mkdir()
+        minimum = directory / "scaling_min_freq"
+        maximum = directory / "scaling_max_freq"
+        minimum.write_text("800000")
+        maximum.write_text("3600000")
+        (directory / "cpuinfo_min_freq").write_text("800000")
+        (directory / "cpuinfo_max_freq").write_text("3600000")
+        with patch.object(self.tuner, "_turbo_disabled", return_value=True):
+            self.assertEqual(
+                self.tuner._freq_targets("max", minimum), (3600000, 3600000)
+            )
+        with patch.object(self.tuner, "_read", side_effect=OSError("bad")):
+            self.assertFalse(self.tuner._turbo_disabled())
+
+    def test_frequency_row_dedups_current_text_and_plans_dry_run(self):
+        for cpu in (0, 1):
+            base = f"sys/devices/system/cpu/cpu{cpu}/cpufreq"
+            self.write(f"{base}/scaling_min_freq", "2000000\n")
+            self.write(f"{base}/scaling_max_freq", "2000000\n")
+            self.write(f"{base}/cpuinfo_min_freq", "800000\n")
+            self.write(f"{base}/cpuinfo_max_freq", "3600000\n")
+        row = self.tuner._frequency_row("max", dry_run=True)
+        self.assertEqual(row["status"], "planned")
+        self.assertEqual(row["before"], "2GHz..2GHz")
+
+    def test_isolated_cpus_skips_empty_parts(self):
+        self.write("sys/devices/system/cpu/isolated", "1,,2\n")
+        self.assertEqual(self.tuner._isolated_cpus(), {1, 2})
+
+    def test_irq_affinity_row_without_isolated_cpus(self):
+        self.write("proc/irq/default_smp_affinity", "1\n")
+        row = self.tuner._irq_affinity_row("irq_affinity", True)
+        self.assertEqual(row["status"], "unchanged")
+
+    def test_irq_affinity_row_skips_missing_invalid_and_unrelated_masks(self):
+        self.write("proc/irq/default_smp_affinity", "3\n")
+        files = [self.root / name for name in ("a", "b", "c", "d")]
+        contents = {files[1]: "zz", files[2]: "1", files[3]: "3"}
+        with (
+            patch.object(
+                self.tuner, "_irq_affinity_current", side_effect=["off", "on"]
+            ),
+            patch.object(self.tuner, "_isolated_cpus", return_value={1}),
+            patch.object(self.tuner, "_irq_affinity_files", return_value=files),
+            patch.object(self.tuner, "_read", side_effect=contents.get),
+            patch.object(self.tuner, "_write") as write,
+        ):
+            row = self.tuner._irq_affinity_row("irq_affinity", True)
+        self.assertEqual(row["status"], "tuned")
+        write.assert_called_once_with(files[3], "1")
+
+    def test_tune_tolerates_drop_failure(self):
+        class _Frame:
+            columns = ["status"]
+
+            def drop(self, columns=None):
+                raise RuntimeError("bad")
+
+        frame = _Frame()
+        with patch.object(tune_mod, "_tune", return_value=frame):
+            self.assertIs(tune_mod.tune(), frame)
+
+    def test_system_test_arch_falls_back_to_machine(self):
+        with patch.object(tune_mod, "get_arch", side_effect=RuntimeError("bad")):
+            self.assertEqual(tune_mod._system_test_arch(), platform.machine().lower())
+
+    def test_system_test_pattern_handles_empty_configured_list(self):
+        with (
+            patch.object(tune_mod, "_system_test_arch", return_value="x86_64"),
+            patch.object(tune_mod, "perfconfig_entries", return_value={"test": []}),
+        ):
+            self.assertEqual(tune_mod._system_test_pattern(), "x86_64/perf-system-test")
+
+    def test_system_test_path_accepts_absolute_file(self):
+        script = self.write("perf-system-test", "#!/bin/sh\n")
+        self.assertEqual(tune_mod._system_test_path(str(script), self.root), script)
 
 
 class TestUser(unittest.TestCase):

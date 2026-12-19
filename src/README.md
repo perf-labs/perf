@@ -85,6 +85,7 @@ other commands produce.
 ### benchmark
 
 - `mode` defaults to both `latency` and `throughput`.
+- A transient Rich progress bar on stderr (`name/mode`, removed when done) tracks the `mode x config` combinations until the result frame is built; on by default only on a terminal (`quiet=True`/`--quiet` disables it), so piped/JSON output stays clean.
 - A latency frame has one row per loop trip. A throughput frame has one row per sample,
   the minimum of `backend.<name>.runs` whole-loop runs (the mean for `unpredictable`
   branch runs).
@@ -100,6 +101,7 @@ other commands produce.
 
 ### analyze
 
+- A transient progress bar on stderr (`name/stage`, removed when done) tracks the required stages (`disassemble`/`trace`, `explore`, `debug`, `fields`, `decompile`) through result assembly; `quiet=True`/`--quiet` disables it.
 - One row per instruction; `latency`/`throughput`/`uops`/`ports` come from
   [uops.info](https://uops.info), not counters. `config.arch` selects the target
   microarchitecture by native name or brand alias (default: detect the host,
@@ -138,6 +140,7 @@ other commands produce.
 
 ### optimize
 
+- A transient progress bar on stderr (`name/stage`) tracks `collect`, `discover`, the selected `peephole`/`branch`/`layout` passes, `verify`, and `write` through result assembly; `quiet=True`/`--quiet` disables it.
 - Passes: `peephole`, `branch`, `layout`, `align`.
 - Data is required; missing or unusable data raises an error.
 - Peephole/branch keep function size. Each changed function is proven
@@ -149,6 +152,7 @@ other commands produce.
 
 ### profile
 
+- A transient progress bar on stderr (`name/stage`) tracks `resolve`, `setup`, and `patch` before the tracked app runs, then closes before releasing it; `quiet=True`/`--quiet` disables it.
 - Starts under `ptrace`, patches tracked addresses, and records `rdpmc`/`rdtsc` deltas
   through a shared ring buffer.
 - Targets are labels, functions, hex addresses, or `begin..end` regions; endpoints
@@ -176,6 +180,7 @@ other commands produce.
 
 ### compare
 
+- A transient progress bar on stderr (`comparing/stage`) tracks `prepare`, `compare`, and `adjust` through result assembly; `quiet=True`/`--quiet` disables it.
 - Welch t-tests on the mean and geometric mean, plus permutation tests.
 - `p_value` is the maximum of the finite tests; `p_adjusted` applies `holm`, `bh`, or
   `none`.
@@ -353,6 +358,7 @@ perf.benchmark(
     env=None,
     backend=None,
     debug=False,
+    quiet=False,
 ) -> pd.DataFrame
 ```
 
@@ -396,6 +402,7 @@ perf.analyze(
     setup=None,
     teardown=None,
     filter=None,
+    quiet=False,
 ) -> pd.DataFrame
 ```
 
@@ -416,7 +423,7 @@ disasm = perf.analyze(
 ## perf.profile
 
 ```py
-perf.profile(cmd, event=None, filter=None, buffer_size=65536) -> pd.DataFrame
+perf.profile(cmd, event=None, filter=None, buffer_size=65536, quiet=False) -> pd.DataFrame
 ```
 
 ```py
@@ -445,6 +452,7 @@ perf.compare(
     filter=None,
     correction="holm",
     groupby=None,
+    quiet=False,
 ) -> pd.DataFrame
 ```
 
@@ -479,6 +487,7 @@ perf.optimize(
     opt=None,
     config=None,
     dry_run=False,
+    quiet=False,
 ) -> pd.DataFrame
 ```
 

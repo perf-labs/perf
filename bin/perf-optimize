@@ -241,6 +241,7 @@ def main(args, data_paths):
             opt=opts,
             config=getattr(args, "config", None),
             dry_run=bool(getattr(args, "dry_run", False)),
+            quiet=bool(getattr(args, "quiet", False)),
         )
     except (ValueError, OSError) as ex:
         raise SystemExit(str(ex))
@@ -361,6 +362,14 @@ def _build_parser():
         dest="dry_run",
         action="store_true",
         help="print the plan without writing the output",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        dest="quiet",
+        action="store_true",
+        help="hide the progress bar on stderr (shown by default on a "
+        "terminal). The report on stdout is unaffected",
     )
     parser.add_argument(
         "--list",

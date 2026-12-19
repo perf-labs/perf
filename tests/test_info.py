@@ -2202,6 +2202,99 @@ class TestCpuInfoErrorPaths(unittest.TestCase):
             self.assertIsNotNone(project)
 
 
+class TestInfoCoverageGaps(unittest.TestCase):
+    def setUp(self):
+        info._online_cpus.cache_clear()
+        info._format_size.cache_clear()
+
+    def tearDown(self):
+        info._online_cpus.cache_clear()
+        info._format_size.cache_clear()
+
+    def test_format_size_unknown_unit_fallback(self):
+        self.assertEqual(info._format_size("4 iB"), "4ib")
+        self.assertEqual(info._format_size(".. iB"), "..ib")
+
+    def test_online_cpus_falls_back_to_cpu_count(self):
+        with (
+            patch.object(info, "_read_text", return_value=""),
+            patch("perf.info.glob.glob", return_value=[]),
+            patch.object(info, "_proc_cpuinfo", return_value={}),
+            patch.object(info.os.path, "exists", return_value=False),
+            patch.object(info.os, "cpu_count", return_value=4),
+        ):
+            info._online_cpus.cache_clear()
+            self.assertEqual(info._online_cpus(), [0, 1, 2, 3])
+        with (
+            patch.object(info, "_read_text", return_value=""),
+            patch("perf.info.glob.glob", return_value=[]),
+            patch.object(info, "_proc_cpuinfo", return_value={}),
+            patch.object(info.os.path, "exists", return_value=False),
+            patch.object(info.os, "cpu_count", return_value=0),
+            patch.object(info.os, "sched_getaffinity", return_value={1}),
+        ):
+            info._online_cpus.cache_clear()
+            self.assertEqual(info._online_cpus(), [1])
+
+    def test_online_cpus_falls_back_to_affinity_and_zero(self):
+        with (
+            patch.object(info, "_read_text", return_value=""),
+            patch("perf.info.glob.glob", return_value=[]),
+            patch.object(info, "_proc_cpuinfo", return_value={}),
+            patch.object(info.os.path, "exists", return_value=False),
+            patch.object(info.os, "cpu_count", side_effect=OSError("bad")),
+            patch.object(info.os, "sched_getaffinity", return_value={0, 2}),
+        ):
+            info._online_cpus.cache_clear()
+            self.assertEqual(info._online_cpus(), [0, 2])
+        with (
+            patch.object(info, "_read_text", return_value=""),
+            patch("perf.info.glob.glob", return_value=[]),
+            patch.object(info, "_proc_cpuinfo", return_value={}),
+            patch.object(info.os.path, "exists", return_value=False),
+            patch.object(info.os, "cpu_count", side_effect=OSError("bad")),
+            patch.object(
+                info.os, "sched_getaffinity", side_effect=OSError("no affinity")
+            ),
+        ):
+            info._online_cpus.cache_clear()
+            self.assertEqual(info._online_cpus(), [0])
+
+    def test_fallback_cache_sizes_reads_compat_keys(self):
+        first = {
+            "l1d_cache_size": "",
+            "l2_cache_size": "256K",
+            "l3_cache_size": "8M",
+        }
+        second = {
+            "l1d_cache_size": "32K",
+            "l1i_cache_size": "64K",
+            "l2_cache_size": "1K",
+        }
+        with (
+            patch.object(info, "_cpuinfo", return_value=first),
+            patch.object(info._cpuinfo_pkg, "get_cpu_info", return_value=second),
+        ):
+            self.assertEqual(
+                info._fallback_cache_sizes(),
+                {"L1d": "32Kb", "L1i": "64Kb", "L2": "256Kb", "L3": "8Mb"},
+            )
+
+    def test_fallback_cache_sizes_tolerates_bad_sources(self):
+        with (
+            patch.object(info, "_cpuinfo", side_effect=RuntimeError("bad")),
+            patch.object(info._cpuinfo_pkg, "get_cpu_info", return_value=["bad"]),
+        ):
+            self.assertEqual(info._fallback_cache_sizes(), {})
+        with (
+            patch.object(info, "_cpuinfo", return_value=["bad"]),
+            patch.object(
+                info._cpuinfo_pkg, "get_cpu_info", side_effect=RuntimeError("bad")
+            ),
+        ):
+            self.assertEqual(info._fallback_cache_sizes(), {})
+
+
 class TestCpuinfoEvent(unittest.TestCase):
     def test_event_none_string_list(self):
         from perf.info import cpuinfo

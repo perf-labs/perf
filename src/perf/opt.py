@@ -38,6 +38,7 @@ from .core import demangle
 from .data import loads_json, strip_run_id as _strip_run_id
 from .exec import _relr_relocations, resolve_exec
 from .mca import _DEFAULT_EXPLORE as _MCA_DEFAULT_EXPLORE, _VALID_EXPLORE_KEYS
+from .util import begin_stage, end_stage, set_label, with_progress
 
 __all__ = [
     "collect_hotness",
@@ -363,6 +364,7 @@ def plan(config=None, opt=None):
     return ordered, merged["layout"]["align"], merged["layout"]["order"]
 
 
+@with_progress(None, "optimizing")
 def optimize(
     exec=None,
     output=None,
@@ -370,6 +372,7 @@ def optimize(
     opt=None,
     config=None,
     dry_run=False,
+    quiet=False,
 ):
     merged_cfg = merge_config(config)
     selected, align, order = plan(config, opt)
@@ -401,12 +404,16 @@ def optimize(
             "profiling data is required (non-empty); pass DATA after '--' or "
             "data=[...] (benchmark/profile/analyze JSON, a DataFrame, or perf.data)"
         )
+    set_label(str(file))
+    begin_stage("collect")
     scores, _details = collect_hotness(data_paths)
     if not scores:
         raise ValueError(
             "no usable profiling data found; pass benchmark/profile/analyze "
             "JSON, a pandas DataFrame, or perf.data after '--'"
         )
+    end_stage()
+    begin_stage("discover")
     pie = _is_pie_elf(real)
     text_sec = _text_section(real)
     text_lo = text_sec["addr"]
@@ -464,26 +471,32 @@ def optimize(
         if "peephole" in selected or "branch" in selected
         else set()
     )
+    end_stage()
     if "peephole" in selected:
+        begin_stage("peephole")
         for name, (start, _end) in funcs.items():
             before = blobs[name]
             new_blob, stats = _peephole_function(before, start, protected=protected)
             blobs[name] = _apply_verified(name, before, new_blob)
             for key, value in stats.items():
                 peephole_stats[key] = peephole_stats.get(key, 0) + value
+        end_stage()
     if "branch" in selected:
+        begin_stage("branch")
         for name, (start, _end) in funcs.items():
             before = blobs[name]
             new_blob, stats = _branch_function(before, start, protected=protected)
             blobs[name] = _apply_verified(name, before, new_blob)
             for key, value in stats.items():
                 branch_stats[key] = branch_stats.get(key, 0) + value
+        end_stage()
 
     safe_blobs = dict(blobs)
     layout_applied = False
     layout_skipped = ""
     new_layout = None
     if "layout" in selected or "align" in selected:
+        begin_stage("layout")
         if not pie:
             layout_skipped = "non-PIE binaries keep their layout (safe fallback)"
         elif _has_exception_tables(real):
@@ -575,6 +588,9 @@ def optimize(
                     for name, blob in stripped.items():
                         blobs[name] = blob
                     layout_applied = True
+        end_stage()
+
+    begin_stage("verify")
 
     def _identity_text():
         text = bytearray(text_bytes)
@@ -715,9 +731,11 @@ def optimize(
     result.attrs["layout_skipped"] = str(layout_skipped)
     result.attrs["file"] = str(file)
     result.attrs["output"] = out_path
+    end_stage()
     if dry_run:
         return result
 
+    begin_stage("write")
     out_parent = os.path.dirname(os.path.abspath(out_path))
     if out_parent:
         os.makedirs(out_parent, exist_ok=True)
@@ -732,6 +750,7 @@ def optimize(
         os.chmod(out_path, mode | 0o111)
     except OSError:
         pass
+    end_stage()
     return result
 
 

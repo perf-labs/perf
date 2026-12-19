@@ -27,6 +27,7 @@ import struct
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, mock_open, patch
 
 import pytest
@@ -448,6 +449,16 @@ class TestUopsInfo:
         assert x86_64._parse.cache_info().currsize
         arch_mod.reset()
         assert not x86_64._parse.cache_info().currsize
+
+    def test_arch_object_without_name_and_reset_without_hook(self):
+        class _FakeModule:
+            pass
+
+        object_without_name = SimpleNamespace(name=None)
+        with pytest.raises(ValueError, match="unsupported architecture"):
+            arch_mod.arch(object_without_name)
+        with patch.dict(arch_mod._ARCHES, {"fake": _FakeModule()}, clear=False):
+            arch_mod.reset()
 
 
 _CACHE_RESOLVERS = {

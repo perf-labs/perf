@@ -161,6 +161,13 @@ from .info import (
     is_asm_source as _is_asm_source,
     targets as resolve_targets,
 )
+from .util import (
+    begin_stage,
+    end_stage,
+    set_label,
+    set_total,
+    with_progress,
+)
 
 __all__ = [
     "add_param_columns",
@@ -3809,6 +3816,9 @@ def _resolve_target(target=None, name=None):
     return file, resolved, code, name, raw
 
 
+@with_progress(
+    None, "benchmarking", quiet=lambda bound: bound.get("quiet") or bound.get("debug")
+)
 def benchmark(
     target=None,
     name=None,
@@ -3823,6 +3833,7 @@ def benchmark(
     env=None,
     backend=None,
     debug=False,
+    quiet=False,
 ):
     if config is None:
         config = {}
@@ -3878,7 +3889,20 @@ def benchmark(
     frame_combos = []
     per_mode = _mode_backends(backend)
     _entry_target = _is_entry_label(resolved_target)
+    _total = sum(
+        1 if _entry_target and m == "throughput" else len(combos) for m in modes
+    )
+    _label = str(
+        name
+        or (resolved_target if isinstance(resolved_target, str) else None)
+        or code
+        or file
+        or "benchmarking"
+    )
+    set_label(_label)
+    set_total(_total)
     for m in modes:
+        begin_stage(m)
         _combos = combos[:1] if _entry_target and m == "throughput" else combos
         for combo in _combos:
             combo = copy.deepcopy(combo)
@@ -3942,6 +3966,7 @@ def benchmark(
                 df = _measure(_merge_data(None, safe))
             frames.append(df)
             frame_combos.append(combo)
+            end_stage()
     if not frames:
         raise ValueError("config expands to no combinations")
 

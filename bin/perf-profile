@@ -94,6 +94,7 @@ def main(args):
             event=getattr(args, "event", None),
             filter=_filter(raw_filter),
             buffer_size=slots,
+            quiet=bool(getattr(args, "quiet", False)),
         )
     except (ValueError, TypeError) as ex:
         raise SystemExit(str(ex))
@@ -226,6 +227,14 @@ def _build_parser():
         default=_DEFAULT_BUFFER_SIZE,
         help="ring-buffer size in slots, rounded up to a power of two "
         f"(default: {_DEFAULT_BUFFER_SIZE})",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        dest="quiet",
+        action="store_true",
+        help="hide the progress bar on stderr (shown by default on a "
+        "terminal). The trace table on stdout is unaffected",
     )
     parser.add_argument(
         "--list",

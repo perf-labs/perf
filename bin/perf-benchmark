@@ -85,6 +85,7 @@ from perf.data import (
     target_text,
     write_json_text,
 )
+from perf.util import Progress as _ProgressBar
 
 arch = get_arch()
 
@@ -796,6 +797,11 @@ def _interactive_df(df, event_groups=None):
     return rec
 
 
+def _quiet(args):
+    isolated = os.environ.get("_PERF_BENCH_ISOLATED") == "1"
+    return bool(isolated or getattr(args, "quiet", False))
+
+
 def _measure(args, run, event_groups):
     try:
         df = run()
@@ -841,6 +847,7 @@ def _bench_asm(args):
             env=list(args.env) if getattr(args, "env", None) else None,
             backend=getattr(args, "backend", None),
             debug=bool(getattr(args, "debug", False)),
+            quiet=_quiet(args),
         ),
         event_groups,
     )
@@ -875,6 +882,7 @@ def _bench_file(args):
             backend=getattr(args, "backend", None),
             mode=args.mode,
             debug=bool(getattr(args, "debug", False)),
+            quiet=_quiet(args),
         ),
         event_groups,
     )
@@ -1021,6 +1029,14 @@ def _build_parser():
         "and per-run results to stderr",
     )
     parser.add_argument(
+        "-q",
+        "--quiet",
+        dest="quiet",
+        action="store_true",
+        help="hide the progress bar on stderr (shown by default on a "
+        "terminal). The table/JSON on stdout is unaffected",
+    )
+    parser.add_argument(
         "--setup",
         dest="setup",
         default=None,
@@ -1056,12 +1072,16 @@ def _isolated_library_run(args):
         return None
     env = dict(os.environ)
     env["_PERF_BENCH_ISOLATED"] = "1"
-    done = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
+    with _ProgressBar(
+        None, f"benchmarking {file}", quiet=bool(getattr(args, "quiet", False))
+    ) as _bar:
+        done = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        _bar.advance()
     if done.returncode == 0:
         if done.stdout:
             sys.stdout.write(done.stdout)

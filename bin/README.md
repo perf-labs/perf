@@ -48,6 +48,7 @@ target whose explored models fault during measurement is retried the same way.
 | `-e EVENT`            | columns, counters, or expressions (comma-separated/repeatable) |
 | `-f FILTER`           | pandas query filter                                            |
 | `--list`              | list targets/functions instead of running                      |
+| `-q`, `--quiet`       | hide the progress bar on stderr (shown by default on a terminal during benchmark/analyze/compare/optimize/profile, labelled `name/stage`) |
 
 `-e` accepts expressions such as `instructions/cycles`. A repeated `-e` is a separate
 measurement; a comma keeps events in one measurement. Wildcards like `topdown-*` expand.
@@ -347,6 +348,8 @@ not on name or binary.
 JSON records by comma-separated columns (`diff`, `p_adjusted`, `event`, `challenger`,
 ...); prefix a column with `-` or suffix it with `:desc` for descending.
 
+Progress tracks `prepare`, `compare`, and `adjust`.
+
 Analyze outputs are compared by proof, not statistics:
 
 ```sh
@@ -379,6 +382,7 @@ perf optimize a.out --list --json -- data/
   their original layout.
 - Output defaults to `EXEC.opt<EXT>` (`a.out` -> `a.opt.out`).
 - Passes: `peephole`, `branch`, `layout`, `align` (default all).
+- Progress tracks `collect`, `discover`, each selected pass, `verify`, and `write`.
 
 ## perf view
 
