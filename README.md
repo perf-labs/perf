@@ -48,6 +48,7 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
+- [Proofs](proofs/README.md) - Lean proofs
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 ---
@@ -55,7 +56,9 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 - [AMD](https://docs.amd.com) - Reference Manual
 - [ARM](https://developer.arm.com/documentation/ddi0487/latest) - Architecture Reference Manual
 - [Nvidia](https://docs.nvidia.com) - Reference Manual
+---
 - [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Referenced Specifications
+- [Kernel](https://docs.kernel.org) - The Linux Kernel documentation
 
 ## License
 

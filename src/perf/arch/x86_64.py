@@ -4962,6 +4962,36 @@ def _value_write_loop(meta, data_ptr):
 """
 
 
+def restore_values_asm(meta, data_ptr, addrs=None):
+    if not meta or not addrs:
+        return ""
+    try:
+        K = int(meta["K"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    base = int(data_ptr or 0)
+    val_col = meta.get("val_col") or {}
+    lines = []
+    for addr in addrs:
+        try:
+            a = int(addr)
+        except (TypeError, ValueError):
+            continue
+        row = val_col.get(a)
+        if row is None:
+            continue
+        values = base + int(row) * K * 8
+        lines.extend(
+            (
+                f"movabs r11, {imm(values)}",
+                "mov rax, [r11 + r8*8]",
+                f"movabs r11, {imm(a)}",
+                "mov [r11], rax",
+            )
+        )
+    return "\n".join(lines)
+
+
 def _canonical_reg(NAME):
     n = str(NAME).strip().lower()
     return _SUBREG_TO_FULL.get(n, n)

@@ -231,11 +231,12 @@ write_report() {
     blob="$repo/blob/v$version"
 
     {
-        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- pip-audit: pass\n\n'
+        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- proofs: pass\n- pip-audit: pass\n\n'
         printf '### tests\n\n- [pytest](%s/tests): %s\n' \
             "$tree" "${pytest_summary:-n/a}"
         printf -- '- [coverage](%s/tests/README.md): %s\n' \
             "$blob" "${coverage_summary:-n/a}"
+        printf -- '- [proofs](%s/proofs/README.md): pass\n' "$blob"
         printf -- '- [lit](%s/tests/x86_64): pass\n\n' "$tree"
         printf '### examples\n\n'
         printf -- '- [verify](%s/.github/workflows/verify.sh): pass\n\n' \
@@ -348,6 +349,7 @@ snapshot_tree
 
 run "ruff check" ruff-check python -m ruff check src tests bin
 run "ruff format" ruff-format python -m ruff format --check src tests bin
+run "proofs" proofs bash -c 'for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done'
 run "pytest" pytest python -m pytest --cov -q
 run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90

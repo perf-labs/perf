@@ -4349,6 +4349,56 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self.assertEqual(len(slots_out), 1)
         self.assertEqual(slots_out[0]["ev"], [1, 1])
 
+    def test_differing_priorities_keep_per_thread_operations(self):
+        from perf.bench import _measure_group, _records
+
+        def fake_single(config, *a, **kw):
+            affinity = int(config["thread"][0]["affinity"])
+            return pd.DataFrame({"cycles": [float(affinity)]}), affinity * 10
+
+        self._install_fake_single(fake_single)
+        cfg = dict(self._pinned())
+        cfg["thread"] = [
+            {"affinity": 1, "priority": "low"},
+            {"affinity": 3, "priority": "high"},
+        ]
+        tracker = []
+        res, it = _measure_group(
+            cfg,
+            "throughput",
+            "",
+            "",
+            [],
+            ["cycles"],
+            None,
+            "m",
+            tracker,
+            {"regs": {}, "mem": {}},
+            "nop;",
+            "nop;",
+        )
+        self.assertEqual(it, 30)
+        self.assertEqual(tracker, [30])
+        recs = _records(
+            "f",
+            "m",
+            "throughput",
+            res,
+            ["cycles"],
+            operations=it,
+            threads=2,
+        )
+        self.assertEqual(sorted(r["operations"] for r in recs), [10, 30])
+        self.assertEqual([r["threads"] for r in recs], [2, 2])
+        self.assertEqual(sorted(r["cycles"] for r in recs), [1.0, 3.0])
+
+    def test_thread_group_defaults_for_missing_or_empty_config(self):
+        from perf.bench import _thread_group
+
+        self.assertEqual(_thread_group({}), [{}])
+        self.assertEqual(_thread_group({"thread": None}), [{}])
+        self.assertEqual(_thread_group({"thread": []}), [{}])
+
     def test_same_priority_runs_concurrently(self):
         from perf.bench import _measure_group
 
@@ -5686,6 +5736,41 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
             )
         self.assertEqual(run.call_count, 5)
 
+    def test_collect_passes_repeat_to_loop_builder(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import _collect
+
+        page = bytearray(64)
+        with (
+            patch(
+                "perf.bench._build_loop_asm", return_value=("nop;", {}, None)
+            ) as build,
+            patch("perf.bench._jit_page", return_value=page),
+            patch("perf.bench._jit_release"),
+            patch("perf.bench._write_jit_map"),
+            patch("perf.bench._check_target_runnable"),
+            patch("perf.bench._run_measured"),
+        ):
+            _collect(
+                {},
+                4,
+                1,
+                "throughput",
+                "nop;",
+                "",
+                "",
+                [],
+                ["duration_time"],
+                [None],
+                0,
+                None,
+                True,
+                random.Random(0),
+                get_arch(),
+                repeat=3,
+            )
+        self.assertEqual(build.call_args.kwargs["repeat"], 3)
+
     def test_slots_reflect_the_final_per_iteration_buffer(self):
         from perf.arch import arch as get_arch
         from perf.bench import _collect
@@ -6602,11 +6687,12 @@ class TestBackend(unittest.TestCase):
             name="func",
             backend="unroll",
         )
-        codes = [c.kwargs["code"] for c in mock_bench.call_args_list]
+        calls = mock_bench.call_args_list
+        codes = [c.kwargs["code"] for c in calls]
+        repeats = [c.kwargs.get("repeat") for c in calls]
         self.assertEqual(len(codes), 2)
-        n_copies = codes[0].count("call rax")
-        self.assertEqual(n_copies, 3)
-        self.assertEqual(codes[1].count("call rax"), 3)
+        self.assertEqual([code.count("call rax") for code in codes], [1, 1])
+        self.assertEqual(repeats, [3, 3])
         self.assertNotEqual(codes[0], codes[1])
         try:
             from perf.info import tsc_freq as _tsc_fn
@@ -6798,10 +6884,11 @@ class TestBackend(unittest.TestCase):
             name="func",
             data={"rdi": 0x5000, "rsi": 16},
         )
-        codes = [c.kwargs["code"] for c in mock_bench.call_args_list]
-        measured = [c for c in codes if "call rax" in c]
-        self.assertEqual(len(measured), 2)
-        self.assertEqual([c.count("call rax") for c in measured], [16, 16])
+        calls = [c for c in mock_bench.call_args_list if "call rax" in c.kwargs["code"]]
+        self.assertEqual(len(calls), 2)
+        measured = [c.kwargs["code"] for c in calls]
+        self.assertEqual([code.count("call rax") for code in measured], [1, 1])
+        self.assertEqual([c.kwargs.get("repeat") for c in calls], [16, 16])
         self.assertNotEqual(measured[0], measured[1])
         self.assertNotIn("mov rdi", measured[1])
 
@@ -8065,7 +8152,7 @@ class TestThroughputBatching(unittest.TestCase):
         with self.assertRaises(ValueError):
             _resolve_loop_count({"backend": {"loop": {"count": 0}}})
 
-    def test_throughput_scale_clamps_host_targets(self):
+    def test_throughput_scale(self):
         from perf.bench import _resolve_throughput_scale
 
         self.assertEqual(_resolve_throughput_scale({}, "latency"), 1)
@@ -8076,9 +8163,556 @@ class TestThroughputBatching(unittest.TestCase):
             ),
             4,
         )
+
+    def test_repeat_is_derived_from_backend_counts(self):
+        from perf.bench import _resolve_loop_count, validate_spec
+
+        for config in (
+            {"backend": {"repeat": 4}},
+            {"backend": {"loop": {"repeat": 4}}},
+            {"backend": {"unroll": {"repeat": 4}}},
+        ):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                validate_spec(config)
+        self.assertEqual(_resolve_loop_count({"backend": {"loop": {"count": 4}}}), 4)
         self.assertEqual(
-            _resolve_throughput_scale({}, "throughput", host_target=True), 1
+            validate_spec({"backend": {"loop": {"count": 4}}}),
+            validate_spec({"backend": {"loop": {"count": 4}}}),
         )
+
+    def test_restore_state_addrs_exact_overlap_and_fallbacks(self):
+        from perf.bench import _restore_state_addrs
+
+        meta = {
+            "val_col": {100: 0, 104: 1, 200: 2},
+            "write_addrs": [100, 104, 200],
+        }
+        models = [
+            {
+                "reads": [(100, 4, 0), (104, 1, 7), (200, 8, 9)],
+                "writes": [(100, 8, 1), (104, 8, 2)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, meta), [100, 104])
+        self.assertEqual(_restore_state_addrs([], meta), [100, 104, 200])
+        self.assertEqual(
+            _restore_state_addrs(
+                [{"reads": [(200, 8, 9)], "writes": []}],
+                meta,
+            ),
+            [],
+        )
+        self.assertEqual(
+            _restore_state_addrs(
+                [{"reads": [], "writes": [(100, 4, 1)]}],
+                meta,
+            ),
+            [],
+        )
+
+    def test_restore_state_addrs_replays_packed_slot_cluster(self):
+        from perf.bench import _restore_state_addrs
+
+        meta = {
+            "val_col": {100: 0, 104: 1, 108: 2, 200: 3},
+            "write_addrs": [100, 104, 108, 200],
+        }
+        models = [
+            {
+                "reads": [(100, 4, 0), (104, 4, 42), (108, 4, 7), (200, 8, 9)],
+                "writes": [(100, 4, 1)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, meta), [100, 104, 108])
+
+    def test_restore_state_addrs_always_replays_explicit_memory(self):
+        from perf.bench import _restore_state_addrs
+
+        meta = {
+            "val_col": {100: 0, 300: 1},
+            "write_addrs": [100, 300],
+            "explicit_mem": {300: 5},
+        }
+        models = [{"reads": [(100, 8, 1)], "writes": []}]
+        self.assertEqual(_restore_state_addrs(models, meta), [300])
+
+    def test_per_iter_data_keeps_input_value_for_read_write_memory(self):
+        import random
+
+        from perf.bench import _per_iter_data
+
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 0)],
+                "writes": [(addr, 4, 1)],
+            }
+        ]
+        for predictable in (True, False):
+            buf, meta = _per_iter_data(
+                models, 4, {"L1d": 100}, predictable, random.Random(0)
+            )
+            self.assertEqual(buf[meta["val_col"][addr], 1:5].tolist(), [0] * 4)
+
+    def test_build_loop_asm_repeats_calls_with_state_restore(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 0), (0x4100020000, 4, 42)],
+                "writes": [(addr, 4, 1)],
+            }
+        ]
+        code = arch.call_seq_asm(0x1000)
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "throughput",
+            code,
+            "",
+            "",
+            models,
+            ["duration_time"],
+            [None],
+            {"L1d": 100},
+            True,
+            random.Random(0),
+            arch,
+            repeat=3,
+        )
+        self.assertEqual(asm.count("call rax"), 3)
+        self.assertEqual(asm.count(".perfwrite:"), 1)
+        self.assertEqual(asm.count("mov [r11], rax"), 2)
+        self.assertTrue(arch.assemble(asm))
+        with self.assertRaises(ValueError):
+            _build_loop_asm(
+                4,
+                "throughput",
+                code,
+                "",
+                "",
+                models,
+                ["duration_time"],
+                [None],
+                {"L1d": 100},
+                True,
+                random.Random(0),
+                arch,
+                repeat=0,
+            )
+
+    def test_build_loop_asm_does_not_restore_read_only_memory(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 0)],
+                "writes": [],
+            }
+        ]
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "throughput",
+            arch.call_seq_asm(0x1000),
+            "",
+            "",
+            models,
+            ["duration_time"],
+            [None],
+            {"L1d": 100},
+            True,
+            random.Random(0),
+            arch,
+            repeat=3,
+        )
+        self.assertEqual(asm.count("call rax"), 3)
+        self.assertNotIn("mov [r11], rax", asm)
+
+    def test_build_loop_asm_restores_packed_neighbours(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 0), (addr + 4, 4, 42)],
+                "writes": [(addr, 4, 1)],
+            }
+        ]
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "throughput",
+            arch.call_seq_asm(0x1000),
+            "",
+            "",
+            models,
+            ["duration_time"],
+            [None],
+            {"L1d": 100},
+            True,
+            random.Random(0),
+            arch,
+            repeat=3,
+        )
+        self.assertEqual(asm.count("call rax"), 3)
+        self.assertEqual(asm.count("mov [r11], rax"), 4)
+        self.assertEqual(asm.count("movabs r11, 0x4100010000"), 2)
+        self.assertEqual(asm.count("movabs r11, 0x4100010004"), 2)
+        first = asm.index("movabs r11, 0x4100010000")
+        second = asm.index("movabs r11, 0x4100010004", first)
+        self.assertLess(first, second)
+        self.assertTrue(arch.assemble(asm))
+
+    def test_restore_state_addrs_skips_unknown_write_only_neighbours(self):
+        from perf.bench import _restore_state_addrs
+
+        meta = {
+            "val_col": {100: 0, 104: 1},
+            "write_addrs": [100, 104],
+        }
+        models = [
+            {
+                "reads": [(100, 4, 0)],
+                "writes": [(100, 4, 1), (104, 4, 2)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, meta), [100])
+        explicit = {
+            "val_col": {100: 0, 104: 1, 108: 2},
+            "write_addrs": [100, 104, 108],
+            "explicit_mem": {108: 9},
+        }
+        models = [
+            {
+                "reads": [(100, 4, 0)],
+                "writes": [(100, 4, 1)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, explicit), [100, 108])
+
+    def test_restore_values_asm_loads_from_per_iteration_rows(self):
+        from perf.arch import arch as get_arch
+
+        arch = get_arch()
+        meta = {"K": 4, "val_col": {100: 0, 104: 1}}
+        asm = arch.restore_values_asm(meta, 0x5000, [100, 104])
+        self.assertEqual(asm.count("mov [r11], rax"), 2)
+        self.assertEqual(asm.count("movabs r11, 0x5000"), 1)
+        self.assertEqual(asm.count("movabs r11, 0x5020"), 1)
+        self.assertEqual(arch.restore_values_asm(meta, 0x5000, []), "")
+        self.assertEqual(
+            arch.restore_values_asm({"K": 4, "val_col": {}}, 0x5000, [100]), ""
+        )
+
+    def test_restore_values_asm_skips_invalid_metadata_and_addresses(self):
+        from perf.arch import arch as get_arch
+
+        arch = get_arch()
+        meta = {"K": 4, "val_col": {100: 0}}
+        self.assertEqual(arch.restore_values_asm(None, 0x5000, [100]), "")
+        self.assertEqual(arch.restore_values_asm(meta, 0x5000, None), "")
+        self.assertEqual(arch.restore_values_asm({"val_col": {100: 0}}, 0, [100]), "")
+        self.assertEqual(
+            arch.restore_values_asm({"K": "bad", "val_col": {100: 0}}, 0, [100]), ""
+        )
+        asm = arch.restore_values_asm(meta, 0x5000, ["bad", None, 999, 100])
+        self.assertEqual(asm.count("mov [r11], rax"), 1)
+        self.assertEqual(asm.count("movabs r11, 0x5000"), 1)
+
+    def test_restore_state_addrs_handles_malformed_models_and_explicit_strings(self):
+        from perf.bench import _restore_state_addrs
+
+        meta = {
+            "val_col": {100: 0, 104: 1},
+            "write_addrs": [100, 104],
+            "explicit_mem": {"0x68": 5},
+        }
+        models = [
+            None,
+            {},
+            {
+                "reads": [("bad", 4, 0), (100,)],
+                "writes": [(104, "bad", 1)],
+            },
+            {
+                "reads": [(100, 4, 0)],
+                "writes": [(100, 4, 1)],
+            },
+        ]
+        self.assertEqual(_restore_state_addrs(models, meta), [100, 104])
+        self.assertEqual(
+            _restore_state_addrs(models, {"val_col": {}, "write_addrs": [100]}), []
+        )
+        self.assertEqual(
+            _restore_state_addrs(
+                models,
+                {"val_col": {100: 0}, "write_addrs": [], "explicit_mem": {100: 1}},
+            ),
+            [],
+        )
+
+    def test_restore_state_addrs_packed_closure_boundary_and_partial_overlap(self):
+        from perf.bench import _restore_state_addrs
+
+        meta = {
+            "val_col": {100: 0, 107: 1, 108: 2, 200: 3},
+            "write_addrs": [100, 107, 108, 200],
+        }
+        models = [
+            {
+                "reads": [(100, 1, 0), (107, 1, 1), (108, 1, 2)],
+                "writes": [(100, 1, 9)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, meta), [100, 107, 108])
+        partial = {
+            "val_col": {100: 0, 102: 1},
+            "write_addrs": [100, 102],
+        }
+        models = [
+            {
+                "reads": [(102, 4, 7)],
+                "writes": [(100, 4, 9)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, partial), [102])
+        far = {
+            "val_col": {100: 0, 108: 1},
+            "write_addrs": [100, 108],
+        }
+        models = [
+            {
+                "reads": [(100, 1, 0), (108, 1, 1)],
+                "writes": [(100, 1, 9)],
+            }
+        ]
+        self.assertEqual(_restore_state_addrs(models, far), [100])
+
+    def test_repeat_code_asm_edge_cases(self):
+        from perf.bench import _repeat_code_asm, _unroll_code
+
+        self.assertEqual(_repeat_code_asm("nop;", 1, "restore"), "nop;")
+        self.assertEqual(_repeat_code_asm("nop;", 0, "restore"), "nop;")
+        self.assertEqual(_repeat_code_asm("", 3, "restore"), "restore\nrestore")
+        self.assertEqual(_repeat_code_asm("", 3, ""), "")
+        self.assertEqual(_repeat_code_asm("nop;", 3, ""), "nop;\nnop;\nnop;")
+        repeated = _repeat_code_asm(".align 16\n.L1: dec eax\njnz .L1", 2, "restore")
+        self.assertEqual(repeated.count(".align 16"), 1)
+        self.assertEqual(repeated.count("restore"), 1)
+        self.assertIn(".L1__unroll0:", repeated)
+        self.assertIn(".L1__unroll1:", repeated)
+        self.assertEqual(_unroll_code("mov eax, 1", 1), "mov eax, 1")
+
+    def test_build_loop_asm_rejects_invalid_repeats(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        for repeat in (-1, "many", 1.5):
+            with self.subTest(repeat=repeat), self.assertRaises(ValueError):
+                _build_loop_asm(
+                    4,
+                    "throughput",
+                    "nop;",
+                    "",
+                    "",
+                    [],
+                    ["duration_time"],
+                    [None],
+                    {"L1d": 100},
+                    True,
+                    random.Random(0),
+                    arch,
+                    repeat=repeat,
+                )
+
+    def test_build_loop_asm_latency_unroll_restores_between_copies(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 8, 0)],
+                "writes": [(addr, 8, 1)],
+            }
+        ]
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "latency",
+            arch.call_seq_asm(0x1000, fence=True),
+            "",
+            "",
+            models,
+            ["duration_time"],
+            [None],
+            {"L1d": 100},
+            True,
+            random.Random(0),
+            arch,
+            repeat=2,
+        )
+        self.assertEqual(asm.count("call rax"), 2)
+        self.assertEqual(asm.count("mov [r11], rax"), 1)
+        self.assertEqual(asm.count(".perfloop:"), 1)
+        self.assertTrue(arch.assemble(asm))
+
+    def test_per_iter_data_orders_writes_before_reads_across_models(self):
+        import random
+
+        from perf.bench import _per_iter_data
+
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 11), (0x4100020000, 4, 5)],
+                "writes": [(addr, 4, 99), (0x4100020000, 4, 1)],
+            },
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 22), (0x4100020000, 4, 6)],
+                "writes": [(addr, 4, 88), (0x4100020000, 4, 2)],
+            },
+        ]
+        for predictable in (True, False):
+            buf, meta = _per_iter_data(
+                models, 6, {"L1d": 100}, predictable, random.Random(3)
+            )
+            rows = buf[meta["val_col"][addr], 1:7].tolist()
+            other = buf[meta["val_col"][0x4100020000], 1:7].tolist()
+            self.assertLessEqual(set(rows), {11, 22})
+            self.assertLessEqual(set(other), {5, 6})
+
+    def test_restore_values_asm_handles_64_bit_addresses(self):
+        from perf.arch import arch as get_arch
+
+        arch = get_arch()
+        meta = {"K": 2, "val_col": {0x7FFFFFFF1234: 0}}
+        asm = arch.restore_values_asm(meta, 0x7FFFFFFF5678, [0x7FFFFFFF1234])
+        self.assertIn("movabs r11, 0x7fffffff5678", asm)
+        self.assertIn("movabs r11, 0x7fffffff1234", asm)
+        self.assertTrue(arch.assemble(asm))
+
+    def test_build_loop_asm_repeat_one_keeps_single_copy(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 8, 0)],
+                "writes": [(addr, 8, 1)],
+            }
+        ]
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "throughput",
+            arch.call_seq_asm(0x1000),
+            "",
+            "",
+            models,
+            ["duration_time"],
+            [None],
+            {"L1d": 100},
+            True,
+            random.Random(0),
+            arch,
+            repeat=1,
+        )
+        self.assertEqual(asm.count("call rax"), 1)
+        self.assertNotIn("mov [r11], rax", asm)
+        self.assertTrue(arch.assemble(asm))
+
+    def test_build_loop_asm_repeats_labels_and_aligns_once(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        code = ".align 16\n.L1: dec eax\njnz .L1\n"
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "throughput",
+            code,
+            "",
+            "",
+            [],
+            ["duration_time"],
+            [None],
+            {"L1d": 100, "L2": 0, "L3": 0},
+            True,
+            random.Random(0),
+            arch,
+            repeat=3,
+        )
+        self.assertEqual(asm.count(".align 16"), 1)
+        self.assertEqual(asm.count(".L1__unroll0:"), 1)
+        self.assertEqual(asm.count(".L1__unroll1:"), 1)
+        self.assertEqual(asm.count(".L1__unroll2:"), 1)
+        self.assertEqual(asm.count("dec eax"), 3)
+        self.assertTrue(arch.assemble(asm))
+
+    def test_build_loop_asm_empty_repeat_restore_steps(self):
+        import random
+
+        from perf.arch import arch as get_arch
+        from perf.bench import _build_loop_asm
+
+        arch = get_arch()
+        addr = 0x4100010000
+        models = [
+            {
+                "regs": {"rdi": addr},
+                "reads": [(addr, 4, 0)],
+                "writes": [(addr, 4, 1)],
+            }
+        ]
+        asm, _meta, _buf = _build_loop_asm(
+            4,
+            "latency",
+            ".align 16\n",
+            "",
+            "",
+            models,
+            ["duration_time"],
+            [None],
+            {"L1d": 100},
+            True,
+            random.Random(0),
+            arch,
+            repeat=3,
+        )
+        self.assertEqual(asm.count(".align 16"), 1)
+        self.assertEqual(asm.count("mov [r11], rax"), 2)
+        self.assertTrue(arch.assemble(asm))
 
     def test_alignment_only_has_no_instruction(self):
         from perf.bench import _align_only

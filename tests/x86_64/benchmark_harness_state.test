@@ -1,0 +1,15 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O2 -fPIE -pie -o %t %S/benchmark_harness_state.c
+# RUN: perf benchmark %t:reverse_packed -m throughput -e duration_time --data.rdi=0x4100010000 '--data[0x4100010000]=7' '--data[0x4100010004]=42' --config.backend.samples=1 --config.backend.iterations=6 --config.backend.loop.count=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.rev.tp.json 2> %t.rev.tp.err
+# RUN: python3 -c "import json; d=json.load(open('%t.rev.tp.json')); r=d['output']; assert len(r)==1 and r[0]['operations']==24 and r[0]['duration_time']>=0, r; print('REV-TP-OK')" 2>&1 | %FileCheck %s --check-prefix=REVTP
+# RUN: perf benchmark %t:reverse_packed -m latency -e duration_time --backend unroll --config.backend.unroll.count=4 --data.rdi=0x4100010000 '--data[0x4100010000]=7' '--data[0x4100010004]=42' --config.backend.samples=1 --config.backend.iterations=6 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.rev.un.json 2> %t.rev.un.err
+# RUN: python3 -c "import json; d=json.load(open('%t.rev.un.json')); r=d['output']; assert len(r)==6 and all(x['operations']==1 and x['duration_time']>=0 for x in r), r; print('REV-UN-OK')" 2>&1 | %FileCheck %s --check-prefix=REVUN
+# RUN: perf benchmark %t:stateful_branch -m throughput -e duration_time --data.rdi=0x4100010010 '--data[0x4100010010]=3' --config.backend.samples=1 --config.backend.iterations=6 --config.backend.loop.count=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.branch.tp.json 2> %t.branch.tp.err
+# RUN: python3 -c "import json; d=json.load(open('%t.branch.tp.json')); r=d['output']; assert len(r)==1 and r[0]['operations']==24 and r[0]['duration_time']>=0, r; print('BRANCH-TP-OK')" 2>&1 | %FileCheck %s --check-prefix=BRTP
+# RUN: perf benchmark %t:stateful_branch -m latency -e duration_time --backend unroll --config.backend.unroll.count=4 --data.rdi=0x4100010010 '--data[0x4100010010]=3' --config.backend.samples=1 --config.backend.iterations=6 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.branch.un.json 2> %t.branch.un.err
+# RUN: python3 -c "import json; d=json.load(open('%t.branch.un.json')); r=d['output']; assert len(r)==6 and all(x['operations']==1 and x['duration_time']>=0 for x in r), r; print('BRANCH-UN-OK')" 2>&1 | %FileCheck %s --check-prefix=BUN
+# RUN: not grep -q -e Traceback -e faulted %t.rev.tp.err %t.rev.un.err %t.branch.tp.err %t.branch.un.err
+# REVTP: REV-TP-OK
+# REVUN: REV-UN-OK
+# BRTP: BRANCH-TP-OK
+# BUN: BRANCH-UN-OK

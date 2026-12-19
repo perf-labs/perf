@@ -1,0 +1,9 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O2 -fPIE -pie -o %t %S/benchmark_c_packed_fields.c
+# RUN: perf benchmark %t:packed_fields -m throughput -e duration_time --data.rdi=0x4100010000 '--data[0x4100010000]=0' '--data[0x4100010004]=42' --config.backend.samples=1 --config.backend.iterations=6 --config.backend.loop.count=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.tp.json 2> %t.tp.err
+# RUN: python3 -c "import json; d=json.load(open('%t.tp.json')); r=d['output']; assert len(r)==1 and r[0]['operations']==24 and r[0]['duration_time']>=0, r; print('PACKED-TP-OK')" 2>&1 | %FileCheck %s --check-prefix=TP
+# RUN: perf benchmark %t:packed_fields -m latency -e duration_time --backend unroll --config.backend.unroll.count=3 --data.rdi=0x4100010000 '--data[0x4100010000]=0' '--data[0x4100010004]=42' --config.backend.samples=1 --config.backend.iterations=6 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.un.json 2> %t.un.err
+# RUN: python3 -c "import json; d=json.load(open('%t.un.json')); r=d['output']; assert len(r)==6 and all(x['duration_time']>=0 for x in r), r; print('PACKED-UN-OK')" 2>&1 | %FileCheck %s --check-prefix=UN
+# RUN: not grep -q -e Traceback -e faulted %t.tp.err %t.un.err
+# TP: PACKED-TP-OK
+# UN: PACKED-UN-OK

@@ -51,6 +51,7 @@ test = [
     "deptry==0.25.1",
     "ipykernel==7.4.0",
     "jinja2==3.1.6",
+    "lean-runtime==4.33.0.1",
     "lit==23.1.7",
     "networkx==3.7",
     "papermill==2.7.0",
@@ -60,6 +61,7 @@ test = [
     "pytest-cov==7.1.0",
     "ruff==0.17.7",
 ]
+
 
 [tool.setuptools]
 package-dir = { "" = "src" }
