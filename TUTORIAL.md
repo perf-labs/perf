@@ -1531,7 +1531,9 @@ perf analyze fizz_cpp.o:fizz_buzz -e index,assembly-intel,source-decompile-rust 
 | 12    | ret                       | return v1;                                   |
 
 A source event is a column, for example `-e index,assembly-intel,source-decompile-rust`.
-Repeated `-e` flags are combined. Choose one source event at a time.
+Repeated `-e` flags are combined, and multiple source events can be combined in
+one analysis, each becoming its own column
+(e.g. `-e source,source-decompile-rust,source-decompile-go`).
 
 Struct fields. With DWARF present, `field-name`, `field-offset`, and `field-size`
 name the field a memory operand touches, including nested structs and arrays:

@@ -118,7 +118,8 @@ other commands produce.
 - `depth` is the branch nesting level (`0`, `1`, `2`, ...).
 - Table output hides columns that are empty for every row; the DataFrame and
   JSON output keep them.
-- `event=["source"]` adds a source column; repeated events are combined.
+- `event=["source"]` adds a source column; repeated events and multiple source
+  events are combined, with each source event in its own column.
 - `event=["field-name", "field-offset", "field-size"]` names the DWARF struct
   field a memory operand touches, with its byte offset and declared size.
 - `source` picks DWARF when readable, otherwise decompiles with the detected

@@ -86,8 +86,6 @@ from perf.dbg import source_code, source_lines
 from perf.mca import (
     _DEFAULT_EVENTS,
     _SOURCE,
-    _SOURCE_COLUMN,
-    _SOURCE_EVENT_NAMES,
     _source_event_names,
     _split_columns,
 )
@@ -644,28 +642,31 @@ def format_analyze_table(df):
         if _is_state_col(column):
             out[column] = _format_state(out[column].tolist())
     debug = attrs.get("debug")
-    decompile = attrs.get("decompile") or attrs.get("decompiled")
-    decompile_debug = attrs.get("decompile_debug")
-    source_rows = decompile_debug if decompile and decompile_debug else debug
-    source_column = attrs.get(_SOURCE_COLUMN) or next(
-        (str(column) for column in out.columns if str(column) in _SOURCE_EVENT_NAMES),
-        _SOURCE,
+    decompile = attrs.get("decompile")
+    source_columns = _source_event_names(out.columns)
+    single_source = len(source_columns) <= 1
+    source_column = source_columns[0] if source_columns else _SOURCE
+    source_rows = debug
+    outline = (
+        _source_outline(source_rows, decompile)
+        if single_source and source_column in out.columns
+        else []
     )
-    outline = []
-    if source_column in out.columns:
-        outline = _source_outline(source_rows, decompile)
     if len(out) == 0:
         return str(out)
-    if list(out.columns) == [source_column]:
-        if outline:
-            return "\n".join([source_column, *(text for _key, text in outline)])
+    if single_source and list(out.columns) == [source_column] and outline:
+        return "\n".join([source_column, *(text for _key, text in outline)])
     if len(out.columns) == 0:
         return str(out)
-    handled = False
-    if outline and any(_source_key(row) for row in source_rows or ()):
-        if source_column in out.columns:
-            out = _source_presentation(out, source_rows, outline, source_column)
-            handled = True
+    presented = False
+    if (
+        single_source
+        and outline
+        and source_column in out.columns
+        and any(_source_key(row) for row in source_rows or ())
+    ):
+        out = _source_presentation(out, source_rows, outline, source_column)
+        presented = True
     out = _drop_empty_columns(out)
     if len(out.columns) == 0:
         return ""
@@ -680,7 +681,7 @@ def format_analyze_table(df):
     else:
         lines = format_frame(table).splitlines()
         header_rows = 2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
-    if not handled:
+    if single_source and not presented:
         text = str(decompile).splitlines() if decompile else []
         if text:
             lines = [*lines[:header_rows], *text, *lines[header_rows:]]
@@ -1115,7 +1116,8 @@ def _build_parser():
         f"otherwise decompiles using the detected language; `{_SOURCE}-debug`, "
         f"`{_SOURCE}-decompile-c`, "
         f"`{_SOURCE}-decompile-go`, and `{_SOURCE}-decompile-rust` force one "
-        "backend; columns that are empty for every row are hidden from the "
+        "backend, and multiple source events can be combined as separate "
+        "columns; columns that are empty for every row are hidden from the "
         "table but kept in the data",
     )
     parser.add_argument(

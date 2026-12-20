@@ -119,7 +119,7 @@ _TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
 _LEAD_COLUMN = "index"
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
 _PAGE_MASK = 0xFFF
-_DECOMPILE_KEY = "__perf_decompile__"
+_DECOMPILES_KEY = "__perf_decompiles__"
 _FIELDS_KEY = "__perf_fields__"
 _DECOMPILE_LOCK = threading.RLock()
 _DETERMINISTIC_MEMORY_LOCK = threading.RLock()
@@ -137,7 +137,6 @@ _SOURCE_EVENTS = {
     _SOURCE_DECOMPILE_RUST: ("decompile", "rust"),
 }
 _SOURCE_EVENT_NAMES = frozenset(_SOURCE_EVENTS)
-_SOURCE_COLUMN = "source_column"
 _DEFAULT_EVENTS = [
     *_INSN_COLUMNS,
     *_UOPS_COLUMNS,
@@ -456,12 +455,10 @@ def analyze(
     columns = _split_columns(event)
     fields_requested = _fields_requested(columns)
     specified = bool(columns)
-    source_event = _source_event(columns)
+    source_events = _source_event_names(columns)
     if not specified:
         columns = list(_DEFAULT_EVENTS)
-    source_requested = source_event is not None
     mode = _analyze_mode(config)
-    backend, language = _source_event_backend(source_event)
     target = _uops_target(config)
     strict = bool(columns)
     records = {}
@@ -495,8 +492,7 @@ def analyze(
             records,
             data,
             teardown,
-            source=backend if source_requested else None,
-            language=language,
+            sources=source_events,
             mode=mode,
             fields=fields_requested,
         )
@@ -511,10 +507,10 @@ def analyze(
         for address, row in (records or {}).items()
         if int(address) in keep
     }
-    decompile_info = None
+    decompiles = {}
     field_values = None
     if isinstance(debug_map, dict):
-        decompile_info = debug_map.pop(_DECOMPILE_KEY, None)
+        decompiles = debug_map.pop(_DECOMPILES_KEY, None) or {}
         field_values = debug_map.pop(_FIELDS_KEY, None)
     df = _instruction_frame(insns, records, target=target)
     if fields_requested:
@@ -522,22 +518,22 @@ def analyze(
     df = _merge_args(df, inputs, file_label, label)
     df = _add_depth(df, insns)
     df = _apply_filter(df, filter)
-    debug_rows = _debug_rows(df["address"].tolist(), debug_map) if debug_map else None
-    decompile_rows = (
-        _decompile_rows(df["address"].tolist(), decompile_info)
-        if decompile_info is not None
-        else None
-    )
-    if source_event is not None:
-        rows = decompile_rows if decompile_info is not None else debug_rows
+    addresses = df["address"].tolist()
+    debug_rows = _debug_rows(addresses, debug_map) if debug_map else None
+    single_source = len(source_events) == 1
+    decompile_info = None
+    decompile_rows = None
+    for source_event in source_events:
+        info = decompiles.get(source_event)
+        rows = _decompile_rows(addresses, info) if info is not None else debug_rows
         df[source_event] = _source_values(rows, len(df))
+        if single_source and info is not None:
+            decompile_info, decompile_rows = info, rows
     df = _select(df, columns, strict=strict)
     df.attrs["file"] = file_label
     df.attrs["name"] = label
     df.attrs["code"] = code
     df.attrs["config"] = _bench._merge_config(config)
-    if source_event is not None:
-        df.attrs[_SOURCE_COLUMN] = source_event
     if data:
         df.attrs["data"] = data
         if data.get("chars"):
@@ -548,13 +544,13 @@ def analyze(
             pass
     if debug_rows is not None:
         df.attrs["debug"] = debug_rows
-    elif decompile_rows is not None:
+    elif single_source and decompile_rows is not None:
         df.attrs["debug"] = decompile_rows
-    if decompile_info is not None:
+    if single_source and decompile_info is not None:
         text = decompile_info.get("text") or ""
         df.attrs["decompile"] = text
         df.attrs["decompiled"] = text
-        df.attrs["decompile_language"] = decompile_info.get("language", language)
+        df.attrs["decompile_language"] = decompile_info.get("language")
         df.attrs["decompile_source"] = decompile_info.get("source")
         if decompile_rows is not None:
             df.attrs["decompile_debug"] = decompile_rows
@@ -1577,21 +1573,9 @@ def _split_columns(event):
 
 
 def _source_event_names(columns):
-    return [name for name in columns or () if str(name) in _SOURCE_EVENT_NAMES]
-
-
-def _source_event(columns):
-    found = []
-    for name in columns or ():
-        text = str(name)
-        if text in _SOURCE_EVENT_NAMES and text not in found:
-            found.append(text)
-    if len(found) > 1:
-        raise ValueError(
-            "choose one source event, got: "
-            f"{', '.join(found)} (expected {' or '.join(_SOURCE_EVENTS)})"
-        )
-    return found[0] if found else None
+    if columns is None:
+        return []
+    return [str(name) for name in columns if str(name) in _SOURCE_EVENT_NAMES]
 
 
 def _fields_requested(columns):
@@ -1632,7 +1616,7 @@ def _add_field_columns(df, insns, rows):
 
 
 def _source_event_backend(source_event):
-    return _SOURCE_EVENTS.get(source_event or _SOURCE, ("auto", None))
+    return _SOURCE_EVENTS[source_event]
 
 
 def _analyze_mode(config):
@@ -2059,23 +2043,20 @@ def _binary_instructions(
     records=None,
     data=None,
     teardown=None,
-    source=None,
-    language="c",
     mode="explore",
     fields=False,
+    sources=(),
 ):
     begin_stage("trace" if mode in ("trace", "explore") else "disassemble")
-    backend = source
+    source_events = [str(event) for event in sources or ()]
     spec = _bench._merge_config(config)
     path = resolve_exec(file)
     if not os.path.exists(path):
         raise ValueError(f"file {path!r} does not exist")
-    if backend == "auto":
-        want_debug = _has_embedded_debug_info(path)
-        want_decompile = not want_debug
-    else:
-        want_debug = backend == "debug"
-        want_decompile = backend == "decompile"
+    backends = {_source_event_backend(event)[0] for event in source_events}
+    want_debug = "debug" in backends or (
+        "auto" in backends and _has_embedded_debug_info(path)
+    )
     project = angr.Project(
         path,
         auto_load_libs=_bench._resolve_lib(spec),
@@ -2172,18 +2153,33 @@ def _binary_instructions(
         debug_map[_FIELDS_KEY] = _field_values(project, path, insns)
         end_stage()
     addresses = {int(insn.address) for insn in insns}
-    if backend == "auto":
-        want_decompile = not _debug_sources_available(debug_map, addresses)
-    if want_decompile:
+    debug_available = (
+        _debug_sources_available(debug_map, addresses) if "auto" in backends else False
+    )
+    pending = [
+        event
+        for event in source_events
+        if _source_event_backend(event)[0] == "decompile"
+        or (_source_event_backend(event)[0] == "auto" and not debug_available)
+    ]
+    if pending:
         begin_stage("decompile")
-        language = language or _auto_source_language(project)
-        try:
-            info = _decompile_info(project, label, start, insns, language=language)
-        except Exception as ex:
-            if backend != "auto":
-                raise ValueError(f"cannot decompile {label!r}: {ex}") from ex
-        else:
-            debug_map[_DECOMPILE_KEY] = info
+        decompiles = {}
+        for event in pending:
+            backend, language = _source_event_backend(event)
+            try:
+                decompiles[event] = _decompile_info(
+                    project,
+                    label,
+                    start,
+                    insns,
+                    language=language or _auto_source_language(project),
+                )
+            except Exception as ex:
+                if backend != "auto":
+                    raise ValueError(f"cannot decompile {label!r}: {ex}") from ex
+        if decompiles:
+            debug_map[_DECOMPILES_KEY] = decompiles
         end_stage()
     return (
         label,

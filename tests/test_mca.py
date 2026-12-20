@@ -1449,12 +1449,45 @@ class TestSourceEvents(unittest.TestCase):
                         event=[name],
                     )
 
-    def test_multiple_source_events_are_rejected(self):
-        with self.assertRaisesRegex(ValueError, "choose one source event"):
-            perf.analyze(
-                target={"asm": "mov eax, 42"},
-                event=["source", "source-debug"],
-            )
+    def test_multiple_source_events_are_allowed(self):
+        df = perf.analyze(
+            target={"asm": "mov eax, 42"},
+            event=[
+                "source",
+                "source-debug",
+                "source-decompile-rust",
+                "source-decompile-go",
+            ],
+        )
+        self.assertEqual(
+            df.columns.tolist(),
+            [
+                "source",
+                "source-debug",
+                "source-decompile-rust",
+                "source-decompile-go",
+            ],
+        )
+
+    def test_multiple_source_events_each_populate_their_column(self):
+        exe = _debug_exe(self)
+        events = [
+            "index",
+            "assembly-intel",
+            "source",
+            "source-debug",
+            "source-decompile-go",
+            "source-decompile-rust",
+        ]
+        df = perf.analyze(target=f"{exe}:myfunc", event=events)
+        self.assertEqual(df.columns.tolist(), events)
+        for event in events[2:]:
+            self.assertTrue(_nonempty(df, event), event)
+        rendered = cli.format_analyze_table(df)
+        parsed = cli.table_to_df(rendered)
+        self.assertEqual(parsed.columns.tolist(), events)
+        for event in events[2:]:
+            self.assertTrue(_nonempty(parsed, event), event)
 
     def test_source_events_select_debug_or_decompile(self):
         exe = _debug_exe(self)

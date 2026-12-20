@@ -306,8 +306,9 @@ perf analyze a.out:func -- per.data profile.json
 - `source` uses DWARF when available, otherwise the angr decompiler with the
   detected language, and is shown as a column. Use `source-debug` for DWARF and
   `source-decompile-c`, `source-decompile-go`, or `source-decompile-rust` to
-  force a decompiler language (use `perf plot -t cfg` for the graph). Repeated
-  `-e` flags are combined.
+  force a decompiler language (use `perf plot -t cfg` for the graph). Multiple
+  source events can be combined as separate columns, and repeated `-e` flags
+  are combined.
 - `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
 - `assembly-intel` and `assembly-att` select the disassembly syntax. A lone
   assembly column is displayed with an `.intel_syntax` or `.att_syntax` header.
