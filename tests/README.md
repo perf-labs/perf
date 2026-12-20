@@ -22,8 +22,9 @@ lit -v -j2 --timeout 600 tests/x86_64
 ruff check src tests bin
 ruff format --check src tests bin
 deptry src
-.github/workflows/verify.sh # smote tests
+for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done
 find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | xargs -0 -I{} papermill {} /dev/null
+.github/workflows/verify.sh # smote tests
 ```
 
 ## References
