@@ -2,6 +2,10 @@
 
 > profile → benchmark → analyze → optimize ↻
 
+## Overview
+
+Symbolic performance engineering, powered by solver-synthesized JIT harnesses, controlled hardware-counter measurements, statistical verification, and proven-equivalent binary rewrites.
+
 ## Requirements
 
 - [Python 3.12+](https://www.python.org) ([dependencies](pyproject.toml))
@@ -15,7 +19,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.8f08cf5a-661b-4b1f-96d3-3c18c2aedc43.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261220/auto/storage/goog4_request%26X-Goog-Date%3D20261220T223255Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D4205e444d93ee8161884edc4786ebc5c92e89f6b23c61938c81e6c3df8f2f115192e5db1edd9109af1b01badfb79c58b2583fedb74049cb2bfbac8ba72e72c6712c36b692131963b53c91494ccb90b1e167a7cc3c85b610af0d4d995e5d9c9023a2a4cfbd59cf195f345c535099dda90802bb377bcb62979731624f758471b44bc3492aa9a467795be282a24e8b553a11cfcb925d2febe514030844c0d6067bd5c4a618ad91a9ba751117bbd809039fca278fb34364c13e7d0f54a8f524238b8ed2790ccc34b26ca84788a342872870bbdc277cbcdc3ccb13d3aabc65d29cd9923e3b099c911cc85b87b0867410fa3096ad32e101bf4cd29da1b84866818d930)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.eb1355b1-dde2-4894-b86f-35388cca7c07.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261220/auto/storage/goog4_request%26X-Goog-Date%3D20261220T234440Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D79a6034e94df11fdd958c66dbba37fd27d1bc1740b2c047a928bb70abb950154e27cae86c7d3e55d0f2e3f153801ca4af074c0b1995464fd1700f90909f6dd2f6f2dca88799d63b449e0b1c127ecaf9c6344d2dcd02fcf2801b740af6fbe9fac9b0cd82be33d1853896c6314285c3a1474e255806c5d7c3567fccebe7e353742a656fa3eb28b766d85792cdf6c55017ebf90efdb282d784391286974f4f27573a0a31fe8baef8ce7c798fcfee730c0710a88201d5ba1ac23fd8a641e69a24e3da31488e4d9b2c9c057ef6734483db05ca827925b1927d73726bb602b8c13de4b65cd8da0503ef061ea768c787db37156242a73c45111495ae527fe4ed31be640)
 
 ```sh
 perf system info # -e cpu,core,L1d
