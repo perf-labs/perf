@@ -2124,6 +2124,50 @@ class TestSystemTestBranch(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 module._st_nop_bench(768, "test-ipc", 0, 20, 1)
 
+    def test_branch_penalty_divides_by_branch_count(self):
+        module = _system_test()
+        metrics = module._st_branch_metrics(
+            {
+                "cycles": 5.0,
+                "branch-instructions": 8.0,
+                "branch-misses": 0.5,
+            },
+            {"cycles": 105.0},
+        )
+        self.assertAlmostEqual(metrics["penalty"], 12.5)
+        self.assertAlmostEqual(metrics["accuracy"], 93.75)
+        self.assertAlmostEqual(metrics["delta_cycles"], 100.0)
+
+    def test_branch_measurement_uses_mean_rows(self):
+        module = _system_test()
+        frames = {
+            "predictable": pd.DataFrame(
+                {
+                    "cycles": [3.0, 5.0],
+                    "branch-instructions": [8.0, 8.0],
+                    "branch-misses": [0.5, 1.5],
+                }
+            ),
+            "unpredictable": pd.DataFrame(
+                {
+                    "cycles": [105.0, 95.0],
+                    "branch-instructions": [8.0, 8.0],
+                    "branch-misses": [4.5, 3.5],
+                }
+            ),
+        }
+
+        def fake_bench(asm, events, *, config=None, data=None, **_kwargs):
+            frame = frames[config["branch"]].copy()
+            frame["config.branch"] = config["branch"]
+            return frame
+
+        with patch.object(module, "_st_bench", side_effect=fake_bench) as bench:
+            metrics = module._st_measure_branch(cpu=0, iterations=20, samples=1)
+        self.assertEqual(bench.call_count, 2)
+        self.assertAlmostEqual(metrics["penalty"], (100.0 - 4.0) / 8.0)
+        self.assertAlmostEqual(metrics["accuracy"], 87.5)
+
     def test_documented_clock_prefers_the_effective_maximum(self):
         module = _system_test()
 

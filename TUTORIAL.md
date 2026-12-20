@@ -2,39 +2,26 @@
 
 A hands-on tour of `perf-labs/perf` on x86-64 Linux. Every command below is
 copy-paste ready. Output blocks were captured on one host; addresses, run ids,
-and timings will differ on yours.
+and timings will differ on yours. Blocks are abridged to the columns and rows
+needed to make the point; the default config sweep can print additional config
+columns.
 
 - Host: x86-64 Linux. `duration_time` works without PMU access; hardware events
   need user-space `rdpmc`.
 - Toolchain: GCC/G++, Rust, Zig, `llvm-mca`, Python 3.12+
 - Build: `-O3` (Rust `-C opt-level=3`, Zig `-O ReleaseFast`)
 
-| I want to…                   | Read                                       |
+| Goal                         | Reference                                  |
 | ---------------------------- | ------------------------------------------ |
 | Use the CLI                  | [CLI reference](bin/README.md)             |
-| Script it from Python        | [Python API](src/README.md#api)            |
-| Mark regions in my code      | [Code markers](lib/README.md)              |
+| Script from Python           | [Python API](src/README.md#api)            |
+| Mark regions in code         | [Code markers](lib/README.md)              |
 | Follow the full method       | [SKILL.md](SKILL.md)                       |
 | Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh) |
 | Study real microarchitecture | [Studies](studies/README.md)               |
-| Find papers and manuals      | [Further readings](#13-further-readings)   |
+| Find papers and manuals      | [Further reading](#further-reading)        |
 
 ---
-
-[0 set up](#0-set-up-a-lab) ·
-[1 host](#1-know-and-stabilize-the-host) ·
-[2 first measurements](#2-first-measurements) ·
-[3 languages](#3-targets-in-every-language) ·
-[4 controls](#4-control-one-variable-at-a-time) ·
-[5 profile](#5-profile-a-live-process) ·
-[6 analyze](#6-analyze-instructions) ·
-[7 compare](#7-compare-is-the-delta-real) ·
-[8 optimize](#8-optimize-binary-passes-and-source-changes) ·
-[9 visualize](#9-visualize) ·
-[10 top-down](#10-top-down-microarchitecture-analysis-method) ·
-[11 loop](#11-the-loop-end-to-end) ·
-[12 reference](#12-reference) ·
-[13 further reading](#13-further-readings)
 
 > [!NOTE]
 > `perf` here means the perf-labs commands. Linux's `perf` dispatches to
@@ -43,9 +30,11 @@ and timings will differ on yours.
 > without linux-perf.
 >
 > Python blocks assume `import perf`; blocks that use pandas also import it.
-> Shell blocks assume `perf-lab/` from section 0 as the working directory.
+> Shell blocks assume the `perf-lab/` workspace created in
+> [Workspace setup](#workspace-setup) as the working directory. CLI tables are
+> Markdown, so they pipe cleanly and paste into documents.
 
-Lab rules used everywhere in this tutorial:
+Conventions used throughout this tutorial:
 
 - No hardcoded test vectors in sources. Inputs come from `--data`, `argv`,
   or the harness heap. A function takes what it measures through registers
@@ -55,21 +44,28 @@ Lab rules used everywhere in this tutorial:
   driver is ordinary application code that returns its result.
 - Every build uses `-O3`. The measured code is the optimized code.
 
-## 0. Set up a lab
+## Workspace setup
 
 ```sh
-# marker headers come from the source checkout; skip the clone if you have one
+# Marker headers and the shipped .perfconfig come from the source checkout;
+# skip the clone if you already have one.
 git clone --depth 1 https://github.com/perf-labs/perf.git perf-src
 mkdir -p perf-lab && cd perf-lab
 pip install perf-labs   # or: pip install ../perf-src
 cp -r ../perf-src/lib/perf .
+cp ../perf-src/.perfconfig .
 perf system info
 ```
 
 The copy puts `perf.h`, `perf.rs`, and `perf.zig` under `perf/`, where the
-sources below include or import them. If you skip the clone because you already
-have a checkout, point the copy at that checkout's `lib/perf`. The build block
-at the end of this section compiles every file with `-O3`.
+sources below include or import them. The `.perfconfig` copy provides the
+shipped command defaults and the `@metric` aliases used later (`@ipc`,
+`@branch-miss-rate`, `@cache-miss-rate`, and others). That config also sets
+`[compare] event = duration_time/operations`, so comparison examples pass `-e`
+explicitly for the metrics they compare. If you skip the clone because you
+already have a checkout, point the copies at that checkout's `lib/perf` and
+`.perfconfig`. The build block at the end of this section compiles every file
+with `-O3`.
 
 File `fizz_c.c` — C free function with zero-instruction markers:
 
@@ -241,28 +237,6 @@ unsafe fn sort_body(a: *mut u64, n: u64) {
 }
 ```
 
-File `sort_zig.zig` — same insertion sort in Zig:
-
-```zig
-const perf = @import("perf/perf.zig");
-
-export fn sort_bench(a: [*]u64, n: u64) u64 {
-    perf.perf_label("sort_begin");
-    var i: u64 = 1;
-    while (i < n) : (i += 1) {
-        const key = a[i];
-        var j = i;
-        while (j > 0 and a[j - 1] > key) {
-            a[j] = a[j - 1];
-            j -= 1;
-        }
-        a[j] = key;
-    }
-    perf.perf_label("sort_end");
-    return a[0];
-}
-```
-
 File `counter.cpp` — a member-like function that takes an explicit object
 pointer in `rdi` and a trip count in `rsi`. The two `long` fields live at the
 pointer the harness owns. No global, no setup, no teardown:
@@ -275,7 +249,7 @@ struct Counter {
     long step;
 };
 
-extern "C" auto counter_member(Counter *c, long n) -> long {
+auto counter_member(Counter *c, long n) -> long {
     PERF_LABEL(member_begin);
     auto s = 0L;
     for (long i = 0; i < n; ++i) {
@@ -414,14 +388,19 @@ extern int peep(int);
 int main(void) { return peep(41); }
 ```
 
-File `work.cpp` — a small function for live profiling. No loop, no sink:
+File `work.cpp` — a small application function for live profiling, with
+region markers and no sink:
 
 ```cpp
+#include <perf/perf.h>
+
 extern "C" auto work(int n) -> int {
+    PERF_LABEL(work_begin);
     auto s = 0;
     for (auto i = 0; i < n; ++i) {
         s = s * 3 + i;
     }
+    PERF_LABEL(work_end);
     return s;
 }
 ```
@@ -462,7 +441,6 @@ rustc --edition=2021 -C opt-level=3 --crate-type=lib --emit=obj -o fizz_rust.o f
 rustc --edition=2021 -C opt-level=3 --crate-type=lib --emit=obj -o sort_rust.o sort_rs.rs
 rustc --edition=2021 -C opt-level=3 --crate-type=cdylib -o libhash_rust.so hash_rs.rs
 zig build-obj -O ReleaseFast -femit-bin=fizz_zig.o fizz_zig.zig
-zig build-obj -O ReleaseFast -femit-bin=sort_zig.o sort_zig.zig
 gcc -O3 -fPIE -pie -o peep peep.s peep_main.c
 ```
 
@@ -471,22 +449,26 @@ gcc -O3 -fPIE -pie -o peep peep.s peep_main.c
 > (`counter_member(Counter*, long)`, `hash_setup()`); Rust `#[no_mangle]`
 > names are plain (`fizz_buzz`). The target is always one `CODE` argument.
 
-## 1. Know and stabilize the host
+## Host characterization and stabilization
 
-### 1.1 Inventory
+### Host inventory
 
 ```sh
 perf system info -e cpu,core,freq,L1d,L2,L3
 ```
 
-```text
-cpu  core  freq    L1d   L2      L3
-  0     0  3.8Ghz  48Kb  1280Kb  24576Kb
-  1     4  3.8Ghz  48Kb  1280Kb  24576Kb
-  2     8  3.8Ghz  48Kb  1280Kb  24576Kb
-  3    12  3.8Ghz  48Kb  1280Kb  24576Kb
-  ...
-```
+| cpu  | core  | freq   | L1d  | L2     | L3   |
+| :--- | :---- | :----- | :--- | :----- | :--- |
+| 0.00 | 0.00  | 4.6Ghz | 48Kb | 1.25Mb | 24Mb |
+| 1.00 | 4.00  | 4.6Ghz | 48Kb | 1.25Mb | 24Mb |
+| 2.00 | 8.00  | 4.7Ghz | 48Kb | 1.25Mb | 24Mb |
+| 3.00 | 12.00 | 4.7Ghz | 48Kb | 1.25Mb | 24Mb |
+| 4.00 | 16.00 | 4.6Ghz | 48Kb | 1.25Mb | 24Mb |
+| 5.00 | 20.00 | 4.6Ghz | 48Kb | 1.25Mb | 24Mb |
+| 6.00 | 28.00 | 3.5Ghz | 32Kb | 2Mb    | 24Mb |
+| 7.00 | 29.00 | 3.5Ghz | 32Kb | 2Mb    | 24Mb |
+| 8.00 | 30.00 | 3.5Ghz | 32Kb | 2Mb    | 24Mb |
+| 9.00 | 31.00 | 3.5Ghz | 32Kb | 2Mb    | 24Mb |
 
 The hybrid cores differ: CPUs 0–5 report 48 KiB L1d and 1280 KiB L2; CPUs 6–9
 report 32 KiB L1d and 2048 KiB L2. Pin one CPU and stay there.
@@ -494,46 +476,45 @@ report 32 KiB L1d and 2048 KiB L2. Pin one CPU and stay there.
 ```py
 import perf
 
-perf.system.info(fields=["cpu", "core", "L1d", "L2", "L3"])
+perf.system.info(event=["cpu", "core", "L1d", "L2", "L3"])
 ```
 
 `perf.system.info()` returns a pandas frame; it is read-only. See
 [`perf system info`](bin/README.md#perf-system-info).
 
-### 1.2 Tune, then validate
+### Host tuning
 
 `perf system status` is read-only; it prints the value the profile would set,
 not a “tuned/untuned” verdict. `--dry-run` shows the plan without `sudo` or
-writes.
+writes. `--user` limits `status` and `tune` to settings available without sudo
+and never escalates privileges.
 
 ```sh
 perf system status --profile=latency
 ```
 
-```text
-setting             path                                                                status
-aslr                /proc/sys/kernel/randomize_va_space                                 off
-governor            /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor               performance
-energy_performance  /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference  performance
-cpu_frequency       /sys/devices/system/cpu/cpu*/cpufreq/scaling_{min,max}_freq         4.6GHz..4.6GHz;4.7GHz..4.7GHz;3.5GHz..3.5GHz
-turbo               /sys/devices/system/cpu/intel_pstate/no_turbo                       off
-rdpmc               /sys/devices/*/rdpmc                                                on
-smt                 /sys/devices/system/cpu/smt/control                                 off
-...
-```
+| setting            | path                                                               | status                                       |
+| :----------------- | :----------------------------------------------------------------- | :------------------------------------------- |
+| aslr               | /proc/sys/kernel/randomize_va_space                                | off                                          |
+| governor           | /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor              | performance                                  |
+| energy_performance | /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference | performance                                  |
+| cpu_frequency      | /sys/devices/system/cpu/cpu*/cpufreq/scaling_{min,max}_freq        | 4.6GHz..4.6GHz;4.7GHz..4.7GHz;3.5GHz..3.5GHz |
+| turbo              | /sys/devices/system/cpu/intel_pstate/no_turbo                      | off                                          |
+| rdpmc              | /sys/devices/*/rdpmc                                               | on                                           |
+| smt                | /sys/devices/system/cpu/smt/control                                | off                                          |
+| ...                |                                                                    |                                              |
 
 ```sh
 perf system tune --profile=latency --profile.aslr=true --dry-run
 ```
 
-```text
-setting    path                                                    before        after
-aslr       /proc/sys/kernel/randomize_va_space                     off           on
-governor   /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor   performance   performance
-turbo      /sys/devices/system/cpu/intel_pstate/no_turbo           on            off
-smt        /sys/devices/system/cpu/smt/control                     on            off
-...
-```
+| setting  | path                                                  | before      | after       |
+| :------- | :---------------------------------------------------- | :---------- | :---------- |
+| aslr     | /proc/sys/kernel/randomize_va_space                   | off         | on          |
+| governor | /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor | performance | performance |
+| turbo    | /sys/devices/system/cpu/intel_pstate/no_turbo         | on          | off         |
+| smt      | /sys/devices/system/cpu/smt/control                   | on          | off         |
+| ...      |                                                       |             |             |
 
 Capture the current values, then apply and restore:
 
@@ -576,7 +557,7 @@ perf.system.tune(profile="latency", dry_run=True)
 # perf.system.tune(profile="latency")  # writes; may sudo
 ```
 
-### 1.3 Known-answer validation
+### Known-answer validation
 
 `perf system test` measures the host and compares against documented/model
 values. It needs user-space `rdpmc`, like every hardware event.
@@ -585,25 +566,24 @@ values. It needs user-space `rdpmc`, like every hardware event.
 perf system test --config.iterations=20 --config.samples=1
 ```
 
-```text
-property                      measured  documented  unit                 delta   status  detail                                   source
-Clock                           3.2762         4.6  GHz                  -28.78  ok      within the documented range              cpufreq
-Decode width                    5.9978         6.0  µops/cycle                   ok      measured                                 counter
-Reorder buffer                   448.0              entries                      ok      not detected                             asm
-Integer ALU throughput          4.1634         5.0  ops/cycle           -16.73   ok      within 1.25                              uops.info
-Floating-point throughput        1.992         2.0  ops/cycle             -0.4   ok      within 0.50                              uops.info
-Branch prediction accuracy     90.6933              %                            ok      predictable misses 9.3%                  counter
-Branch misprediction penalty   11.1738              cycles                       ok      within the expected misprediction range  counter
-BTB entries                     4096.0              entries                      ok      not detected                             asm
-TLBd capacity                     96.0              entries                      ok      not detected                             asm
-TLBd miss                      18.8594              cycles/load                  ok      cold minus hot TLB load                  sanity
-L1d size                          48.0        48.0  KB                      0.0  ok      sysfs                                    sysfs
-L1d load                        4.9531         5.0  cycles/load           -0.94  ok      dependent pointer chase; within 1.25     uops.info
-...
-divss                          11.0312        11.0  cycles/instruction     0.28  ok      latency; throughput 4; uops 1            uops.info
-sqrtss                         12.0312        12.0  cycles/instruction     0.26  ok      latency; throughput 3; uops 1            uops.info
-paddd                              1.0         1.0  cycles/instruction      0.0  ok      latency; throughput 0.33; uops 1         uops.info
-```
+| property                     | measured | documented | unit               | delta  | status | detail                                  | source    |
+| :--------------------------- | :------- | :--------- | :----------------- | :----- | :----- | :-------------------------------------- | :-------- |
+| Clock                        | 3.2762   | 4.6        | GHz                | -28.78 | ok     | within the documented range             | cpufreq   |
+| Decode width                 | 5.9978   | 6.0        | µops/cycle         |        | ok     | measured                                | counter   |
+| Reorder buffer               | 448.0    |            | entries            |        | ok     | not detected                            | asm       |
+| Integer ALU throughput       | 4.1634   | 5.0        | ops/cycle          | -16.73 | ok     | within 1.25                             | uops.info |
+| Floating-point throughput    | 1.992    | 2.0        | ops/cycle          | -0.4   | ok     | within 0.50                             | uops.info |
+| Branch prediction accuracy   | 90.6933  |            | %                  |        | ok     | predictable misses 9.3%                 | counter   |
+| Branch misprediction penalty | 11.1738  |            | cycles             |        | ok     | within the expected misprediction range | counter   |
+| BTB entries                  | 4096.0   |            | entries            |        | ok     | not detected                            | asm       |
+| TLBd capacity                | 96.0     |            | entries            |        | ok     | not detected                            | asm       |
+| TLBd miss                    | 18.8594  |            | cycles/load        |        | ok     | cold minus hot TLB load                 | sanity    |
+| L1d size                     | 48.0     | 48.0       | KB                 | 0.0    | ok     | sysfs                                   | sysfs     |
+| L1d load                     | 4.9531   | 5.0        | cycles/load        | -0.94  | ok     | dependent pointer chase; within 1.25    | uops.info |
+| ...                          |          |            |                    |        |        |                                         |           |
+| divss                        | 11.0312  | 11.0       | cycles/instruction | 0.28   | ok     | latency; throughput 4; uops 1           | uops.info |
+| sqrtss                       | 12.0312  | 12.0       | cycles/instruction | 0.26   | ok     | latency; throughput 3; uops 1           | uops.info |
+| paddd                        | 1.0      | 1.0        | cycles/instruction | 0.0    | ok     | latency; throughput 0.33; uops 1        | uops.info |
 
 All checks were `ok` here; the command exits zero only when every check is
 `ok`. Clock is compared against the effective `scaling_max_freq`, so a host with
@@ -621,22 +601,21 @@ checks.attrs["ok"]  # True only if every check is within range
 > `rdpmc`; `perf system tune --profile=latency` enables user-space `rdpmc`.
 > `null` means “could not read”, never zero.
 
-## 2. First measurements
+## Initial measurements
 
-### 2.1 A clock read
+### Clock-read latency
 
 ```sh
 perf benchmark rdtsc -m latency -e duration_time |
-  perf view -e 'duration_time/operations' --stat min,median,p90,p99
+  perf view -g 'mode' -e 'duration_time/operations' --stat min,median,p90,p99
 ```
 
-```text
-  stat duration_time/operations
-   min                   6.10ns
-median                   7.89ns
-   p90                   8.48ns
-   p99                   8.63ns
-```
+| mode    | stat   | duration_time/operations |
+| :------ | :----- | :----------------------- |
+| latency | min    | 6.10ns                   |
+| latency | median | 7.89ns                   |
+| latency | p90    | 8.48ns                   |
+| latency | p99    | 8.63ns                   |
 
 `rdtsc` is a raw asm snippet. `duration_time` is nanoseconds from `rdtsc`; no
 PMU needed. `perf view` collapses the per-trip rows into the requested summary.
@@ -650,7 +629,7 @@ df = perf.benchmark("rdtsc", mode=["latency"], event=["duration_time"])
 df["duration_time"].describe()
 ```
 
-### 2.2 Latency vs throughput
+### Latency versus throughput
 
 `latency` measures one call per loop trip and reports one row per trip.
 `throughput` measures the whole loop and reports one row per sample (the minimum
@@ -659,29 +638,27 @@ of `backend.<name>.runs` runs). Same target, different question. Pass
 
 ```sh
 perf benchmark 'imul eax, 42' -m latency -e cycles,instructions |
-  perf view -e 'cycles,instructions,instructions/cycles' --stat min,median,p90
+  perf view -g 'mode' -e 'cycles,instructions,instructions/cycles' --stat min,median,p90
 ```
 
-```text
-  stat cycles instructions instructions/cycles
-   min   2.80         1.00                0.33
-median   3.00         1.00                0.33
-   p90   3.00         1.00                0.33
-```
+| mode    | stat   | cycles | instructions | instructions/cycles |
+| :------ | :----- | :----- | :----------- | :------------------ |
+| latency | min    | 2.80   | 1.00         | 0.33                |
+| latency | median | 3.00   | 1.00         | 0.33                |
+| latency | p90    | 3.00   | 1.00         | 0.33                |
 
 Three cycles is the `imul` dependency latency; one instruction per operation
 makes IPC look low. Latency, not throughput, is the useful number here.
 
 ```sh
 perf benchmark 'mov eax, 42' -m throughput -e cycles,instructions |
-  perf view -e 'cycles/operations,instructions/operations' --stat min,median
+  perf view -g 'mode' -e 'cycles/operations,instructions/operations' --stat min,median
 ```
 
-```text
-  stat cycles/operations instructions/operations
-   min              0.15                    1.00
-median              0.16                    1.00
-```
+| mode       | stat   | cycles/operations | instructions/operations |
+| :--------- | :----- | :---------------- | :---------------------- |
+| throughput | min    | 0.15              | 1.00                    |
+| throughput | median | 0.16              | 1.00                    |
 
 `0.15 cycles/op` is plausible for a 4–5-wide machine: `operations` is the trip
 count times `config.backend.loop.count` (default 16), so loop control does not
@@ -711,7 +688,7 @@ without a syscall; `duration_time` uses `rdtsc`. Harness overhead is subtracted
 differentially: the empty loop for snippets, a zero-cost `ret` stub for binary
 calls. `null` counters are unread, never zero. See [How it works](src/README.md#how-it-works).
 
-### 2.3 Save, reopen, aggregate
+### Saving, loading, and aggregating results
 
 ```sh
 perf benchmark fizz_cpp.o:fizz_buzz -n cpp -m throughput \
@@ -743,7 +720,7 @@ print(df["cycles"] / df["operations"])
 See [perf benchmark](bin/README.md#perf-benchmark) and
 [config](bin/README.md#config).
 
-## 3. Targets in every language
+## Target forms and language examples
 
 | Target form                    | Example                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -763,15 +740,14 @@ Always list first:
 perf benchmark work --list
 ```
 
-```text
-kind   begin     end       size  name
-label  0x401164  0x401164        work_begin
-label  0x40117c  0x40117c        work_end
-func   0x401160  0x401184    36  work
-func   0x401070  0x401095    37  _start
-func   0x401040  0x401070    48  main
-...
-```
+| kind  | begin    | end      | size | name       |
+| :---- | :------- | :------- | :--- | :--------- |
+| label | 0x401164 | 0x401164 |      | work_begin |
+| label | 0x40117c | 0x40117c |      | work_end   |
+| func  | 0x401160 | 0x401184 | 36   | work       |
+| func  | 0x401070 | 0x401095 | 37   | _start     |
+| func  | 0x401040 | 0x401070 | 48   | main       |
+| ...   |          |          |      |            |
 
 `perf analyze FILE --list` lists analyzable targets; `perf profile --list --`
 `PROGRAM` lists profile targets. A bare `FILE` is not a benchmark target.
@@ -780,7 +756,7 @@ func   0x401040  0x401070    48  main
 library. A program must be position-independent; a non-PIE executable is
 refused by name because it cannot be mapped where it is linked.
 
-### 3.1 Assembly snippets: `rdtsc`, cache loads, branches
+### Assembly snippets: clock reads, cache loads, and branches
 
 | Question              | Command                                                                  |
 | --------------------- | ------------------------------------------------------------------------ |
@@ -804,15 +780,14 @@ perf view -e 'config.dcache,cycles' -g 'config.dcache' \
   --stat min,median,p90 -- cache.json
 ```
 
-```text
-config.dcache   stat cycles
-         cold    min   60.00
-          hot    min    5.00
-         cold median  229.50
-          hot median    5.00
-         cold    p90  263.00
-          hot    p90    5.00
-```
+| config.dcache | stat   | cycles |
+| :------------ | :----- | :----- |
+| cold          | min    | 60.00  |
+| hot           | min    | 5.00   |
+| cold          | median | 229.50 |
+| hot           | median | 5.00   |
+| cold          | p90    | 263.00 |
+| hot           | p90    | 5.00   |
 
 ```py
 df = perf.benchmark(
@@ -839,15 +814,14 @@ perf benchmark 'branch.s:branchy..branchy_end' -m throughput \
     -g 'config.branch' --stat min,median,p90
 ```
 
-```text
-config.branch   stat branch-misses/operations cycles/operations
-  predictable    min                     0.00              0.52
-unpredictable    min                     0.03              1.93
-  predictable median                     0.00              0.54
-unpredictable median                     0.03              2.11
-  predictable    p90                     0.00              0.55
-unpredictable    p90                     0.03              2.25
-```
+| config.branch | stat   | branch-misses/operations | cycles/operations |
+| :------------ | :----- | :----------------------- | :---------------- |
+| predictable   | min    | 0.00                     | 0.52              |
+| unpredictable | min    | 0.03                     | 1.93              |
+| predictable   | median | 0.00                     | 0.54              |
+| unpredictable | median | 0.03                     | 2.11              |
+| predictable   | p90    | 0.00                     | 0.55              |
+| unpredictable | p90    | 0.03                     | 2.25              |
 
 The branch is real, but cheap until the predictor cannot learn it. The
 mechanism is visible in `branch-misses/operations`.
@@ -864,35 +838,35 @@ miss_rate = df["branch-misses"] / df["operations"]
 print(miss_rate.groupby(df["config.branch"]).median())
 ```
 
-### 3.2 Assembly source: labels and regions
+### Assembly sources: labels and regions
 
 ```sh
 perf benchmark fizz.s --list
 ```
 
-```text
-name       position  size
-fizz_buzz        60   109
-not15           175    92
-not3            272    92
-none            369    22
-fizz_end        400    30
-```
+| name      | position | size |
+| :-------- | :------- | :--- |
+| fizz_buzz | 60.00    | 109  |
+| not15     | 175.00   | 92   |
+| not3      | 272.00   | 92   |
+| none      | 369.00   | 22   |
+| fizz_end  | 400.00   | 30   |
 
 Each label begins a span that ends at the next label, so `fizz_buzz` alone stops
 before its internal branch targets. Target the region:
 
 ```sh
 perf benchmark 'fizz.s:fizz_buzz..fizz_end' -n asm -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]'
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_asm.json
+perf view -g 'data.rdi' -e 'cycles/operations,instructions/operations' \
+  --stat min,median,p90 -- fizz_asm.json
 ```
 
-```text
-     data.rdi   stat cycles/operations instructions/operations
-[1, 3, 5, 15]    min             17.93                   21.16
-[1, 3, 5, 15] median             19.29                   21.25
-[1, 3, 5, 15]    p90             24.79                   21.27
-```
+| data.rdi      | stat   | cycles/operations | instructions/operations |
+| :------------ | :----- | :---------------- | :---------------------- |
+| [1, 3, 5, 15] | min    | 17.93             | 21.16                   |
+| [1, 3, 5, 15] | median | 19.29             | 21.25                   |
+| [1, 3, 5, 15] | p90    | 24.79             | 21.27                   |
 
 ```py
 df = perf.benchmark(
@@ -909,32 +883,32 @@ df = perf.benchmark(
 > the whole `begin..end` region. A single `LABEL` target covers only up to the
 > next label.
 
-### 3.3 C: free function
+### C free functions
 
 ```sh
 gcc -O3 -I . -c -o fizz_c.o fizz_c.c
-perf benchmark fizz_c.o --list | grep fizz
+perf benchmark fizz_c.o:fizz --list
 ```
 
-```text
-label  0x401144  0x401144        fizz_begin
-label  0x401172  0x401172        fizz_end
-func   0x401140  0x401193    83  fizz_buzz
-```
+| kind  | begin    | end      | size | name       |
+| :---- | :------- | :------- | :--- | :--------- |
+| label | 0x401144 | 0x401144 |      | fizz_begin |
+| label | 0x401172 | 0x401172 |      | fizz_end   |
+| func  | 0x401140 | 0x401193 | 83   | fizz_buzz  |
 
 ```sh
 perf benchmark fizz_c.o:fizz_buzz -n c -m throughput \
   -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_c.json
-perf view -e 'cycles/operations,instructions/operations,instructions/cycles' \
+perf view -g 'data.rdi' \
+  -e 'cycles/operations,instructions/operations,instructions/cycles' \
   --stat min,median,p90 -- fizz_c.json
 ```
 
-```text
-     data.rdi   stat cycles/operations instructions/operations instructions/cycles
-[1, 3, 5, 15]    min              2.01                   11.38                2.71
-[1, 3, 5, 15] median              2.95                   11.61                4.10
-[1, 3, 5, 15]    p90              3.94                   11.66                5.62
-```
+| data.rdi      | stat   | cycles/operations | instructions/operations | instructions/cycles |
+| :------------ | :----- | :---------------- | :---------------------- | :------------------ |
+| [1, 3, 5, 15] | min    | 2.01              | 11.38                   | 2.71                |
+| [1, 3, 5, 15] | median | 2.95              | 11.61                   | 4.10                |
+| [1, 3, 5, 15] | p90    | 3.94              | 11.66                   | 5.62                |
 
 ```py
 c = perf.benchmark(
@@ -946,32 +920,32 @@ c = perf.benchmark(
 )
 ```
 
-### 3.4 C++: free function
+### C++ free functions
 
 ```sh
 g++ -O3 -I . -c -o fizz_cpp.o fizz_cpp.cpp
-perf benchmark fizz_cpp.o --list | grep fizz
+perf benchmark fizz_cpp.o:fizz --list
 ```
 
-```text
-label  0x401154  0x401154        fizz_begin
-label  0x401182  0x401182        fizz_end
-func   0x401150  0x4011a3    83  fizz_buzz
-```
+| kind  | begin    | end      | size | name       |
+| :---- | :------- | :------- | :--- | :--------- |
+| label | 0x401154 | 0x401154 |      | fizz_begin |
+| label | 0x401182 | 0x401182 |      | fizz_end   |
+| func  | 0x401150 | 0x4011a3 | 83   | fizz_buzz  |
 
 ```sh
 perf benchmark fizz_cpp.o:fizz_buzz -n cpp -m throughput \
   -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_cpp.json
-perf view -e 'cycles/operations,instructions/operations,instructions/cycles' \
+perf view -g 'data.rdi' \
+  -e 'cycles/operations,instructions/operations,instructions/cycles' \
   --stat min,median,p90 -- fizz_cpp.json
 ```
 
-```text
-     data.rdi   stat cycles/operations instructions/operations instructions/cycles
-[1, 3, 5, 15]    min              2.00                   11.41                2.74
-[1, 3, 5, 15] median              2.97                   11.63                4.14
-[1, 3, 5, 15]    p90              3.96                   11.68                5.67
-```
+| data.rdi      | stat   | cycles/operations | instructions/operations | instructions/cycles |
+| :------------ | :----- | :---------------- | :---------------------- | :------------------ |
+| [1, 3, 5, 15] | min    | 2.00              | 11.41                   | 2.74                |
+| [1, 3, 5, 15] | median | 2.97              | 11.63                   | 4.14                |
+| [1, 3, 5, 15] | p90    | 3.96              | 11.68                   | 5.67                |
 
 `--data.arg0='[1,3,5,15]'` pins the input register to four values. With no
 `--data`, symbolic exploration finds inputs that reach each branch; a list
@@ -987,20 +961,22 @@ cpp = perf.benchmark(
 )
 ```
 
-### 3.5 Rust: free function
+### Rust free functions
 
 ```sh
 rustc --edition=2021 -C opt-level=3 --crate-type=lib --emit=obj -o fizz_rust.o fizz_rs.rs
 perf benchmark fizz_rust.o:fizz_buzz -n rust -m throughput \
   -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_rust.json
+perf view -g 'data.rdi' \
+  -e 'cycles/operations,instructions/operations,instructions/cycles' \
+  --stat min,median,p90 -- fizz_rust.json
 ```
 
-```text
-     data.rdi   stat cycles/operations instructions/operations instructions/cycles
-[1, 3, 5, 15]    min              2.02                   10.27                2.10
-[1, 3, 5, 15] median              3.46                   10.50                3.11
-[1, 3, 5, 15]    p90              4.71                   10.56                4.18
-```
+| data.rdi      | stat   | cycles/operations | instructions/operations | instructions/cycles |
+| :------------ | :----- | :---------------- | :---------------------- | :------------------ |
+| [1, 3, 5, 15] | min    | 2.02              | 10.27                   | 2.10                |
+| [1, 3, 5, 15] | median | 3.46              | 10.50                   | 3.11                |
+| [1, 3, 5, 15] | p90    | 4.71              | 10.56                   | 4.18                |
 
 ```py
 rust = perf.benchmark(
@@ -1019,13 +995,13 @@ rust = perf.benchmark(
 > assuming one label pair is one region. C and C++ targets in this tutorial
 > do not clone.
 
-### 3.6 Zig: exported function
+### Zig exported functions
 
 ```sh
 zig build-obj -O ReleaseFast -femit-bin=fizz_zig.o fizz_zig.zig
 perf benchmark fizz_zig.o:fizz_buzz -n zig -m throughput \
   -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_zig.json
-perf view -e 'cycles/operations,instructions/operations' \
+perf view -g 'data.rdi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90 -- fizz_zig.json
 ```
 
@@ -1043,22 +1019,23 @@ Compare all four compiled languages at once. This is a language shootout on
 identical logic, not on different algorithms:
 
 ```sh
-perf compare --baseline c -- fizz_c.json fizz_cpp.json fizz_rust.json fizz_zig.json
+perf compare --baseline c -e cycles/operations -- \
+  fizz_c.json fizz_cpp.json fizz_rust.json fizz_zig.json
 ```
 
-```text
-baseline  challenger       mode                   event      data.rdi  ci_low  ci_high  p_value alpha   diff
-c-xxx     cpp-yyy      throughput       cycles/operations [1, 3, 5, 15]  -2.10%   +2.40% 0.62e+00  0.05      -
-c-xxx     rust-zzz     throughput       cycles/operations [1, 3, 5, 15] +16.73% +23.46% 2.02e-40  0.05 +20.17%
-c-xxx     zig-www      throughput       cycles/operations [1, 3, 5, 15]  +3.10%  +6.20% 1.10e-06  0.05  +4.60%
-```
+| baseline | challenger | mode       | event             | data.rdi      | ci_low  | ci_high | p_value  | alpha | diff    |
+| :------- | :--------- | :--------- | :---------------- | :------------ | :------ | :------ | :------- | :---- | :------ |
+| c-xxx    | cpp-yyy    | throughput | cycles/operations | [1, 3, 5, 15] | -2.10%  | +2.40%  | 0.62e+00 | 0.05  | -       |
+| c-xxx    | rust-zzz   | throughput | cycles/operations | [1, 3, 5, 15] | +16.73% | +23.46% | 2.02e-40 | 0.05  | +20.17% |
+| c-xxx    | zig-www    | throughput | cycles/operations | [1, 3, 5, 15] | +3.10%  | +6.20%  | 1.10e-06 | 0.05  | +4.60%  |
 
 A non-significant row shows `-`, not zero. Read `p_value`/`p_adjusted` and the
 confidence interval, not the medians; the Python frame also exposes
-`significant`. Current CLI tables also print `n_a`, `n_b`, and `n_required`; the
-transcripts here omit those columns to keep them readable.
+`significant`. Current CLI tables also print `p_adjusted`, `n_a`, `n_b`, and
+`n_required`; the transcripts here omit those columns (and sometimes the
+`config.*` columns) to keep them readable.
 
-### 3.7 Standard library shape without hardcoded vectors: `sort`
+### Heap-backed sorting with pointer-and-length interfaces
 
 The sort functions take `(pointer, length)`. With only the length passed, the
 harness creates a heap buffer with random contents. Nothing is embedded in the
@@ -1073,25 +1050,27 @@ perf benchmark sort_cpp.o:sort_bench -n cpp-sort -m throughput \
 perf benchmark sort_rust.o:sort_bench -n rust-sort -m throughput \
   -e cycles,instructions --data.rsi=16 --json sort_rust.json
 
-perf view -e 'cycles/operations,instructions/operations' \
+perf view -g 'data.rsi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90 -- sort_cpp.json
-perf view -e 'cycles/operations,instructions/operations' \
+perf view -g 'data.rsi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90 -- sort_rust.json
 ```
 
-```text
-# C++ insertion sort, n = 16, random heap buffer
-  stat cycles/operations instructions/operations
-   min             9.40                   38.10
-median            10.20                   38.40
-   p90            11.80                   38.90
+C++ insertion sort, n = 16, random heap buffer:
 
-# Rust insertion sort, n = 16, random heap buffer
-  stat cycles/operations instructions/operations
-   min              3.10                   19.20
-median              3.45                   19.60
-   p90              3.90                   19.90
-```
+| data.rsi | stat   | cycles/operations | instructions/operations |
+| :------- | :----- | :---------------- | :---------------------- |
+| 16.00    | min    | 9.40              | 38.10                   |
+| 16.00    | median | 10.20             | 38.40                   |
+| 16.00    | p90    | 11.80             | 38.90                   |
+
+Rust insertion sort, n = 16, random heap buffer:
+
+| data.rsi | stat   | cycles/operations | instructions/operations |
+| :------- | :----- | :---------------- | :---------------------- |
+| 16.00    | min    | 3.10              | 19.20                   |
+| 16.00    | median | 3.45              | 19.60                   |
+| 16.00    | p90    | 3.90              | 19.90                   |
 
 The two implementations share the algorithm, so the delta is codegen, not
 algorithm choice. Vary the length to study scaling:
@@ -1105,14 +1084,14 @@ perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
 ```
 
 ```sh
-perf compare --baseline cpp-sort -- sort_cpp.json sort_rust.json
+perf compare --baseline cpp-sort -e cycles/operations,instructions/operations -- \
+  sort_cpp.json sort_rust.json
 ```
 
-```text
-          baseline         challenger       mode                   event data.rsi  ci_low  ci_high  p_value alpha   diff
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput       cycles/operations        16 -66.20% -63.40% 0.00e+00  0.05 -64.80%
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput instructions/operations        16 -49.10% -48.80% 0.00e+00  0.05 -48.90%
-```
+| baseline          | challenger         | mode       | event                   | data.rsi | ci_low  | ci_high | p_value  | alpha | diff    |
+| :---------------- | :----------------- | :--------- | :---------------------- | :------- | :------ | :------ | :------- | :---- | :------ |
+| cpp-sort-2705f1ec | rust-sort-b8aa4818 | throughput | cycles/operations       | 16       | -66.20% | -63.40% | 0.00e+00 | 0.05  | -64.80% |
+| cpp-sort-2705f1ec | rust-sort-b8aa4818 | throughput | instructions/operations | 16       | -49.10% | -48.80% | 0.00e+00 | 0.05  | -48.90% |
 
 ```py
 import pandas as pd
@@ -1143,34 +1122,33 @@ perf benchmark sort_cpp.o:sort_bench -m throughput -e cycles \
   '--data[0x42000000010]=7' '--data[0x42000000018]=3'
 ```
 
-### 3.8 Member-like functions with an explicit object
+### Member-like functions with an explicit object
 
 A member-like function takes `this` in `rdi` and `n` in `rsi`. Put the object
 at a harness-owned address and write its fields as words:
 
 ```sh
-perf benchmark counter.o --list | grep -E 'member'
+perf benchmark counter.o:member --list
 ```
 
-```text
-label  0x401144  0x401144        member_begin
-label  0x40117f  0x40117f        member_end
-func   0x401140  0x40118c    76  counter_member(Counter*, long)
-```
+| kind  | begin    | end      | size | name                           |
+| :---- | :------- | :------- | :--- | :----------------------------- |
+| label | 0x401144 | 0x401144 |      | member_begin                   |
+| label | 0x40117f | 0x40117f |      | member_end                     |
+| func  | 0x401140 | 0x40118c | 76   | counter_member(Counter*, long) |
 
 ```sh
 perf benchmark 'counter.o:counter_member(Counter*, long)' -m latency -e cycles \
   --data.rdi=0x42000000000 --data.rsi=100 \
   '--data[0x42000000000]=1' '--data[0x42000000008]=3' |
-  perf view -e 'cycles/operations' --stat min,median,p90
+  perf view -g 'data.*' -e 'cycles/operations' --stat min,median,p90
 ```
 
-```text
-data.0x42000000000 data.0x42000000008         data.rdi data.rsi   stat cycles/operations
-               1.00               3.00 4535485464576.00   100.00    min            101.00
-               1.00               3.00 4535485464576.00   100.00 median            128.00
-               1.00               3.00 4535485464576.00   100.00    p90            398.00
-```
+| data.0x42000000000 | data.0x42000000008 | data.rdi         | data.rsi | stat   | cycles/operations |
+| :----------------- | :----------------- | :--------------- | :------- | :----- | :---------------- |
+| 1.00               | 3.00               | 4535485464576.00 | 100.00   | min    | 101.00            |
+| 1.00               | 3.00               | 4535485464576.00 | 100.00   | median | 128.00            |
+| 1.00               | 3.00               | 4535485464576.00 | 100.00   | p90    | 398.00            |
 
 `--data[ADDR]=VALUE` writes one word. The two `long` fields are at `+0` and
 `+8`. The `this` pointer is `0x42000000000`; `rdi` shows it in decimal in the
@@ -1192,21 +1170,20 @@ member = perf.benchmark(
 )
 ```
 
-### 3.9 Hash maps with setup
+### Hash-map lookups with setup
 
 ```sh
-perf benchmark hash_cpp.o --list | grep -E 'hash_lookup|hash_setup'
+perf benchmark hash_cpp.o:hash_ --list
 perf benchmark hash_cpp.o:hash_lookup -n cpp-hash -m latency -e cycles \
   --setup 'hash_cpp.o:hash_setup()' --data.arg0=42 --json hash_cpp.json
-perf view -e 'cycles/operations' --stat min,median,p90 -- hash_cpp.json
+perf view -g 'data.rdi' -e 'cycles/operations' --stat min,median,p90 -- hash_cpp.json
 ```
 
-```text
-data.rdi   stat cycles/operations
-   42.00    min             25.00
-   42.00 median             26.00
-   42.00    p90             35.00
-```
+| data.rdi | stat   | cycles/operations |
+| :------- | :----- | :---------------- |
+| 42.00    | min    | 25.00             |
+| 42.00    | median | 26.00             |
+| 42.00    | p90    | 35.00             |
 
 Rust `HashMap` as a shared library (the cdylib includes the standard library):
 
@@ -1214,24 +1191,22 @@ Rust `HashMap` as a shared library (the cdylib includes the standard library):
 rustc --edition=2021 -C opt-level=3 --crate-type=cdylib -o libhash_rust.so hash_rs.rs
 perf benchmark ./libhash_rust.so:hash_lookup -n rust-hash -m latency \
   -e cycles --data.arg0=42 --json hash_rust.json
-perf view -e 'cycles/operations' --stat min,median,p90 -- hash_rust.json
+perf view -g 'data.rdi' -e 'cycles/operations' --stat min,median,p90 -- hash_rust.json
 ```
 
-```text
-data.rdi   stat cycles/operations
-   42.00    min             46.00
-   42.00 median             47.00
-   42.00    p90             50.00
-```
+| data.rdi | stat   | cycles/operations |
+| :------- | :----- | :---------------- |
+| 42.00    | min    | 46.00             |
+| 42.00    | median | 47.00             |
+| 42.00    | p90    | 50.00             |
 
 ```sh
-perf compare --baseline cpp-hash -- hash_cpp.json hash_rust.json
+perf compare --baseline cpp-hash -e cycles/operations -- hash_cpp.json hash_rust.json
 ```
 
-```text
-          baseline         challenger    mode             event data.rdi  ci_low  ci_high  p_value alpha    diff
-cpp-hash-f39cad93 rust-hash-d6f63826 latency cycles/operations       42 +79.63% +81.54% 0.00e+00  0.05 +81.05%
-```
+| baseline          | challenger         | mode    | event             | data.rdi | ci_low  | ci_high | p_value  | alpha | diff    |
+| :---------------- | :----------------- | :------ | :---------------- | :------- | :------ | :------ | :------- | :---- | :------ |
+| cpp-hash-f39cad93 | rust-hash-d6f63826 | latency | cycles/operations | 42       | +79.63% | +81.54% | 0.00e+00 | 0.05  | +81.05% |
 
 The C++ default hasher and Rust's default SipHash are different, and the lookup
 runs through different standard libraries. The number answers “what does this
@@ -1255,7 +1230,7 @@ hash_rust = perf.benchmark(
 )
 ```
 
-### 3.10 A normal Linux program: `main` with arguments
+### Native Linux programs: `main` with arguments
 
 `perf benchmark FILE:main -m latency -- args…` lays out `argc`, `argv`, `envp`,
 and the auxiliary vector exactly as `__libc_start_main` does. Program arguments
@@ -1268,13 +1243,12 @@ perf benchmark /usr/bin/tree:main -m latency -- tree-data |
     --stat min,median,p90,p99
 ```
 
-```text
-         file name    mode data.rdi   stat duration_time/operations
-tree@b3c9c390 main latency     2.00    min                   5.66us
-tree@b3c9c390 main latency     2.00 median                   9.19us
-tree@b3c9c390 main latency     2.00    p90                   9.50us
-tree@b3c9c390 main latency     2.00    p99                  10.05us
-```
+| file          | name | mode    | data.rdi | stat   | duration_time/operations |
+| :------------ | :--- | :------ | :------- | :----- | :----------------------- |
+| tree@b3c9c390 | main | latency | 2.00     | min    | 5.66us                   |
+| tree@b3c9c390 | main | latency | 2.00     | median | 9.19us                   |
+| tree@b3c9c390 | main | latency | 2.00     | p90    | 9.50us                   |
+| tree@b3c9c390 | main | latency | 2.00     | p99    | 10.05us                  |
 
 Environment:
 
@@ -1299,7 +1273,7 @@ print(df["duration_time"].median())
 > refused because the process ABI owns them. Other `--data` keys still apply.
 > Entry points are special-cased because they are not re-entrant.
 
-## 4. Control one variable at a time
+## Controlled experiments
 
 A benchmark is reproducible only when the state is. Start with this rule: change
 one axis, hold everything else, and record the config with the artifact.
@@ -1399,7 +1373,7 @@ perf benchmark 'mov rax, [rdi]' -m latency -e cycles \
 perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p90 -- cache.json
 ```
 
-## 5. Profile a live process
+## Live-process profiling
 
 Benchmarking isolates code; profiling observes the real control flow. `perf
 profile` patches selected addresses with `rdpmc`/`rdtsc` detours, records a ring
@@ -1409,42 +1383,39 @@ buffer, and never recompiles or single-steps.
 perf profile --list -- ./work 10 20
 ```
 
-```text
-kind   begin     end       size  name
-label  0x401164  0x401164        work_begin
-label  0x40117c  0x40117c        work_end
-func   0x401160  0x401184    36  work
-```
+| kind  | begin    | end      | size | name       |
+| :---- | :------- | :------- | :--- | :--------- |
+| label | 0x401164 | 0x401164 |      | work_begin |
+| label | 0x40117c | 0x40117c |      | work_end   |
+| func  | 0x401160 | 0x401184 | 36   | work       |
 
 ```sh
 perf profile -f work -e cycles --json profile_work.json -- ./work 100 1000
-perf view -e 'name,mode,cycles/operations' \
+perf view -e 'name,mode,cycles/operations' -g 'name,mode' \
   --stat min,median,p90,p99 -- profile_work.json
 ```
 
-```text
-name   mode   stat cycles/operations
-work record    min           2959.00
-work record median           2975.00
-work record    p90           2977.00
-work record    p99           2978.00
-```
+| name | mode   | stat   | cycles/operations |
+| :--- | :----- | :----- | :---------------- |
+| work | record | min    | 2959.00           |
+| work | record | median | 2975.00           |
+| work | record | p90    | 2977.00           |
+| work | record | p99    | 2978.00           |
 
 A region target records one begin/end interval instead of function entry/exit:
 
 ```sh
 perf profile -f work_begin..work_end -e cycles \
   --json profile_region.json -- ./work 100 1000
-perf view -e 'name,mode,cycles/operations' \
+perf view -e 'name,mode,cycles/operations' -g 'name,mode' \
   --stat min,median,p90 -- profile_region.json
 ```
 
-```text
-                name   mode   stat cycles/operations
-work_begin..work_end record    min           3012.00
-work_begin..work_end record median           3014.00
-work_begin..work_end record    p90           3016.00
-```
+| name                 | mode   | stat   | cycles/operations |
+| :------------------- | :----- | :----- | :---------------- |
+| work_begin..work_end | record | min    | 3012.00           |
+| work_begin..work_end | record | median | 3014.00           |
+| work_begin..work_end | record | p90    | 3016.00           |
 
 The label region is slightly more expensive than the function because it
 includes loop entry/exit; that is expected, not noise.
@@ -1494,18 +1465,21 @@ For complementary ways to observe execution, see [Cycle-by-cycle
 Micro-architectural Introspection](https://gamozolabs.github.io/metrology/2019/08/19/sushi_roll.html)
 and GDB's [Recording and Replaying Execution](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Process-Record-and-Replay.html).
 
-## 6. Analyze instructions
+## Instruction analysis
 
 `perf analyze` never runs the target natively. It disassembles every
 instruction, explores input states, and joins measured counters by IP when you
 provide data. It accepts the same `--data`/`--setup`/`--teardown`/`--config`
-forms as `perf benchmark`. Shared-library functions with calls and no `--data`
-first try safe scalar, pointer, format, and locale candidates, so wrappers such
-as `memccpy` and `strfromf32` analyze without unbounded symbolic exploration.
+forms as `perf benchmark`. Shared-library symbols and glibc indirect functions
+resolve to the loaded implementation; read-only library targets keep all
+explored cases, while stateful or writing targets without `--data` try generic
+scalar, pointer, format, and locale candidates in a throwaway child and use the
+first safe one. A model that faults during measurement is retried the same way.
 `--config.mode=auto` is the default; `disassemble` lists target bytes only,
 `trace` follows jumps and direct calls, and `explore` traces control flow then
-performs symbolic exploration. `auto` skips exploration for straight-line
-register-only code.
+performs symbolic exploration. `auto` keeps exploration when the target has
+calls, branches, memory access, setup/teardown, or a faulting instruction, and
+otherwise skips it for straight-line register-only code.
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz \
@@ -1514,12 +1488,11 @@ perf analyze 'mov eax, 42; add eax, 0x8888888; ret'
 perf analyze fizz.s:fizz_buzz..fizz_end
 ```
 
-```text
-index address   encoding       size latency throughput uops ports        assembly-intel
-0     0x1000000 b8 2a 00 00 00 5            0.20       1.00 1*p0156B     mov eax, 0x2a
-1     0x1000005 05 88 88 88 08 5    1.00    0.20       1.00 1*p0156B     add eax, 0x8888888
-2     0x100000a c3             1            2.25       2.00 1*p06+1*p23A ret
-```
+| index | address   | encoding       | size | latency | throughput | uops | ports        | assembly-intel     |
+| :---- | :-------- | :------------- | :--- | :------ | :--------- | :--- | :----------- | :----------------- |
+| 0     | 0x1000000 | b8 2a 00 00 00 | 5    |         | 0.20       | 1.00 | 1*p0156B     | mov eax, 0x2a      |
+| 1     | 0x1000005 | 05 88 88 88 08 | 5    | 1.00    | 0.20       | 1.00 | 1*p0156B     | add eax, 0x8888888 |
+| 2     | 0x100000a | c3             | 1    |         | 2.25       | 2.00 | 1*p06+1*p23A | ret                |
 
 `latency`, `throughput`, `uops`, and `ports` come from
 [uops.info](https://uops.info) for the detected microarchitecture, not
@@ -1548,15 +1521,14 @@ perf analyze fizz_cpp.o:fizz_buzz -e index,assembly-intel,source-decompile-rust 
   --data.arg0=15
 ```
 
-```text
-index assembly-intel                  source-decompile-rust
-0     endbr64                       if (a0 * 4008636143 + 143165576 > 286331152)
-1     imul eax, edi, 0xeeeeeeef
-2     mov edx, 3                    v1 = 3;
-3     add eax, 0x8888888
-...
-12    ret                           return v1;
-```
+| index | assembly-intel            | source-decompile-rust                        |
+| :---- | :------------------------ | :------------------------------------------- |
+| 0     | endbr64                   | if a0 * 4008636143 + 143165576 > 286331152 { |
+| 1     | imul eax, edi, 0xeeeeeeef |                                              |
+| 2     | mov edx, 3                | v1 = 3;                                      |
+| 3     | add eax, 0x8888888        | if a0 * 4008636143 + 143165576 > 286331152 { |
+| ...   |                           |                                              |
+| 12    | ret                       | return v1;                                   |
 
 A source event is a column, for example `-e index,assembly-intel,source-decompile-rust`.
 Repeated `-e` flags are combined. Choose one source event at a time.
@@ -1568,39 +1540,37 @@ name the field a memory operand touches, including nested structs and arrays:
 perf analyze a.out:global_price -e index,assembly-intel,field-name,field-offset,field-size
 ```
 
-```text
-index assembly-intel                             field-name       field-offset field-size
-1     movsd xmm0, qword ptr [rip + 0x2eac] record.value     8            8
-2     addsd xmm0, qword ptr [rip + 0x2eb4] record.pair.second 32           8
-```
+| index | assembly-intel                       | field-name         | field-offset | field-size |
+| :---- | :----------------------------------- | :----------------- | :----------- | :--------- |
+| 1     | movsd xmm0, qword ptr [rip + 0x2eac] | record.value       | 8            | 8          |
+| 2     | addsd xmm0, qword ptr [rip + 0x2eb4] | record.pair.second | 32           | 8          |
 
 Columns stay blank without DWARF or when the operand cannot be tied to a field;
 columns that are empty for every row are hidden from the table (but stay in the
 DataFrame and `--json`).
 
-Use `-e assembly-intel` or `-e assembly-att` for plain output; `-e depth`
-gives the branch nesting level (`0`, `1`, `2`, ...). A table with only one of
-these assembly events is displayed with an `.intel_syntax` or `.att_syntax`
-header, so it is a valid assembler script:
+Use `-e assembly-intel` or `-e assembly-att` for the disassembly; `-e depth`
+adds the branch nesting level (`0`, `1`, `2`, ...). A lone assembly column is
+displayed with an `.intel_syntax` or `.att_syntax` header, so it is a valid
+assembler script:
 
 ```sh
+perf analyze fizz_cpp.o:fizz_buzz -e assembly-intel --data.arg0=15
 perf analyze fizz_cpp.o:fizz_buzz -e index,depth,assembly-intel --data.arg0=15
 ```
 
 Filter the instruction list:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz --filter 'latency > 0.5' --data.arg0=15
+perf analyze fizz_cpp.o:fizz_buzz --filter 'latency > 0.5' --data.arg0=15 \
+  -e index,file,name,address,encoding,size,latency,throughput,assembly-intel,data.rdi
 ```
 
-```text
-index file                name      address  encoding          size latency throughput assembly-intel            data.rdi
-    v1 = 3;
-2     fizz_cpp.o@31e39c2a fizz_buzz 0x40115a ba 03 00 00 00    5    1.00    0.20       mov edx, 3          [15]
-    if (a0 * 4008636143 + 143165576 > 286331152)
-3     fizz_cpp.o@31e39c2a fizz_buzz 0x40115f 05 88 88 88 08    5    1.00    0.20       add eax, 0x8888888  [15]
-...
-```
+| index | file                | name      | address  | encoding       | size | latency | throughput | assembly-intel     | data.rdi |
+| :---- | :------------------ | :-------- | :------- | :------------- | :--- | :------ | :--------- | :----------------- | :------- |
+| 2     | fizz_cpp.o@31e39c2a | fizz_buzz | 0x40115a | ba 03 00 00 00 | 5    | 1.00    | 0.20       | mov edx, 3         | [15]     |
+| 3     | fizz_cpp.o@31e39c2a | fizz_buzz | 0x40115f | 05 88 88 88 08 | 5    | 1.00    | 0.20       | add eax, 0x8888888 | [15]     |
+| ...   |                     |           |          |                |      |         |            |                    |          |
 
 `data.*` cells are lists, so test membership:
 
@@ -1631,17 +1601,17 @@ perf analyze work:work -e index,address,size,assembly-intel,cycles \
   --data.arg0=1000 -- perf.data
 ```
 
-```text
 cannot map 2 sample(s) onto the target; they are left out of the joined counters
-index address  size assembly-intel               cycles
-0     0x401160 4    endbr64
-1     0x401164 2    test edi, edi
-...
-7     0x401173 2    add eax, edx           200000.00
-8     0x401175 3    add edx, 1             300000.00
-9     0x401178 2    cmp edi, edx           300000.00
-10    0x40117a 2    jne .L401170
-```
+
+| index | address  | size | assembly-intel | cycles    |
+| :---- | :------- | :--- | :------------- | :-------- |
+| 0     | 0x401160 | 4    | endbr64        |           |
+| 1     | 0x401164 | 2    | test edi, edi  |           |
+| ...   |          |      |                |           |
+| 7     | 0x401173 | 2    | add eax, edx   | 200000.00 |
+| 8     | 0x401175 | 3    | add edx, 1     | 300000.00 |
+| 9     | 0x401178 | 2    | cmp edi, edx   | 300000.00 |
+| 10    | 0x40117a | 2    | jne .L401170   |           |
 
 The warning is useful: samples outside the target are left out rather than
 silently attributed. These `cycles` values are joined sample weights, not a
@@ -1650,7 +1620,8 @@ normalized cycle count. The same join works with perf-labs envelopes:
 ```sh
 perf analyze work.o:work -- work_iso.json
 perf analyze work.o:work -- profile_work.json
-perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 -e assembly-intel,latency,throughput --json analyze.json
+perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 \
+  -e assembly-intel,latency,throughput --json analyze.json
 perf view -- analyze.json
 ```
 
@@ -1673,16 +1644,17 @@ with_source = perf.analyze(
 > moved. Use it to form a hypothesis, then measure the change.
 > See [perf analyze](bin/README.md#perf-analyze).
 
-## 7. Compare: is the delta real?
+## Comparing measurements: statistical significance
 
 `perf compare` is the verdict tool: two-sided Welch t-tests on the arithmetic
 mean and log scale, distribution-free permutation tests, and BCa bootstrap
 intervals. There is no fixed 30-sample rule; `n_required` reports the per-side
 sample count needed for 80% power against the observed effect. Multiplicity is
 corrected with Holm by default (`--correction holm|bh|none`). Runs are matched on
-`mode` and every `data.*` value, not on name or binary.
+`mode`, every `config.*` value, and every `data.*` value (`-g/--group-by`), not
+on name or binary.
 
-### 7.1 Three compiled languages plus Zig on identical FizzBuzz
+### Cross-language comparison: C, C++, Rust, and assembly
 
 ```sh
 perf benchmark fizz_c.o:fizz_buzz -n c -m throughput \
@@ -1694,17 +1666,17 @@ perf benchmark fizz_rust.o:fizz_buzz -n rust -m throughput \
 perf benchmark 'fizz.s:fizz_buzz..fizz_end' -n asm -m throughput \
   -e cycles,instructions --data.arg0='[1,3,5,15]' --json cmp_asm.json
 
-perf compare --baseline c -- cmp_c.json cmp_cpp.json cmp_rust.json cmp_asm.json
+perf compare --baseline c -e cycles/operations,instructions/operations -- \
+  cmp_c.json cmp_cpp.json cmp_rust.json cmp_asm.json
 ```
 
-```text
-baseline    challenger       mode                   event      data.rdi  ci_low  ci_high  p_value alpha    diff
-c-0c86c06f  cpp-1a2b3c4d throughput       cycles/operations [1, 3, 5, 15]   -3.10%   +2.80% 6.20e-01  0.05       -
-c-0c86c06f  rust-0daab4fa throughput       cycles/operations [1, 3, 5, 15] +16.73% +23.46% 2.02e-40  0.05 +20.17%
-c-0c86c06f  asm-d1509b55 throughput       cycles/operations [1, 3, 5, 15] +586.90% +629.75% 0.00e+00  0.05 +615.02%
-c-0c86c06f  asm-d1509b55 throughput instructions/operations [1, 3, 5, 15]  +82.73%  +82.84% 0.00e+00  0.05  +82.78%
-c-0c86c06f  rust-0daab4fa throughput instructions/operations [1, 3, 5, 15]   -9.69%   -9.60% 0.00e+00  0.05   -9.65%
-```
+| baseline   | challenger    | mode       | event                   | data.rdi      | ci_low   | ci_high  | p_value  | alpha | diff     |
+| :--------- | :------------ | :--------- | :---------------------- | :------------ | :------- | :------- | :------- | :---- | :------- |
+| c-0c86c06f | cpp-1a2b3c4d  | throughput | cycles/operations       | [1, 3, 5, 15] | -3.10%   | +2.80%   | 6.20e-01 | 0.05  | -        |
+| c-0c86c06f | rust-0daab4fa | throughput | cycles/operations       | [1, 3, 5, 15] | +16.73%  | +23.46%  | 2.02e-40 | 0.05  | +20.17%  |
+| c-0c86c06f | asm-d1509b55  | throughput | cycles/operations       | [1, 3, 5, 15] | +586.90% | +629.75% | 0.00e+00 | 0.05  | +615.02% |
+| c-0c86c06f | asm-d1509b55  | throughput | instructions/operations | [1, 3, 5, 15] | +82.73%  | +82.84%  | 0.00e+00 | 0.05  | +82.78%  |
+| c-0c86c06f | rust-0daab4fa | throughput | instructions/operations | [1, 3, 5, 15] | -9.69%   | -9.60%   | 0.00e+00 | 0.05  | -9.65%   |
 
 Reading the table:
 
@@ -1720,41 +1692,40 @@ Reading the table:
 The `-0c86c06f` suffix is a run id; compare strips exactly eight hex characters
 when matching `cpp-<id>` to `cpp`. The next run has different ids.
 
-### 7.2 Same algorithm in C++ and Rust: `sort`
+### Same algorithm in C++ and Rust: `sort`
 
 ```sh
 perf benchmark sort_cpp.o:sort_bench -n cpp-sort -m throughput \
   -e cycles,instructions --data.rsi=16 --json sort_cpp.json
 perf benchmark sort_rust.o:sort_bench -n rust-sort -m throughput \
   -e cycles,instructions --data.rsi=16 --json sort_rust.json
-perf compare --baseline cpp-sort -- sort_cpp.json sort_rust.json
+perf compare --baseline cpp-sort -e cycles/operations,instructions/operations -- \
+  sort_cpp.json sort_rust.json
 ```
 
-```text
-         baseline         challenger       mode                   event data.rsi ci_low  ci_high  p_value alpha    diff
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput       cycles/operations       16 -66.10% -63.20% 0.00e+00  0.05 -64.70%
-cpp-sort-2705f1ec rust-sort-b8aa4818 throughput instructions/operations       16 -49.20% -48.70% 0.00e+00  0.05 -48.90%
-```
+| baseline          | challenger         | mode       | event                   | data.rsi | ci_low  | ci_high | p_value  | alpha | diff    |
+| :---------------- | :----------------- | :--------- | :---------------------- | :------- | :------ | :------ | :------- | :---- | :------ |
+| cpp-sort-2705f1ec | rust-sort-b8aa4818 | throughput | cycles/operations       | 16       | -66.10% | -63.20% | 0.00e+00 | 0.05  | -64.70% |
+| cpp-sort-2705f1ec | rust-sort-b8aa4818 | throughput | instructions/operations | 16       | -49.20% | -48.70% | 0.00e+00 | 0.05  | -48.90% |
 
 Because the algorithm is identical, this delta is codegen and inlining, not a
 different sort. Change `--data.rsi` to study scaling; each length is matched
 separately.
 
-### 7.3 Hash maps: same key, different standard libraries
+### Hash maps: same key, different standard libraries
 
 ```sh
-perf compare --baseline cpp-hash -- hash_cpp.json hash_rust.json
+perf compare --baseline cpp-hash -e cycles/operations -- hash_cpp.json hash_rust.json
 ```
 
-```text
-         baseline         challenger    mode             event data.rdi  ci_low  ci_high  p_value alpha   diff
-cpp-hash-f39cad93 rust-hash-d6f63826 latency cycles/operations       42 +79.63% +81.54% 0.00e+00  0.05 +81.05%
-```
+| baseline          | challenger         | mode    | event             | data.rdi | ci_low  | ci_high | p_value  | alpha | diff    |
+| :---------------- | :----------------- | :------ | :---------------- | :------- | :------ | :------ | :------- | :---- | :------ |
+| cpp-hash-f39cad93 | rust-hash-d6f63826 | latency | cycles/operations | 42       | +79.63% | +81.54% | 0.00e+00 | 0.05  | +81.05% |
 
 The C++ default hasher and Rust's default SipHash differ. The verdict is about
 this lookup on this host, not about languages.
 
-### 7.4 One dependency chain vs two: `sum`
+### Dependency chains: one accumulator versus two
 
 ```sh
 g++ -O3 -I . -c -o sum_v1.o sum_v1.cpp
@@ -1764,19 +1735,21 @@ perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \
   --data.arg0=1000 --json sum_v1.json
 perf benchmark sum_v2.o:work -n v2 -m throughput -e cycles,instructions \
   --data.arg0=1000 --json sum_v2.json
-perf compare --baseline v1 -- sum_v1.json sum_v2.json
+perf compare --baseline v1 -e cycles/operations,instructions/operations -- \
+  sum_v1.json sum_v2.json
 ```
 
-```text
-   baseline  challenger       mode                   event data.rdi  ci_low  ci_high  p_value alpha   diff
-v1-a53a8a38 v2-6292af56 throughput       cycles/operations     1000 -48.47% -48.46% 0.00e+00  0.05 -48.46%
-v1-a53a8a38 v2-6292af56 throughput instructions/operations     1000 -29.76% -29.76% 0.00e+00  0.05 -29.76%
-```
+| baseline    | challenger  | mode       | event                   | data.rdi | ci_low  | ci_high | p_value  | alpha | diff    |
+| :---------- | :---------- | :--------- | :---------------------- | :------- | :------ | :------ | :------- | :---- | :------ |
+| v1-a53a8a38 | v2-6292af56 | throughput | cycles/operations       | 1000     | -48.47% | -48.46% | 0.00e+00 | 0.05  | -48.46% |
+| v1-a53a8a38 | v2-6292af56 | throughput | instructions/operations | 1000     | -29.76% | -29.76% | 0.00e+00 | 0.05  | -29.76% |
 
-Section 8 checks the mechanism with top-down and `perf analyze`. Section 10
+The [Optimization](#optimization-binary-passes-and-source-changes) section
+checks the mechanism with top-down counters and `perf analyze`;
+[Top-down microarchitecture analysis](#top-down-microarchitecture-analysis)
 explains why `be-bound` falls and `retiring` rises when the chain breaks.
 
-### 7.5 Python and options
+### Python API and comparison options
 
 ```py
 import pandas as pd
@@ -1800,11 +1773,13 @@ print(verdict[["baseline", "challenger", "event", "p_value", "significant", "dif
 ```
 
 ```sh
-perf compare --baseline cpp --alpha 0.01 -- cmp_cpp.json cmp_rust.json
+perf compare -e cycles/operations --baseline cpp --alpha 0.01 -- cmp_cpp.json cmp_rust.json
 perf compare -e cycles/operations -f 'mode == "throughput"' -- cmp_cpp.json cmp_rust.json
 perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' --sort-by=diff -- cmp_cpp.json cmp_rust.json
-perf compare -g mode,@config,@data -- cmp_cpp.json cmp_rust.json
-perf compare --baseline cpp --json verdict.json -- cmp_cpp.json cmp_rust.json
+perf compare -e cycles/operations,instructions/operations \
+  -g mode,@config,data.* -- cmp_cpp.json cmp_rust.json
+perf compare -e cycles/operations,instructions/operations --baseline cpp \
+  --json verdict.json -- cmp_cpp.json cmp_rust.json
 perf view -- verdict.json
 ```
 
@@ -1831,9 +1806,9 @@ perf view -- verdict.json
 
 See [`perf compare`](bin/README.md#perf-compare).
 
-## 8. Optimize: binary passes and source changes
+## Optimization: binary passes and source changes
 
-### 8.1 Binary-level passes
+### Binary-level optimizations
 
 `perf optimize` rewrites an ELF from measured hotness. Data is required:
 benchmark/profile/analyze JSON, a directory of them, a pandas table, or
@@ -1871,11 +1846,13 @@ work 0x1160->0x1160 size 36 kept hotness 1.000
 perf optimize work --output work.opt -- work.json
 ```
 
+| name | address | new_address | size | hotness | moved |
+| :--- | :------ | :---------- | :--- | :------ | :---- |
+| main | 0x1040  | 0x1040      | 48   | 0.000   |       |
+| ...  |         |             |      |         |       |
+| work | 0x1160  | 0x1160      | 36   | 1.000   |       |
+
 ```text
-                 name address new_address  size hotness moved
-                 main  0x1040      0x1040    48   0.000
-...
-                 work  0x1160      0x1160    36   1.000
 layout: skipped (aligned layout does not fit .text; keeping the original order (safe fallback))
 wrote work.opt
 ```
@@ -1928,7 +1905,7 @@ One `lea rax, [rax]` became a NOP. The instruction count per operation is still
 ```sh
 perf benchmark work.opt:work -n work-opt -m throughput -e cycles,instructions \
   --data.arg0=1000 --json work_opt.json
-perf compare --baseline work -- work.json work_opt.json
+perf compare --baseline work -e cycles/operations -- work.json work_opt.json
 perf view -e 'cycles/operations' -g 'file,name' --stat min,median -- work.json work_opt.json
 ```
 
@@ -1971,7 +1948,7 @@ assert not disproven  # such a rewrite is reverted
 (`checked`/`proven`/`failed`/`skipped`); a failed proof restores the original
 bytes.
 
-### 8.2 Worked source optimization with a mechanism
+### Source optimization with a verified mechanism
 
 Baseline: `sum_v1` keeps one accumulator, so `s = s * 3 + i` is a 3-cycle
 dependency chain. Candidate: `sum_v2` uses two independent accumulators.
@@ -1983,16 +1960,18 @@ perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \
   --data.arg0=1000 --json sum_v1.json
 perf benchmark sum_v2.o:work -n v2 -m throughput -e cycles,instructions \
   --data.arg0=1000 --json sum_v2.json
-perf compare --baseline v1 -- sum_v1.json sum_v2.json
+perf compare --baseline v1 -e cycles/operations,instructions/operations -- \
+  sum_v1.json sum_v2.json
 ```
 
-```text
-   baseline  challenger       mode                   event data.rdi  ci_low  ci_high  p_value alpha   diff
-v1-a53a8a38 v2-6292af56 throughput       cycles/operations     1000 -48.47% -48.46% 0.00e+00  0.05 -48.46%
-v1-a53a8a38 v2-6292af56 throughput instructions/operations     1000 -29.76% -29.76% 0.00e+00  0.05 -29.76%
-```
+| baseline    | challenger  | mode       | event                   | data.rdi | ci_low  | ci_high | p_value  | alpha | diff    |
+| :---------- | :---------- | :--------- | :---------------------- | :------- | :------ | :------ | :------- | :---- | :------ |
+| v1-a53a8a38 | v2-6292af56 | throughput | cycles/operations       | 1000     | -48.47% | -48.46% | 0.00e+00 | 0.05  | -48.46% |
+| v1-a53a8a38 | v2-6292af56 | throughput | instructions/operations | 1000     | -29.76% | -29.76% | 0.00e+00 | 0.05  | -29.76% |
 
-Mechanism check with top-down (see section 10 for the full method):
+Mechanism check with top-down (see
+[Top-down microarchitecture analysis](#top-down-microarchitecture-analysis) for
+the full method):
 
 ```sh
 for v in v1 v2; do
@@ -2003,11 +1982,10 @@ for v in v1 v2; do
 done
 ```
 
-```text
-             file name       mode   stat topdown-retiring topdown-bad-spec topdown-fe-bound topdown-be-bound
-sum_v1.o@373c2d0b   v1 throughput median            23.10             0.39             0.98            75.04
-sum_v2.o@2d5a4d00   v2 throughput median            33.63             0.78             1.56            63.38
-```
+| file              | name | mode       | stat   | topdown-retiring | topdown-bad-spec | topdown-fe-bound | topdown-be-bound |
+| :---------------- | :--- | :--------- | :----- | :--------------- | :--------------- | :--------------- | :--------------- |
+| sum_v1.o@373c2d0b | v1   | throughput | median | 23.10            | 0.39             | 0.98             | 75.04            |
+| sum_v2.o@2d5a4d00 | v2   | throughput | median | 33.63            | 0.78             | 1.56             | 63.38            |
 
 The candidate moves work from `be-bound` to `retiring`, consistent with breaking
 the dependency chain. The static model agrees:
@@ -2016,16 +1994,15 @@ the dependency chain. The static model agrees:
 perf analyze sum_v2.o:work -e index,assembly-intel,latency,throughput --data.arg0=1000
 ```
 
-```text
-index assembly-intel                 latency throughput
-...
-11    lea eax, [rax + rax*2]   1.00    0.20
-12    lea ecx, [rcx + rcx*2]   1.00    0.20
-13    add eax, edx             1.00    0.20
-14    lea ecx, [rdx + rcx + 1] 1.00    0.20
-15    add edx, 2               1.00    0.20
-...
-```
+| index | assembly-intel           | latency | throughput |
+| :---- | :----------------------- | :------ | :--------- |
+| ...   |                          |         |            |
+| 11    | lea eax, [rax + rax*2]   | 1.00    | 0.20       |
+| 12    | lea ecx, [rcx + rcx*2]   | 1.00    | 0.20       |
+| 13    | add eax, edx             | 1.00    | 0.20       |
+| 14    | lea ecx, [rdx + rcx + 1] | 1.00    | 0.20       |
+| 15    | add edx, 2               | 1.00    | 0.20       |
+| ...   |                          |         |            |
 
 Two `lea` chains now run in parallel. The verdict is `accept`: significant,
 predicted direction, mechanism confirmed, same host and config.
@@ -2050,8 +2027,8 @@ v2 = perf.benchmark(
 print(perf.compare(pd.concat([v1, v2]), baseline="v1"))
 ```
 
-Visualize the win as an ECDF and as a bar chart (see section 9 for chart
-types):
+Visualize the win as an ECDF and as a bar chart (see
+[Visualization](#visualization) for chart types):
 
 ```sh
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
@@ -2065,29 +2042,28 @@ Resources](https://www.agner.org/optimize).
 
 See [perf optimize](bin/README.md#perf-optimize).
 
-## 9. Visualize
+## Visualization
 
-### 9.1 Tables first
+### Aggregated tables
 
 `perf view` aggregates; it is often enough.
 
 ```sh
-perf view -e 'cycles/operations,instructions/operations' \
+perf view -g 'data.rdi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90,p99,max -- fizz_cpp.json
 ```
 
-```text
-     data.rdi   stat cycles/operations instructions/operations
-[1, 3, 5, 15]    min              2.00                   11.41
-[1, 3, 5, 15] median              2.97                   11.63
-[1, 3, 5, 15]    p90              3.96                   11.68
-[1, 3, 5, 15]    p99              4.08                   11.76
-[1, 3, 5, 15]    max              4.25                   11.83
-```
+| data.rdi      | stat   | cycles/operations | instructions/operations |
+| :------------ | :----- | :---------------- | :---------------------- |
+| [1, 3, 5, 15] | min    | 2.00              | 11.41                   |
+| [1, 3, 5, 15] | median | 2.97              | 11.63                   |
+| [1, 3, 5, 15] | p90    | 3.96              | 11.68                   |
+| [1, 3, 5, 15] | p99    | 4.08              | 11.76                   |
+| [1, 3, 5, 15] | max    | 4.25              | 11.83                   |
 
-Use `-g '' -s ''` for raw rows, `-g file,mode` to drop `data.*` from grouping,
-and `-f 'mode == "latency"'` to filter. Group by any config axis to read a
-sweep:
+Use `-g '' -s ''` for raw rows, `-g 'file,name,mode'` to drop the config and
+data keys from grouping, and `-f 'mode == "latency"'` to filter. Group by any
+config axis to read a sweep:
 
 ```sh
 perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p90 -- cache.json
@@ -2116,7 +2092,7 @@ df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
 df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].median()
 ```
 
-### 9.2 ASCII ECDF and bar charts
+### Terminal charts: ECDF and bar
 
 `--config.backend=ascii` renders a terminal chart. Size matters: ASCII uses the
 terminal window (`COLUMNS`/`LINES`) plus `figure.figsize`; use a small figure
@@ -2219,63 +2195,31 @@ perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
   -e 'cycles/operations' -t line -x data.rsi -- sort_scale.json
 ```
 
-### 9.3 Control-flow graph
+### Control-flow graphs
 
-The same ASCII backend draws the control-flow chart in terminal cells
-(the same layout as the sixel backend, rendered as text):
-
-```sh
-perf plot --config.backend=ascii --config.figure.figsize='[10,6]' \
-  -t cfg -- fizz_cpp.o
-```
-
-```text
-+---------------------------+
-| 0x400000                  |
-| fizz_buzz                 |
-| endbr64                   |
-| imul eax, edi, 0xeeeeeeef |
-| mov edx, 3                |
-| add eax, 0x8888888        |
-| cmp eax, 0x11111110       |
-| jbe 0x400032              |
-+---------------------------+
-  |--T -> 0x40001b
-  `--T -> 0x400032
-
-+---------------------------+
-| 0x40001b                  |
-| fizz_buzz+0x1b            |
-| imul eax, edi, 0xaaaaaaab |
-| mov edx, 1                |
-| add eax, 0x2aaaaaaa       |
-| cmp eax, 0x55555554       |
-| ja 0x400038               |
-+---------------------------+
-  |--T -> 0x400032
-  `--T -> 0x400038
-
-+----------------+
-| 0x400032       |
-| fizz_buzz+0x32 |
-| mov eax, edx   |
-| ret            |
-+----------------+
-```
-
-From analyze rows:
+The same ASCII backend draws the control-flow chart in terminal cells from
+analyze rows containing `address`, `size`, and `assembly-intel` or
+`assembly-att`:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf plot -t cfg
-perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel --data.arg0=15 |
-  perf plot -t cfg
+perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel \
+  --data.arg0=15 |
+  perf plot --config.backend=ascii --config.figure.figsize='[10,6]' -t cfg
 ```
 
-### 9.4 Chart types and backends
+For machine-readable edges, save the analyze rows and request JSON output:
+
+```sh
+perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel \
+  --data.arg0=15 --json analyze.json
+perf plot -t cfg --json cfg.json -- analyze.json
+```
+
+### Chart types and backends
 
 | Type      | Use                                                        |
 | --------- | ---------------------------------------------------------- |
-| `auto`    | pick `cfg`, `line`, or `ecdf` from the data                |
+| `auto`    | pick `cfg` for analyze rows, `line` with `-x`, else `ecdf` |
 | `ecdf`    | distribution of per-operation samples; dotted median lines |
 | `hist`    | step histogram                                             |
 | `kde`     | smooth density                                             |
@@ -2320,7 +2264,7 @@ In `.perfconfig`, `[plot]` sets defaults:
 ```ini
 [plot]
 type = auto
-group-by = file,name,mode,@config,@data
+group-by = file,name,mode,@config,data.*
 backend = auto
 style = dark_background
 figure.figsize = [25, 20]
@@ -2332,7 +2276,7 @@ The shipped figure is `25×20`; for a terminal chart use `[5,3]` or `[6,4]`.
 `window` on a large figure can exceed a laptop screen; shrink it or use sixel.
 See [perf plot](bin/README.md#perf-plot).
 
-### 9.5 Python and notebooks
+### Python API and notebooks
 
 ```py
 import perf
@@ -2414,7 +2358,7 @@ portable numbers):
 
 See [Studies](studies/README.md) for the run commands.
 
-## 10. Top-down microarchitecture analysis method
+## Top-down microarchitecture analysis
 
 Top-down names the dominant bottleneck before any line edit. Measure the four
 level-1 slots on the unchanged baseline and candidate, name the slot that
@@ -2443,11 +2387,10 @@ perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-boun
   -g 'file,name,mode' --stat median -- v1-topdown.json v2-topdown.json
 ```
 
-```text
-             file name       mode   stat topdown-retiring topdown-bad-spec topdown-fe-bound topdown-be-bound
-sum_v1.o@373c2d0b   v1 throughput median            23.10             0.39             0.98            75.04
-sum_v2.o@2d5a4d00   v2 throughput median            33.63             0.78             1.56            63.38
-```
+| file              | name | mode       | stat   | topdown-retiring | topdown-bad-spec | topdown-fe-bound | topdown-be-bound |
+| :---------------- | :--- | :--------- | :----- | :--------------- | :--------------- | :--------------- | :--------------- |
+| sum_v1.o@373c2d0b | v1   | throughput | median | 23.10            | 0.39             | 0.98             | 75.04            |
+| sum_v2.o@2d5a4d00 | v2   | throughput | median | 33.63            | 0.78             | 1.56             | 63.38            |
 
 Read the row as a whole: the four percentages share one slots leader and sum
 near 100% when all four are exported. Here `be-bound` dominates `v1`, and `v2`
@@ -2521,13 +2464,14 @@ perf view -e 'cycles/operations' -g 'config.code.align' --stat min,median -- ali
 perf optimize work --output work.align --opt layout,align \
   --config.layout.align=64 -- work.json
 perf benchmark work.align:work -m throughput -e cycles --data.arg0=1000 --json work_align.json
-perf compare --baseline work -- work.json work_align.json
+perf compare --baseline work -e cycles/operations -- work.json work_align.json
 ```
 
-The notebooks in section 9.5 are the reference for method, not a source of
-numbers. Re-measure on the current host; do not copy notebook numbers.
+The notebooks linked in [Python API and notebooks](#python-api-and-notebooks)
+are the reference for method, not a source of numbers. Re-measure on the
+current host; do not copy notebook numbers.
 
-## 11. The loop, end to end
+## End-to-end workflow
 
 A compact experiment record for the sum change:
 
@@ -2557,7 +2501,7 @@ perf benchmark sum_v2.o:work -n v2 -m throughput -e cycles,instructions \
   --data.arg0=1000 "${PIN[@]}" --json v2.json
 
 # 5. Verdict plus charts
-perf compare --baseline v1 -- v1.json v2.json
+perf compare --baseline v1 -e cycles/operations,instructions/operations -- v1.json v2.json
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
   -e 'cycles/operations' -t ecdf -- v1.json v2.json
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
@@ -2649,7 +2593,7 @@ The full state machine, stop rules, and reasoning record are in
 [SKILL.md](SKILL.md). For the general methodology behind this loop, see
 [Performance Analysis Methodology](https://www.brendangregg.com/methodology.html).
 
-## 12. Reference
+## Reference
 
 ### Events
 
@@ -2673,14 +2617,16 @@ does not export them, the command fails with `unknown event`, not zeros. The
 four slots are percentages of the slots leader and should be read together.
 
 ```sh
-perf benchmark work.o:work -m throughput -e 'topdown-*' --data.arg0=1000
+perf benchmark work.o:work -m throughput -e 'topdown-*' --data.arg0=1000 |
+  perf view -g 'data.rdi' \
+    -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-bound' \
+    --stat min,median
 ```
 
-```text
-data.rdi   stat topdown-retiring topdown-bad-spec topdown-fe-bound topdown-be-bound
- 1000.00    min            23.10             0.39             0.78            75.23
- 1000.00 median            23.10             0.39             0.78            75.24
-```
+| data.rdi | stat   | topdown-retiring | topdown-bad-spec | topdown-fe-bound | topdown-be-bound |
+| :------- | :----- | :--------------- | :--------------- | :--------------- | :--------------- |
+| 1000.00  | min    | 23.10            | 0.39             | 0.78             | 75.23            |
+| 1000.00  | median | 23.10            | 0.39             | 0.78             | 75.24            |
 
 Separate groups when events cannot share counters:
 
@@ -2688,31 +2634,32 @@ Separate groups when events cannot share counters:
 perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' --data.arg0=1000
 ```
 
-## 13. Further readings
+## Further readings
 
-References:
+### References
 
-- [CLI reference](bin/README.md) — commands, options, and config keys
-- [Python API](src/README.md#api) — the `perf` module
-- [Code markers](lib/README.md) — `PERF_LABEL` and language headers
-- [Studies](studies/README.md) — microarchitecture notebooks
-- [Skills](SKILL.md) — the human–agent performance engineering loop
+- [CLI reference](bin/README.md) - commands, options, and config keys
+- [Python API](src/README.md#api) - the `perf` module
+- [Code markers](lib/README.md) - `PERF_LABEL` and language headers
+- [Studies](studies/README.md) - microarchitecture notebooks
+- [Skills](SKILL.md) - the human–agent performance engineering loop
 
-Books and courses:
+### Books and courses
 
 - [Performance Analysis and Tuning on Modern CPUs](https://github.com/dendibakh/perf-book/releases)
 - [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc)
-- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/) — MIT OCW course
-- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures) — Onur Mutlu lectures
+- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/) - MIT OCW course
+- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures) - Onur Mutlu lectures
 
-Collections:
+### Collections
 
 - [CPU Performance Engineering](https://github.com/usamahz/cpu-performance-engineering)
 - [GPU Performance Engineering](https://github.com/wafer-ai/gpu-perf-engineering-resources)
 
-Manuals:
+### Manuals
 
 - [Intel Software Developer's Manual](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 - [AMD Reference Manual](https://docs.amd.com)
 - [ARM Architecture Reference Manual](https://developer.arm.com/documentation/ddi0487/latest)
 - [Nvidia Reference Manual](https://docs.nvidia.com)
+- [RISC-V Ratified Specifications](https://docs.riscv.org)

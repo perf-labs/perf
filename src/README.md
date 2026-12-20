@@ -607,7 +607,7 @@ region = perf.data.region("hot_begin", "hot_end")
 
 # How it works
 
-## 1. Harness around the target
+## Harness
 
 - `latency` times one call per iteration.
 - `throughput` times the whole loop.
@@ -629,7 +629,7 @@ mov r8, [rdi]
 For `throughput`, the timed loop repeats the target `backend.loop.count` times so loop
 control does not dominate sub-cycle operations.
 
-## 2. Counters without syscalls
+## Performance counters
 
 `duration_time` uses `rdtsc`/`rdtscp`; other events use `rdpmc` (grant access once with
 `perf system tune --profile=latency`).
@@ -664,7 +664,7 @@ pop rcx
 - `iterations` defaults to a `100..1_000_000` calibration window; `samples` defaults to
   `100`.
 
-## 3. Inputs are discovered
+## Symbolic exploration
 
 - Exploration lifts the target to VEX IR and runs angr.
 - Functions use `call_state`; regions/snippets use `blank_state` plus a mapped stack.
@@ -678,7 +678,7 @@ pop rcx
   writing targets try generic scalar/pointer inputs in a child and use the first safe
   candidate.
 
-## 4. Cache, TLB, and branch state
+## CPU/OS control
 
 - `evict()` assigns `L1d`, `L2`, `L3`, `DRAM`, `L1i`, `TLBd`, and `TLBi` tiers.
 - `hot` keeps data in L1; `cold` flushes to DRAM.
@@ -689,7 +689,7 @@ pop rcx
   - `predictable`: contiguous blocks per state.
   - `unpredictable`: random samples per trip.
 
-## 5. Live profiling without a harness
+## JIT
 
 - `perf profile` patches tracked addresses with a direct jump to a trampoline.
 - The trampoline records counter deltas into a shared ring buffer.

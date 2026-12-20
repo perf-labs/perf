@@ -21,7 +21,6 @@ find studies/ -name "*.ipynb" -exec papermill {} {} \;
 
 ## References
 
-- [Jupyter](https://jupyter.org)
 - [Top-Down Method for Performance Analysis and Counters Architecture](https://rcs.uwaterloo.ca/~ali/cs854-f23/papers/topdown.pdf)
 - [Top-down Microarchitecture Analysis Method](https://www.intel.com/content/www/us/en/docs/vtune-profiler/cookbook/2023-1/top-down-microarchitecture-analysis-method.html)
 - [Measuring workloads with toplev](https://github.com/andikleen/pmu-tools/wiki/toplev-manual)

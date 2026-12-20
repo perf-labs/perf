@@ -28,5 +28,8 @@ find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | xargs
 
 ## References
 
-- [LIT](https://llvm.org/docs/CommandGuide/lit.html)
-- [Jupyter](https://jupyter.org)
+- [`pytest`](https://docs.pytest.org/en/stable)
+- [`ruff`](https://docs.astral.sh/ruff/)
+- [`lit`](https://llvm.org/docs/CommandGuide/lit.html)
+- [`deptry`](https://deptry.com)
+- [`jupyter`](https://jupyter.org)

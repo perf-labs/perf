@@ -337,6 +337,57 @@ def _st_branch_values(count=32):
     return [rng.randrange(0, 2**_SELFTEST_BITS) for _ in range(count)]
 
 
+def _st_branch_metrics(predictable, unpredictable):
+    predicted = predictable or {}
+    unpredicted = unpredictable or {}
+    branches = _st_float(predicted.get("branch-instructions"))
+    misses = _st_float(predicted.get("branch-misses"))
+    accuracy = float("nan")
+    if math.isfinite(branches) and branches > 0 and math.isfinite(misses):
+        accuracy = 100.0 * (1.0 - misses / branches)
+    delta_cycles = _st_float(unpredicted.get("cycles")) - _st_float(
+        predicted.get("cycles")
+    )
+    penalty = (
+        delta_cycles / _SELFTEST_BITS if math.isfinite(delta_cycles) else float("nan")
+    )
+    return {
+        "accuracy": accuracy,
+        "penalty": penalty,
+        "delta_cycles": delta_cycles,
+    }
+
+
+def _st_measure_branch(cpu=None, iterations=20, samples=1):
+    events = ("cycles", "instructions", "branch-instructions", "branch-misses")
+    branch = {}
+    for prediction, values in (
+        ("predictable", _st_branch_values()),
+        ("unpredictable", _st_branch_values(_SELFTEST_BRANCH_VALUES)),
+    ):
+        frame = _st_bench(
+            _st_branch_asm(),
+            events,
+            config={"branch": prediction},
+            data={"regs": {"rdi": values}},
+            name=f"test-branch-{prediction}",
+            cpu=cpu,
+            iterations=iterations,
+            samples=samples,
+        )
+        branch.update(
+            _st_group(
+                frame,
+                "config.branch",
+                ("cycles", "branch-instructions", "branch-misses"),
+                how="mean",
+            )
+        )
+    return _st_branch_metrics(
+        branch.get("predictable") or {}, branch.get("unpredictable") or {}
+    )
+
+
 def _st_capacity(rows, factor):
     base = rows[0][1]
     for index, (size, value) in enumerate(rows):
@@ -520,44 +571,9 @@ def _st_measure(cpu=None, iterations=20, samples=1):
         result["errors"]["mlp"] = _st_first_line(ex)
 
     try:
-        branch = {}
-        events = ("cycles", "instructions", "branch-instructions", "branch-misses")
-        for prediction, values in (
-            ("predictable", _st_branch_values()),
-            ("unpredictable", _st_branch_values(_SELFTEST_BRANCH_VALUES)),
-        ):
-            frame = _st_bench(
-                _st_branch_asm(),
-                events,
-                config={"branch": prediction},
-                data={"regs": {"rdi": values}},
-                name=f"test-branch-{prediction}",
-                cpu=cpu,
-                iterations=iterations,
-                samples=samples,
-            )
-            branch.update(
-                _st_group(
-                    frame,
-                    "config.branch",
-                    ("cycles", "branch-instructions", "branch-misses"),
-                    how="mean",
-                )
-            )
-        predictable = branch.get("predictable") or {}
-        unpredictable = branch.get("unpredictable") or {}
-        branches = _st_float(predictable.get("branch-instructions"))
-        misses = _st_float(predictable.get("branch-misses"))
-        accuracy = float("nan")
-        if branches > 0 and math.isfinite(misses):
-            accuracy = 100.0 * (1.0 - misses / branches)
-        delta = _st_float(unpredictable.get("cycles")) - _st_float(
-            predictable.get("cycles")
+        result["branch"] = _st_measure_branch(
+            cpu=cpu, iterations=iterations, samples=samples
         )
-        result["branch"] = {
-            "accuracy": accuracy,
-            "penalty": delta / _SELFTEST_BITS,
-        }
     except Exception as ex:
         result["errors"]["branch"] = _st_first_line(ex)
 

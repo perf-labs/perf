@@ -15,7 +15,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/notebook4130a74567.aabd31ae-1977-48b1-b364-b2701294409d.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261219/auto/storage/goog4_request%26X-Goog-Date%3D20261219T235459Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D81acdf60888f04751ca1374405db333bdbc2d20ef77f66e1b54513276ede5e79c3f764d658f6123fbf9986239ccf2e54b83bbf5cc55460f5ec25cadfe75741706ba2e18f0d9df9570e334a64cd53f03b09fc0b1a93425cf567195c4fab8f01ba995ab54b47ff9fafbdc72bf4fe2ff5a327eabd94e09111ebe2880665956c3ba591ca7a8cb314068b866a0a5d0121dc14e68691fd2cf36fc8fe38beb58f10a3cec43ad2670a30c786268dfb4cfe40d4872caabf8e93d8be779f193c3cbf50faf99dfb4dd46e18b7fe6f84567e01f016be22a88452a0dd3b5f53c9f70581696bb937d3ccb8f5039315c058b6db69bbdf92809d582c99d9f4c6397287c9733a6210)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/notebook4130a74567.2fa611df-f3ab-4651-9cbb-f6b31790d4b0.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261220/auto/storage/goog4_request%26X-Goog-Date%3D20261220T121002Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D04909959c74f7e32ab95d5bb64fe36a110daf66a04bf28e5a4f2a16d202431af1409a45c04407e4e5f11233389fa55da76431dee62cd8bd8f0b77670b44c71b98d7558c48615bd6d0a476c047f520a37a5823f19fa438aeed207d695ece4cd47ff4448d5aca21106b1dc507045a460ee1e028b55fe8f385d20ed90ca850a692ce34f419d1bf9d3473aa72ba3b52bfbfd7ac01325adbf164f3f48eaa116b845d2774c6da5215eb1466e1795b1de0d72cfe9183bea304c00bf004954adb18284f2cbd491d6a4fea8a35c01bb20d96ec69300715af35cbda5a25bd473f43e3da569283867390a23086ae1403f1ecd9a6fbf6270c3791831e799adec02523561bfa3)
 
 ```sh
 perf system info # -e cpu,core,L1d
@@ -56,10 +56,11 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 - [AMD](https://docs.amd.com) - Reference Manual
 - [ARM](https://developer.arm.com/documentation/ddi0487/latest) - Architecture Reference Manual
 - [Nvidia](https://docs.nvidia.com) - Reference Manual
+- [RISC-V](https://docs.riscv.org) - Ratified Specifications
 ---
 - [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Referenced Specifications
 - [Kernel](https://docs.kernel.org) - The Linux Kernel documentation
 
 ## License
 
-- [MIT](LICENSE) - Permissive License
+- [MIT](https://opensource.org/license/MIT) - Permissive License

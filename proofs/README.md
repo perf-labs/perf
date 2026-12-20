@@ -18,4 +18,4 @@ for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done
 
 ## References
 
-- [Lean4](https://lean-lang.org)
+- [`lean`](https://lean-lang.org)
