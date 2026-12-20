@@ -94,10 +94,10 @@ other commands produce.
   drops `dcache`/`dtlb`. Explicit `data` keeps them.
 - Non-PIE executables are refused when they cannot be mapped safely.
 - Shared libraries and glibc indirect functions resolve to the loaded implementation.
-  Read-only library targets keep all explored cases; stateful, writing, or call-heavy
-  targets without `data` try generic scalar, pointer, format, and locale candidates in a
-  child and use the first safe one. A model that faults during measurement is retried the
-  same way.
+  Read-only targets without calls keep all explored cases; without `data`, call-heavy
+  targets try zero/pointer argument candidates in a forked child before exploration,
+  and no-state or writing targets try them after exploration. A model that faults
+  during measurement is retried the same way.
 
 ### analyze
 
@@ -153,8 +153,8 @@ other commands produce.
 ### profile
 
 - A transient progress bar on stderr (`name/stage`) tracks `resolve`, `setup`, and `patch` before the tracked app runs, then closes before releasing it; `quiet=True`/`--quiet` disables it.
-- Starts under `ptrace`, patches tracked addresses, and records `rdpmc`/`rdtsc` deltas
-  through a shared ring buffer.
+- Starts under `ptrace`, patches tracked addresses, and records `rdpmc`/`rdtsc` samples
+  through a shared ring buffer; pairing hits produces the deltas.
 - Targets are labels, functions, hex addresses, or `begin..end` regions; endpoints
   accept `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
 - The CLI and Python API default to `main`; pass `-f`/`filter=` to track
@@ -609,90 +609,474 @@ region = perf.data.region("hot_begin", "hot_end")
 
 ## Harness
 
-- `latency` times one call per iteration.
-- `throughput` times the whole loop.
-- `r8` is the trip count; `r10` is the output cursor; `{t0}`/`{t1}` read counters.
-- Data registers are reloaded from the per-iteration table.
-- Only the target's instructions are reported; harness cost is subtracted.
-
-```asm
-mov r8, [rdi]
-.perfloop:
-    ; steer data and cache/TLB state
-    ; read t0
-    ; guard + call target
-    ; read t1
-    dec r8
-    jnz .perfloop
+```mermaid
+flowchart LR
+    cfg["config × mode"] --> map["map ELF /<br/>lay out stack"]
+    map --> explore["angr exploration<br/>paths → models"]
+    explore --> table["per-trip input table"]
+    table --> build["assemble harness<br/>+ JIT page"]
+    build --> probe["fork: run once"]
+    probe --> cal["probe runs<br/>choose N"]
+    cal --> oh["overhead at N"]
+    cal --> real["target runs at N"]
+    oh --> comb["subtract + aggregate"]
+    real --> comb
 ```
 
-For `throughput`, the timed loop repeats the target `backend.loop.count` times so loop
-control does not dominate sub-cycle operations.
+`rdi` points at `struct Args { u64 iterations, inputs, outputs, data_ptr; }`. The prologue saves
+callee-saved registers and aligns `rsp`.
+
+**Latency** times one target call per trip:
+
+```asm
+    mov r8,  [rdi]        ; trip counter N (counts down)
+    mov r9,  [rdi + 8]    ; reserved
+    mov r10, [rdi + 16]   ; output cursor
+    xor edi, edi          ; target rdi defaults to 0
+    {setup}               ; setup calls / argv frame / initial data
+.perfloop:
+    {data}                ; per-trip values + cache/TLB steering
+    {stack_refresh}       ; binary stack reset (random/zero modes)
+    {t0}                  ; read start counters
+    {data2}               ; reload model, explicit and argv registers
+    {code}                ; snippet, or binary call wrapper
+    {t1}                  ; read stop counters, store delta at [r10]
+    dec r8
+    jnz .perfloop
+    {tlb}                 ; restore mprotect protections
+    {teardown}
+```
+
+**Throughput** times the whole loop and repeats the target `backend.loop.count` times per trip
+(default 16):
+
+```asm
+    {setup}
+    {data}                ; steer caches/TLB once; static values written here
+    {t0}
+    {data2}
+.perfloop:
+    {data_iter}           ; per-trip value writes + register reload
+    {code}                ; target × loop.count
+    dec r8
+    jnz .perfloop
+    {t1}
+    {tlb}
+    {teardown}
+```
+
+Binary targets are called through a wrapper so their ABI calls work; repeated throughput calls
+reload inputs between copies (`inter_reload`):
+
+```asm
+    push r8
+    push r9
+    push r10
+    push r11
+    mov rax, TARGET
+    call rax
+    lfence                ; latency only
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+```
+
+| Harness resource | Use |
+| ---------------- | --- |
+| `r8` | trip counter; also selects target/stub in a paired chain and TLB/PTE parity |
+| `r9` | reserved (`Args.inputs` slot) |
+| `r10` | output cursor; `t1` stores `n_events` qwords and advances by `8 * n_events` |
+| `rsp`, `rip`, `flags` | stack, instruction pointer, flags |
+| timing baselines | chosen from callee-saved `rbx`, `rbp`, `r12`–`r15` plus `r11`; a single free event prefers `r11`, guarded runs exclude it |
+
+`data` may not set `r8`–`r10`, `rsp`, `rip`, or `flags`. A guard is emitted when the target
+may call, for every binary target, or when the target/data touches `r8`–`r10`:
+
+```asm
+    push r8
+    push r9
+    push r10
+    push rbx              ; one callee-saved baseline per event
+    ; guard_asm inserts lea rsp, [rsp - 8] when the saved count is odd
+    lea rsp, [rsp - 128]  ; keep the target's red zone clear
+    ...
+    lea rsp, [rsp + 128]
+    pop rbx
+    pop r10
+    pop r9
+    pop r8
+```
+
+Loop latency appends a dependency sink when the snippet reads memory and writes a register; the
+overhead run uses the same sink so it cancels:
+
+```asm
+    test rax, rax         ; GPR sink; por / vorps / vpord for xmm / ymm / zmm
+```
+
+Models and explicit data become one 64-bit column per trip; `r8` counts down through the columns:
+
+```asm
+    mov rdi, [REG_TABLE + r8*8]   ; prime_asm: one load per modelled register
+    mov r13, [VALUE_ROW + r8*8]   ; _value_write_loop: restore one memory cell
+    mov [TARGET_ADDR], r13
+```
+
+- Values are sampled per trip: predictable cycles the list in order, unpredictable picks randomly
+  from the seeded RNG and refreshes the table on every run.
+- `setup`/`teardown`, argv, heap buffers, and explicit scalar memory are written before the loop.
+- In throughput, static memory values are written once before `t0`; `data_iter` still reloads
+  registers each trip and rewrites memory values when they vary.
 
 ## Performance counters
 
-`duration_time` uses `rdtsc`/`rdtscp`; other events use `rdpmc` (grant access once with
-`perf system tune --profile=latency`).
+`duration_time` (the default) reads the TSC; other events use `rdpmc` with the perf-event index
+(`perf system tune --profile=latency` enables user-space `rdpmc`). A single `duration_time` read
+pair looks like this:
 
 ```asm
-push rcx
-lfence
-rdtsc
-shl rdx, 32
-or rax, rdx
-mov r11, rax
-lfence
-pop rcx
+start:  push rcx
+        pushfq
+        lfence
+        rdtsc
+        shl rdx, 32
+        or rax, rdx
+        mov r11, rax
+        lfence
+        popfq
+        pop rcx
+end:    push rcx
+        pushfq
+        rdtscp
+        shl rdx, 32
+        or rax, rdx
+        lfence
+        sub rax, r11
+        mov [r10], rax
+        add r10, 8
+        lfence
+        popfq
+        pop rcx
 ```
 
-- `loop` subtracts an empty snippet or a `ret` stub. Sub-timer snippets and
-  repeat-safe, register-only binary calls (no memory, calls, stateful
-  instructions, or unstable branch inputs) are measured as a chain: snippets
-  use a 64-copy chain, while safe binary calls use a paired 512-copy chain
-  whose calls are serialized with `cpuid` and restore live-in input registers.
-  `unroll` measures N versus 2N.
-- A binary chain alternates target and `ret`-stub loop trips in the same loop
-  and subtracts adjacent samples, so timer quantization and CPU-frequency
-  drift cancel; it is skipped for regions, memory/call/stateful code, and
-  unpredictable or varying branch inputs.
-- Latency overhead calibration averages the lowest 90% of overhead samples,
-  matching the minimum-over-runs aggregation and preventing timer quantisation
-  from canceling short targets to zero.
-- For throughput, timing events report the minimum over whole-loop runs and count
-  events the mean; `unpredictable` branch runs average every event instead.
-- `unpredictable` runs draw fresh random inputs.
-- `iterations` defaults to a `100..1_000_000` calibration window; `samples` defaults to
-  `100`.
+Any other event reads its counter index:
+
+```asm
+start:  mov ecx, INDEX
+        lfence
+        rdpmc
+        lfence
+        shl rdx, 32
+        or rax, rdx
+        mov BASELINE, rax
+        lfence
+end:    mov ecx, INDEX
+        lfence
+        rdpmc
+        lfence
+        shl rdx, 32
+        or rax, rdx
+        sub rax, BASELINE
+        mov [r10], rax
+        add r10, 8
+        lfence
+```
+
+- Both variants are wrapped in `push rcx; pushfq ... popfq; pop rcx`; multi-event timings save
+  each event in its own baseline, then write consecutive qwords at `[r10 + 8*i]` and add `8*n`.
+- `duration_time` rows are converted to nanoseconds using the detected TSC frequency (CPU
+  frequency fallback); read `cycles/operations` for per-operation cost.
+- Throughput rows carry `operations = iterations * loop.count`; latency rows carry
+  `operations = 1`.
+
+**Overhead subtraction.** Each run computes `max(raw - overhead, 0)` per event. The overhead harness
+is the aligned empty body (or latency sink) for snippets, the same call sequence around a `ret` stub
+for binary calls, and runs at the same iteration count:
+
+| Overhead calibration | Aggregation |
+| -------------------- | ----------- |
+| latency: mean of the lowest `n - max(1, n // 10)` samples (all when `n < 10`) | latency rows: one row per loop trip |
+| throughput: take the minimum row | throughput rows: one row per sample (`samples`), one sample = `runs` whole-loop runs |
+
+| Branch config | Timing events (cycles, duration, …) | Count events (instructions, misses, …) |
+| ------------- | ----------------------------------- | -------------------------------------- |
+| predictable | minimum over runs | mean over runs |
+| unpredictable | mean over runs | mean over runs |
+
+**Low-signal latency chains.** When loop latency is below timer resolution, the target is repeated
+inside each trip and divided back out:
+
+```mermaid
+flowchart TD
+    L["latency result below threshold"] -->|"snippet: median ≤ 2 cycles<br/>differential_safe"| S["64-copy chain"]
+    L -->|"binary: median ≤ 10 cycles<br/>repeat-safe function"| B["paired 512-copy chain"]
+```
+
+```asm
+; snippet chain: (snippet + sink) × 64 per trip
+.perfloop:
+    {t0}
+    {snippet}; {sink}; {snippet}; {sink}; ... 64 copies ...
+    {t1}
+    dec r8
+    jnz .perfloop
+; overhead run: sink × 64; row = (main - overhead) / 64
+```
+
+```asm
+; paired binary chain: target and ret-stub alternate by trip parity
+    mov rbp, TARGET
+    mov rbx, STUB
+    test r8b, 1
+    cmovnz rbp, rbx
+    ; repeated 512 times per trip (registers saved/restored around each copy)
+    push <live-in regs + rbp>
+    mov rax, rbp
+    call rax
+    xor eax, eax
+    cpuid                 ; serialize calls
+    pop <live-in regs + rbp>
+```
+
+```text
+trip:   target      stub       target      stub
+r8:     even        odd        even        odd
+        [512×]      [512×]     [512×]      [512×]
+delta:  └──────── target - stub ───────┘  → row / 512
+```
+
+- `differential_safe` requires no memory operands, `lock`, `rep`, stateful instruction, branch,
+  call, `ret`, or interrupt.
+- A repeat-safe function is a region-free function returning via `ret`, with only caller-saved GPRs
+  and no memory (except `lea`), calls, stateful/faulting instructions, vector/segment/stack use, or
+  live flags. Branches also require a stable `branch="predictable"` config and non-varying inputs.
+  The live-in GPRs are restored around every call.
+- Paired-chain measurements subtract adjacent target/stub trips in the same loop, so timer
+  quantization and frequency drift cancel. Regions, memory/call/stateful code, and unpredictable or
+  varying branch inputs skip the chain.
+
+**Unroll.** `backend="unroll"` is latency-only: a snippet subtracts an `N`-copy run from a `2N`-copy
+run; a binary call subtracts an `N`-call `ret`-stub baseline from `N` target calls; the result is
+divided by `N`.
+
+Default calibration knobs: `probes=3`, `runs=10`, `target=0.01`, `iterations=100..1_000_000`,
+`samples=100`, `loop.count=16`, `unroll.count=5`. Probe samples choose `N`, clipped to the
+`iterations` window.
 
 ## Symbolic exploration
 
-- Exploration lifts the target to VEX IR and runs angr.
-- Functions use `call_state`; regions/snippets use `blank_state` plus a mapped stack.
-- Registers start symbolic; explicit data constrains them.
-- Memory reads/writes are recorded, and one run covers every discovered path.
-- The solver produces concrete registers and memory models.
-- Each state is replayed once before measuring; a state that does not return is dropped.
-- `perf analyze` reports the same states in `data.*` columns.
-- String byte ranges keep character metadata, so tables, groups, and plots show text.
-- Without explicit data, read-only library targets keep every explored case; stateful or
-  writing targets try generic scalar/pointer inputs in a child and use the first safe
-  candidate.
+```mermaid
+flowchart TD
+    T["target"] -->|"function entry"| F["angr call_state"]
+    T -->|"region / asm snippet"| B["angr blank_state<br/>+ mapped stack + return sentinel"]
+    F --> S["symbolic GPRs (not rsp/rip)<br/>explicit scalar data constrained"]
+    B --> S
+    S --> E["simgr explores paths<br/>records branches + reads/writes"]
+    E --> R["found / active / deadended states"]
+    R --> V["solve per state<br/>split symbolic return If-values"]
+    V --> M["models: {regs, reads, writes}"]
+```
+
+- Snippets are loaded with `load_shellcode`; regions and functions are lifted from the ELF.
+- Exploration stops at a return instruction/end address, after leaving the mapped world, or at the
+  `explore.*` budgets (defaults: `steps=4096`, `states=512`, `branches=12`, `timeout=10s`).
+  Collected states are `found`, `active`, and `deadended` (plus non-unmapped `errored` states in
+  `analyze`).
+- Unconstrained snippet GPRs are pinned to mapped scratch pages; explicit register/memory scalars
+  become solver constraints and initial memory stores. List inputs are not constrained here: they
+  are sampled per trip at measurement time.
+- Memory reads/writes are recorded as `(address, length, value)` expressions; `solve` picks
+  concrete register values with a minimum-value search, evaluates the access expressions, and
+  collapses duplicate accesses per address (writes keep the last value). A symbolic return `If`
+  is split into one model per concrete return value.
+- `perf.analyze` annotates each executed instruction with `data.<reg>` input values and
+  `data.0xADDR` values at the accessing memory instruction. Byte ranges (`0xADDR: "text"`) and
+  argv/env on entry labels carry character metadata (and benchmark also marks stack accesses of
+  `str*`/`basename`/`dirname` targets), so `data.0xADDR` table columns render as text.
+
+**Replay and safe inputs.**
+
+```mermaid
+flowchart TD
+    A["models from exploration"] -->|"binary: replay once in forked child<br/>with regs + reads/writes"| B["returning models kept"]
+    B -->|"none return"| C["retry regs-only models<br/>first returning model kept"]
+    C -->|"still none return"| D["keep original models<br/>harness probe still guards"]
+```
+
+```text
+without explicit data:
+  binary has detected calls          → try generic candidates before exploration
+  after exploration: no states or    → try generic candidates
+                     any state writes
+  otherwise                          → keep the explored models
+```
+
+A generic candidate sets each candidate argument register (on x86-64: `rdi`, `rsi`, `rdx`, `rcx`;
+harness registers are skipped) to `0` or a pointer to a zeroed mapped page whose `+0x10` holds a
+recursive-mutex marker (`1`). The candidate is run once in a forked child; the first one that
+returns is cached and used. Entry labels also synthesize argv/env strings with character metadata.
 
 ## CPU/OS control
 
-- `evict()` assigns `L1d`, `L2`, `L3`, `DRAM`, `L1i`, `TLBd`, and `TLBi` tiers.
-- `hot` keeps data in L1; `cold` flushes to DRAM.
-- Per-tier hit rates and per-address/register overrides split addresses across tiers.
-- Latency steers per trip; throughput establishes state once before the loop.
-- TLB tiers use ring-3 `mprotect` PTE toggles.
-- `branch` pins or randomizes the discovered data states:
-  - `predictable`: contiguous blocks per state.
-  - `unpredictable`: random samples per trip.
+Data cache steering spreads `N` addresses down the hierarchy by greedy quotas (`r1` is the L1d
+rate, `r2` the L2 rate of what remains, `r3` the L3 rate of what remains; the rest falls to DRAM):
+
+```text
+dcache="hot"  → L1d=100, L2=0,   L3=0     dcache="warm" → L1d=0, L2=100, L3=0
+dcache="cool" → L1d=0,   L2=0,   L3=100   dcache="cold" → L1d=0, L2=0,   L3=0
+dcache={"L1": 50, "L2": 50}  →  L1d 50% · L2 25% · DRAM 25%
+
+L1d  = floor(N * r1 / 100)
+L2   = floor(remaining * r2 / 100)
+L3   = floor(remaining * r3 / 100)
+DRAM = remainder
+```
+
+```asm
+; tier actions emitted by evict() (followed by 16 × pause)
+L1d:   mov rax, [addr]; mfence
+L2:    mov r12, addr; clflushopt [r12]; mfence; prefetcht1 [r12]
+L3:    mov rax, [addr]; mfence; mov r12, addr; cldemote [r12]
+       ; without CLDEMOTE: clflushopt [r12]; mfence; prefetcht2 [r12]
+DRAM:  mov r12, addr; clflushopt [r12]; mfence
+L1i:   mov r12, addr; clflushopt [r12]; mfence   ; when icache rate < 100
+```
+
+Per-address overrides pin an address to a tier; register overrides resolve to accessed addresses
+in `[pointer, pointer + 0x1000)` (or the pointer itself if no accesses are known). `hot` instruction
+cache and TLB tiers emit no eviction.
+
+TLB tiers toggle the PTE protection each trip with a ring-3 `mprotect` syscall; after the loop,
+`{tlb}` restores `PROT_RWX`:
+
+```asm
+; per-trip TLB eviction (saved/restored around the block)
+    mov rdi, PAGE
+    mov rsi, PAGES * 4096
+    mov rdx, 7             ; PROT_RWX
+    mov rax, r8
+    and rax, 1
+    shl rax, 2             ; TLBd: 7 ↔ 3 (RW); TLBi uses shl 1: 7 ↔ 5 (RX)
+    sub rdx, rax
+    mov rax, 10            ; __NR_mprotect
+    syscall
+```
+
+- Latency steers caches and TLB every trip; throughput steers them once before the loop with TLBs
+  set to their target protection (no parity toggling). Dynamic values are still rewritten per trip.
+- Branch steering picks a model or list entry per trip:
+
+```text
+predictable        unpredictable (fresh random table each run)
+models:  [A A A A | B B B B]    models:  [B A B A | A ...]
+lists:   [0 1 2 0 1 2 ...]      lists:   [2 0 1 2 ...]
+```
+
+- Per-register/address `branch` overrides choose the distribution for that input; a predictable
+  branch address pins its dependency registers/memory to one model.
 
 ## JIT
 
-- `perf profile` patches tracked addresses with a direct jump to a trampoline.
-- The trampoline records counter deltas into a shared ring buffer.
-- The red zone is reserved before pushes.
-- Function-entry patches use a per-thread shadow stack for returns.
-- Overwritten instructions are relocated with RIP-relative and short-branch fixups.
+`perf.profile` attaches with ptrace, patches tracked addresses, then detaches; the child runs at
+full speed and records into a shared ring:
+
+```mermaid
+flowchart LR
+    fork["fork + PTRACE_TRACEME"] --> stop["stop at exec entry<br/>int3 trap, freeze regs"]
+    stop --> map["map shared ring<br/>+ 1 MiB trampoline cave"]
+    map --> blob["write detours +<br/>relocated originals"]
+    blob --> patch["patch 5-byte jmp<br/>at label/entry points"]
+    patch --> run["detach; child runs"]
+    run --> read["RingReader:<br/>last capacity hits"]
+    read --> pair["pair hits, subtract<br/>calibrated overhead"]
+```
+
+Ring layout (default `buffer_size=65536` slots, power-of-two capacity):
+
+```text
+header (64 B): magic u64 | head u64 | capacity u64 | stride u64 | n_events u64
+slot at seq & (capacity - 1):
+  +0 point_id u32 | +4 tid u32 | +8 seq u64 | +16 event[0] u64 | +24 event[1] u64 ...
+```
+
+```asm
+; slot writer inside a trampoline (absolute samples, one per event)
+    mov rax, 1
+    lock xadd qword ptr [ring + HEAD], rax   ; rax = old head = sequence
+    push rax                                 ; keep seq
+    mov rcx, rax
+    and rcx, MASK
+    ; rcx *= stride
+    lea r11, [ring + DATA_OFF + rcx]
+    mov dword ptr [r11 + 0], POINT_ID
+    ; optional: mov eax, fs:[TID_OFF]; mov [r11 + 4], eax
+    lfence
+    rdtsc                                    ; or: mov ecx, INDEX; rdpmc
+    shl rdx, 32
+    or rax, rdx
+    mov [r11 + 16 + 8*i], rax
+    ...
+    pop rax
+    mov [r11 + 8], rax                       ; seq
+```
+
+A label/region detour saves flags, records the hit, runs the relocated original instructions, and
+jumps back (the patch overwrites whole instructions covering at least 5 bytes; leftover bytes are
+NOP-filled):
+
+```asm
+point:  jmp tramp
+...
+tramp:
+    lea rsp, [rsp - 128]     ; keep leaf code's red zone intact
+    pushfq
+    ; save rax, rcx, rdx, r11; record slot; restore them
+    popfq
+    lea rsp, [rsp + 128]
+    <relocated original insns>
+    jmp point + patch_len
+```
+
+Function tracking patches the entry and installs an exit trampoline; the original return address is
+moved to a thread-indexed shadow stack (`fs:[tid_off] & 63` selects one of 64 stacks):
+
+```text
+caller:   call func          pushes return address R
+func+0:   jmp entry_tramp
+entry:    record entry point
+          shadow[tid] ← R    push R on shadow stack
+          [rsp] = exit       replace function return address
+          <relocated prologue>
+          jmp func + patch_len
+func:     ... ret            pops exit trampoline address
+exit:     record exit point
+          R = shadow[tid]    pop shadow stack
+          [rsp - 8] = R
+          jmp [rsp - 8]      back to caller, rsp balanced
+```
+
+Relocation rules for the overwritten bytes:
+
+| Original | Rewrite |
+| -------- | ------- |
+| direct branch/call | recompute rel8/rel32; internal targets remap to relocated addresses |
+| short branch out of range | widen `jmp rel8` / `jcc rel8` to rel32; other short branch opcodes refuse |
+| RIP-relative memory operand | rewrite disp32 for the new location (internal targets remap) |
+| patch point | needs ≥5 bytes of complete instructions; points may not overlap; a region point must fit before the region end |
+
+Pairing and calibration:
+
+```text
+region (begin..end)     explicit pair tag
+function                entry + exit matched by symbol
+*_begin / *_end         matched by prefix (stacked)
+plain labels/addresses  consecutive hits paired by sequence per tid
+
+row = max(end_sample - begin_sample - overhead[kind], 0)
+overhead[kind] = median of 64 detour-pair trials in a forked child on the tracked CPU
+```
+
+`duration_time` rows are scaled to nanoseconds with the detected TSC frequency. The default filter
+is `main`; a function name produces an entry+exit pair, while labels, hex addresses, and
+`begin..end` regions track one point or an explicit pair.

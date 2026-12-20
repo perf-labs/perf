@@ -2638,21 +2638,20 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 
 ### References
 
-- [CLI reference](bin/README.md) - commands, options, and config keys
-- [Python API](src/README.md#api) - the `perf` module
-- [Code markers](lib/README.md) - `PERF_LABEL` and language headers
-- [Studies](studies/README.md) - microarchitecture notebooks
-- [Skills](SKILL.md) - the human–agent performance engineering loop
+- [CLI reference](bin/README.md) - Command line reference
+- [Python API](src/README.md#api) - Python API synopsis
+- [Code markers](lib/README.md) - Optional C++/Rust/Zig code markers
+- [Studies](studies/README.md) - Top-down microarchitecture analysis method
+- [Skills](SKILL.md) - The Human–Agent performance engineering loop
+- [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 
-### Books and courses
+### Resources
 
+- [Software Optimization Resources](https://www.agner.org/optimize)
 - [Performance Analysis and Tuning on Modern CPUs](https://github.com/dendibakh/perf-book/releases)
 - [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc)
-- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/) - MIT OCW course
-- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures) - Onur Mutlu lectures
-
-### Collections
-
+- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/)
+- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures)
 - [CPU Performance Engineering](https://github.com/usamahz/cpu-performance-engineering)
 - [GPU Performance Engineering](https://github.com/wafer-ai/gpu-perf-engineering-resources)
 

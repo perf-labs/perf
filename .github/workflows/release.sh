@@ -114,6 +114,10 @@ repo_url() {
     printf '%s' "${url%/}"
 }
 
+try_it_online() {
+    grep -m 1 -o '\[!\[Try it online\]([^)]*)\]([^)]*)' README.md || true
+}
+
 authenticate_sudo() {
     [ "$(id -u)" -eq 0 ] && return 0
     command -v sudo >/dev/null 2>&1 || return 0
@@ -304,13 +308,17 @@ push_release() {
 }
 
 github_release() {
-    local repo tree blob
+    local repo tree blob online
 
     say "github release v$version"
     repo=$(repo_url)
     tree="$repo/tree/v$version"
     blob="$repo/blob/v$version"
+    online=$(try_it_online)
     {
+        if [ -n "$online" ]; then
+            printf '%s\n\n' "$online"
+        fi
         printf '### install\n\n'
         printf '```sh\npip install perf-labs==%s\n```\n\n' "$version"
         printf '### docs\n\n'

@@ -5,7 +5,7 @@
 ## Requirements
 
 - [Python 3.12+](https://www.python.org) ([dependencies](pyproject.toml))
-- [Linux 6.x+](https://kernel.org) [[linux-perf](https://perfwiki.github.io/main), [x86-64/rdpmc](https://intel.github.io/SDM/instruction/RDPMC.html)]
+- [Linux 6.x+](https://kernel.org) [[linux-perf](https://perfwiki.github.io/main), [uPMC](https://intel.github.io/SDM/instruction/RDPMC.html)]
 
 ## Install [![PyPI](https://img.shields.io/pypi/v/perf-labs?label=PyPI)](https://pypi.org/project/perf-labs/)
 
@@ -15,7 +15,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/notebook4130a74567.2fa611df-f3ab-4651-9cbb-f6b31790d4b0.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261220/auto/storage/goog4_request%26X-Goog-Date%3D20261220T121002Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D04909959c74f7e32ab95d5bb64fe36a110daf66a04bf28e5a4f2a16d202431af1409a45c04407e4e5f11233389fa55da76431dee62cd8bd8f0b77670b44c71b98d7558c48615bd6d0a476c047f520a37a5823f19fa438aeed207d695ece4cd47ff4448d5aca21106b1dc507045a460ee1e028b55fe8f385d20ed90ca850a692ce34f419d1bf9d3473aa72ba3b52bfbfd7ac01325adbf164f3f48eaa116b845d2774c6da5215eb1466e1795b1de0d72cfe9183bea304c00bf004954adb18284f2cbd491d6a4fea8a35c01bb20d96ec69300715af35cbda5a25bd473f43e3da569283867390a23086ae1403f1ecd9a6fbf6270c3791831e799adec02523561bfa3)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/notebook4130a74567.bf2de54b-4fd8-48ea-b563-06d39f9d6334.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261220/auto/storage/goog4_request%26X-Goog-Date%3D20261220T143348Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D80fde615772791c7b63020c480edbb5e5da15cd6f4f2a467210ef46905d5d4ad5bc55ac535ef31dbfaf4c0e485ce7736b1318e9dd3df7a8cfd7ec181fb279b47726d008e2cdf11ea0ba99c3d3e64121b9521a3989d03acd90a9302d28335cd80f3bf7b3ad3de2c7a13181c9f58b4cc5a430ec5d9d2401288bb29a2bbd7b996cf732f18ad06c840c10a216627b9347d5d1bf8a5cc3f7a150e58110720eeb1a8f7965c99a811891acbb95d1f5b93fa28944c73e0dabd0f982032c91ad958f62c73f9a97f1de7477751af99b5110d7ad625777dbf2ed6297f977c2cdd7562768790013b2db51cf7a39e3fa157cea8f171dfd8b0d44badfa72beae7afc96d31565bf)
 
 ```sh
 perf system info # -e cpu,core,L1d
@@ -48,7 +48,6 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
-- [Proofs](proofs/README.md) - Lean harness proofs
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 ---
