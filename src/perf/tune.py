@@ -427,11 +427,6 @@ class Tuner:
             return False
         if not targets:
             return False
-        if self.root != Path("/"):
-            try:
-                return all(os.access(str(path), os.W_OK) for path in targets)
-            except OSError:
-                return False
         try:
             return all(os.access(str(path), os.W_OK) for path in targets)
         except OSError:

@@ -23,6 +23,7 @@
 import bisect
 import contextlib
 import ctypes
+import ctypes.util
 import errno
 import fcntl
 import fnmatch
@@ -797,7 +798,9 @@ def pmu_cpus(typ):
 def event_cpus(groups):
     if not groups:
         return None
-    if any(isinstance(g, str) for g in groups):
+    if isinstance(groups, str):
+        groups = [[groups]]
+    elif any(isinstance(g, str) for g in groups):
         groups = [list(groups)]
     sets = []
     for events in groups:
@@ -1090,12 +1093,54 @@ def event_catalog():
     return tuple(names)
 
 
+def _pmu_pattern_matches(dev, pattern):
+    events = None
+    for d, _typ, ev, _formats in _sysfs_pmus():
+        if d == dev or d.replace("_", "-") == dev:
+            events = ev
+            break
+    if events is None:
+        return None
+    regex = None
+    if any(c in pattern for c in _PATTERN_REGEX) and not any(
+        c in pattern for c in _PATTERN_GLOB
+    ):
+        try:
+            regex = re.compile(pattern)
+        except re.error:
+            regex = None
+    out = []
+    for name in events:
+        if regex is not None and regex.fullmatch(name):
+            out.append(name)
+            continue
+        try:
+            if fnmatch.fnmatchcase(name, pattern):
+                out.append(name)
+        except Exception:
+            continue
+    return out
+
+
+def _explicit_pmu_pattern(name):
+    dev, sep, tail = name.partition("/")
+    if not sep or not dev or any(c in dev for c in _PATTERN_META):
+        return None
+    trailing = tail.endswith("/")
+    pattern = tail.rstrip("/")
+    if not pattern or not any(c in pattern for c in _PATTERN_META):
+        return None
+    return dev, pattern, trailing
+
+
 def is_event_pattern(event):
     if not isinstance(event, str):
         return False
     name, _ = _split_modifiers(event.strip())
     base, _ = _split_pattern_suffix(name)
-    return any(c in base for c in _PATTERN_META)
+    if any(c in base for c in _PATTERN_META):
+        return True
+    return _explicit_pmu_pattern(name) is not None
 
 
 def expand_event_alias(event):
@@ -1107,6 +1152,18 @@ def expand_event_alias(event):
     name, mods = _split_modifiers(s)
     base, suffix = _split_pattern_suffix(name)
     if not any(c in base for c in _PATTERN_META):
+        explicit = _explicit_pmu_pattern(name)
+        if explicit is not None:
+            dev, pattern, trailing = explicit
+            matched = _pmu_pattern_matches(dev, pattern)
+            if matched:
+                out = []
+                for e in matched:
+                    expanded = f"{dev}/{e}{'/' if trailing else ''}"
+                    if mods:
+                        expanded += f":{mods}"
+                    out.append(expanded)
+                return out
         return [s]
     matched = _match_events(base)
     if not matched:
@@ -1164,7 +1221,7 @@ def _any_in_range(state, expr, bits, lo, hi):
 def _read_text(path):
     try:
         with open(path) as fh:
-            return fh.read().strip()
+            return fh.read().split("\x00", 1)[0].strip()
     except OSError:
         return None
 
@@ -1462,19 +1519,23 @@ def _candidates(event):
             found, config = _sysfs_event_config(events, rest)
             if found:
                 return [(typ, config, flags)]
+            found, config = _sysfs_event_config(events, f"cpu-{_norm(rest)}")
+            if found:
+                return [(typ, config, flags)]
             lower_rest = _norm(rest).lower()
             if lower_rest.startswith("r") and len(lower_rest) > 1:
                 try:
                     return [(typ, int(lower_rest[1:], 16), flags)]
                 except ValueError:
                     pass
-            rest_key = _norm(rest)
-            if rest_key in _HW_EVENTS:
-                return [(_PERF_TYPE_HARDWARE, _HW_EVENTS[rest_key], flags)]
-            if rest_key in _HW_CACHE_EVENTS:
-                return [(_PERF_TYPE_HW_CACHE, _HW_CACHE_EVENTS[rest_key], flags)]
-            if rest_key in _SW_EVENTS:
-                return [(_PERF_TYPE_SOFTWARE, _SW_EVENTS[rest_key], flags)]
+            if dev.replace("-", "_") in ("cpu", "cpu_core"):
+                rest_key = _norm(rest)
+                if rest_key in _HW_EVENTS:
+                    return [(_PERF_TYPE_HARDWARE, _HW_EVENTS[rest_key], flags)]
+                if rest_key in _HW_CACHE_EVENTS:
+                    return [(_PERF_TYPE_HW_CACHE, _HW_CACHE_EVENTS[rest_key], flags)]
+                if rest_key in _SW_EVENTS:
+                    return [(_PERF_TYPE_SOFTWARE, _SW_EVENTS[rest_key], flags)]
         raise ValueError(f"unknown event {event!r}: PMU {dev!r} exports no {rest!r}")
     out = []
     for _, typ, events, _ in _sysfs_pmus():

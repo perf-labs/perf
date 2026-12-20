@@ -92,6 +92,32 @@ class TestDbgFields(unittest.TestCase):
 
         self.assertEqual(field_rows(exe, [Broken()]), [(None, None, None)])
 
+    def test_loclist_offset_entries_use_base_address(self):
+        from types import SimpleNamespace
+
+        from elftools.dwarf.locationlists import BaseAddressEntry, LocationEntry
+
+        from perf.dbg import _FieldIndex
+
+        index = object.__new__(_FieldIndex)
+        entries = [
+            BaseAddressEntry(0, 0, 0x1000),
+            LocationEntry(0, 0, 0x10, 0x20, b"\x50", False),
+            LocationEntry(0, 0, 0x30, 0x40, b"\x51", True),
+        ]
+        index._locations = SimpleNamespace(
+            parse_from_attribute=lambda attr, version, die: entries
+        )
+        die = SimpleNamespace(
+            attributes={
+                "DW_AT_location": SimpleNamespace(form="DW_FORM_loclistx", value=0)
+            },
+            cu=SimpleNamespace(header=SimpleNamespace(version=5)),
+        )
+        self.assertEqual(index._expressions(die, 0x1015), [b"\x50"])
+        self.assertEqual(index._expressions(die, 0x35), [b"\x51"])
+        self.assertEqual(index._expressions(die, 0x15), [])
+
     def test_source_lines_text_and_code(self):
         directory = tempfile.mkdtemp(prefix="perf-dbg-")
         path = os.path.join(directory, "sample.c")

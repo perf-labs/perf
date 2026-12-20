@@ -1437,11 +1437,14 @@ def _module_mappings(path):
     try:
         with open("/proc/self/maps") as fh:
             for line in fh:
-                parts = line.split()
+                parts = line.split(None, 5)
                 if len(parts) < 6 or not parts[5].startswith("/"):
                     continue
+                mapped = parts[5].strip()
+                if mapped.endswith(" (deleted)"):
+                    mapped = mapped[: -len(" (deleted)")]
                 try:
-                    if os.path.realpath(parts[5]) != real:
+                    if os.path.realpath(mapped) != real:
                         continue
                     lo, _, hi = parts[0].partition("-")
                     out.append((int(lo, 16), int(hi, 16), int(parts[2], 16)))
@@ -1706,11 +1709,14 @@ def _module_ranges(path):
     try:
         with open("/proc/self/maps") as fh:
             for line in fh:
-                parts = line.split()
+                parts = line.split(None, 5)
                 if len(parts) < 6 or not parts[5].startswith("/"):
                     continue
+                mapped = parts[5].strip()
+                if mapped.endswith(" (deleted)"):
+                    mapped = mapped[: -len(" (deleted)")]
                 try:
-                    if os.path.realpath(parts[5]) != real:
+                    if os.path.realpath(mapped) != real:
                         continue
                     lo, _, hi = parts[0].partition("-")
                     ranges.append((int(lo, 16), int(hi, 16)))

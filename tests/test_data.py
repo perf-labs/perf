@@ -1023,7 +1023,6 @@ class TestTableFixedWidth(unittest.TestCase):
         self.assertEqual(pr._markdown_unescape("a\\xb"), "a\\xb")
         self.assertEqual(pr._markdown_unescape("tail\\"), "tail\\")
         self.assertEqual(pr._markdown_raw_cells(r"a \| b | c"), [r"a \| b ", " c"])
-        self.assertEqual(pr._markdown_cells(r"| a \| b | c |"), ["a | b", "c"])
         self.assertFalse(pr._is_markdown_separator([]))
         self.assertTrue(pr._is_markdown_separator([":---:"]))
         self.assertFalse(pr._is_markdown_separator([""]))
@@ -1359,7 +1358,7 @@ class TestParsingAndListHelpers(unittest.TestCase):
         filtered = pr._filter_list_df(df, ["hot"])
         self.assertEqual(filtered["name"].tolist(), ["hot", "hot_begin"])
         self.assertEqual(pr.expand_names(df, ["data.*"]), ["data.rdi"])
-        self.assertEqual(pr._list_expand_names(df, ["cy*"]), ["cycles"])
+        self.assertEqual(pr.expand_names(df, ["cy*"]), ["cycles"])
         self.assertEqual(
             list(pr._resolve_list_columns(df, ["cycles", "name"]).columns),
             ["cycles", "name"],
@@ -1373,11 +1372,11 @@ class TestParsingAndListHelpers(unittest.TestCase):
 
     def test_format_list_table_aligns_numeric_columns(self):
         df = pd.DataFrame({"name": ["a", "bb"], "cycles": [1, 20]})
-        text = pr._format_list_table(df)
+        text = pr.format_trace_table(df)
         self.assertIn("name", text)
         self.assertIn("bb", text)
         self.assertIn(" 1", text)
-        self.assertEqual(pr._format_list_table(pd.DataFrame()), "")
+        self.assertEqual(pr.format_trace_table(pd.DataFrame()), "")
 
 
 class TestFrameHelpers(unittest.TestCase):
@@ -1404,6 +1403,13 @@ class TestFrameHelpers(unittest.TestCase):
         derived = pr.derived_metrics(df)
         self.assertIn("instructions/cycles", derived)
         self.assertIn("cycles/operations", derived)
+
+    def test_bool_columns_are_not_metrics(self):
+        df = pd.DataFrame(
+            {"flag": [True, False], "cycles": [1.0, 2.0], "operations": [1, 1]}
+        )
+        self.assertEqual(pr.metric_columns(df), ["cycles"])
+        self.assertNotIn("flag/operations", pr.derived_metrics(df))
 
     def test_eval_events_and_filter(self):
         df, events = pr.eval_events(self._df(), ["cycles/instructions"])
@@ -1485,9 +1491,9 @@ class TestDataHelperEdges(unittest.TestCase):
             pr._filter_list_df(named, ["["])
 
     def test_code_detection_edges(self):
-        self.assertTrue(pr._is_asm_source_file("a.S"))
-        self.assertTrue(pr._is_asm_source_file("a.asm"))
-        self.assertFalse(pr._is_asm_source_file("a.out"))
+        self.assertTrue(perf.info.is_asm_source("a.S"))
+        self.assertTrue(perf.info.is_asm_source("a.asm"))
+        self.assertFalse(perf.info.is_asm_source("a.out"))
         self.assertEqual(pr.target_text(("a", "b")), "a..b")
         self.assertEqual(pr.target_text(None), "")
         self.assertEqual(pr.bench_code("mov eax, 42")[2], "mov eax, 42")
@@ -1769,22 +1775,6 @@ class TestDataFormattingAndTypeChecks(unittest.TestCase):
 
 
 class TestFrameRenderingCoverage(unittest.TestCase):
-    def test_frame_layout_and_render(self):
-        df = pd.DataFrame({"n": [1, 20], "text": ["x", "longer"]})
-        columns, headers, widths = pr._frame_layout(df)
-        self.assertEqual(columns, ["n", "text"])
-        self.assertEqual(headers, ["n", "text"])
-        self.assertEqual(widths, [3, 6])
-        rendered = pr._render_frame(df, columns, headers, widths)
-        lines = rendered.splitlines()
-        self.assertEqual(lines[0], "  n   text")
-        self.assertEqual(lines[1], "  1      x")
-        self.assertEqual(lines[2], " 20 longer")
-        self.assertEqual(
-            pr._render_frame(df, columns, headers, widths, header=False),
-            "\n".join(lines[1:]),
-        )
-
     def test_format_frame_handles_missing_columns_and_fallbacks(self):
         self.assertEqual(pr.format_frame(None), "")
         self.assertEqual(pr.format_frame([1, 2]), "")

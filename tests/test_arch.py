@@ -2150,6 +2150,12 @@ class TestArchUnsupported(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_arch("bogus-arch-xyz")
 
+    def test_arch_is_idempotent_for_modules(self):
+        from perf.arch import arch as get_arch, x86_64
+
+        self.assertIs(get_arch(x86_64), x86_64)
+        self.assertIs(get_arch(get_arch()), get_arch())
+
 
 class TestTierTagCache(unittest.TestCase):
     def test_case_insensitive_tiers(self):
@@ -4758,6 +4764,10 @@ class TestPruneFeatures(unittest.TestCase):
         )
         self.assertEqual(
             x86_64.prune_features(bytes.fromhex("740190"), 0x1000),
+            {"branches": True, "memory": True},
+        )
+        self.assertEqual(
+            x86_64.prune_features(bytes.fromhex("740090"), 0x1000),
             {"branches": True, "memory": False},
         )
 

@@ -1016,6 +1016,8 @@ class TestInfoHelpers(unittest.TestCase):
 
         self.assertEqual(_format_size(2048), "2Kb")
         self.assertEqual(_format_size("4Kb"), "4Kb")
+        self.assertEqual(_format_size("32k"), "32Kb")
+        self.assertEqual(_format_size("2m"), "2Mb")
         self.assertIsNone(_format_size(0))
         self.assertIsNone(_format_size(None))
 
@@ -1579,6 +1581,15 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_region_endpoint("f+0x20", {}, entries, False), 0x1020)
         self.assertEqual(_region_endpoint("0x1234+0x10", {}, {}, True), 0x1244)
         self.assertEqual(_region_endpoint("0x1234-16", {}, {}, False), 0x1224)
+
+    def test_region_endpoint_cloned_labels_follow_side(self):
+        from perf.info import _region_endpoint
+
+        addrs = {"hot": [100, 200, 300]}
+        self.assertEqual(_region_endpoint("hot", addrs, {}, True), 100)
+        self.assertEqual(_region_endpoint("hot", addrs, {}, False), 300)
+        self.assertEqual(_region_endpoint("hot+5", addrs, {}, True), 105)
+        self.assertEqual(_region_endpoint("hot+5", addrs, {}, False), 305)
 
     def test_region_endpoint_rejects_ambiguous_short_names(self):
         from perf.info import _region_endpoint

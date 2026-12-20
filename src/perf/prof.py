@@ -21,8 +21,6 @@
 # SOFTWARE.
 
 import ctypes
-import ctypes.util
-import functools
 import mmap
 import os
 import shlex
@@ -39,29 +37,32 @@ from elftools.elf.elffile import ELFFile
 
 from . import info as _info
 from .arch import arch as get_arch
-from .bench import _content_hash8, _id_hash
+from .bench import _id_hash
 from .core import (
     _DURATION_TIME,
     _FORK_LOCK,
     _PTRACE_CONT,
     _PTRACE_DETACH,
-    _PTRACE_GETREGS,
     _PTRACE_O_TRACEEXEC,
-    _PTRACE_PEEKTEXT,
-    _PTRACE_POKETEXT,
     _PTRACE_SETOPTIONS,
-    _PTRACE_SETREGS,
     _PTRACE_TRACEME,
-    UserRegs,
+    _content_hash8,
     _split_list,
     choose_type,
     demangle as _demangle_sym,
+    getregs,
     is_group,
     open_counters,
     open_task_counters,
+    ptrace,
+    read_mem,
+    remote_mmap,
     serialized,
+    setregs,
     track_target_cpus,
+    waitpid,
     with_leader,
+    write_mem,
 )
 from .data import region as _region
 from .exec import is_shared_library, resolve_exec
@@ -76,20 +77,9 @@ from .util import (
 
 __all__ = [
     "RingReader",
-    "getregs",
     "load_bias",
     "measure_track_overhead",
-    "peek",
-    "poke",
     "profile",
-    "ptrace",
-    "read_mem",
-    "remote_mmap",
-    "remote_syscall",
-    "setregs",
-    "signed_rax",
-    "waitpid",
-    "write_mem",
 ]
 
 _SIGSTOP = int(signal.SIGSTOP)
@@ -106,167 +96,6 @@ _TLS_TID_SCAN_MAX = 0x1000
 _ARCH = get_arch()
 _serialized = serialized(_PROFILE_LOCK)
 _fork_serialized = serialized(_FORK_LOCK)
-
-
-def ptrace(req, pid, addr=0, data=0):
-    libc = _libc()
-    if isinstance(data, (bytes, bytearray)):
-        buf = ctypes.create_string_buffer(bytes(data))
-        res = libc.ptrace(
-            ctypes.c_ulong(req),
-            ctypes.c_int(pid),
-            ctypes.c_void_p(addr),
-            ctypes.c_void_p(ctypes.addressof(buf)),
-        )
-        if res == -1:
-            err = ctypes.get_errno()
-            raise OSError(err, os.strerror(err))
-        return bytes(buf.raw)
-    res = libc.ptrace(
-        ctypes.c_ulong(req),
-        ctypes.c_int(pid),
-        ctypes.c_void_p(addr),
-        ctypes.c_void_p(data),
-    )
-    if res == -1:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-    return res
-
-
-def peek(pid, addr):
-    libc = _libc()
-    libc.ptrace.restype = ctypes.c_longlong
-    ctypes.set_errno(0)
-    val = libc.ptrace(
-        ctypes.c_ulong(_PTRACE_PEEKTEXT),
-        ctypes.c_int(pid),
-        ctypes.c_void_p(addr),
-        ctypes.c_void_p(0),
-    )
-    if val == -1 and ctypes.get_errno() != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-    return val & 0xFFFFFFFFFFFFFFFF
-
-
-def poke(pid, addr, word):
-    return ptrace(_PTRACE_POKETEXT, pid, addr, word & 0xFFFFFFFFFFFFFFFF)
-
-
-def read_mem(pid, addr, size):
-    out = bytearray()
-    a = int(addr) - (int(addr) % 8)
-    lead = int(addr) - a
-    while len(out) < lead + int(size):
-        out += struct.pack("<Q", peek(pid, a + len(out)))
-    return bytes(out[lead : lead + int(size)])
-
-
-def write_mem(pid, addr, data):
-    data = bytes(data)
-    a = int(addr) - (int(addr) % 8)
-    lead = int(addr) - a
-    cur = bytearray()
-    total = lead + len(data)
-    while len(cur) < total + ((-total) % 8):
-        cur += struct.pack("<Q", peek(pid, a + len(cur)))
-    cur[lead : lead + len(data)] = data
-    for i in range(0, len(cur), 8):
-        poke(pid, a + i, struct.unpack_from("<Q", cur, i)[0])
-
-
-def getregs(pid):
-    regs = UserRegs()
-    ptrace(_PTRACE_GETREGS, pid, 0, ctypes.addressof(regs))
-    return regs
-
-
-def setregs(pid, regs):
-    ptrace(_PTRACE_SETREGS, pid, 0, ctypes.addressof(regs))
-
-
-def waitpid(pid):
-    _, status = os.waitpid(pid, 0)
-    if os.WIFEXITED(status):
-        raise SystemExit(
-            f"the tracked process exited with status {os.WEXITSTATUS(status)} "
-            "before profiling started"
-        )
-    if os.WIFSIGNALED(status):
-        raise SystemExit(
-            f"the tracked process died on signal {os.WTERMSIG(status)} "
-            "before profiling started"
-        )
-    return status
-
-
-def signed_rax(rax):
-    rax &= 0xFFFFFFFFFFFFFFFF
-    return rax - (1 << 64) if rax >= (1 << 63) else rax
-
-
-def remote_syscall(pid, nr, rdi=0, rsi=0, rdx=0, r10=0, r8=0, r9=0, anchor=None):
-    regs = getregs(pid)
-    saved_regs = UserRegs()
-    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
-    scratch = int(anchor) if anchor is not None else int(regs.rip)
-    saved_code = read_mem(pid, scratch, 8)
-    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
-    regs.rax = int(nr)
-    regs.rdi = int(rdi) & 0xFFFFFFFFFFFFFFFF
-    regs.rsi = int(rsi) & 0xFFFFFFFFFFFFFFFF
-    regs.rdx = int(rdx) & 0xFFFFFFFFFFFFFFFF
-    regs.r10 = int(r10) & 0xFFFFFFFFFFFFFFFF
-    regs.r8 = int(r8) & 0xFFFFFFFFFFFFFFFF
-    regs.r9 = int(r9) & 0xFFFFFFFFFFFFFFFF
-    regs.rip = scratch
-    setregs(pid, regs)
-    ptrace(_PTRACE_CONT, pid, 0, 0)
-    waitpid(pid)
-    out = getregs(pid)
-    rax = int(out.rax)
-    write_mem(pid, scratch, saved_code)
-    setregs(pid, saved_regs)
-    return rax
-
-
-def remote_mmap(pid, size, fd=-1, shared=False, hint=0, anchor=None):
-    size = int((int(size) + 0xFFF) & ~0xFFF)
-    regs = getregs(pid)
-    saved_regs = UserRegs()
-    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
-    scratch = int(anchor) if anchor is not None else int(regs.rip)
-    saved_code = read_mem(pid, scratch, 8)
-    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
-    regs.rax = _ARCH._NR_MMAP
-    regs.rdi = int(hint)
-    regs.rsi = size
-    regs.rdx = mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC
-    regs.r10 = (mmap.MAP_SHARED if shared else mmap.MAP_PRIVATE) | mmap.MAP_ANONYMOUS
-    if shared and int(fd) >= 0:
-        regs.r10 = mmap.MAP_SHARED
-        regs.r8 = int(fd)
-        regs.r9 = 0
-    else:
-        regs.r8 = 0xFFFFFFFFFFFFFFFF
-        regs.r9 = 0
-    regs.rip = scratch
-    setregs(pid, regs)
-    ptrace(_PTRACE_CONT, pid, 0, 0)
-    waitpid(pid)
-    out = getregs(pid)
-    addr = int(out.rax)
-    write_mem(pid, scratch, saved_code)
-    setregs(pid, saved_regs)
-    if addr <= 0 or addr > 0xFFFFFFFFFFFF:
-        raise OSError(f"remote mmap failed: {addr:#x}")
-    return addr
-
-
-@functools.cache
-def _libc():
-    return ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 
 
 def load_bias(pid, exec_path):
@@ -513,9 +342,9 @@ def profile(
                 try:
                     os.sched_setaffinity(pid, {_child_cpu})
                 except OSError:
-                    pass
+                    _child_cpu = None
             except Exception:
-                pass
+                _child_cpu = None
 
         counters, indices = [], []
         overhead = _zero_overhead(ev_list)
@@ -1110,7 +939,7 @@ def _match_function(name, funcs):
     return None
 
 
-def _resolve_single_side(side, lbls, funcs=None, for_begin=True):
+def _resolve_single_side(side, lbls, funcs=None, for_begin=True, _offset=False):
     s = str(side).strip() if side is not None else ""
     if not s:
         return None
@@ -1128,7 +957,7 @@ def _resolve_single_side(side, lbls, funcs=None, for_begin=True):
         if fmatch is not None:
             try:
                 start, end = funcs[fmatch]
-                addr = int(start) if for_begin else int(end)
+                addr = int(start) if for_begin or _offset else int(end)
             except (TypeError, ValueError):
                 return None
             return {"name": s, "addr": addr, "kind": "label"}
@@ -1136,7 +965,9 @@ def _resolve_single_side(side, lbls, funcs=None, for_begin=True):
     if offset is None:
         return None
     name, delta = offset
-    resolved = _resolve_single_side(name, lbls, funcs, for_begin=True)
+    resolved = _resolve_single_side(
+        name, lbls, funcs, for_begin=for_begin, _offset=True
+    )
     if resolved is None:
         return None
     return {**resolved, "name": s, "addr": int(resolved["addr"]) + delta}

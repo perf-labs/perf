@@ -54,6 +54,8 @@ _UOPS_CACHE = "PERF_UOPS_CACHE"
 def arch(name=None):
     if name is None:
         name = platform.machine()
+    if name in _ARCHES.values():
+        return name
     try:
         inner = getattr(name, "arch", None)
         if inner is not None:

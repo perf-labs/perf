@@ -42,6 +42,7 @@ from .core import (
     _content_hash8,
     _debug_log,
     _func_prototype,
+    _iter_mem_addrs,
     _LazyModule,
     _locked,
     _stable,
@@ -166,8 +167,6 @@ _VALID_EXPLORE_KEYS = frozenset(
         "static_table_cache_max",
     }
 )
-_PROJECTS = _bench._BENCH_PROJECTS
-_PROJECTS_MAX = _DEFAULT_EXPLORE["projects_max"]
 _HEXDIGITS = set("0123456789abcdefABCDEF")
 _BRANCH_JUMPKINDS = frozenset({"ijk_boring", "ijk_indirect"})
 _EXPLORE_CACHE = {}
@@ -186,6 +185,7 @@ _EXPLORE_STATES = _DEFAULT_EXPLORE["states"]
 _EXPLORE_BRANCHES = _DEFAULT_EXPLORE["branches"]
 _EXPLORE_TIMEOUT = _DEFAULT_EXPLORE["timeout"]
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
+_PRUNE_KEYS = ("branch", "dcache", "dtlb")
 _IFUNC_TARGETS = {}
 _IFUNC_TARGETS_MAX = 64
 _IFUNC_LOCK = threading.RLock()
@@ -282,7 +282,7 @@ def _parse_explore_int(path, value, minimum=1):
         ) from ex
     if number < minimum:
         raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
-    return value
+    return number
 
 
 def _parse_explore_timeout(value):
@@ -296,7 +296,7 @@ def _parse_explore_timeout(value):
         raise ValueError(f"explore.timeout must be > 0, got {value!r}") from ex
     if not number > 0:
         raise ValueError(f"explore.timeout must be > 0, got {value!r}")
-    return value
+    return number
 
 
 def _validate_explore(config):
@@ -325,10 +325,10 @@ def _validate_explore(config):
     ):
         value = explore.get(key)
         if value is not None:
-            _parse_explore_int(f"explore.{key}", value, minimum=1)
+            explore[key] = _parse_explore_int(f"explore.{key}", value, minimum=1)
     timeout = explore.get("timeout")
     if timeout is not None:
-        _parse_explore_timeout(timeout)
+        explore["timeout"] = _parse_explore_timeout(timeout)
 
 
 def _explore_dict(config):
@@ -398,13 +398,6 @@ def _explore_timeout_value(config=None):
         return float(_explore_float_value(config, "timeout", _EXPLORE_TIMEOUT))
     except Exception:
         return float(_EXPLORE_TIMEOUT)
-
-
-def _projects_max_value(config=None):
-    try:
-        return int(_explore_int_value(config, "projects_max", _PROJECTS_MAX))
-    except Exception:
-        return int(_PROJECTS_MAX)
 
 
 def _explore_cache_max_value(config=None):
@@ -2480,7 +2473,6 @@ def _explored_range(
     return keep, _data_records(arch, solutions, executed, data)
 
 
-_stack_entry = _bench._stack_entry
 _stack_size = _bench._stack_size
 _stack_align = _bench._stack_align
 _stack_mode = _bench._stack_mode
@@ -3264,13 +3256,6 @@ def _target_ranges(proj, extra=()):
     return ranges
 
 
-def _over_budget(state):
-    try:
-        return int(state.globals.get("branches", 0) or 0) > _EXPLORE_BRANCHES
-    except (AttributeError, TypeError, ValueError):
-        return False
-
-
 def _is_over_budget(state, limit=None):
     try:
         threshold = int(limit) if limit is not None else int(_EXPLORE_BRANCHES)
@@ -3920,12 +3905,60 @@ def _target_features(file, target, code, config, data, setup=None):
     }
 
 
-_setup_names = _bench._setup_names
-_angr_symbol_addr = _bench._angr_symbol_addr
-_call_seq_asm = _bench._call_seq_asm
-_setup_asm_for = _bench._setup_asm_for
-_dedupe_combos = _bench._dedupe_combos
-_prune_combos = _bench._prune_combos
+def _setup_asm_for(project, obj, arch, setup):
+    if not setup:
+        return None
+    names = setup if isinstance(setup, (list, tuple)) else [setup]
+    parts = []
+    for name in names:
+        if not name:
+            continue
+        addr = _bench._angr_symbol_addr(project, obj, name)
+        if addr is not None:
+            parts.append(arch.call_seq_asm(addr))
+        else:
+            parts.append(str(name))
+    return "\n".join(parts) if parts else None
+
+
+def _dedupe_combos(combos, ignore):
+    if len(combos) < 2 or not ignore:
+        return combos
+    if not any(
+        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in ignore
+    ):
+        return combos
+    out, seen = [], set()
+    for combo in combos:
+        signature = _stable({k: v for k, v in combo.items() if k not in ignore})
+        if signature in seen:
+            continue
+        seen.add(signature)
+        out.append(combo)
+    return out
+
+
+def _prune_combos(combos, features):
+    features = features or {}
+    prunable = []
+    branches = features.get("branches")
+    if branches is not None and not branches:
+        prunable.append("branch")
+    memory = features.get("memory")
+    if memory is not None and not memory:
+        prunable.extend(("dcache", "dtlb"))
+    if not any(
+        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in prunable
+    ):
+        return combos
+    out, seen = [], set()
+    for combo in combos:
+        signature = _stable({k: v for k, v in combo.items() if k not in prunable})
+        if signature in seen:
+            continue
+        seen.add(signature)
+        out.append(combo)
+    return out
 
 
 def _prune_for_target(file, target, code, combos, data, setup=None, debug=False):
@@ -3953,8 +3986,7 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
         if len(combos) < 2:
             return combos
     if not any(
-        len({_stable(combo.get(key)) for combo in combos}) > 1
-        for key in _bench._PRUNE_KEYS
+        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in _PRUNE_KEYS
     ):
         return combos
     try:
@@ -4135,9 +4167,7 @@ def _needs_reg_pinning(states, simgr, sym_regs, keep):
 
 def _solution_code_pages(solutions, data):
     try:
-        mem_pages = {
-            int(addr) & ~(mmap.PAGESIZE - 1) for addr in _bench._iter_mem_addrs(data)
-        }
+        mem_pages = {int(addr) & ~(mmap.PAGESIZE - 1) for addr in _iter_mem_addrs(data)}
     except Exception:
         return []
     if not mem_pages:
@@ -4739,9 +4769,6 @@ def _assembly_indents(insns, arch=None):
         )
         out.append(max(0, int(level)))
     return out
-
-
-_left_align_asm = _bench._left_align_asm
 
 
 def _executed_bbl_addrs(solutions):

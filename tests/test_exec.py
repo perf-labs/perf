@@ -2190,6 +2190,23 @@ class TestHostSymbolUnit(unittest.TestCase):
                 ((0x1000, 0x2000), (0x5000, 0x6000)),
             )
 
+    def test_module_ranges_handles_spaced_and_deleted_paths(self):
+        import io
+
+        import perf.exec as exec_mod
+
+        text = (
+            "1000-2000 r-xp 00000000 00:00 0 /tmp/with space/nope.so\n"
+            "3000-4000 rw-p 00000000 00:00 0 /tmp/with space/nope.so (deleted)\n"
+        )
+        exec_mod._module_ranges.cache_clear()
+        self.addCleanup(exec_mod._module_ranges.cache_clear)
+        with patch("builtins.open", return_value=io.StringIO(text)):
+            self.assertEqual(
+                exec_mod._module_ranges("/tmp/with space/nope.so"),
+                ((0x1000, 0x2000), (0x3000, 0x4000)),
+            )
+
     def test_module_ranges_returns_empty_when_maps_is_unreadable(self):
         import perf.exec as exec_mod
 

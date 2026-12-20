@@ -21,6 +21,7 @@
 # SOFTWARE.
 
 import contextlib
+import copy
 import functools
 import math
 import os
@@ -49,9 +50,9 @@ from mpl_ascii.parsing import figure
 from mpl_ascii.rendering.canvas import AsciiCanvas
 from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
 
-from . import cfg as _cfg, cmp as _cmp, data as _data
+from . import data as _data
 from .arch import arch as get_arch
-from .cfg import _config_backend, _config_flag, normalize_config
+from .cfg import normalize_config
 from .core import _split_groups, _text, serialized
 
 __all__ = [
@@ -61,11 +62,20 @@ __all__ = [
     "plot",
 ]
 
-_add_flat = _cfg._add_flat
-_dict_entries = _cfg._dict_entries
-_flatten_config = _cfg._flatten_config
-_has_dict = _cfg._has_dict
 _group_series = _data._group_series
+
+
+def _config_backend(config):
+    if isinstance(config, dict):
+        return config.get("backend")
+    return getattr(config, "backend", None)
+
+
+def _config_flag(config, name):
+    if isinstance(config, dict):
+        return bool(config.get(name, False))
+    return bool(getattr(config, name, False))
+
 
 _CHART = {
     "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
@@ -489,9 +499,23 @@ def _grid_for_explicit(nrows, ncols, output_path):
 class PlotConfig:
     def __init__(self):
         self._params = {}
+        self._raw = None
 
     def __call__(self, *args, **kwargs):
+        if "config" not in kwargs and len(args) <= 6:
+            with _PLOT_LOCK:
+                saved = self._raw
+            if saved is not None:
+                kwargs["config"] = copy.deepcopy(saved)
         return plot(*args, **kwargs)
+
+    def __getattr__(self, name):
+        if name in ("_params", "_raw"):
+            raise AttributeError(name)
+        module = sys.modules.get("perf.plot")
+        if module is None:
+            raise AttributeError(name)
+        return getattr(module, name)
 
     @property
     def config(self):
@@ -502,6 +526,14 @@ class PlotConfig:
     def config(self, value):
         with _PLOT_LOCK:
             self._params = _plot_cfg(value)
+            if value is None:
+                self._raw = None
+            else:
+                try:
+                    raw = value if isinstance(value, dict) else vars(value)
+                    self._raw = copy.deepcopy(raw)
+                except Exception:
+                    self._raw = None
 
 
 def flow_graph(source):
@@ -683,7 +715,7 @@ def plot(
             return saved
     if event is None and "duration_time" not in df.columns:
         try:
-            fallback = _cmp.metric_columns(df)
+            fallback = _data.metric_columns(df)
             if fallback:
                 event = [[c] for c in fallback]
         except Exception:
@@ -1102,87 +1134,6 @@ def _quiet_stderr():
         finally:
             os.close(saved)
             os.close(null)
-
-
-def _flow_agraph(graph):
-    from pygraphviz import AGraph
-
-    with _quiet_stderr():
-        ag = AGraph(string=_flow_dot_source(graph))
-        ag.layout(prog="dot")
-    return ag
-
-
-def _flow_attr(attributes, name, default=""):
-    try:
-        value = attributes.get(name)
-    except Exception:
-        value = None
-    if value is None or value == "":
-        return default
-    return str(value)
-
-
-def _flow_number(value, default=0.0):
-    try:
-        return float(str(value).strip())
-    except (TypeError, ValueError):
-        return default
-
-
-def _flow_point(value):
-    try:
-        x, y = str(value).split(",", 1)
-        return float(x), float(y)
-    except (TypeError, ValueError):
-        return 0.0, 0.0
-
-
-def _flow_label_lines(value):
-    text = str(value or "")
-    lines = []
-    current = []
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if char == "\\" and index + 1 < len(text):
-            nxt = text[index + 1]
-            if nxt in ("l", "n", "r"):
-                lines.append("".join(current))
-                current = []
-                index += 2
-                continue
-            if nxt in ("\\", '"'):
-                current.append(nxt)
-                index += 2
-                continue
-        current.append(char)
-        index += 1
-    lines.append("".join(current))
-    while lines and not lines[-1]:
-        lines.pop()
-    return lines or [str(value or "")]
-
-
-def _flow_bounds(ag):
-    values = []
-    for part in _flow_attr(ag.graph_attr, "bb", "0,0,0,0").replace(" ", ",").split(","):
-        try:
-            values.append(float(part))
-        except ValueError:
-            values.append(0.0)
-    while len(values) < 4:
-        values.append(0.0)
-    return values[:4]
-
-
-def _flow_scale(ag):
-    min_x, min_y, max_x, max_y = _flow_bounds(ag)
-    width = max(1.0, max_x - min_x)
-    height = max(1.0, max_y - min_y)
-    scale = max(1.0, 8.0 * 72.0 / width, 4.0 * 72.0 / height)
-    scale = min(scale, 32.0 * 72.0 / width, 40.0 * 72.0 / height)
-    return max(0.01, scale)
 
 
 def _flow_arrow(ax, start, end, color, scale):
@@ -2275,35 +2226,6 @@ def _figsize():
     return w, h
 
 
-def _grid_rows_cols(n, avail_w, avail_h, cell):
-    cw, ch = cell
-    best = (math.inf, n, 1)
-    for ncols in range(1, n + 1):
-        nrows = math.ceil(n / ncols)
-        need = max(ncols * cw / avail_w, nrows * ch / avail_h)
-        if need < best[0]:
-            best = (need, nrows, ncols)
-    need, nrows, ncols = best
-    if need > 1:
-        scale = need
-    else:
-        scale = 1.0
-    return nrows, ncols, cw / scale, ch / scale
-
-
-def _grid_for(n, output_path):
-    if n == 1:
-        cell = _figsize()
-    else:
-        cell = _CHART_CELL_IN
-    avail = _available_inches(output_path)
-    if avail is not None:
-        return _grid_rows_cols(n, *avail, cell)
-    if n == 1:
-        return 1, 1, *cell
-    return _grid_rows_cols(n, *_MAX_FIGURE_IN, cell)
-
-
 def _visible_order(df, label, hue_order, event):
     if label is None or label not in df.columns:
         return None
@@ -2528,18 +2450,6 @@ def _style_axes(ax):
         pass
 
 
-def _legend_right(labels):
-    if not labels:
-        return 1.0
-    try:
-        maxlen = max(len(str(lab)) for lab in labels)
-    except Exception:
-        maxlen = 20
-    need = 0.05 + maxlen * 0.0075 + 0.03
-    need = min(max(need, 0.12), 0.45)
-    return 1.0 - need
-
-
 def _ascii_canvas(fig):
     try:
         return "mpl_ascii" in type(fig.canvas).__module__
@@ -2599,33 +2509,6 @@ def _layout_renderer(fig):
             fig.set_canvas(canvas)
         except Exception:
             pass
-
-
-def _layout_with_legend(fig, leg, right):
-    try:
-        fig.tight_layout(rect=[0, 0, right, 1])
-    except Exception:
-        pass
-    try:
-        renderer = _layout_renderer(fig)
-        leg_bb = leg.get_window_extent(renderer)
-        fig_bb = fig.get_window_extent(renderer)
-        overflow = max(
-            float(leg_bb.x1 - fig_bb.x1),
-            float(fig_bb.y0 - leg_bb.y0),
-            float(leg_bb.y1 - fig_bb.y1),
-        )
-        if _ascii_canvas(fig):
-            try:
-                height_in = float(fig.get_size_inches()[1])
-                rows = len(leg.get_texts()) + 2
-                ascii_height = rows * (1.8 / 12.0) / height_in
-                overflow = max(overflow, (ascii_height - 1.0) * float(fig_bb.height))
-            except Exception:
-                pass
-    except Exception:
-        overflow = 0.0
-    return right, overflow
 
 
 def _legend_kwargs(ncol=1):

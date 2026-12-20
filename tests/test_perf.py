@@ -4702,10 +4702,10 @@ class TestArgvCommands(unittest.TestCase):
         shutil.rmtree(cls._tmp, ignore_errors=True)
 
     def _mapping(self):
-        from perf import mca
+        from perf.bench import _BENCH_PROJECTS
 
-        key = next(k for k in mca._PROJECTS if str(k[0]) == self.exe)
-        return mca._PROJECTS[key][1]
+        key = next(k for k in _BENCH_PROJECTS if str(k[0]) == self.exe)
+        return _BENCH_PROJECTS[key][1]
 
     def _words(self):
         obj = self._mapping()
@@ -5045,6 +5045,13 @@ class TestViewPlotCommands(unittest.TestCase):
         perf.plot.config = cfg
         self.assertEqual(perf.plot.config["style"], "dark_background")
         perf.plot.config = None
+
+    def test_import_perf_plot_delegates_to_module(self):
+        import perf.plot as pl
+
+        self.assertIs(pl.plot, perf.plot.plot)
+        self.assertIs(pl.PlotConfig, perf.plot.PlotConfig)
+        self.assertTrue(pl._is_branch("je"))
 
 
 class TestCliBenchMapping(unittest.TestCase):

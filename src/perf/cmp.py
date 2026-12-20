@@ -32,8 +32,6 @@ from .core import _split_list, _text
 from .data import (
     _CONFIG_PREFIX,
     _DATA_PREFIX,
-    _METRIC_COLUMNS_CACHE as _data_metric_columns_cache,
-    _METRIC_COLUMNS_CACHE_MAX as _data_metric_columns_cache_max,
     _SOURCE_COL,
     data_columns as _data_columns_all,
     derived_metrics,
@@ -51,16 +49,12 @@ __all__ = [
     "compare",
     "gmean_bootstrap_ci",
     "gmean_welch_ttest",
-    "gmean_ztest",
     "permutation_test",
     "t_critical",
     "welch_ttest",
     "z_critical",
-    "ztest",
 ]
 
-_METRIC_COLUMNS_CACHE = _data_metric_columns_cache
-_METRIC_COLUMNS_CACHE_MAX = _data_metric_columns_cache_max
 _DEFAULT_ON = ["mode"]
 _DEFAULT_ALPHA = 0.05
 _DEFAULT_POWER = 0.8
@@ -234,19 +228,11 @@ def gmean_bootstrap_ci(a, b, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES)
     return _bootstrap_ci(xa, xb, alpha=alpha, resamples=resamples, log=True)
 
 
-def ztest(a, b, alpha=_DEFAULT_ALPHA):
-    return welch_ttest(a, b, alpha=alpha)
-
-
-def gmean_ztest(a, b, alpha=_DEFAULT_ALPHA):
-    return gmean_welch_ttest(a, b, alpha=alpha)
-
-
 def clt_test(a, b, alpha=_DEFAULT_ALPHA):
     xa, xb = _clean(a), _clean(b)
     alpha = _safe_alpha(alpha)
-    m = ztest(xa, xb, alpha=alpha)
-    g = gmean_ztest(xa, xb, alpha=alpha)
+    m = welch_ttest(xa, xb, alpha=alpha)
+    g = gmean_welch_ttest(xa, xb, alpha=alpha)
     positive = xa.size >= _MIN_SAMPLES and xb.size >= _MIN_SAMPLES
     try:
         positive = bool(positive and np.all(xa > 0) and np.all(xb > 0))
@@ -898,9 +884,9 @@ def _eval_events(df, events):
             wanted = [events]
     if not wanted:
         try:
-            return df, metric_columns(df) + derived_metrics(df)
+            wanted = metric_columns(df) + derived_metrics(df)
         except Exception:
-            return df, metric_columns(df)
+            wanted = metric_columns(df)
     out = []
     for name in wanted:
         if name in df.columns:

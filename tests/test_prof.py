@@ -47,36 +47,39 @@ from perf.arch.x86_64 import (
     patch_jmp,
     profile_ring_layout as ring_layout,
 )
-from perf.core import _split_list as split_events
+from perf.core import (
+    _PTRACE_GETREGS,
+    _PTRACE_PEEKTEXT,
+    _PTRACE_POKETEXT,
+    _PTRACE_SETREGS,
+    UserRegs,
+    _libc_handle,
+    _split_list as split_events,
+    peek,
+    poke,
+    remote_syscall,
+    signed_rax,
+)
 from perf.data import region
 from perf.prof import (
     _DEFAULT_BUFFER_SIZE,
     _PTRACE_CONT,
     _PTRACE_DETACH,
-    _PTRACE_GETREGS,
-    _PTRACE_PEEKTEXT,
-    _PTRACE_POKETEXT,
-    _PTRACE_SETREGS,
     _PTRACE_TRACEME,
     RingReader,
-    UserRegs,
-    _libc,
     _resolve_single_side,
     getregs,
-    peek,
-    poke,
     profile,
     ptrace,
     read_mem,
     remote_mmap,
-    remote_syscall,
     setregs,
-    signed_rax,
     waitpid,
     write_mem,
 )
 
 _track_mod = _sys.modules.get("perf.prof")
+_core_mod = _sys.modules["perf.core"]
 
 
 def _cli():
@@ -867,8 +870,8 @@ class TestPtraceConstants(unittest.TestCase):
 
 class TestPtraceLibc(unittest.TestCase):
     def test_cached(self):
-        first = _libc()
-        self.assertIs(first, _libc())
+        first = _libc_handle()
+        self.assertIs(first, _libc_handle())
         self.assertTrue(hasattr(first, "ptrace"))
 
 
@@ -878,7 +881,7 @@ class TestPtraceCalls(unittest.TestCase):
 
         libc = Mock()
         libc.ptrace.return_value = 0
-        with patch.object(_track_mod, "_libc", return_value=libc):
+        with patch.object(_core_mod, "_libc_handle", return_value=libc):
             self.assertEqual(ptrace(7, 123, 0, 0), 0)
 
     def test_int_data_error(self):
@@ -887,7 +890,7 @@ class TestPtraceCalls(unittest.TestCase):
         libc = Mock()
         libc.ptrace.return_value = -1
         with (
-            patch.object(_track_mod, "_libc", return_value=libc),
+            patch.object(_core_mod, "_libc_handle", return_value=libc),
             patch.object(_track_mod.ctypes, "get_errno", return_value=22),
         ):
             with self.assertRaises(OSError):
@@ -899,7 +902,7 @@ class TestPtraceCalls(unittest.TestCase):
         libc = Mock()
         libc.ptrace.return_value = -1
         with (
-            patch.object(_track_mod, "_libc", return_value=libc),
+            patch.object(_core_mod, "_libc_handle", return_value=libc),
             patch.object(_track_mod.ctypes, "get_errno", return_value=0),
         ):
             self.assertEqual(peek(123, 0x1000), 0xFFFFFFFFFFFFFFFF)
@@ -910,14 +913,14 @@ class TestPtraceCalls(unittest.TestCase):
         libc = Mock()
         libc.ptrace.return_value = -1
         with (
-            patch.object(_track_mod, "_libc", return_value=libc),
+            patch.object(_core_mod, "_libc_handle", return_value=libc),
             patch.object(_track_mod.ctypes, "get_errno", return_value=5),
         ):
             with self.assertRaises(OSError):
                 peek(123, 0x1000)
 
     def test_poke_masks_word(self):
-        with patch.object(_track_mod, "ptrace", return_value=0) as pt:
+        with patch.object(_core_mod, "ptrace", return_value=0) as pt:
             poke(123, 0x1000, 1 << 70)
             _, _, _, word = pt.call_args[0]
             self.assertEqual(word, 0)
@@ -926,16 +929,16 @@ class TestPtraceCalls(unittest.TestCase):
 class TestPtraceMem(unittest.TestCase):
     def test_read_mem_alignment(self):
         words = {0x1000: 0x1122334455667788, 0x1008: 0x99AABBCCDDEEFF00}
-        with patch.object(_track_mod, "peek", side_effect=lambda p, a: words[a]):
+        with patch.object(_core_mod, "peek", side_effect=lambda p, a: words[a]):
             out = read_mem(123, 0x1002, 10)
         self.assertEqual(out, bytes.fromhex("66554433221100ffeedd"))
 
     def test_write_mem_roundtrip(self):
         store = {0x1000: 0x1122334455667788, 0x1008: 0x99AABBCCDDEEFF00}
         with (
-            patch.object(_track_mod, "peek", side_effect=lambda p, a: store[a]),
+            patch.object(_core_mod, "peek", side_effect=lambda p, a: store[a]),
             patch.object(
-                _track_mod, "poke", side_effect=lambda p, a, w: store.__setitem__(a, w)
+                _core_mod, "poke", side_effect=lambda p, a, w: store.__setitem__(a, w)
             ),
         ):
             write_mem(123, 0x1002, b"\xde\xad\xbe\xef")
@@ -945,7 +948,7 @@ class TestPtraceMem(unittest.TestCase):
 
 class TestPtraceRegs(unittest.TestCase):
     def test_getregs_setregs(self):
-        with patch.object(_track_mod, "ptrace", return_value=0) as pt:
+        with patch.object(_core_mod, "ptrace", return_value=0) as pt:
             regs = getregs(123)
             self.assertIsInstance(regs, UserRegs)
             setregs(123, regs)
@@ -969,16 +972,16 @@ class TestPtraceRemote(unittest.TestCase):
         result = _FakeRegs(rip=0x400000, rax=7)
         written = {}
         with (
-            patch.object(_track_mod, "getregs", side_effect=[entry, result]),
-            patch.object(_track_mod, "setregs") as sr,
-            patch.object(_track_mod, "read_mem", return_value=b"\x90" * 8),
+            patch.object(_core_mod, "getregs", side_effect=[entry, result]),
+            patch.object(_core_mod, "setregs") as sr,
+            patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
             patch.object(
-                _track_mod,
+                _core_mod,
                 "write_mem",
                 side_effect=lambda p, a, d: written.setdefault(a, d),
             ),
-            patch.object(_track_mod, "ptrace", return_value=0),
-            patch.object(_track_mod, "waitpid", return_value=0),
+            patch.object(_core_mod, "ptrace", return_value=0),
+            patch.object(_core_mod, "waitpid", return_value=0),
         ):
             self.assertEqual(remote_syscall(123, 9, rdi=1, anchor=0x400000), 7)
         self.assertEqual(sr.call_count, 2)
@@ -988,12 +991,12 @@ class TestPtraceRemote(unittest.TestCase):
         entry = _FakeRegs(rip=0x400000)
         result = _FakeRegs(rip=0x400000, rax=0x7000000)
         with (
-            patch.object(_track_mod, "getregs", side_effect=[entry, result]),
-            patch.object(_track_mod, "setregs"),
-            patch.object(_track_mod, "read_mem", return_value=b"\x90" * 8),
-            patch.object(_track_mod, "write_mem"),
-            patch.object(_track_mod, "ptrace", return_value=0),
-            patch.object(_track_mod, "waitpid", return_value=0),
+            patch.object(_core_mod, "getregs", side_effect=[entry, result]),
+            patch.object(_core_mod, "setregs"),
+            patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
+            patch.object(_core_mod, "write_mem"),
+            patch.object(_core_mod, "ptrace", return_value=0),
+            patch.object(_core_mod, "waitpid", return_value=0),
         ):
             self.assertEqual(remote_mmap(123, 8192, anchor=0x400000), 0x7000000)
 
@@ -1001,12 +1004,12 @@ class TestPtraceRemote(unittest.TestCase):
         entry = _FakeRegs(rip=0x400000)
         result = _FakeRegs(rip=0x400000, rax=(1 << 64) - 14)
         with (
-            patch.object(_track_mod, "getregs", side_effect=[entry, result]),
-            patch.object(_track_mod, "setregs"),
-            patch.object(_track_mod, "read_mem", return_value=b"\x90" * 8),
-            patch.object(_track_mod, "write_mem"),
-            patch.object(_track_mod, "ptrace", return_value=0),
-            patch.object(_track_mod, "waitpid", return_value=0),
+            patch.object(_core_mod, "getregs", side_effect=[entry, result]),
+            patch.object(_core_mod, "setregs"),
+            patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
+            patch.object(_core_mod, "write_mem"),
+            patch.object(_core_mod, "ptrace", return_value=0),
+            patch.object(_core_mod, "waitpid", return_value=0),
         ):
             with self.assertRaises(OSError):
                 remote_mmap(123, 4096, anchor=0x400000)
@@ -1824,7 +1827,7 @@ class TestPtraceByteData(unittest.TestCase):
 
         libc = Mock()
         libc.ptrace.return_value = 0
-        with patch.object(_track_mod, "_libc", return_value=libc):
+        with patch.object(_core_mod, "_libc_handle", return_value=libc):
             out = ptrace(_PTRACE_POKETEXT, 123, 0x1000, b"\xde\xad\xbe\xef")
         self.assertEqual(out, b"\xde\xad\xbe\xef\x00")
 
@@ -1834,7 +1837,7 @@ class TestPtraceByteData(unittest.TestCase):
         libc = Mock()
         libc.ptrace.return_value = -1
         with (
-            patch.object(_track_mod, "_libc", return_value=libc),
+            patch.object(_core_mod, "_libc_handle", return_value=libc),
             patch.object(_track_mod.ctypes, "get_errno", return_value=14),
         ):
             with self.assertRaises(OSError):
@@ -1847,16 +1850,16 @@ class TestRemoteMmapShared(unittest.TestCase):
         result = _FakeRegs(rip=0x400000, rax=0x7000000)
         seen = {}
         with (
-            patch.object(_track_mod, "getregs", side_effect=[entry, result]),
+            patch.object(_core_mod, "getregs", side_effect=[entry, result]),
             patch.object(
-                _track_mod,
+                _core_mod,
                 "setregs",
                 side_effect=lambda _pid, regs: seen.setdefault("regs", regs),
             ),
-            patch.object(_track_mod, "read_mem", return_value=b"\x90" * 8),
-            patch.object(_track_mod, "write_mem"),
-            patch.object(_track_mod, "ptrace", return_value=0),
-            patch.object(_track_mod, "waitpid", return_value=0),
+            patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
+            patch.object(_core_mod, "write_mem"),
+            patch.object(_core_mod, "ptrace", return_value=0),
+            patch.object(_core_mod, "waitpid", return_value=0),
         ):
             self.assertEqual(
                 remote_mmap(123, 1, fd=9, shared=True, hint=0x5000, anchor=0x400000),
@@ -1872,16 +1875,16 @@ class TestRemoteMmapShared(unittest.TestCase):
         result = _FakeRegs(rip=0x400000, rax=0x7000000)
         seen = {}
         with (
-            patch.object(_track_mod, "getregs", side_effect=[entry, result]),
+            patch.object(_core_mod, "getregs", side_effect=[entry, result]),
             patch.object(
-                _track_mod,
+                _core_mod,
                 "setregs",
                 side_effect=lambda _pid, regs: seen.setdefault("regs", regs),
             ),
-            patch.object(_track_mod, "read_mem", return_value=b"\x90" * 8),
-            patch.object(_track_mod, "write_mem"),
-            patch.object(_track_mod, "ptrace", return_value=0),
-            patch.object(_track_mod, "waitpid", return_value=0),
+            patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
+            patch.object(_core_mod, "write_mem"),
+            patch.object(_core_mod, "ptrace", return_value=0),
+            patch.object(_core_mod, "waitpid", return_value=0),
         ):
             remote_mmap(123, 1, shared=True, anchor=0x400000)
         self.assertEqual(seen["regs"].r8, 0xFFFFFFFFFFFFFFFF)
@@ -2819,6 +2822,21 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         )
         self.assertEqual(
             _resolve_single_side("0x5000-0x10", [], self.FUNCS)["addr"], 0x4FF0
+        )
+
+    def test_cloned_label_offsets_follow_side(self):
+        from perf.prof import _resolve_single_side
+
+        labels = [
+            {"name": "hot", "addr": 100},
+            {"name": "hot", "addr": 200},
+            {"name": "hot", "addr": 300},
+        ]
+        self.assertEqual(
+            _resolve_single_side("hot+5", labels, for_begin=True)["addr"], 105
+        )
+        self.assertEqual(
+            _resolve_single_side("hot+5", labels, for_begin=False)["addr"], 305
         )
 
     def test_unknown_side_returns_none(self):

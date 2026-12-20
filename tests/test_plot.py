@@ -1691,78 +1691,6 @@ class TestPlotLayout(unittest.TestCase):
             }
         )
 
-    def test_single_chart_file_default_size(self):
-        import sys
-
-        import matplotlib.pyplot as plt
-
-        old = plt.rcParams.get("figure.figsize")
-        plt.rcParams["figure.figsize"] = (10, 5)
-        orig_tty = sys.stdout.isatty
-        sys.stdout.isatty = lambda: False
-        try:
-            rows, cols, w, h = pl._grid_for(1, "/tmp/out.png")
-        finally:
-            sys.stdout.isatty = orig_tty
-            plt.rcParams["figure.figsize"] = old
-        self.assertEqual((rows, cols, w, h), (1, 1, 10, 5))
-
-    def test_single_chart_honors_config_figsize(self):
-        import sys
-
-        import matplotlib.pyplot as plt
-
-        old = plt.rcParams.get("figure.figsize")
-        plt.rcParams["figure.figsize"] = (12, 7)
-        orig_tty = sys.stdout.isatty
-        sys.stdout.isatty = lambda: False
-        try:
-            rows, cols, w, h = pl._grid_for(1, "/tmp/out.png")
-        finally:
-            sys.stdout.isatty = orig_tty
-            plt.rcParams["figure.figsize"] = old
-        self.assertEqual((rows, cols, w, h), (1, 1, 12, 7))
-
-    def test_two_charts_side_by_side(self):
-        import sys
-
-        orig_tty = sys.stdout.isatty
-        sys.stdout.isatty = lambda: False
-        try:
-            rows, cols, _, _ = pl._grid_for(2, "/tmp/out.png")
-        finally:
-            sys.stdout.isatty = orig_tty
-        self.assertEqual((rows, cols), (1, 2))
-
-    def test_many_charts_become_grid(self):
-        import sys
-
-        orig_tty = sys.stdout.isatty
-        sys.stdout.isatty = lambda: False
-        try:
-            rows, cols, _, _ = pl._grid_for(6, "/tmp/out.png")
-        finally:
-            sys.stdout.isatty = orig_tty
-        self.assertTrue(rows > 1)
-
-    def test_grid_fits_available_screen(self):
-        import os
-        import sys
-
-        orig_tty = sys.stdout.isatty
-        orig_tsize = os.get_terminal_size
-        sys.stdout.isatty = lambda: True
-        os.get_terminal_size = lambda *a, **k: os.terminal_size((80, 24))
-        try:
-            rows, cols, w, h = pl._grid_for(6, None)
-        finally:
-            sys.stdout.isatty = orig_tty
-            os.get_terminal_size = orig_tsize
-        avail_w = 80 * pl._TERMINAL_CELL_W / 100.0 * pl._SCREEN_MARGIN
-        avail_h = 24 * pl._TERMINAL_CELL_H / 100.0 * pl._SCREEN_MARGIN
-        self.assertLessEqual(cols * w, avail_w + 1e-9)
-        self.assertLessEqual(rows * h, avail_h + 1e-9)
-
     def test_duration_label_with_threads(self):
         df = pd.DataFrame(
             {
@@ -2532,9 +2460,6 @@ class TestPlotValidation(unittest.TestCase):
         self.assertEqual(pl._nonnegative_sd(pd.Series(["a"])), (0.0, 0.0))
         self.assertEqual(pl._nonnegative_sd(pd.Series([float("nan")])), (0.0, 0.0))
 
-    def test_legend_right_empty(self):
-        self.assertEqual(pl._legend_right([]), 1.0)
-
     def test_resolve_plot_paths(self):
         paths = pl._resolve_plot_paths("o.png", [["line"], ["scatter"]])
         self.assertEqual(len(paths), 2)
@@ -2823,18 +2748,20 @@ class TestPlotConfigHelpers(_PlotTestBase):
         self.assertTrue(pl._config_flag(SimpleNamespace(logy=True), "logy"))
 
     def test_flatten_helpers(self):
-        self.assertTrue(pl._has_dict([1, {"a": 1}]))
-        self.assertFalse(pl._has_dict([1, 2]))
-        self.assertEqual(pl._dict_entries({"a": 1}), [{"a": 1}])
-        self.assertEqual(pl._dict_entries([[{"a": 1}], {"b": 2}]), [{"a": 1}, {"b": 2}])
+        from perf import cfg as cg
+
+        self.assertTrue(cg._has_dict([1, {"a": 1}]))
+        self.assertFalse(cg._has_dict([1, 2]))
+        self.assertEqual(cg._dict_entries({"a": 1}), [{"a": 1}])
+        self.assertEqual(cg._dict_entries([[{"a": 1}], {"b": 2}]), [{"a": 1}, {"b": 2}])
         out = {"x": 1}
-        pl._add_flat(out, "x", 2)
-        pl._add_flat(out, "x", 3)
+        cg._add_flat(out, "x", 2)
+        cg._add_flat(out, "x", 3)
         self.assertEqual(out["x"], [1, 2, 3])
-        pl._add_flat(out, "new", 1)
+        cg._add_flat(out, "new", 1)
         self.assertEqual(out["new"], [1])
         self.assertEqual(
-            pl._flatten_config("", {"a": [{"b": 1}, {"b": 2}]}, {}), {"a.b": [1, 2]}
+            cg._flatten_config("", {"a": [{"b": 1}, {"b": 2}]}, {}), {"a.b": [1, 2]}
         )
 
     def test_set_rcparams_converts_figsize(self):
@@ -2878,6 +2805,19 @@ class TestPlotConfigHelpers(_PlotTestBase):
         plt.close("all")
         config.config = None
 
+    def test_plot_config_call_forwards_behavior_config(self):
+        config = pl.PlotConfig()
+        try:
+            config.config = {"logx": True, "backend": "agg", "axes.grid": False}
+            with patch.object(pl, "plot") as plot:
+                config(object())
+            forwarded = plot.call_args.kwargs["config"]
+            self.assertTrue(forwarded["logx"])
+            self.assertEqual(forwarded["backend"], "agg")
+            self.assertFalse(forwarded["axes.grid"])
+        finally:
+            config.config = None
+
     def test_figsize_falls_back_for_invalid_values(self):
         with patch.object(pl.plt, "rcParams", {"figure.figsize": None}):
             self.assertEqual(pl._figsize(), (10, 5))
@@ -2909,25 +2849,6 @@ class TestPlotConfigHelpers(_PlotTestBase):
             width, height = pl._available_inches(None)
         self.assertGreater(width, 0)
         self.assertGreater(height, 0)
-
-    def test_grid_rows_cols_scales_down_to_fit(self):
-        rows, cols, w, h = pl._grid_rows_cols(4, 4.0, 3.0, (5.0, 4.0))
-        self.assertGreaterEqual(rows * cols, 4)
-        self.assertLessEqual(cols * w, 4.0 + 1e-9)
-        self.assertLessEqual(rows * h, 3.0 + 1e-9)
-
-    def test_grid_for_tty_and_file_paths(self):
-        import os
-        import sys
-
-        with (
-            patch.object(sys.stdout, "isatty", return_value=True),
-            patch("os.get_terminal_size", return_value=os.terminal_size((80, 24))),
-        ):
-            rows, cols, _, _ = pl._grid_for(4, None)
-        self.assertGreaterEqual(rows * cols, 4)
-        rows, cols, _, _ = pl._grid_for(4, "/tmp/out.png")
-        self.assertGreaterEqual(rows * cols, 4)
 
 
 class TestPlotSamplingAndDuration(_PlotTestBase):
@@ -3140,19 +3061,6 @@ class TestPlotLayoutHelpers(_PlotTestBase):
         df = self._df()
         pl._xy(df, "cycles", fn, group=None)
         self.assertIn("x", calls[-1])
-
-    def test_legend_right_scales_with_label_length(self):
-        self.assertAlmostEqual(pl._legend_right(["a"]), 1.0 - 0.12)
-        self.assertLess(pl._legend_right(["x" * 100]), 0.6)
-
-    def test_layout_with_legend_handles_render_failures(self):
-        fig = Mock()
-        fig.tight_layout.side_effect = RuntimeError("boom")
-        leg = Mock()
-        leg.get_window_extent.side_effect = RuntimeError("boom")
-        right, overflow = pl._layout_with_legend(fig, leg, 0.75)
-        self.assertEqual(right, 0.75)
-        self.assertEqual(overflow, 0.0)
 
     def test_move_legend_below_wraps_for_narrow_figures(self):
         import matplotlib.pyplot as plt
@@ -3635,7 +3543,7 @@ class TestPlotPaths(unittest.TestCase):
     def test_event_fallback_import_failure(self):
         df = pd.DataFrame({"name": ["a"], "cycles": [1]})
         with (
-            patch("perf.cmp.metric_columns", side_effect=RuntimeError),
+            patch("perf.data.metric_columns", side_effect=RuntimeError),
             patch.object(pl.plt, "show"),
         ):
             with self.assertRaises(KeyError):
@@ -3999,11 +3907,6 @@ class TestDrawingHelpers(unittest.TestCase):
             pl._style_axes(ax)
         self.assertTrue(ax.grid.called)
 
-    def test_legend_right_bad_labels(self):
-        self.assertAlmostEqual(
-            pl._legend_right([_BadStr()]), 1.0 - 0.05 - 20 * 0.0075 - 0.03
-        )
-
     def test_ascii_canvas_failure(self):
         self.assertFalse(pl._ascii_canvas(_obj(canvas=_Bad())))
 
@@ -4056,16 +3959,6 @@ class TestDrawingHelpers(unittest.TestCase):
             side_effect=RuntimeError,
         ):
             self.assertIsNone(pl._layout_renderer(fig))
-
-    def test_layout_with_ascii_overflow(self):
-        fig, ax = plt.subplots()
-        ax.plot([0, 1], [0, 1], label="a")
-        legend = fig.legend()
-        with patch.object(pl, "_ascii_canvas", return_value=True):
-            right, overflow = pl._layout_with_legend(fig, legend, 0.8)
-        self.assertEqual(right, 0.8)
-        self.assertIsInstance(overflow, float)
-        plt.close("all")
 
     def test_legend_below_ncol_variants(self):
         fig = Mock()
@@ -4407,16 +4300,8 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_edge_kind("nop", False), "jump")
 
     def test_flow_helpers(self):
-        from perf.plot import (
-            _flow_number,
-            _flow_point,
-            _missing_flow_columns,
-        )
+        from perf.plot import _missing_flow_columns
 
-        self.assertEqual(_flow_number(" 1.5 ", 0.0), 1.5)
-        self.assertEqual(_flow_number("bad", 2.0), 2.0)
-        self.assertEqual(_flow_point("1,2"), (1.0, 2.0))
-        self.assertEqual(_flow_point("bad"), (0.0, 0.0))
         self.assertEqual(
             _missing_flow_columns(pd.DataFrame({"a": [1]})),
             ["address", "size", "assembly-intel/assembly-att"],
@@ -4482,33 +4367,12 @@ class TestPlotPure(unittest.TestCase):
             [(edge["source"], edge["target"], edge["kind"]) for edge in graph["edges"]],
         )
 
-    def test_flow_node_text_and_attr(self):
-        from perf.plot import _flow_attr, _flow_node_text
+    def test_flow_node_text(self):
+        from perf.plot import _flow_node_text
 
         self.assertIn("", _flow_node_text({"lines": []})[0])
         self.assertIn("a", _flow_node_text({"address": None, "lines": ["a", "b"]})[0])
         self.assertIn("zz", _flow_node_text({"address": "zz", "lines": ["a", "b"]})[0])
-        self.assertEqual(_flow_attr({}, "c", "dflt"), "dflt")
-        self.assertEqual(_flow_attr({"c": None}, "c", "dflt"), "dflt")
-        self.assertEqual(_flow_attr("notadict", "c", "dflt"), "dflt")
-
-    def test_flow_label_lines_handles_escapes(self):
-        self.assertEqual(
-            pl._flow_label_lines(r"a\lb\nc\\d\"e\rf\\"), ["a", "b", 'c\\d"e', "f\\"]
-        )
-        self.assertEqual(pl._flow_label_lines(r"a\n\n"), ["a"])
-        self.assertEqual(pl._flow_label_lines(""), [""])
-        self.assertEqual(pl._flow_label_lines(None), [""])
-
-    def test_flow_bounds_and_scale(self):
-        from types import SimpleNamespace
-
-        ag = SimpleNamespace(graph_attr={"bb": "10,20,30,40"})
-        self.assertEqual(pl._flow_bounds(ag), [10.0, 20.0, 30.0, 40.0])
-        bad = SimpleNamespace(graph_attr={"bb": "bad,1"})
-        self.assertEqual(pl._flow_bounds(bad), [0.0, 1.0, 0.0, 0.0])
-        square = SimpleNamespace(graph_attr={"bb": "0,0,100,100"})
-        self.assertAlmostEqual(pl._flow_scale(square), 5.76)
 
     def test_flow_display_layout_routes_cycles_and_skips_missing_nodes(self):
         nodes = [
@@ -4604,26 +4468,6 @@ class TestPlotPure(unittest.TestCase):
             ):
                 self.assertEqual(pl._save_fig(fig, path), str(path))
             save.assert_called_once_with(fig, path)
-
-    def test_flow_agraph_quiet_stderr_open_failure(self):
-        from types import SimpleNamespace
-
-        class FakeAGraph:
-            def __init__(self, string=None):
-                self.string = string
-
-            def layout(self, prog=None):
-                self.prog = prog
-
-        fake_module = SimpleNamespace(AGraph=FakeAGraph)
-        graph = {"nodes": [], "edges": []}
-        with (
-            patch.dict(sys.modules, {"pygraphviz": fake_module}),
-            patch.object(pl.os, "open", side_effect=OSError("boom")),
-            patch.object(pl, "_flow_dot_source", return_value="digraph {}"),
-        ):
-            ag = pl._flow_agraph(graph)
-        self.assertEqual(ag.prog, "dot")
 
     def test_save_fig_falls_back_when_backend_probe_fails(self):
         from types import SimpleNamespace

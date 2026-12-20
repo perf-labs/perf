@@ -100,7 +100,7 @@ _ASM_SUFFIXES = (".s", ".asm")
 _SYNTHETIC_PREFIX = "Unresolvable"
 _FUNCTION_TYPES = ("STT_FUNC", "STT_GNU_IFUNC", "STT_LOOS")
 _ASM_LABEL = re.compile(r"^([.\w$@]+):", re.M)
-_SIZE_RE = re.compile(r"([\d.]+)\s*([KMGT]?i?(?:[Bb])?)")
+_SIZE_RE = re.compile(r"([\d.]+)\s*([KMGT]?i?(?:[Bb])?)", re.IGNORECASE)
 _ANGR_MAIN_BASE = 0x400000
 _CLONE_SUFFIXES = frozenset(
     ("constprop", "isra", "part", "clone", "cold", "hot", "unlikely", "startup")
@@ -220,7 +220,9 @@ def targets(project, name, funcs=None):
         stop = _parse_region_addr(end)
         label_addrs = {}
         if start is None or stop is None:
-            label_addrs = dict(_safe_labels(project))
+            label_addrs = {}
+            for _label_name, _label_addr in _safe_labels(project):
+                label_addrs.setdefault(_label_name, []).append(_label_addr)
             start = _region_endpoint(begin, label_addrs, {}, True)
             stop = _region_endpoint(end, label_addrs, {}, False)
         if start is None or stop is None:
@@ -1183,35 +1185,44 @@ def _chip_info():
     }
 
 
+def _symtab_entries(path):
+    """Yield raw (value, size, name) for defined function symbols in an ELF."""
+    with open(path, "rb") as fh:
+        elf = ELFFile(fh)
+        for sec_name in (".symtab", ".dynsym"):
+            sec = elf.get_section_by_name(sec_name)
+            if sec is None:
+                continue
+            for sym in sec.iter_symbols():
+                try:
+                    typ = sym.entry["st_info"]["type"]
+                    shndx = sym.entry["st_shndx"]
+                    size = int(sym.entry["st_size"] or 0)
+                    value = int(sym.entry["st_value"])
+                except Exception:
+                    continue
+                if not _is_function_type(typ):
+                    continue
+                if shndx in ("SHN_UNDEF", 0, "SHN_ABS", "SHN_COMMON"):
+                    continue
+                if not sym.name:
+                    continue
+                yield value, size, sym.name
+
+
 def _symtab_functions(project):
     try:
         main_obj = project.loader.main_object
         base = int(main_obj.mapped_base or 0) if getattr(main_obj, "pic", False) else 0
-        with open(main_obj.binary, "rb") as fh:
-            elf = ELFFile(fh)
-            seen = set()
-            for sec_name in (".symtab", ".dynsym"):
-                sec = elf.get_section_by_name(sec_name)
-                if sec is None:
-                    continue
-                for sym in sec.iter_symbols():
-                    try:
-                        typ = sym.entry["st_info"]["type"]
-                        shndx = sym.entry["st_shndx"]
-                        size = int(sym.entry["st_size"] or 0)
-                    except Exception:
-                        continue
-                    if not _is_function_type(typ):
-                        continue
-                    if shndx in ("SHN_UNDEF", "SHN_ABS", "SHN_COMMON"):
-                        continue
-                    if not sym.name or size <= 0:
-                        continue
-                    item = (base + int(sym.entry["st_value"]), size, sym.name)
-                    if item in seen:
-                        continue
-                    seen.add(item)
-                    yield item
+        seen = set()
+        for value, size, name in _symtab_entries(main_obj.binary):
+            if size <= 0:
+                continue
+            item = (base + value, size, name)
+            if item in seen:
+                continue
+            seen.add(item)
+            yield item
     except Exception:
         return
 
@@ -1252,7 +1263,15 @@ def _region_offset(expr):
     return name.strip(), offset if sign == "+" else -offset
 
 
-def _region_endpoint(expr, label_addrs, entries, is_begin):
+def _label_addr(value, is_begin):
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return None
+        return value[0] if is_begin else value[-1]
+    return value
+
+
+def _region_endpoint(expr, label_addrs, entries, is_begin, _offset=False):
     base = str(expr).strip()
     if not base:
         return None
@@ -1260,26 +1279,26 @@ def _region_endpoint(expr, label_addrs, entries, is_begin):
     if addr is not None:
         return addr
     if base in label_addrs:
-        return label_addrs[base]
+        return _label_addr(label_addrs[base], is_begin)
     if base in entries:
-        return entries[base][0 if is_begin else 1]
+        return entries[base][0 if is_begin or _offset else 1]
     short = base.split("(")[0].strip()
     if short and short != base:
         if short in label_addrs:
-            return label_addrs[short]
+            return _label_addr(label_addrs[short], is_begin)
         if short in entries:
-            return entries[short][0 if is_begin else 1]
+            return entries[short][0 if is_begin or _offset else 1]
         cands = {
             tuple(se)
             for label, se in entries.items()
             if str(label).split("(")[0].strip() == short
         }
         if len(cands) == 1:
-            return next(iter(cands))[0 if is_begin else 1]
+            return next(iter(cands))[0 if is_begin or _offset else 1]
     offset = _region_offset(base)
     if offset is not None:
         name, delta = offset
-        start = _region_endpoint(name, label_addrs, entries, True)
+        start = _region_endpoint(name, label_addrs, entries, is_begin, _offset=True)
         if start is not None:
             return start + delta
     return None

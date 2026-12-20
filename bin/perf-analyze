@@ -63,8 +63,6 @@ from perf.cfg import (
 from perf.core import _stable
 from perf.data import (
     _filter_list_df,
-    _format_list_table,
-    _is_asm_source_file,
     _list_patterns,
     _read_result_paths,
     _resolve_list_columns,
@@ -73,6 +71,7 @@ from perf.data import (
     envelope_frame,
     format_frame,
     format_table,
+    format_trace_table,
     is_record,
     json_frame,
     loads_json,
@@ -673,18 +672,14 @@ def format_analyze_table(df):
     table = perf.info.hex_addresses(format_table(out), columns=("address",))
     table = table.astype(str)
     header = (
-        _ASM_DISPLAY_HEADERS.get(str(out.columns[0]))
-        if len(out.columns) == 1
-        else None
+        _ASM_DISPLAY_HEADERS.get(str(out.columns[0])) if len(out.columns) == 1 else None
     )
     if header:
         lines = [header, *table.iloc[:, 0].tolist()]
         header_rows = 1
     else:
         lines = format_frame(table).splitlines()
-        header_rows = (
-            2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
-        )
+        header_rows = 2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
     if not handled:
         text = str(decompile).splitlines() if decompile else []
         if text:
@@ -757,7 +752,7 @@ def _list_targets(args):
                 "a file is required, e.g. `perf analyze a.out --list` or "
                 "`perf analyze a.out:func --list`"
             )
-    if _is_asm_source_file(file):
+    if perf.info.is_asm_source(file):
         if not Path(file).exists():
             raise SystemExit(f"file {file!r} does not exist")
         try:
@@ -777,7 +772,7 @@ def _list_targets(args):
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"), args.json)
         else:
-            print(_format_list_table(df))
+            print(format_trace_table(df))
     else:
         if not Path(file).exists():
             raise SystemExit(f"file {file!r} does not exist")
@@ -796,7 +791,7 @@ def _list_targets(args):
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"), args.json)
         else:
-            print(_format_list_table(perf.info.hex_addresses(df)))
+            print(format_trace_table(perf.info.hex_addresses(df)))
     if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})
 

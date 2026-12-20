@@ -8,12 +8,14 @@ namespace Prune
 --   cmp rax, 5; jl .L1; .L1:    -> {"branches": true,  "memory": false}
 --   push rax; ret               -> {"branches": true,  "memory": true}
 --   movsb; xlatb                -> {"branches": false, "memory": true}
---   sysretq; xabort             -> {"branches": true,  "memory": true/false}
+--   sysretq                     -> {"branches": true,  "memory": true}
+--   xabort                      -> {"branches": true,  "memory": false}
+--   je +1; nop (jump to blob end) -> {"branches": true,  "memory": true}
 --
 -- x86_64._decode_complete returns None for empty, truncated, or undecodable
 -- bytes, and x86_64.range_prune_features returns None in the same cases.
 --
--- mca._prune_for_target / bench._prune_combos consume the feature record:
+-- mca._prune_for_target / mca._prune_combos consume the feature record:
 --   branch       dropped when features["branches"] is false
 --   dcache, dtlb dropped when features["memory"] is false
 
@@ -85,7 +87,7 @@ deriving DecidableEq
 --   asm: cmp rax, 5; jl .L1; nop; .L1:  (branches = some true)
 --   asm: rdtsc; lea rax, [rdi + rsi*2]; nop dword ptr [rax]
 --        (branches = some false)
---   bench._prune_combos:
+--   mca._prune_combos:
 --     if not features.get("branches"): prunable.append("branch")
 def dropBranch (feat : Features) : Bool :=
   match feat.branches with
@@ -100,7 +102,7 @@ def dropBranch (feat : Features) : Bool :=
 --   asm: mov rax, [rdi]; movsb; xlatb  (memory = some true)
 --   asm: rdtsc; lea rax, [rdi + rsi*2]; nop dword ptr [rax]
 --        (memory = some false)
---   bench._prune_combos:
+--   mca._prune_combos:
 --     if not features.get("memory"): prunable.extend(("dcache", "dtlb"))
 def dropCaches (feat : Features) : Bool :=
   match feat.memory with
@@ -227,7 +229,7 @@ theorem pruneDecision_complete_quiet {insns : List Insn}
   simp [staticFeatures, pruneDecision, hb, hm]
 
 -- Python equivalent:
---   mca._prune_for_target -> bench._prune_combos(combos, features)
+--   mca._prune_for_target -> mca._prune_combos(combos, features)
 -- If every actual branch/memory access is reflected by its classifier flag,
 -- and both aggregated classifier flags are false, then no instruction in the
 -- region accesses memory or branches, and both axes are safely pruned.

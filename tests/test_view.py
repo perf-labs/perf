@@ -110,10 +110,10 @@ class TestBaselineRefs(unittest.TestCase):
         self.assertEqual(df[out[0]].tolist(), [2.0, 3.0, 0.5, 0.25])
 
     def test_pandas_calls_work_with_aliases_and_combinations(self):
-        from perf.cfg import expand_event_aliases
+        from perf.cfg import expand_perfconfig_aliases
 
         path = Path(__file__).resolve().parent.parent / ".perfconfig"
-        expanded = expand_event_aliases(
+        expanded = expand_perfconfig_aliases(
             "@ipc.clip(0, 3),(@ipc).rolling(2).mean()", path=path
         )
         self.assertEqual(

@@ -332,6 +332,9 @@ class TestPlan(unittest.TestCase):
         cfg = merge_config({"explore": {"steps": 10, "timeout": 1.5}})
         self.assertEqual(cfg["explore"]["steps"], 10)
         self.assertEqual(cfg["explore"]["timeout"], 1.5)
+        cfg = merge_config({"explore": {"steps": "0x20", "timeout": "2"}})
+        self.assertEqual(cfg["explore"]["steps"], 32)
+        self.assertEqual(cfg["explore"]["timeout"], 2.0)
         with self.assertRaises(ValueError):
             merge_config({"explore": {"bogus": 1}})
         with self.assertRaises(ValueError):
@@ -1405,7 +1408,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.opt.ELFFile") as elf:
+        with patch("perf.info.ELFFile") as elf:
             elf.return_value.get_section_by_name.side_effect = lambda name: (
                 section if name == ".symtab" else None
             )
@@ -1434,7 +1437,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.opt.ELFFile") as elf:
+        with patch("perf.info.ELFFile") as elf:
             elf.return_value.get_section_by_name.side_effect = lambda name: (
                 section if name == ".symtab" else None
             )
@@ -1459,7 +1462,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.opt.ELFFile") as elf:
+        with patch("perf.info.ELFFile") as elf:
             elf.return_value.get_section_by_name.return_value = section
             self.assertEqual(_symtab_functions(path), {})
 

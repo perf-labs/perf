@@ -68,8 +68,6 @@ from perf.cfg import (
 from perf.core import _DURATION_TIME, _split_groups, _stable
 from perf.data import (
     _filter_list_df,
-    _format_list_table,
-    _is_asm_source_file,
     _list_patterns,
     _parse_atom as _parse_atom,
     _resolve_list_columns,
@@ -77,6 +75,7 @@ from perf.data import (
     bench_code,
     emit_json,
     format_table,
+    format_trace_table,
     is_duration_col,
     loads_json,
     parse_value,
@@ -677,7 +676,7 @@ def _list_targets(args):
                 "a file is required, e.g. `perf benchmark a.out --list` or "
                 "`perf benchmark a.out:func --list`"
             )
-    if _is_asm_source_file(file):
+    if perf.info.is_asm_source(file):
         if not Path(file).exists():
             raise SystemExit(f"file {file!r} does not exist")
         try:
@@ -697,7 +696,7 @@ def _list_targets(args):
             emit_json(df.to_dict(orient="records"), args.json)
         else:
             print()
-            print(_format_list_table(df))
+            print(format_trace_table(df))
     else:
         if not Path(file).exists():
             raise SystemExit(f"file {file!r} does not exist")
@@ -715,7 +714,7 @@ def _list_targets(args):
             emit_json(df.to_dict(orient="records"), args.json)
         else:
             print()
-            print(_format_list_table(perf.info.hex_addresses(df)))
+            print(format_trace_table(perf.info.hex_addresses(df)))
     if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})
 

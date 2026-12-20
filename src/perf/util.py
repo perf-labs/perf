@@ -43,7 +43,6 @@ __all__ = [
     "begin_stage",
     "end_stage",
     "Progress",
-    "progress_stage",
     "set_label",
     "set_total",
     "stop_progress",
@@ -158,13 +157,6 @@ def end_stage():
     bar = _active_progress.get()
     if bar is not None:
         bar.end()
-
-
-def progress_stage(name):
-    bar = _active_progress.get()
-    if bar is None:
-        return contextlib.nullcontext()
-    return bar.stage(name)
 
 
 def set_label(label):

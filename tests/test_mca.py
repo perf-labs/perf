@@ -845,10 +845,10 @@ def _field_rows_by_name(df):
 def _debug_seen(test, exe, **kw):
     import angr
 
-    from perf import mca as mca_module
+    from perf.bench import _BENCH_PROJECTS
 
-    mca_module._PROJECTS.clear()
-    test.addCleanup(mca_module._PROJECTS.clear)
+    _BENCH_PROJECTS.clear()
+    test.addCleanup(_BENCH_PROJECTS.clear)
     seen = []
     real = angr.Project
 
@@ -857,7 +857,7 @@ def _debug_seen(test, exe, **kw):
         return real(*args, **kwargs)
 
     with patch("angr.Project", side_effect=wrap):
-        mca_module._PROJECTS.clear()
+        _BENCH_PROJECTS.clear()
         df = perf.analyze(target=f"{exe}:myfunc", **kw)
     return seen, df
 
@@ -3793,7 +3793,6 @@ class TestExploreConfig(unittest.TestCase):
             _explore_steps,
             _explore_timeout_value,
             _is_over_budget,
-            _over_budget,
         )
 
         self.assertEqual(_explore_steps(None), 4096)
@@ -3807,8 +3806,6 @@ class TestExploreConfig(unittest.TestCase):
             def __init__(self, branches):
                 self.globals = {"branches": branches}
 
-        self.assertFalse(_over_budget(_State(12)))
-        self.assertTrue(_over_budget(_State(13)))
         self.assertFalse(_is_over_budget(_State(5), 10))
         self.assertTrue(_is_over_budget(_State(11), 10))
         self.assertFalse(_is_over_budget(_State(0), None))
@@ -3829,7 +3826,6 @@ class TestExploreConfig(unittest.TestCase):
             _explore_states_limit,
             _explore_steps,
             _explore_timeout_value,
-            _projects_max_value,
             _solve_cache_max_value,
             _static_table_cache_max_value,
         )
@@ -3838,7 +3834,6 @@ class TestExploreConfig(unittest.TestCase):
             self.assertEqual(_explore_steps({"explore": {"steps": 2}}), 4096)
             self.assertEqual(_explore_states_limit({"explore": {"states": 2}}), 512)
             self.assertEqual(_explore_branches_limit({"explore": {"branches": 2}}), 12)
-            self.assertEqual(_projects_max_value({"explore": {"projects_max": 2}}), 16)
             self.assertEqual(
                 _explore_cache_max_value({"explore": {"explore_cache_max": 2}}), 32
             )
@@ -4013,7 +4008,6 @@ class TestExploreConfig(unittest.TestCase):
     def test_explore_cache_max_from_config(self):
         from perf.mca import (
             _explore_cache_max_value,
-            _projects_max_value,
             _solve_cache_max_value,
             _static_table_cache_max_value,
         )
@@ -4022,7 +4016,6 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(
             _explore_cache_max_value({"explore": {"explore_cache_max": 7}}), 7
         )
-        self.assertEqual(_projects_max_value({"explore": {"projects_max": 9}}), 9)
         self.assertEqual(_solve_cache_max_value({"explore": {"solve_cache_max": 3}}), 3)
         self.assertEqual(
             _static_table_cache_max_value({"explore": {"static_table_cache_max": 11}}),
@@ -4780,7 +4773,7 @@ class TestReservedAddressesUnit(unittest.TestCase):
 
 class TestAsmTextHelpers(unittest.TestCase):
     def test_left_align_asm_strips_indentation(self):
-        from perf.mca import _left_align_asm
+        from perf.bench import _left_align_asm
 
         self.assertEqual(_left_align_asm(""), "")
         self.assertEqual(_left_align_asm(None), "")
@@ -4866,13 +4859,8 @@ class TestMcaPure(unittest.TestCase):
         self.assertFalse(_faulted_on_unmapped(SimpleNamespace(errored=None)))
         self.assertFalse(_faulted_on_unmapped(SimpleNamespace()))
 
-    def test_over_budget_and_state_addr(self):
-        from perf.mca import _over_budget, _state_addr
-
-        self.assertTrue(_over_budget(SimpleNamespace(globals={"branches": 10**9})))
-        self.assertFalse(_over_budget(SimpleNamespace(globals={"branches": 0})))
-        self.assertFalse(_over_budget(SimpleNamespace()))
-        self.assertFalse(_over_budget(SimpleNamespace(globals=None)))
+    def test_state_addr(self):
+        from perf.mca import _state_addr
 
         class Bad:
             @property

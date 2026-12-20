@@ -903,6 +903,70 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertLess(steer, loop.index("pop rax"))
         self.assertEqual(full.count("mov rdi, [r14 + r8*8]"), 1)
 
+    def test_baseline_pool_exhaustion_falls_back_to_guarded_baseline(self):
+        import random
+
+        from perf.arch import x86_64
+        from perf.bench import _build_loop_asm, get_arch
+
+        code = (
+            "mov rbx, 1; mov rbp, 2; mov r12, 3; mov r13, 4; "
+            "mov r14, 5; mov r15, 6; mov r11, 7;"
+        )
+        for mode in ("latency", "throughput"):
+            with self.subTest(mode=mode):
+                full, _meta, _buf = _build_loop_asm(
+                    10,
+                    mode,
+                    code,
+                    "",
+                    "",
+                    [],
+                    ["duration_time"],
+                    [None],
+                    {},
+                    False,
+                    random.Random(0),
+                    get_arch(),
+                )
+                self.assertTrue(x86_64.assemble(full))
+                self.assertIn("push rbx", full)
+                self.assertIn("pop rbx", full)
+
+    def test_baseline_fallback_avoids_data_registers(self):
+        import random
+        import re
+
+        from perf.arch import x86_64
+        from perf.bench import _build_loop_asm, get_arch
+
+        code = (
+            "mov rbx, 1; mov rbp, 2; mov r12, 3; mov r13, 4; "
+            "mov r14, 5; mov r15, 6; mov r11, 7;"
+        )
+        full, _meta, _buf = _build_loop_asm(
+            10,
+            "latency",
+            code,
+            "",
+            "",
+            [],
+            ["duration_time"],
+            [None],
+            {},
+            False,
+            random.Random(0),
+            get_arch(),
+            data={"regs": {"rbx": 7}, "mem": {}},
+        )
+        self.assertTrue(x86_64.assemble(full))
+        match = re.search(r"or rax, rdx\nmov (\w+), rax", full)
+        self.assertIsNotNone(match)
+        baseline = match.group(1)
+        self.assertNotEqual(baseline, "rbx")
+        self.assertIn(f"push {baseline}", full)
+        self.assertIn(f"pop {baseline}", full)
+
     def test_latency_keeps_setup_rdi_and_has_no_slot_load(self):
         from perf.bench import _build_loop_asm, get_arch
 
@@ -4014,7 +4078,6 @@ class TestBenchProjectCache(unittest.TestCase):
             seed=None,
         )
         self.assertIs(mca_mod._bench_project, bench._bench_project)
-        self.assertIs(mca_mod._PROJECTS, bench._BENCH_PROJECTS)
 
     def test_different_file_misses_the_cache(self):
         from unittest.mock import MagicMock
@@ -7067,6 +7130,75 @@ class TestBackend(unittest.TestCase):
     @patch("perf.bench.get_arch")
     @patch("perf.bench.Elf")
     @patch("angr.Project")
+    def test_paired_chain_stub_is_alive_during_measurement(
+        self,
+        _mock_project,
+        mock_elf,
+        mock_get_arch,
+        mock_functions,
+        mock_explore,
+        mock_group,
+    ):
+        import contextlib
+
+        from perf.arch import x86_64
+
+        mock_get_arch.return_value = x86_64
+        events = []
+        calls = []
+
+        @contextlib.contextmanager
+        def tracking_stub(arch):
+            events.append("enter")
+            try:
+                yield 0x5000
+            finally:
+                events.append("exit")
+
+        def measure(*args, **kwargs):
+            events.append(("measure", events.count("enter") - events.count("exit")))
+            calls.append(1)
+            low = pd.DataFrame({"cycles": [0.0, 0.0]})
+            high = pd.DataFrame({"cycles": [1152.0, 128.0, 1152.0, 128.0]})
+            return (low, 10) if len(calls) == 1 else (high, 10)
+
+        mock_group.side_effect = measure
+        fd, path = tempfile.mkstemp(suffix=".bin")
+        os.close(fd)
+        self.addCleanup(Path(path).unlink, missing_ok=True)
+
+        with (
+            patch("perf.bench._call_stub_target", tracking_stub),
+            patch(
+                "perf.bench._binary_repeat_info",
+                return_value={"safe": True, "inputs": ["rdi"]},
+            ),
+        ):
+            benchmark(
+                config={
+                    "backend": {"iterations": 10, "samples": 2},
+                    "branch": "predictable",
+                    "dcache": "hot",
+                    "icache": "hot",
+                    "dtlb": "hot",
+                    "itlb": "hot",
+                    "code": {"align": 16},
+                },
+                mode=["latency"],
+                event=["cycles"],
+                target=f"{path}:func",
+                name="func",
+            )
+        measures = [e for e in events if isinstance(e, tuple)]
+        self.assertEqual(len(measures), 2)
+        self.assertEqual(measures[1][1], 2)
+
+    @patch("perf.bench._measure_group")
+    @patch("perf.mca.explore", return_value=[])
+    @patch("perf.bench.functions", return_value=({"func": (0x1000, 0x1100)}, {}))
+    @patch("perf.bench.get_arch")
+    @patch("perf.bench.Elf")
+    @patch("angr.Project")
     def test_file_loop_low_signal_skips_unsafe_binary(
         self,
         _mock_project,
@@ -7731,6 +7863,26 @@ class TestCallStubBaseline(unittest.TestCase):
                 0x402000,
                 preserve=["rbp", "rbx"],
             )
+
+    def test_call_chain_asm_canonicalizes_selector_register(self):
+        from perf.arch import x86_64
+
+        for selector, byte_reg in (
+            ("rax", "al"),
+            ("rcx", "cl"),
+            ("r8d", "r8b"),
+            ("R8", "r8b"),
+            ("r9w", "r9b"),
+            ("ah", "ah"),
+        ):
+            with self.subTest(selector=selector):
+                code = x86_64.call_chain_asm(0x401000, 0x402000, selector_reg=selector)
+                self.assertIn(f"test {byte_reg}, 1", code)
+                self.assertTrue(x86_64.assemble(code))
+        for selector in ("rip", "xmm0", "flags", None):
+            with self.subTest(selector=selector):
+                with self.assertRaises(ValueError):
+                    x86_64.call_chain_asm(0x401000, 0x402000, selector_reg=selector)
 
     def test_call_stub_code_serialized_chain_preserves_inputs(self):
         import ctypes
@@ -12577,7 +12729,7 @@ class TestByteRangeRegression(unittest.TestCase):
             ),
             [page],
         )
-        with patch("perf.bench._iter_mem_addrs", side_effect=RuntimeError):
+        with patch("perf.mca._iter_mem_addrs", side_effect=RuntimeError):
             self.assertEqual(_solution_code_pages([{"state": state(page)}], data), [])
 
     def test_bytes_mem_is_not_code_without_execution_evidence(self):
@@ -13002,7 +13154,7 @@ class TestBenchConfigAndLookupHelpers(unittest.TestCase):
         self.assertIsNone(_angr_symbol_addr(project, ok_obj, "foo"))
 
     def test_setup_asm_for_returns_none_for_empty_names(self):
-        from perf.bench import _setup_asm_for
+        from perf.mca import _setup_asm_for
 
         self.assertIsNone(_setup_asm_for(None, None, None, ["", None]))
 

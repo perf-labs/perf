@@ -306,6 +306,7 @@ def merge_config(config=None):
                     ) from ex
                 if number < 1:
                     raise ValueError(f"explore.{key} must be >= 1, got {value!r}")
+                explore[key] = number
         timeout = explore.get("timeout")
         if timeout is not None:
             if isinstance(timeout, (list, tuple)):
@@ -322,6 +323,7 @@ def merge_config(config=None):
                 ) from ex
             if not number > 0:
                 raise ValueError(f"explore.timeout must be > 0, got {timeout!r}")
+            explore["timeout"] = number
 
     opt = _parse_opt(merged.get("opt"))
     align = layout.get("align", 16)
@@ -662,12 +664,13 @@ def optimize(
 
     def _restore_original():
         nonlocal blobs, new_text, old_to_new, final_image, fixup_stats
-        nonlocal peephole_stats, branch_stats
+        nonlocal peephole_stats, branch_stats, proof_stats
         blobs = dict(original_blobs)
         new_text, old_to_new = _identity_text()
         fixup_stats = dict.fromkeys(fixup_stats, 0)
         peephole_stats = dict.fromkeys(peephole_stats, 0)
         branch_stats = dict.fromkeys(branch_stats, 0)
+        proof_stats = dict.fromkeys(proof_stats, 0)
         return original_image
 
     if layout_applied and new_layout is not None:
@@ -889,37 +892,17 @@ def _text_section(path):
 
 def _symtab_functions(path):
     found = {}
-    with open(path, "rb") as fh:
-        elffile = ELFFile(fh)
-        for sec_name in (".symtab", ".dynsym"):
-            sec = elffile.get_section_by_name(sec_name)
-            if sec is None:
+    for value, size, name in _info._symtab_entries(path):
+        bounds = (value, value + max(int(size), 0))
+        if name in found:
+            if found[name] == bounds:
                 continue
-            for sym in sec.iter_symbols():
-                try:
-                    typ = sym.entry["st_info"]["type"]
-                    shndx = sym.entry["st_shndx"]
-                    size = int(sym.entry["st_size"] or 0)
-                    value = int(sym.entry["st_value"])
-                    name = sym.name
-                except Exception:
-                    continue
-                if str(typ) not in ("STT_FUNC", "STT_GNU_IFUNC", "STT_LOOS"):
-                    continue
-                if shndx in ("SHN_UNDEF", 0, "SHN_ABS", "SHN_COMMON"):
-                    continue
-                if not name:
-                    continue
-                bounds = (value, value + max(int(size), 0))
-                if name in found:
-                    if found[name] == bounds:
-                        continue
-                    unique = f"{name}#{value:x}"
-                    while unique in found:
-                        unique += "_"
-                    found[unique] = bounds
-                    continue
-                found[name] = bounds
+            unique = f"{name}#{value:x}"
+            while unique in found:
+                unique += "_"
+            found[unique] = bounds
+            continue
+        found[name] = bounds
     return found
 
 

@@ -91,7 +91,7 @@ theorem missing_synthetic_overhead_leaks
   omega
 
 -- Python: bench._unroll_code(code, copies) / _repeat_code_asm: copies of target
---         bench._build_loop_asm: throughput_restore = explicit_reload
+--         bench._build_loop_asm: per-iteration reload = explicit_reload
 -- imul eax, [rdi]
 -- test rax, rax
 -- imul eax, [rdi]
@@ -626,5 +626,22 @@ theorem throughput_restore_cancels (iters rep tT tS tR : Int) :
 theorem overhead_recalibration_proportional (overheadIters iters cost : Int) :
     (overheadIters * cost) * iters = (iters * cost) * overheadIters := by
   simp only [Int.mul_comm, Int.mul_left_comm]
+
+-- Python: bench._build_loop_asm guarded-baseline fallback:
+--   allowed = code_regs ∩ callee_saved_pool \ non_code_regs
+--   non_code_regs = data/meta/prime registers (reloaded after t0)
+-- The guard may use code-only callee-saved registers as baselines, but
+-- data/meta/prime registers stay excluded so they cannot clobber a baseline
+-- loaded between t0 and the guard.
+def fallbackAllowed (code pool nonCode : List Nat) : List Nat :=
+  (code.filter fun r => r ∈ pool).filter fun r => r ∉ nonCode
+
+-- Python: timing_avoid = avoid - allowed keeps every non-code register out
+-- of the fallback baseline pool.
+theorem fallbackAllowed_disjoint (code pool nonCode : List Nat) :
+    ∀ r ∈ fallbackAllowed code pool nonCode, r ∉ nonCode := by
+  intro r hr
+  have hnon := (List.mem_filter.mp hr).2
+  exact of_decide_eq_true hnon
 
 end Harness

@@ -23,7 +23,6 @@
 import contextlib
 import copy
 import ctypes
-import ctypes.util
 import datetime
 import functools
 import hashlib
@@ -83,22 +82,18 @@ from .core import (
     _current_priority_value,
     _debug_log,
     _drop_unmappable_models,
-    _external_cfg as _external_cfg,
     _fake_output,
-    _fake_stderr as _fake_stderr,
-    _fake_stdout as _fake_stdout,
-    _fake_value as _fake_value,
+    _fake_stderr,
+    _fake_stdout,
     _fallback_budget_bytes,
     _func_prototype,
     _get_mempolicy,
     _ignore_runtime_warnings,
-    _iter_mem_addrs as _iter_mem_addrs,
     _jit_page,
     _jit_release,
     _json_canonical,
     _kill,
     _LazyModule,
-    _lib_value as _lib_value,
     _locked,
     _map_data_pages,
     _map_scratch_reg_pages,
@@ -110,20 +105,19 @@ from .core import (
     _memory_reset,
     _min_mmap_addr,
     _numa_nodes,
-    _output_fakes as _output_fakes,
+    _output_fakes,
     _parse_addr_key,
     _parse_range_list,
     _poke_addr_safe,
     _read_raw_counters,
     _reset_fatal_handlers,
-    _resolve_lib as _resolve_lib,
+    _resolve_lib,
     _run_memory,
     _set_mempolicy,
     _set_simulated_ranges,
     _split_list,
     _stable,
     _text,
-    _thread_drop as _thread_drop,
     _thread_entries,
     _thread_store,
     _to_int_or,
@@ -291,7 +285,6 @@ _ENTRY_DEFAULTS = {
     "func": {"align": _DEFAULT_ALIGN, "order": _FUNC_ORDERS[0]},
 }
 _CACHE_KEYS = ("dcache", "icache", "dtlb", "itlb")
-_PRUNE_KEYS = ("branch", "dcache", "dtlb")
 _BRANCH_CHOICES = (
     "predictable",
     "unpredictable",
@@ -442,62 +435,6 @@ def _angr_symbol_addr(project, obj, name):
 
 def _call_seq_asm(obj, arch, names):
     return "\n".join(arch.call_seq_asm(obj.get_symbol(name)) for name in names)
-
-
-def _setup_asm_for(project, obj, arch, setup):
-    if not setup:
-        return None
-    names = setup if isinstance(setup, (list, tuple)) else [setup]
-    parts = []
-    for name in names:
-        if not name:
-            continue
-        addr = _angr_symbol_addr(project, obj, name)
-        if addr is not None:
-            parts.append(arch.call_seq_asm(addr))
-        else:
-            parts.append(str(name))
-    return "\n".join(parts) if parts else None
-
-
-def _dedupe_combos(combos, ignore):
-    if len(combos) < 2 or not ignore:
-        return combos
-    if not any(
-        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in ignore
-    ):
-        return combos
-    out, seen = [], set()
-    for combo in combos:
-        signature = _stable({k: v for k, v in combo.items() if k not in ignore})
-        if signature in seen:
-            continue
-        seen.add(signature)
-        out.append(combo)
-    return out
-
-
-def _prune_combos(combos, features):
-    features = features or {}
-    prunable = []
-    branches = features.get("branches")
-    if branches is not None and not branches:
-        prunable.append("branch")
-    memory = features.get("memory")
-    if memory is not None and not memory:
-        prunable.extend(("dcache", "dtlb"))
-    if not any(
-        len({_stable(combo.get(key)) for combo in combos}) > 1 for key in prunable
-    ):
-        return combos
-    out, seen = [], set()
-    for combo in combos:
-        signature = _stable({k: v for k, v in combo.items() if k not in prunable})
-        if signature in seen:
-            continue
-        seen.add(signature)
-        out.append(combo)
-    return out
 
 
 def _left_align_asm(text):
@@ -7711,27 +7648,27 @@ def _bench_one(**kwargs):
                                     fence=True,
                                     preserve=_chain_inputs,
                                 )
-                            _chain_code = _with_align(_chain_code, _resolved_align)
-                            _chain_result, _chain_iterations = _measure_group(
-                                _chain_config,
-                                mode,
-                                setup,
-                                teardown,
-                                solutions,
-                                group,
-                                arch,
-                                target_label,
-                                [],
-                                data,
-                                None,
-                                _chain_code,
-                                extra=extra,
-                                debug=debug,
-                                models_tracker=_models_tracker,
-                                fallback_tracker=_fallback_tracker,
-                                slots_out=_chain_slots,
-                                simulated_ranges=simulated_ranges,
-                            )
+                                _chain_code = _with_align(_chain_code, _resolved_align)
+                                _chain_result, _chain_iterations = _measure_group(
+                                    _chain_config,
+                                    mode,
+                                    setup,
+                                    teardown,
+                                    solutions,
+                                    group,
+                                    arch,
+                                    target_label,
+                                    [],
+                                    data,
+                                    None,
+                                    _chain_code,
+                                    extra=extra,
+                                    debug=debug,
+                                    models_tracker=_models_tracker,
+                                    fallback_tracker=_fallback_tracker,
+                                    slots_out=_chain_slots,
+                                    simulated_ranges=simulated_ranges,
+                                )
                             result = _paired_chain_result(_chain_result, group)
                             if _chain_slots:
                                 _slots = _paired_chain_slots(_chain_slots)
@@ -8392,7 +8329,6 @@ def _build_loop_asm(
     data2_script = ""
     data_iter = ""
     inter_reload = ""
-    throughput_restore = ""
     per_iter_buf = None
     meta = None
     has_explicit_mem = bool(data and data.get("mem"))
@@ -8466,7 +8402,6 @@ def _build_loop_asm(
                         explicit_reload,
                     )
                 data2_script = explicit_reload
-                throughput_restore = explicit_reload
             else:
                 steer = _arch_asm(
                     "steer_asm",
@@ -8482,14 +8417,12 @@ def _build_loop_asm(
                 data2_script = arch.data_reload_asm(data)
                 inter_reload = data2_script
                 if mode == "throughput":
-                    throughput_restore = data2_script
-                    data_iter = _join_asm(data_iter, throughput_restore)
+                    data_iter = _join_asm(data_iter, data2_script)
     elif data:
         data2_script = arch.data_reload_asm(data)
         inter_reload = data2_script
         if mode == "throughput":
-            throughput_restore = data2_script
-            data_iter = _join_asm(data_iter, throughput_restore)
+            data_iter = _join_asm(data_iter, data2_script)
 
     argv_enter, argv_leave, argv_load = arch.argv_asm(argv_frame)
     if argv_load:
@@ -8538,9 +8471,43 @@ def _build_loop_asm(
         for reg in getattr(arch, "_HARNESS_LOOP_REGS", ("r8", "r9", "r10"))
     }
     needs_guard = bool(force_guard or may_call or (avoid & harness_regs))
-    t0, t1 = arch.timing(events, indices, callee_saved=needs_guard, avoid=avoid)
+    timing_avoid = avoid
+    try:
+        t0, t1 = arch.timing(events, indices, callee_saved=needs_guard, avoid=avoid)
+    except ValueError as ex:
+        if "cannot pick" not in str(ex):
+            raise
+        needs_guard = True
+        code_avoid = _timed_regs_avoid(code, None, None, None, arch)
+        non_code_avoid = _timed_regs_avoid(None, None, None, data, arch)
+        try:
+            non_code_avoid.add(arch._canonical_reg(arch._PRIME_SCRATCH_REG))
+        except Exception:
+            non_code_avoid.add(str(arch._PRIME_SCRATCH_REG).strip().lower())
+        if meta is not None:
+            for _rn in meta.get("reg_col", ()):
+                non_code_avoid.add(str(_rn).strip().lower())
+                try:
+                    non_code_avoid.add(arch._canonical_reg(_rn))
+                except Exception:
+                    pass
+        pool = {
+            arch._canonical_reg(reg)
+            for reg in getattr(arch, "_CALLEE_SAVED_BASELINES", ())
+        }
+        allowed = {
+            arch._canonical_reg(reg)
+            for reg in code_avoid
+            if arch._canonical_reg(reg) in pool
+            and arch._canonical_reg(reg) not in non_code_avoid
+        }
+        allowed.discard(arch._canonical_reg(arch._PRIME_SCRATCH_REG))
+        timing_avoid = avoid - allowed
+        t0, t1 = arch.timing(events, indices, callee_saved=True, avoid=timing_avoid)
     if needs_guard:
-        guard_pre, guard_post = arch.timed_guard(events, callee_saved=True, avoid=avoid)
+        guard_pre, guard_post = arch.timed_guard(
+            events, callee_saved=True, avoid=timing_avoid
+        )
     else:
         guard_pre = guard_post = ""
     if guard_pre or guard_post:
@@ -8678,13 +8645,6 @@ def _model_world(model):
     _map_scratch_reg_pages([world])
     _drop_unmappable_models([world])
     return world
-
-
-def _model_reg_asm(arch, regs):
-    try:
-        return arch.model_reg_asm(regs)
-    except Exception:
-        return []
 
 
 def _model_probe_asm(arch, model, body):
@@ -8896,7 +8856,7 @@ def _contains_call(code):
     try:
         return get_arch().contains_call(code)
     except Exception:
-        return False
+        return True
 
 
 def _loop_asm(code):

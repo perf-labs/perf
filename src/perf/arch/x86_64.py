@@ -35,6 +35,142 @@ import capstone
 import keystone
 import meteorjson as orjson
 
+__all__ = [
+    "COLUMNS",
+    "Unrelocatable",
+    "align_directive",
+    "arg_alias",
+    "argv_asm",
+    "argv_regs",
+    "asm_error_hint",
+    "asm_features",
+    "asm_syntax",
+    "assemble",
+    "assembler",
+    "att_disassembler",
+    "branch_function",
+    "branch_imm_targets",
+    "branch_label",
+    "branch_target",
+    "build_profile_detour",
+    "build_profile_detour_raw",
+    "build_profile_func_entry",
+    "build_profile_func_entry_raw",
+    "build_profile_func_exit",
+    "cache_levels",
+    "call_asm",
+    "call_buffered",
+    "call_chain_asm",
+    "call_native_asm",
+    "call_seq_asm",
+    "call_seq_nop_asm",
+    "canonical_data_reg",
+    "canonical_register",
+    "cldemote_asm",
+    "cond_branch_analysis",
+    "contains_call",
+    "costs",
+    "cpuid_tsc_hz",
+    "data_cache_levels",
+    "data_reg_keys",
+    "data_reload_asm",
+    "data_setup_asm",
+    "data_tlb_levels",
+    "destination_register",
+    "detailed_disassembler",
+    "detour_patch_len",
+    "differential_safe",
+    "disassembler",
+    "entry_sp",
+    "evict",
+    "guard_asm",
+    "has_cldemote",
+    "has_jump_table",
+    "has_rip_memory",
+    "imm",
+    "immediate_refs",
+    "immediate_target",
+    "instruction_cache_levels",
+    "instruction_operands",
+    "instruction_tlb_levels",
+    "is_branch",
+    "is_branch_mnemonic",
+    "is_call",
+    "is_control_flow",
+    "is_flow",
+    "is_jump",
+    "is_return_mnemonic",
+    "is_terminator",
+    "is_unconditional_jump",
+    "jump_asm",
+    "latency_sink_asm",
+    "layout_hazard",
+    "loop_asm",
+    "map_stack",
+    "mem_refs",
+    "mem_regs",
+    "model_probe_asm",
+    "model_reg_asm",
+    "mov_assembles",
+    "move_source",
+    "nop_asm",
+    "normalize_asm",
+    "normalize_cache_spec",
+    "optimal_nops",
+    "pack_pointer",
+    "page_runs",
+    "patch_branch",
+    "patch_jmp",
+    "peephole_function",
+    "per_iter_asm",
+    "pick_baselines",
+    "preserve_steer_asm",
+    "prime_asm",
+    "process_stack_top",
+    "profile_ring_layout",
+    "prune_features",
+    "range_call_targets",
+    "range_features",
+    "range_has_calls",
+    "range_jump_targets",
+    "range_prune_features",
+    "reachable_addresses",
+    "register_name",
+    "relocate_code",
+    "relocate_detour_bytes",
+    "repeat_safe_blob",
+    "repeat_safe_info_blob",
+    "repeat_safe_info_range",
+    "repeat_safe_range",
+    "reset",
+    "resolve_mem_cache",
+    "restore_values_asm",
+    "return_stub_bytes",
+    "rip_relative",
+    "set_ip",
+    "set_stack_pointer",
+    "settle_asm",
+    "setup_jump_asm",
+    "stack_pointer",
+    "stack_refresh_asm",
+    "steer_asm",
+    "strip_trailing_nops",
+    "timed_guard",
+    "timing",
+    "timing_regs",
+    "tlb_inval_asm",
+    "tlb_restore_asm",
+    "tlb_restore_call",
+    "tsc_reader_bytes",
+    "unpack_pointer",
+    "used_regs",
+    "uses_rdpmc",
+    "uses_stack",
+    "validate_cache_key",
+    "verify_text",
+    "wrap_preserve_asm",
+]
+
 COLUMNS = ("latency", "throughput", "uops", "ports")
 _MISSING = (float("nan"), float("nan"), float("nan"), None)
 _CACHE_VERSION = 1
@@ -201,6 +337,17 @@ _SUBREG_TO_FULL = {
     "r13w": "r13",
     "r14w": "r14",
     "r15w": "r15",
+}
+_BYTE_REGS = {
+    "rax": "al",
+    "rcx": "cl",
+    "rdx": "dl",
+    "rbx": "bl",
+    "rsp": "spl",
+    "rbp": "bpl",
+    "rsi": "sil",
+    "rdi": "dil",
+    **{f"r{i}": f"r{i}b" for i in range(8, 16)},
 }
 _SINK_GPRS = frozenset(
     {
@@ -416,7 +563,6 @@ _TLB_MERGE_GAP = 64
 _ARGV_SCRATCH = "r11"
 _ARGV_REGS = ("rdi", "rsi", "rdx")
 _TLB_RUN_PAGES = 512
-_ELF_MACHINE = 62
 _R_X86_64_64 = 1
 _R_X86_64_COPY = 5
 _R_X86_64_GLOB_DAT = 6
@@ -426,7 +572,6 @@ _R_X86_64_IRELATIVE = 37
 _POINTER_SIZE = 8
 _ADDR_MASK = 0xFFFFFFFFFFFFFFFF
 _FILL_BYTE = 0xCC
-_NOP_BYTE = 0x90
 _BRANCH_REACH = 2**31
 _STACK_ENTRY_ALIGN = 16
 _ABS_MOV_OPCODES = (b"\xa0", b"\xa1", b"\xa2", b"\xa3")
@@ -1513,19 +1658,6 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None)
     return "\n".join(lines)
 
 
-_CALL_SEQ_PRESERVED_REGS = (
-    "rax",
-    "rbx",
-    "rcx",
-    "rdx",
-    "rsi",
-    "rdi",
-    "rbp",
-    "r8",
-    "r9",
-    "r10",
-    "r11",
-)
 _CALL_SEQ_ORDER = (
     "rax",
     "rcx",
@@ -1600,6 +1732,17 @@ def call_chain_asm(
     except (TypeError, ValueError):
         count = 1
     selector = _canonical_reg(selector_reg)
+    raw_selector = str(selector_reg).strip().lower()
+    selector_byte = (
+        raw_selector
+        if raw_selector in ("ah", "bh", "ch", "dh")
+        else _BYTE_REGS.get(selector)
+    )
+    if selector_byte is None:
+        raise ValueError(
+            f"call_chain_asm selector {selector_reg!r} is not a "
+            "general-purpose register"
+        )
     reserved = {_canonical_reg(reg) for reg in (preserve or ())}
     free = [reg for reg in ("rbp", "rbx") if reg != selector and reg not in reserved]
     if len(free) < 2:
@@ -1619,7 +1762,7 @@ def call_chain_asm(
     return (
         f"mov {holder}, {imm(target)}\n"
         f"mov {scratch}, {imm(stub)}\n"
-        f"test {selector_reg}b, 1\n"
+        f"test {selector_byte}, 1\n"
         f"cmovnz {holder}, {scratch}\n"
         f"{body}"
     )
@@ -1976,10 +2119,6 @@ def set_stack_pointer(state, value):
 
 def preserve_steer_asm(code):
     return wrap_preserve_asm(code, _STEER_PRESERVE_REGS)
-
-
-def asm_example():
-    return "mov eax, 42"
 
 
 def asm_syntax(syntax="intel"):
@@ -3783,7 +3922,7 @@ def prune_features(blob, base=0):
             memory = True
         if is_jump(insn) or is_branch_mnemonic(base_mnemonic):
             target = immediate_target(insn)
-            if target is None or not (addr <= int(target) <= addr + len(raw)):
+            if target is None or not (addr <= int(target) < addr + len(raw)):
                 memory = True
     return {"branches": branches, "memory": memory}
 

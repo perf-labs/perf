@@ -204,26 +204,28 @@ class TestEventAliases(unittest.TestCase):
             "@mem = cache-references,cache-misses\n"
         )
         self.assertEqual(
-            cg.expand_event_aliases("@front", path=path),
+            cg.expand_perfconfig_aliases("@front", path=path),
             "cycles,instructions,branch-misses",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@core:u", path=path),
+            cg.expand_perfconfig_aliases("@core:u", path=path),
             "cycles:u,instructions:u",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@mem,branch-misses", path=path),
+            cg.expand_perfconfig_aliases("@mem,branch-misses", path=path),
             "cache-references,cache-misses,branch-misses",
         )
-        self.assertEqual(cg.expand_event_aliases("@missing", path=path), "@missing")
         self.assertEqual(
-            cg.expand_event_aliases("cpu/foo/@bar/", path=path), "cpu/foo/@bar/"
+            cg.expand_perfconfig_aliases("@missing", path=path), "@missing"
         )
-        self.assertEqual(cg.expand_event_aliases(7, path=path), "7")
+        self.assertEqual(
+            cg.expand_perfconfig_aliases("cpu/foo/@bar/", path=path), "cpu/foo/@bar/"
+        )
+        self.assertEqual(cg.expand_perfconfig_aliases(7, path=path), "7")
 
     def test_alias_cycles_are_left_unexpanded(self):
         path = self._write("@a = @b\n@b = @a\n")
-        self.assertEqual(cg.expand_event_aliases("@a", path=path), "@a")
+        self.assertEqual(cg.expand_perfconfig_aliases("@a", path=path), "@a")
 
     def test_aliases_compose_inside_expressions(self):
         path = self._write(
@@ -233,25 +235,25 @@ class TestEventAliases(unittest.TestCase):
             "@cpi = (cycles/instructions)\n"
         )
         self.assertEqual(
-            cg.expand_event_aliases("@ipc", path=path), "(instructions/cycles)"
+            cg.expand_perfconfig_aliases("@ipc", path=path), "(instructions/cycles)"
         )
         self.assertEqual(
-            cg.expand_event_aliases("@ipc/operations", path=path),
+            cg.expand_perfconfig_aliases("@ipc/operations", path=path),
             "(instructions/cycles)/operations",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@slow", path=path),
+            cg.expand_perfconfig_aliases("@slow", path=path),
             "((instructions/cycles)/operations)",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@total", path=path),
+            cg.expand_perfconfig_aliases("@total", path=path),
             "((instructions/cycles)+(cycles/instructions))",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@ipc,@cpi", path=path),
+            cg.expand_perfconfig_aliases("@ipc,@cpi", path=path),
             "(instructions/cycles),(cycles/instructions)",
         )
-        self.assertEqual(cg.expand_event_aliases("ipc", path=path), "ipc")
+        self.assertEqual(cg.expand_perfconfig_aliases("ipc", path=path), "ipc")
 
     def test_aliases_combine_with_pandas_expressions(self):
         parser = argparse.ArgumentParser()
@@ -261,23 +263,23 @@ class TestEventAliases(unittest.TestCase):
             "@ipc = (instructions/cycles)\n@cpi = (cycles/instructions)\n"
         )
         self.assertEqual(
-            cg.expand_event_aliases("@ipc.clip(0, 1)", path=path),
+            cg.expand_perfconfig_aliases("@ipc.clip(0, 1)", path=path),
             "(instructions/cycles).clip(0, 1)",
         )
         self.assertEqual(
-            cg.expand_event_aliases("(@ipc).rolling(2).mean()", path=path),
+            cg.expand_perfconfig_aliases("(@ipc).rolling(2).mean()", path=path),
             "((instructions/cycles)).rolling(2).mean()",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@ipc/@cpi", path=path),
+            cg.expand_perfconfig_aliases("@ipc/@cpi", path=path),
             "(instructions/cycles)/(cycles/instructions)",
         )
         self.assertEqual(
-            cg.expand_event_aliases("@ipc.clip(0, 1),@cpi", path=path),
+            cg.expand_perfconfig_aliases("@ipc.clip(0, 1),@cpi", path=path),
             "(instructions/cycles).clip(0, 1),(cycles/instructions)",
         )
         self.assertEqual(
-            cg.expand_event_aliases("ipc.clip(0, 1)", path=path),
+            cg.expand_perfconfig_aliases("ipc.clip(0, 1)", path=path),
             "ipc.clip(0, 1)",
         )
         self.assertEqual(
@@ -417,15 +419,6 @@ class TestGenericConfig(unittest.TestCase):
         )
         self.assertEqual(cg._deep_merge({"a": 1}, 2), 2)
         self.assertEqual(cg._deep_merge(1, {"a": 2}), {"a": 2})
-
-    def test_config_backend_and_flag_accept_dicts_and_objects(self):
-        obj = argparse.Namespace(backend="sixel", logx=True)
-        self.assertEqual(cg._config_backend({"backend": "agg"}), "agg")
-        self.assertIsNone(cg._config_backend({}))
-        self.assertEqual(cg._config_backend(obj), "sixel")
-        self.assertTrue(cg._config_flag({"logx": 1}, "logx"))
-        self.assertFalse(cg._config_flag({}, "logx"))
-        self.assertTrue(cg._config_flag(obj, "logx"))
 
 
 class TestOptionHelpers(unittest.TestCase):
@@ -577,8 +570,6 @@ class TestCfgKeyPrefix(unittest.TestCase):
 
     def test_helpers_exposed(self):
         for name in (
-            "_config_backend",
-            "_config_flag",
             "_deep_merge",
             "_flatten_config",
             "_given",
@@ -607,7 +598,7 @@ class TestPerfconfigInputHandling(unittest.TestCase):
     def test_alias_expansion_skips_empty_tokens(self):
         path = self._write("@core = cycles,instructions\n")
         self.assertEqual(
-            cg.expand_event_aliases(" , @core , , ", path=path),
+            cg.expand_perfconfig_aliases(" , @core , , ", path=path),
             "cycles,instructions",
         )
 

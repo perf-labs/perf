@@ -401,6 +401,14 @@ class TestEventCpus(unittest.TestCase):
             self.assertEqual(core.event_cpus(["cycles"]), [0, 1])
             self.assertEqual(choose.call_args.args[0], ["cycles"])
 
+    def test_a_bare_event_string_is_one_group(self):
+        with (
+            patch.object(core, "choose_type", return_value=4) as choose,
+            patch.object(core, "cpus_for_type", return_value=[0, 1]),
+        ):
+            self.assertEqual(core.event_cpus("cycles"), [0, 1])
+            self.assertEqual(choose.call_args.args[0], ["cycles"])
+
     def test_groups_intersect(self):
         with (
             patch.object(core, "choose_type", side_effect=[4, 8]),
@@ -861,6 +869,44 @@ class TestEventPatterns(unittest.TestCase):
         self.assertEqual(core.expand_event_alias("cycles"), ["cycles"])
         self.assertEqual(core.expand_event_alias("cpu/cycles/"), ["cpu/cycles/"])
 
+    def test_explicit_pmu_wildcard_expands_within_pmu(self):
+        fake = [
+            (
+                "cpu_core",
+                4,
+                {"topdown-retiring": 0xC0, "topdown-be-bound": 0xC2, "slots": 0x0},
+                {},
+            )
+        ]
+        with patch.object(core, "_sysfs_pmus", return_value=fake):
+            self.assertTrue(core.is_event_pattern("cpu_core/topdown-*"))
+            self.assertEqual(
+                core.expand_event_alias("cpu_core/topdown-*"),
+                ["cpu_core/topdown-retiring", "cpu_core/topdown-be-bound"],
+            )
+            self.assertEqual(
+                core.expand_event_alias("cpu_core/topdown-*:u")[0],
+                "cpu_core/topdown-retiring:u",
+            )
+            self.assertEqual(
+                core.expand_event_alias("cpu_core/topdown-*/:u"),
+                [
+                    "cpu_core/topdown-retiring/:u",
+                    "cpu_core/topdown-be-bound/:u",
+                ],
+            )
+            self.assertEqual(
+                core.expand_event_alias("cpu_core/topdown-*/"),
+                [
+                    "cpu_core/topdown-retiring/",
+                    "cpu_core/topdown-be-bound/",
+                ],
+            )
+            self.assertEqual(
+                core.expand_event_alias("cpu_atom/topdown-*"),
+                ["cpu_atom/topdown-*"],
+            )
+
     def test_every_expansion_resolves(self):
         for event in core.expand_event_alias("*"):
             with self.subTest(event=event):
@@ -920,7 +966,7 @@ class TestThreadConfig(unittest.TestCase):
         self.assertTrue(created)
         entry["affinity"] = [3]
         self.assertEqual(cfg, {"thread": [{"affinity": [3]}]})
-        cfg_mod._thread_drop(cfg, entry)
+        core._thread_drop(cfg, entry)
         self.assertIsNone(cfg["thread"])
 
     def test_store_keeps_existing(self):
@@ -1971,6 +2017,17 @@ class TestReadText(unittest.TestCase):
             os.unlink(path)
         self.assertIsNone(core._read_text("/nonexistent/perf/file"))
 
+    def test_nul_padding_is_not_part_of_value(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("wb", delete=False) as fh:
+            fh.write(b"event=0xc2,umask=0x0\x00\x00\x00")
+            path = fh.name
+        try:
+            self.assertEqual(core._read_text(path), "event=0xc2,umask=0x0")
+        finally:
+            os.unlink(path)
+
 
 class TestSpecParsing(unittest.TestCase):
     def test_split_modifiers(self):
@@ -2152,6 +2209,16 @@ class TestSysfsDiscovery(unittest.TestCase):
                 ],
             )
 
+    def test_named_atom_pmu_aliases_cycles_to_cpu_cycles(self):
+        fake = [("cpu_atom", 8, {"cpu-cycles": 0x3C}, {})]
+        with patch.object(core, "_sysfs_pmus", return_value=fake):
+            self.assertEqual(
+                core._candidates("cpu_atom/cycles/"),
+                [(8, 0x3C, core._DEFAULT_FLAGS)],
+            )
+            with self.assertRaises(ValueError):
+                core._candidates("cpu_atom/cache-misses/")
+
     def test_pmu_helpers_normalize_names(self):
         fake = [("cpu_core", 4, {"topdown-retiring": 1}, {})]
         with patch.object(core, "_sysfs_pmus", return_value=fake):
@@ -2238,22 +2305,22 @@ class TestThreadSpecs(unittest.TestCase):
     def test_thread_drop_variants(self):
         entry = {"affinity": 1}
         config = {"thread": entry}
-        cfg_mod._thread_drop(config, entry)
+        core._thread_drop(config, entry)
         self.assertIsNone(config["thread"])
         config = {"thread": entry}
-        cfg_mod._thread_drop(config, {"affinity": 2})
+        core._thread_drop(config, {"affinity": 2})
         self.assertIs(config["thread"], entry)
         config = {"thread": "not-a-list"}
-        cfg_mod._thread_drop(config, entry)
+        core._thread_drop(config, entry)
         self.assertEqual(config["thread"], "not-a-list")
 
     def test_thread_drop_cleans_nested_groups(self):
         one, two = {"affinity": 1}, {"affinity": 2}
         config = {"thread": [[one], [two]]}
-        cfg_mod._thread_drop(config, one)
+        core._thread_drop(config, one)
         self.assertEqual(config["thread"], [[two]])
         config = {"thread": [[one]]}
-        cfg_mod._thread_drop(config, one)
+        core._thread_drop(config, one)
         self.assertIsNone(config["thread"])
 
     def test_thread_group_and_specs(self):

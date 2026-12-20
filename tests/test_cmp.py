@@ -41,10 +41,10 @@ from perf.cmp import (
     clt_test,
     compare,
     gmean_bootstrap_ci,
-    gmean_ztest,
+    gmean_welch_ttest,
     permutation_test,
+    welch_ttest,
     z_critical,
-    ztest,
 )
 
 
@@ -99,7 +99,7 @@ class TestZTest(unittest.TestCase):
         rng = np.random.default_rng(1)
         a = rng.normal(50.0, 2.0, 200)
         b = rng.normal(50.0, 2.0, 200)
-        r = ztest(a, b)
+        r = welch_ttest(a, b)
         self.assertAlmostEqual(r["diff"], 0.0, delta=1.0)
         self.assertGreater(r["p_value"], 0.05)
         self.assertFalse(r["significant"])
@@ -108,13 +108,13 @@ class TestZTest(unittest.TestCase):
         rng = np.random.default_rng(2)
         a = rng.normal(100.0, 5.0, 200)
         b = rng.normal(110.0, 5.0, 200)
-        r = ztest(a, b)
+        r = welch_ttest(a, b)
         self.assertAlmostEqual(r["diff"], 10.0, delta=2.0)
         self.assertLess(r["p_value"], 0.05)
         self.assertTrue(r["significant"])
 
     def test_identical_constants(self):
-        r = ztest([5.0, 5.0, 5.0], [5.0, 5.0, 5.0])
+        r = welch_ttest([5.0, 5.0, 5.0], [5.0, 5.0, 5.0])
         self.assertEqual(r["diff"], 0.0)
         self.assertEqual(r["p_value"], 1.0)
         self.assertEqual((r["ci_low"], r["ci_high"]), (0.0, 0.0))
@@ -127,18 +127,18 @@ class TestZTest(unittest.TestCase):
         self.assertAlmostEqual(r["diff_pct"], 20.0)
 
     def test_different_constants_significant_with_enough_samples(self):
-        r = ztest([5.0] * 30, [6.0] * 30)
+        r = welch_ttest([5.0] * 30, [6.0] * 30)
         self.assertLess(r["p_value"], 0.05)
         self.assertTrue(r["significant"])
         self.assertEqual(r["df"], float("inf"))
 
     def test_nan_guarded(self):
-        r = ztest([], [])
+        r = welch_ttest([], [])
         self.assertTrue(math.isnan(r["p_value"]))
         self.assertFalse(r["significant"])
 
     def test_diff_pct(self):
-        r = ztest([100.0] * 10, [110.0] * 10)
+        r = welch_ttest([100.0] * 10, [110.0] * 10)
         self.assertAlmostEqual(r["diff_pct"], 10.0)
 
 
@@ -147,7 +147,7 @@ class TestGmeanZTest(unittest.TestCase):
         rng = np.random.default_rng(1)
         a = rng.lognormal(4.0, 0.2, 200)
         b = rng.lognormal(4.0, 0.2, 200)
-        r = gmean_ztest(a, b)
+        r = gmean_welch_ttest(a, b)
         self.assertGreater(r["p_value"], 0.05)
         self.assertFalse(r["significant"])
 
@@ -155,13 +155,13 @@ class TestGmeanZTest(unittest.TestCase):
         rng = np.random.default_rng(2)
         a = rng.lognormal(4.0, 0.1, 200)
         b = rng.lognormal(4.2, 0.1, 200)
-        r = gmean_ztest(a, b)
+        r = gmean_welch_ttest(a, b)
         self.assertLess(r["p_value"], 0.05)
         self.assertTrue(r["significant"])
         self.assertAlmostEqual(r["diff_pct"], (np.e**0.2 - 1) * 100.0, delta=5.0)
 
     def test_non_positive_guarded(self):
-        r = gmean_ztest([1.0, 2.0], [0.0, -1.0])
+        r = gmean_welch_ttest([1.0, 2.0], [0.0, -1.0])
         self.assertTrue(math.isnan(r["p_value"]))
         self.assertFalse(r["significant"])
 
@@ -170,7 +170,7 @@ class TestGmeanZTest(unittest.TestCase):
         a = rng.normal(100.0, 2.0, 100)
         b = rng.normal(100.0, 2.0, 100)
         b = np.append(b, [1000.0])
-        r_mean = ztest(a, b)
+        r_mean = welch_ttest(a, b)
         r = clt_test(a, b)
         self.assertGreater(abs(r_mean["diff"]), 5.0)
         self.assertFalse(r["significant"])
@@ -237,8 +237,8 @@ class TestCltTest(unittest.TestCase):
             "ci_high": 5.0,
         }
         with (
-            patch("perf.cmp.ztest", return_value=fake_mean),
-            patch("perf.cmp.gmean_ztest", return_value=fake_geo),
+            patch("perf.cmp.welch_ttest", return_value=fake_mean),
+            patch("perf.cmp.gmean_welch_ttest", return_value=fake_geo),
         ):
             r = clt_test([1.0], [2.0])
         self.assertEqual(r["p_value"], 0.09)
@@ -336,15 +336,15 @@ class TestStatEdgeCases(unittest.TestCase):
             lo, hi = _pct_ci_from_log_t(0.5, 0.5, 10)
         self.assertTrue(math.isnan(lo) and math.isnan(hi))
 
-    def test_ztest_bad_alpha(self):
-        r = ztest([1.0, 2.0, 3.0], [2.0, 3.0, 4.0], alpha="bad")
+    def test_welch_bad_alpha(self):
+        r = welch_ttest([1.0, 2.0, 3.0], [2.0, 3.0, 4.0], alpha="bad")
         self.assertFalse(r["significant"])
 
     def test_gmean_overflow_and_bad_alpha(self):
         with patch("perf.cmp.math.exp", side_effect=OverflowError("boom")):
-            r = gmean_ztest([1.0, 2.0], [2.0, 3.0])
+            r = gmean_welch_ttest([1.0, 2.0], [2.0, 3.0])
         self.assertTrue(math.isnan(r["gmean_a"]))
-        r = gmean_ztest([1.0, 2.0, 3.0], [2.0, 3.0, 4.0], alpha="bad")
+        r = gmean_welch_ttest([1.0, 2.0, 3.0], [2.0, 3.0, 4.0], alpha="bad")
         self.assertFalse(r["significant"])
 
     def test_clt_partial_and_empty(self):
@@ -1569,7 +1569,8 @@ class TestStratifiedHelpers(unittest.TestCase):
 
 class TestMetricColumnsCache(unittest.TestCase):
     def test_metric_columns_cache(self):
-        from perf.cmp import _METRIC_COLUMNS_CACHE, derived_metrics, metric_columns
+        from perf.cmp import derived_metrics, metric_columns
+        from perf.data import _METRIC_COLUMNS_CACHE
 
         _METRIC_COLUMNS_CACHE.clear()
         self.addCleanup(_METRIC_COLUMNS_CACHE.clear)
@@ -1594,12 +1595,8 @@ class TestMetricColumnsCache(unittest.TestCase):
         self.assertIn("cycles/operations", d1)
 
     def test_concurrent_metric_columns_are_consistent_and_copy_safe(self):
-        from perf.cmp import (
-            _METRIC_COLUMNS_CACHE,
-            _METRIC_COLUMNS_CACHE_MAX,
-            derived_metrics,
-            metric_columns,
-        )
+        from perf.cmp import derived_metrics, metric_columns
+        from perf.data import _METRIC_COLUMNS_CACHE, _METRIC_COLUMNS_CACHE_MAX
 
         _METRIC_COLUMNS_CACHE.clear()
         self.addCleanup(_METRIC_COLUMNS_CACHE.clear)
@@ -1683,12 +1680,12 @@ class TestCompStatGuards(unittest.TestCase):
     def _summary(self, n=30, mean=1.0, std=1.0, se=0.2):
         return {"n": n, "mean": mean, "std": std, "se": se}
 
-    def test_ztest_guards_percentage_calculation(self):
+    def test_welch_guards_percentage_calculation(self):
         with patch(
             "perf.cmp._summarize",
             side_effect=[self._summary(mean=1.0), self._summary(mean="bad")],
         ):
-            r = ztest([1.0], [2.0])
+            r = welch_ttest([1.0], [2.0])
         self.assertTrue(math.isnan(r["diff_pct"]))
 
         with (
@@ -1709,10 +1706,10 @@ class TestCompStatGuards(unittest.TestCase):
                 },
             ),
         ):
-            r = ztest([1.0], [2.0])
+            r = welch_ttest([1.0], [2.0])
         self.assertTrue(math.isnan(r["diff_pct"]))
 
-    def test_ztest_significance_guard(self):
+    def test_welch_significance_guard(self):
         with (
             patch(
                 "perf.cmp._summarize", side_effect=[self._summary(), self._summary()]
@@ -1730,11 +1727,11 @@ class TestCompStatGuards(unittest.TestCase):
                 },
             ),
         ):
-            r = ztest([1.0], [2.0], alpha="bad")
+            r = welch_ttest([1.0], [2.0], alpha="bad")
         self.assertFalse(r["significant"])
 
     def test_gmean_nonpositive_at_minimum_sample_size(self):
-        r = gmean_ztest(
+        r = gmean_welch_ttest(
             np.linspace(1.0, 2.0, 30),
             np.concatenate([np.linspace(1.0, 2.0, 29), [0.0]]),
         )
@@ -1745,10 +1742,10 @@ class TestCompStatGuards(unittest.TestCase):
         a = np.linspace(1.0, 2.0, 30)
         b = np.linspace(2.0, 3.0, 30)
         with patch("perf.cmp.math.exp", side_effect=OverflowError("boom")):
-            r = gmean_ztest(a, b)
+            r = gmean_welch_ttest(a, b)
         self.assertTrue(math.isnan(r["gmean_a"]))
         self.assertTrue(math.isnan(r["diff_pct"]))
-        r = gmean_ztest(a, b, alpha="bad")
+        r = gmean_welch_ttest(a, b, alpha="bad")
         self.assertFalse(r["significant"])
 
     def test_clt_uses_finite_half_and_falls_back_for_ci(self):
@@ -1796,8 +1793,8 @@ class TestCompStatGuards(unittest.TestCase):
             "ci_high": 150.0,
         }
         with (
-            patch("perf.cmp.ztest", return_value=fake_mean),
-            patch("perf.cmp.gmean_ztest", return_value=fake_geo),
+            patch("perf.cmp.welch_ttest", return_value=fake_mean),
+            patch("perf.cmp.gmean_welch_ttest", return_value=fake_geo),
             patch("perf.cmp._permutation_p", return_value=float("nan")),
             patch(
                 "perf.cmp._bootstrap_ci",
@@ -1861,8 +1858,8 @@ class TestCompStatGuards(unittest.TestCase):
         geo["ci_low"] = None
         geo["ci_high"] = None
         with (
-            patch("perf.cmp.ztest", return_value=mean),
-            patch("perf.cmp.gmean_ztest", return_value=geo),
+            patch("perf.cmp.welch_ttest", return_value=mean),
+            patch("perf.cmp.gmean_welch_ttest", return_value=geo),
             patch("perf.cmp._permutation_p", return_value=float("nan")),
             patch(
                 "perf.cmp._bootstrap_ci",
@@ -1888,8 +1885,8 @@ class TestCompStatGuards(unittest.TestCase):
         geo = self._geo_stats()
         geo["diff_pct"] = "bad"
         with (
-            patch("perf.cmp.ztest", return_value=mean),
-            patch("perf.cmp.gmean_ztest", return_value=geo),
+            patch("perf.cmp.welch_ttest", return_value=mean),
+            patch("perf.cmp.gmean_welch_ttest", return_value=geo),
             patch("perf.cmp._permutation_p", return_value=float("nan")),
             patch(
                 "perf.cmp._bootstrap_ci",
@@ -1912,8 +1909,8 @@ class TestCompStatGuards(unittest.TestCase):
         mean = self._mean_stats()
         geo = self._geo_stats()
         with (
-            patch("perf.cmp.ztest", return_value=mean),
-            patch("perf.cmp.gmean_ztest", return_value=geo),
+            patch("perf.cmp.welch_ttest", return_value=mean),
+            patch("perf.cmp.gmean_welch_ttest", return_value=geo),
             patch("perf.cmp._permutation_p", return_value=float("nan")),
             patch("perf.cmp._bootstrap_ci", side_effect=ValueError("bad")),
         ):
@@ -2038,11 +2035,8 @@ class TestCompMetricCaching(unittest.TestCase):
             self.assertEqual(derived_metrics(df), [])
 
     def test_metric_cache_is_bounded(self):
-        from perf.cmp import (
-            _METRIC_COLUMNS_CACHE,
-            _METRIC_COLUMNS_CACHE_MAX,
-            metric_columns,
-        )
+        from perf.cmp import metric_columns
+        from perf.data import _METRIC_COLUMNS_CACHE, _METRIC_COLUMNS_CACHE_MAX
 
         _METRIC_COLUMNS_CACHE.clear()
         self.addCleanup(_METRIC_COLUMNS_CACHE.clear)
@@ -2230,6 +2224,8 @@ class TestCompareAdditionalBranches(unittest.TestCase):
         out, events = _eval_events(df, None)
         self.assertIn("cycles", events)
         self.assertIn("cycles/operations", events)
+        self.assertIn("cycles/operations", out.columns)
+        self.assertEqual(out["cycles/operations"].tolist(), [1.0, 2.0])
 
         out, events = _eval_events(df, ["cycles"])
         self.assertEqual(events, ["cycles"])
@@ -2370,8 +2366,8 @@ class TestCompHashableAndStrata(unittest.TestCase):
         with patch("pandas.Series.fillna", side_effect=RuntimeError("boom")):
             self.assertEqual(_detect_variant(df), "name")
 
-    def test_ztest_handles_bad_summary_values(self):
-        from perf.cmp import ztest
+    def test_welch_handles_bad_summary_values(self):
+        from perf.cmp import welch_ttest
 
         bad = {
             "n": 1,
@@ -2380,7 +2376,7 @@ class TestCompHashableAndStrata(unittest.TestCase):
             "se": 1.0,
         }
         with patch("perf.cmp._summarize", return_value=bad):
-            out = ztest([1.0], [2.0])
+            out = welch_ttest([1.0], [2.0])
         self.assertTrue(math.isnan(out["diff_pct"]))
 
     def test_resolve_on_variants(self):
@@ -2446,10 +2442,10 @@ class TestCmpPure(unittest.TestCase):
         self.assertIsInstance(_hashable_data_value({1, 2}), str)
         self.assertIsInstance(_hashable_data_value([1, 2]), tuple)
 
-    def test_ztest_small_n(self):
-        from perf.cmp import ztest
+    def test_welch_small_n(self):
+        from perf.cmp import welch_ttest
 
-        out = ztest([0, 0], [0, 0])
+        out = welch_ttest([0, 0], [0, 0])
         self.assertIn("p_value", out)
         self.assertIn("n_a", out)
 

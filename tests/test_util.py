@@ -124,8 +124,6 @@ class TestProgress(unittest.TestCase):
         util.set_label("fizz")
         util.set_total(3)
         util.stop_progress()
-        with util.progress_stage("explore"):
-            pass
 
     def test_dynamic_total_grows_per_stage(self):
         with util.Progress(None, "fizz", quiet=True) as bar:
@@ -136,8 +134,8 @@ class TestProgress(unittest.TestCase):
             self.assertEqual(bar._total, 2)
             util.end_stage()
             self.assertEqual(bar._done, 2)
-            with util.progress_stage("verify"):
-                pass
+            util.begin_stage("verify")
+            util.end_stage()
             self.assertEqual(bar._done, 3)
         self.assertIsNone(bar._bar)
         self.assertIsNone(util._active_progress.get())

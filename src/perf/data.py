@@ -43,7 +43,6 @@ from .core import (
     dumps_json_bytes,
     one_line,
 )
-from .info import is_asm_source
 
 __all__ = [
     "apply_filter",
@@ -52,7 +51,6 @@ __all__ = [
     "data_columns",
     "derived_metrics",
     "emit_json",
-    "envelope_columns",
     "envelope_frame",
     "eval_events",
     "expand_names",
@@ -63,7 +61,6 @@ __all__ = [
     "format_trace_table",
     "generic_frame",
     "is_duration_col",
-    "is_numeric",
     "is_record",
     "json_frame",
     "load",
@@ -80,18 +77,14 @@ __all__ = [
     "quote_columns",
     "region",
     "resolve_groupby",
-    "restore_attrs",
     "samples",
     "split_after_dashes",
     "split_spec",
     "stdin_is_pipe",
     "strip_run_id",
-    "system_perf",
-    "table_number",
     "table_to_df",
     "target_text",
     "to_float",
-    "token_spans",
     "write_json_text",
 ]
 
@@ -837,7 +830,7 @@ def metric_columns(df):
         if column in _NON_METRIC_COLUMNS:
             continue
         try:
-            if pd.api.types.is_numeric_dtype(df[column]):
+            if is_numeric(df, column):
                 columns.append(column)
         except Exception:
             continue
@@ -854,7 +847,7 @@ def metric_columns(df):
 
 def derived_metrics(df):
     try:
-        numeric = {c: pd.api.types.is_numeric_dtype(df[c]) for c in df.columns}
+        numeric = {c: is_numeric(df, c) for c in df.columns}
     except Exception:
         return []
     key = _metric_cache_key(df)
@@ -1537,10 +1530,6 @@ def _markdown_raw_cells(line):
     return cells
 
 
-def _markdown_cells(line):
-    return [_markdown_unescape(cell.strip()) for cell in _markdown_raw_cells(line)]
-
-
 def _is_markdown_separator(cells):
     if not cells:
         return False
@@ -2010,14 +1999,6 @@ def _is_bool_series(s):
     return False
 
 
-def _cell(value):
-    if value is None or (
-        not isinstance(value, (list, tuple, dict, set)) and pd.isna(value)
-    ):
-        return ""
-    return one_line(value)
-
-
 def _json_records(df):
     try:
         records = df.to_dict(orient="records")
@@ -2086,40 +2067,6 @@ def _group_series(s):
         return text.mask(mask, "")
     except Exception:
         return s
-
-
-def _frame_layout(frame):
-    columns = list(frame.columns)
-    headers = [str(c) for c in columns]
-    widths = []
-    for column, header in zip(columns, headers):
-        width = len(header)
-        for value in frame[column].tolist():
-            size = len(_cell_text(value))
-            if size > width:
-                width = size
-        try:
-            if pd.api.types.is_numeric_dtype(frame[column]):
-                width += 1
-        except Exception:
-            pass
-        widths.append(width)
-    return columns, headers, widths
-
-
-def _render_frame(frame, columns, headers, widths, header=True):
-    lines = []
-    if header:
-        lines.append(" ".join(h.rjust(w) for h, w in zip(headers, widths)).rstrip())
-    values = [frame[column].tolist() for column in columns]
-    for i in range(len(frame)):
-        lines.append(
-            " ".join(
-                _cell_text(column[i]).rjust(width)
-                for column, width in zip(values, widths)
-            ).rstrip()
-        )
-    return "\n".join(lines)
 
 
 def _markdown_frame(frame):
@@ -2443,28 +2390,8 @@ def _filter_list_df(df, pats):
         return df
 
 
-def _list_split_spec(value):
-    return split_spec(value)
-
-
-def _list_expand_names(df, names):
-    return expand_names(df, names)
-
-
-def _list_cell(value):
-    return _cell(value)
-
-
-def _list_is_numeric(df, column):
-    return is_numeric(df, column)
-
-
-def _format_list_table(df):
-    return format_trace_table(df)
-
-
 def _resolve_list_columns(df, events, strict=True):
-    spec = _list_expand_names(df, _list_split_spec(events))
+    spec = expand_names(df, split_spec(events))
     unknown = [c for c in spec if c not in df.columns]
     if unknown:
         if strict:
@@ -2474,10 +2401,6 @@ def _resolve_list_columns(df, events, strict=True):
             )
         spec = [c for c in spec if c in df.columns]
     return df[spec] if spec else df
-
-
-def _is_asm_source_file(path):
-    return is_asm_source(path)
 
 
 def parse_code(code):

@@ -4,7 +4,7 @@ namespace HarnessMemory
 --   bench._per_iter_data / _fill_evict_tables pack value slots
 --   bench._restore_state_addrs(models, meta) computes the restore set
 --   arch.x86_64.restore_values_asm(meta, data_ptr, addrs) emits restore asm
---   bench._build_loop_asm: inter_reload / throughput_restore
+--   bench._build_loop_asm: inter_reload / per-iteration data_iter reload
 -- Assembly restore sequence:
 --   call rax
 --   movabs r11, <values>

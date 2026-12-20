@@ -29,7 +29,7 @@ from pathlib import Path
 __all__ = [
     "apply_perfconfig",
     "expand_config_args",
-    "expand_event_aliases",
+    "expand_perfconfig_aliases",
     "normalize_config",
     "perfconfig_aliases",
     "perfconfig_entries",
@@ -214,7 +214,7 @@ def _alias_events(value, aliases, seen):
     return out
 
 
-def expand_event_aliases(value, path=None, aliases=None):
+def expand_perfconfig_aliases(value, path=None, aliases=None):
     if aliases is None:
         aliases = perfconfig_aliases(path)
     value = str(value)
@@ -239,11 +239,11 @@ def _expand_cli_aliases(argv, aliases):
             out.append(arg)
         elif "=" in arg:
             key, value = arg.split("=", 1)
-            out.append(f"{key}={expand_event_aliases(value, aliases=aliases)}")
+            out.append(f"{key}={expand_perfconfig_aliases(value, aliases=aliases)}")
         elif arg.startswith("-e") and len(arg) > 2:
-            out.append(f"-e{expand_event_aliases(arg[2:], aliases=aliases)}")
+            out.append(f"-e{expand_perfconfig_aliases(arg[2:], aliases=aliases)}")
         else:
-            out.append(expand_event_aliases(arg, aliases=aliases))
+            out.append(expand_perfconfig_aliases(arg, aliases=aliases))
     return out
 
 
@@ -416,7 +416,7 @@ def apply_perfconfig(
                 "sort-by",
                 "sort_by",
             ) or _option_name(options, key) in ("event", "group-by", "sort-by"):
-                value = expand_event_aliases(value, aliases=aliases)
+                value = expand_perfconfig_aliases(value, aliases=aliases)
             if not _known(options, key, dotted_keys):
                 if not config_fallback:
                     continue
@@ -546,15 +546,3 @@ def _deep_merge(base, override):
         else:
             out[key] = val
     return out
-
-
-def _config_backend(config):
-    if isinstance(config, dict):
-        return config.get("backend")
-    return getattr(config, "backend", None)
-
-
-def _config_flag(config, name):
-    if isinstance(config, dict):
-        return bool(config.get(name, False))
-    return bool(getattr(config, name, False))

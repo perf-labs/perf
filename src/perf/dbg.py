@@ -30,7 +30,12 @@ from functools import lru_cache
 
 from elftools.dwarf.descriptions import describe_form_class
 from elftools.dwarf.dwarf_expr import DWARFExprParser
-from elftools.dwarf.locationlists import LocationEntry, LocationExpr, LocationParser
+from elftools.dwarf.locationlists import (
+    BaseAddressEntry,
+    LocationEntry,
+    LocationExpr,
+    LocationParser,
+)
 from elftools.elf.elffile import ELFFile
 
 from .arch import arch as get_arch
@@ -534,15 +539,26 @@ class _FieldIndex:
         if isinstance(parsed, LocationExpr):
             return [parsed.loc_expr]
         out = []
+        base_address = None
         for entry in parsed:
+            if isinstance(entry, BaseAddressEntry):
+                base_address = int(entry.base_address)
+                continue
             if not isinstance(entry, LocationEntry):  # pragma: no cover - views
                 continue
+            begin = entry.begin_offset
+            end = entry.end_offset
+            if (
+                not getattr(entry, "is_absolute", True)
+                and base_address is not None
+                and begin != _BASE_ADDRESS
+            ):
+                begin += base_address
+                end += base_address
             if address is None:  # pragma: no cover - frame/static attributes
                 if entry.begin_offset == _BASE_ADDRESS:
                     out.append(entry.loc_expr)
-            elif entry.begin_offset == _BASE_ADDRESS or (
-                entry.begin_offset <= address < entry.end_offset
-            ):
+            elif entry.begin_offset == _BASE_ADDRESS or (begin <= address < end):
                 out.append(entry.loc_expr)
         return out
 
