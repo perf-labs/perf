@@ -19,8 +19,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "angr==10.0.8",
-    "bitstring==4.4.0",
+    "angr==10.0.9",
     "capstone==5.0.9",
     "cxxfilt==0.3.0",
     "ipython==9.19.1",
@@ -36,7 +35,7 @@ dependencies = [
     "pygraphviz==2.0.4",
     "rich==15.0.0",
     "seaborn==0.13.2",
-    "tabulate==0.9.0",
+    "tabulate==0.10.0",
 ]
 
 [project.urls]
@@ -52,14 +51,14 @@ test = [
     "ipykernel==7.4.0",
     "jinja2==3.1.6",
     "lean-runtime==4.33.0.1",
-    "lit==23.1.7",
+    "lit==23.1.8",
     "networkx==3.7",
     "papermill==2.7.0",
     "pip-audit==2.10.1",
     "pypandoc-binary==1.17",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
 ]
 
 
@@ -87,11 +86,9 @@ known_first_party = ["perf"]
 
 [tool.deptry.per_rule_ignores]
 DEP002 = [
-    "bitstring",
     "ipython",
     "matplotlib-backend-sixel",
     "seaborn",
-    "tabulate",
 ]
 
 [tool.ruff]

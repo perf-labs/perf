@@ -9,7 +9,7 @@ Lean 4 specifications for performance-related functionality, with formal verific
 | [`harness`](x86_64/harness.lean) | Overhead subtraction, synthetic sink accounting, chain-copy scaling, branchless binary chain pairing, latency unroll/loop calibration, chain clamp, `repeat`, throughput operations, repeated-copy reset invariants |
 | [`memory`](x86_64/memory.lean)   | Write/read ordering, slot replay, packed-neighbour restore closure, repeated-copy restore invariants                                                                                                                |
 | [`thread`](x86_64/thread.lean)   | Thread results, barrier release, per-frame operations, iteration maxima, thread count reporting, slot merging                                                                                                       |
-| [`prune`](x86_64/prune.lean)     | Configuration pruning soundness: unknown or undecodable features never drop an axis, explicit memory data forces cache retention, quiet classifiers prune both branch and cache axes without false positives             |
+| [`pruning`](x86_64/pruning.lean) | Configuration pruning soundness: unknown or undecodable features never drop an axis, explicit memory data forces cache retention, quiet classifiers prune both branch and cache axes without false positives           |
 
 ## Run
 

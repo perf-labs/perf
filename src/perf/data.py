@@ -2137,7 +2137,9 @@ def _markdown_frame(frame):
 
 
 def _to_markdown(frame):
-    return frame.to_markdown(index=False, disable_numparse=True)
+    return frame.to_markdown(
+        index=False, disable_numparse=True, preserve_whitespace=True
+    )
 
 
 def format_frame(frame):
