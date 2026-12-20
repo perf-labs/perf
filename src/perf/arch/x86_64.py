@@ -533,11 +533,107 @@ _STATEFUL_MNEMONICS = frozenset(
         "syscall",
         "sysenter",
         "sysexit",
+        "sysexitq",
         "sysret",
+        "sysretq",
         "xlat",
         "xlatb",
     }
 )
+_NON_MEMORY_STATEFUL_MNEMONICS = frozenset(
+    {
+        "cpuid",
+        "div",
+        "hlt",
+        "idiv",
+        "in",
+        "loop",
+        "loope",
+        "loopne",
+        "out",
+        "rdpmc",
+        "rdrand",
+        "rdseed",
+        "rdtsc",
+        "rdtscp",
+    }
+)
+_STACK_ONLY_MNEMONICS = frozenset(
+    {
+        "enter",
+        "iret",
+        "iretd",
+        "iretq",
+        "leave",
+        "pop",
+        "popf",
+        "popfd",
+        "popfq",
+        "push",
+        "pushf",
+        "pushfd",
+        "pushfq",
+        "ret",
+        "retf",
+        "retn",
+        "retq",
+    }
+)
+_IMPLICIT_MEMORY_MNEMONICS = frozenset(
+    {
+        "clzero",
+        "cmps",
+        "cmpsb",
+        "cmpsq",
+        "cmpsw",
+        "encls",
+        "enclu",
+        "enclv",
+        "enqcmd",
+        "enqcmds",
+        "getsec",
+        "ins",
+        "insb",
+        "insd",
+        "insw",
+        "lods",
+        "lodsb",
+        "lodsd",
+        "lodsq",
+        "lodsw",
+        "maskmovdqu",
+        "maskmovq",
+        "monitor",
+        "monitorx",
+        "movdir64b",
+        "movs",
+        "movsb",
+        "movsq",
+        "movsw",
+        "outs",
+        "outsb",
+        "outsd",
+        "outsw",
+        "scas",
+        "scasb",
+        "scasd",
+        "scasq",
+        "scasw",
+        "stos",
+        "stosb",
+        "stosd",
+        "stosq",
+        "stosw",
+        "umonitor",
+        "vmaskmovdqu",
+        "vmload",
+        "vmrun",
+        "vmsave",
+        "xlat",
+        "xlatb",
+    }
+)
+_MEMORY_FREE_OPERAND_MNEMONICS = frozenset({"lea", "nop"})
 _ASSEMBLER_LOCAL = threading.local()
 _DISASSEMBLER_LOCAL = threading.local()
 _ATT_DISASSEMBLER_LOCAL = threading.local()
@@ -3529,8 +3625,68 @@ def is_control_flow(insn):
 
 
 _FAULT_MNEMONICS = frozenset(
-    {"div", "hlt", "idiv", "int", "int1", "int3", "syscall", "ud2"}
+    {
+        "div",
+        "hlt",
+        "idiv",
+        "int",
+        "int1",
+        "int3",
+        "syscall",
+        "sysenter",
+        "sysexit",
+        "sysexitq",
+        "sysret",
+        "sysretq",
+        "ud0",
+        "ud1",
+        "ud2",
+        "xabort",
+    }
 )
+
+
+def _mnemonic_base(mnemonic):
+    parts = str(mnemonic or "").strip().lower().split()
+    return parts[-1] if parts else ""
+
+
+def _insn_operand_memory(insn):
+    try:
+        operands = list(insn.operands or ())
+    except Exception:
+        return True
+    mem_type = int(capstone.x86.X86_OP_MEM)
+    for op in operands:
+        try:
+            if int(getattr(op, "type", -1)) == mem_type:
+                return True
+        except Exception:
+            return True
+    return False
+
+
+def _decode_complete(raw, base):
+    try:
+        data = bytes(raw)
+        addr = int(base)
+    except Exception:
+        return None
+    if not data:
+        return None
+    try:
+        insns = list(detailed_disassembler().disasm(data, addr))
+    except Exception:
+        return None
+    if not insns:
+        return None
+    try:
+        covered = sum(int(getattr(insn, "size", 0) or 0) for insn in insns)
+    except Exception:
+        return None
+    if covered != len(data):
+        return None
+    return insns
 
 
 def asm_features(blob, base=0):
@@ -3550,23 +3706,24 @@ def asm_features(blob, base=0):
         return features
     for insn in insns:
         mnemonic = str(getattr(insn, "mnemonic", "") or "").lower()
-        if mnemonic in _FAULT_MNEMONICS:
+        base_mnemonic = _mnemonic_base(mnemonic)
+        if base_mnemonic in _FAULT_MNEMONICS:
             features["fault"] = True
         if is_call(insn):
             features["calls"] = True
             target = immediate_target(insn)
             if target is not None and target not in call_targets:
                 call_targets.append(int(target))
-        elif is_jump(insn):
+        elif is_jump(insn) or is_branch_mnemonic(base_mnemonic):
             features["branches"] = True
             target = immediate_target(insn)
             if target is not None and target not in jump_targets:
                 jump_targets.append(int(target))
-        try:
-            if any(op.type == capstone.x86.X86_OP_MEM for op in (insn.operands or ())):
-                features["memory"] = True
-        except Exception:
-            pass
+        if (
+            base_mnemonic not in _MEMORY_FREE_OPERAND_MNEMONICS
+            and _insn_operand_memory(insn)
+        ) or base_mnemonic in _IMPLICIT_MEMORY_MNEMONICS:
+            features["memory"] = True
     features["call_targets"] = call_targets
     features["jump_targets"] = jump_targets
     return features
@@ -3581,26 +3738,100 @@ _CONTROL_FAULT_MNEMONICS = frozenset(
         "syscall",
         "sysenter",
         "sysexit",
+        "sysexitq",
         "sysret",
+        "sysretq",
+        "ud0",
         "ud1",
         "ud2",
+        "xabort",
     }
 )
 
 
 def prune_features(blob, base=0):
-    features = asm_features(blob, base)
-    branches = bool(features.get("branches") or features.get("calls"))
-    memory = bool(features.get("memory"))
     try:
-        insns = detailed_disassembler().disasm(bytes(blob), int(base))
+        raw = bytes(blob or b"")
+        addr = int(base)
     except Exception:
         return None
+    insns = _decode_complete(raw, addr)
+    if insns is None:
+        return None
+    branches = False
+    memory = False
     for insn in insns:
         mnemonic = str(getattr(insn, "mnemonic", "") or "").lower()
-        if is_return_mnemonic(mnemonic) or mnemonic in _CONTROL_FAULT_MNEMONICS:
+        base_mnemonic = _mnemonic_base(mnemonic)
+        if (
+            is_call(insn)
+            or is_jump(insn)
+            or is_return_mnemonic(base_mnemonic)
+            or base_mnemonic in _CONTROL_FAULT_MNEMONICS
+            or is_branch_mnemonic(base_mnemonic)
+        ):
             branches = True
-        if mnemonic in _STATEFUL_MNEMONICS:
+        if (
+            base_mnemonic not in _MEMORY_FREE_OPERAND_MNEMONICS
+            and _insn_operand_memory(insn)
+        ) or base_mnemonic in _IMPLICIT_MEMORY_MNEMONICS:
+            memory = True
+        if (
+            base_mnemonic in _STATEFUL_MNEMONICS
+            and base_mnemonic not in _NON_MEMORY_STATEFUL_MNEMONICS
+        ):
+            memory = True
+        if is_jump(insn) or is_branch_mnemonic(base_mnemonic):
+            target = immediate_target(insn)
+            if target is None or not (addr <= int(target) <= addr + len(raw)):
+                memory = True
+    return {"branches": branches, "memory": memory}
+
+
+def range_prune_features(project, start, end):
+    try:
+        start = int(start)
+        end = int(end)
+        if end <= start:
+            return None
+        raw = bytes(project.loader.memory.load(start, end - start))
+    except Exception:
+        return None
+    insns = _decode_complete(raw, start)
+    if insns is None:
+        return None
+    branches = False
+    memory = False
+    for insn in insns:
+        mnemonic = str(getattr(insn, "mnemonic", "") or "").lower()
+        base_mnemonic = _mnemonic_base(mnemonic)
+        if is_call(insn) or base_mnemonic.startswith("call"):
+            branches = True
+            memory = True
+            continue
+        if is_return_mnemonic(base_mnemonic):
+            continue
+        if (
+            is_jump(insn)
+            or is_branch_mnemonic(base_mnemonic)
+            or base_mnemonic == "xbegin"
+        ):
+            branches = True
+            target = immediate_target(insn)
+            if target is None or not (start <= int(target) < end):
+                memory = True
+        if base_mnemonic in _CONTROL_FAULT_MNEMONICS:
+            branches = True
+        if (
+            base_mnemonic not in _MEMORY_FREE_OPERAND_MNEMONICS
+            and _insn_operand_memory(insn)
+        ) or base_mnemonic in _IMPLICIT_MEMORY_MNEMONICS:
+            memory = True
+        if (
+            base_mnemonic in _STATEFUL_MNEMONICS
+            and base_mnemonic not in _NON_MEMORY_STATEFUL_MNEMONICS
+            and base_mnemonic not in _STACK_ONLY_MNEMONICS
+        ):
             memory = True
     return {"branches": branches, "memory": memory}
 

@@ -478,10 +478,13 @@ def _dedupe_combos(combos, ignore):
 
 
 def _prune_combos(combos, features):
+    features = features or {}
     prunable = []
-    if not features.get("branches"):
+    branches = features.get("branches")
+    if branches is not None and not branches:
         prunable.append("branch")
-    if not features.get("memory"):
+    memory = features.get("memory")
+    if memory is not None and not memory:
         prunable.extend(("dcache", "dtlb"))
     if not any(
         len({_stable(combo.get(key)) for combo in combos}) > 1 for key in prunable

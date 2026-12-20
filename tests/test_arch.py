@@ -4696,6 +4696,98 @@ class TestPruneFeatures(unittest.TestCase):
         self.assertTrue(features("ret")["branches"])
         self.assertTrue(features("push rax")["memory"])
 
+    def test_non_memory_stateful_instructions_do_not_keep_caches(self):
+        def features(text):
+            return x86_64.prune_features(x86_64.assemble(text, 0x1000), 0x1000)
+
+        for text in (
+            "rdtsc",
+            "rdtscp",
+            "rdpmc",
+            "cpuid",
+            "rdrand eax",
+            "rdseed eax",
+            "div rcx",
+            "idiv rcx",
+            "lea rax, [rdi + rsi*2]",
+            "nop dword ptr [rax]",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(features(text), {"branches": False, "memory": False})
+
+    def test_implicit_memory_instructions_keep_caches(self):
+        def features(text):
+            return x86_64.prune_features(x86_64.assemble(text, 0x1000), 0x1000)
+
+        for text in (
+            "movsb",
+            "xlatb",
+            "maskmovdqu xmm0, xmm1",
+            "clzero",
+            "monitor",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(features(text)["memory"])
+
+    def test_undecodable_or_truncated_bytes_are_unknown(self):
+        self.assertIsNone(x86_64.prune_features(b"", 0))
+        self.assertIsNone(x86_64.prune_features(b"\x90\xff", 0))
+
+    def test_string_movsd_and_cmpsd_keep_caches(self):
+        self.assertTrue(x86_64.prune_features(b"\xa5", 0x1000)["memory"])
+        self.assertTrue(x86_64.prune_features(b"\xa7", 0x1000)["memory"])
+        self.assertTrue(x86_64.prune_features(b"\xf3\xa5", 0x1000)["memory"])
+        blob = x86_64.assemble("movsd xmm0, xmm1", 0x1000)
+        self.assertEqual(
+            x86_64.prune_features(blob, 0x1000), {"branches": False, "memory": False}
+        )
+
+    def test_system_return_and_xabort_are_branches(self):
+        for blob in (b"\x48\x0f\x35", b"\x48\x0f\x07", bytes.fromhex("c6f800")):
+            with self.subTest(blob=blob.hex()):
+                self.assertTrue(x86_64.prune_features(blob, 0x1000)["branches"])
+        self.assertTrue(x86_64.prune_features(b"\x48\x0f\x07", 0x1000)["memory"])
+
+    def test_indirect_and_external_jumps_keep_caches(self):
+        self.assertEqual(
+            x86_64.prune_features(b"\xff\xe0", 0x1000),
+            {"branches": True, "memory": True},
+        )
+        self.assertTrue(
+            x86_64.prune_features(bytes.fromhex("747f90"), 0x1000)["memory"]
+        )
+        self.assertEqual(
+            x86_64.prune_features(bytes.fromhex("740190"), 0x1000),
+            {"branches": True, "memory": False},
+        )
+
+    def test_div_memory_operand_keeps_caches(self):
+        blob = x86_64.assemble("div qword ptr [rax]", 0x1000)
+        self.assertTrue(x86_64.prune_features(blob, 0x1000)["memory"])
+
+    def test_encls_and_getsec_keep_caches(self):
+        self.assertTrue(
+            x86_64.prune_features(bytes.fromhex("0f01cf"), 0x1000)["memory"]
+        )
+        self.assertTrue(x86_64.prune_features(bytes.fromhex("0f37"), 0x1000)["memory"])
+
+    def test_ud0_is_a_control_fault_branch(self):
+        self.assertEqual(
+            x86_64.prune_features(bytes.fromhex("0fff"), 0x1000),
+            {"branches": True, "memory": False},
+        )
+        self.assertTrue(x86_64.asm_features(bytes.fromhex("0fff"), 0x1000)["fault"])
+
+    def test_vmload_vmsave_and_vmrun_keep_caches(self):
+        for blob in (
+            bytes.fromhex("0f01d8"),
+            bytes.fromhex("0f01da"),
+            bytes.fromhex("0f01db"),
+        ):
+            with self.subTest(blob=blob.hex()):
+                self.assertTrue(x86_64.prune_features(blob, 0x1000)["memory"])
+                self.assertTrue(x86_64.asm_features(blob, 0x1000)["memory"])
+
 
 class TestThreadTools(unittest.TestCase):
     def test_assembler_disassembler_singletons(self):

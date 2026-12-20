@@ -3832,6 +3832,8 @@ def _target_features(file, target, code, config, data, setup=None):
             seed,
             config=config,
         )
+        if not solutions:
+            return {"branches": True, "memory": True}
     else:
         binary = resolve_exec(file) if file else None
         project, obj, funcs, prototypes = _bench_project(
@@ -3870,6 +3872,30 @@ def _target_features(file, target, code, config, data, setup=None):
                     explore_funcs[target_label] = (explore_start, explore_end)
         except Exception:  # pragma: no cover
             pass
+        static = None
+        if not setup:
+            static_fn = getattr(arch, "range_prune_features", None)
+            if static_fn is not None:
+                try:
+                    static = static_fn(project, explore_start, explore_end)
+                except Exception:
+                    static = None
+        if static is not None and (
+            static.get("branches") is False or static.get("memory") is False
+        ):
+            return {
+                "branches": static.get("branches") is not False,
+                "memory": static.get("memory") is not False
+                or bool((data or {}).get("mem")),
+            }
+        if binary and is_shared_library(binary):
+            if static is not None:
+                return {
+                    "branches": static.get("branches") is not False,
+                    "memory": static.get("memory") is not False
+                    or bool((data or {}).get("mem")),
+                }
+            return {"branches": True, "memory": True}
         solutions = _explore_target_cached(
             project,
             _project_cache_id(binary, config),
@@ -3886,6 +3912,8 @@ def _target_features(file, target, code, config, data, setup=None):
             seed,
             config=config,
         )
+        if not solutions:
+            return {"branches": True, "memory": True}
     return {
         "branches": _branches_seen(solutions),
         "memory": _memory_seen(solutions) or bool((data or {}).get("mem")),
@@ -3929,14 +3957,6 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
         for key in _bench._PRUNE_KEYS
     ):
         return combos
-    if file and not code:
-        try:
-            if is_shared_library(resolve_exec(file)):
-                if debug:
-                    _debug_log("config pruning skipped for a shared library target")
-                return combos
-        except Exception:
-            pass
     try:
         features = _static_snippet_features(code, setup) if code and not file else None
         if features is None:
@@ -3945,6 +3965,19 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
         if debug:
             _debug_log(f"config pruning skipped: {ex}")
         return combos
+    features = dict(features or {})
+    if (data or {}).get("mem"):
+        features["memory"] = True
+    for axis, feature in (
+        ("branch", "branches"),
+        ("dcache", "memory"),
+        ("dtlb", "memory"),
+    ):
+        if any(
+            _bench._config_has_address_overrides({axis: combo.get(axis)})
+            for combo in combos
+        ):
+            features[feature] = True
     pruned = _prune_combos(combos, features)
     if debug and len(pruned) != len(combos):
         _debug_log(

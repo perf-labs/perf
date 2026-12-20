@@ -2526,6 +2526,133 @@ class TestConfigPruning(unittest.TestCase):
         )
         self.assertEqual(len(pruned), 2)
 
+    def test_bench_prunes_non_memory_rdtsc_caches_and_branch(self):
+        from perf.mca import _prune_for_target
+
+        combos = self._combos()
+        pruned = _prune_for_target(None, None, "rdtsc", combos, {"regs": {}, "mem": {}})
+        self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
+        self.assertEqual({c["dcache"] for c in pruned}, {"hot"})
+        self.assertEqual({c["dtlb"] for c in pruned}, {"hot"})
+        self.assertEqual({c["code"]["align"] for c in pruned}, {1, 16})
+        self.assertEqual(len(pruned), 2)
+
+    def test_bench_prunes_lea_and_nop_memory_operands(self):
+        from perf.mca import _prune_for_target
+
+        for code in ("lea rax, [rdi + rsi*2]", "nop dword ptr [rax]"):
+            with self.subTest(code=code):
+                pruned = _prune_for_target(
+                    None, None, code, self._combos(), {"regs": {}, "mem": {}}
+                )
+                self.assertEqual({c["dcache"] for c in pruned}, {"hot"})
+
+    def test_bench_explicit_memory_data_keeps_caches_for_static_snippet(self):
+        from perf.mca import _prune_for_target
+
+        pruned = _prune_for_target(
+            None,
+            None,
+            "mov eax, 42;",
+            self._combos(),
+            {"regs": {}, "mem": {"0x1000": 1}},
+        )
+        self.assertEqual({c["dcache"] for c in pruned}, {"hot", "cold"})
+        self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
+
+    def test_unknown_features_do_not_prune(self):
+        from perf.mca import _prune_combos
+
+        combos = self._combos()
+        self.assertEqual(_prune_combos(combos, {}), combos)
+
+    def test_unknown_memory_still_prunes_branches_only(self):
+        from perf.mca import _prune_combos
+
+        combos = self._combos()
+        pruned = _prune_combos(combos, {"branches": False, "memory": None})
+        self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
+        self.assertEqual({c["dcache"] for c in pruned}, {"hot", "cold"})
+        self.assertEqual({c["dtlb"] for c in pruned}, {"hot", "cold"})
+
+    def test_unknown_branches_still_prunes_caches_only(self):
+        from perf.mca import _prune_combos
+
+        combos = self._combos()
+        pruned = _prune_combos(combos, {"branches": None, "memory": False})
+        self.assertEqual(
+            {c["branch"] for c in pruned}, {"predictable", "unpredictable"}
+        )
+        self.assertEqual({c["dcache"] for c in pruned}, {"hot"})
+        self.assertEqual({c["dtlb"] for c in pruned}, {"hot"})
+
+    def test_empty_snippet_exploration_keeps_everything(self):
+        with patch.object(mca_mod, "_explore_asm_cached", return_value=[]):
+            features = mca_mod._target_features(
+                None, None, "nop", self._combos()[0], {"regs": {}, "mem": {}}
+            )
+        self.assertEqual(features, {"branches": True, "memory": True})
+
+    def test_address_override_keeps_caches(self):
+        from perf.mca import _prune_for_target
+
+        combos = [
+            {"branch": "predictable", "dcache": {"0x1000": "cold"}, "dtlb": "hot"},
+            {"branch": "unpredictable", "dcache": {"0x1000": "cold"}, "dtlb": "hot"},
+            {"branch": "predictable", "dcache": {"0x2000": "cold"}, "dtlb": "hot"},
+            {"branch": "unpredictable", "dcache": {"0x2000": "cold"}, "dtlb": "hot"},
+        ]
+        pruned = _prune_for_target(None, None, "rdtsc", combos, {"regs": {}, "mem": {}})
+        self.assertEqual(len(pruned), 2)
+        self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
+        self.assertEqual(
+            {tuple(c["dcache"]) for c in pruned}, {("0x1000",), ("0x2000",)}
+        )
+
+    def test_range_pruning_raw_control_flow_and_truncation(self):
+        import angr
+
+        from perf.arch import x86_64
+
+        def features(blob):
+            project = angr.load_shellcode(blob, arch="x86_64", load_address=0x1000)
+            return x86_64.range_prune_features(project, 0x1000, 0x1000 + len(blob))
+
+        self.assertEqual(
+            features(bytes.fromhex("740190c3")), {"branches": True, "memory": False}
+        )
+        self.assertTrue(features(bytes.fromhex("747f90c3"))["memory"])
+        self.assertTrue(features(bytes.fromhex("480f35c3"))["branches"])
+        self.assertTrue(features(bytes.fromhex("480f07c3"))["memory"])
+        self.assertTrue(features(bytes.fromhex("c6f800c3"))["branches"])
+        self.assertTrue(features(bytes.fromhex("a5c3"))["memory"])
+        self.assertIsNone(features(b"\x90\xff"))
+
+    def test_range_pruning_ignores_lea_and_stack_but_keeps_memory(self):
+        import angr
+
+        from perf.arch import x86_64
+
+        def features(text):
+            blob = x86_64.assemble(text, 0x1000)
+            project = angr.load_shellcode(blob, arch="x86_64", load_address=0x1000)
+            return x86_64.range_prune_features(project, 0x1000, 0x1000 + len(blob))
+
+        self.assertEqual(
+            features("lea rax, [rdi + rsi*2]; ret"),
+            {"branches": False, "memory": False},
+        )
+        self.assertEqual(
+            features("push rax; pop rax; ret"),
+            {"branches": False, "memory": False},
+        )
+        self.assertEqual(
+            features("mov rax, [rdi]; ret"),
+            {"branches": False, "memory": True},
+        )
+        self.assertTrue(features("call rax; ret")["memory"])
+        self.assertTrue(features("jmp rax")["memory"])
+
     def test_static_features_avoid_symbolic_exploration(self):
         combos = self._combos()
         with patch.object(mca_mod, "_target_features") as target:
@@ -2534,6 +2661,61 @@ class TestConfigPruning(unittest.TestCase):
             )
         target.assert_not_called()
         self.assertEqual(len(pruned), 2)
+
+    def test_range_static_features_avoid_symbolic_exploration(self):
+        import angr
+
+        combos = self._combos()
+        for blob, expected in (
+            (bytes.fromhex("8d0437c3"), {"branches": False, "memory": False}),
+            (bytes.fromhex("740190c3"), {"branches": True, "memory": False}),
+            (bytes.fromhex("8b07c3"), {"branches": False, "memory": True}),
+        ):
+            with self.subTest(blob=blob.hex()):
+                project = angr.load_shellcode(blob, arch="x86_64", load_address=0x1000)
+                with (
+                    patch.object(mca_mod, "resolve_exec", return_value="/tmp/x"),
+                    patch.object(
+                        mca_mod,
+                        "_bench_project",
+                        return_value=(project, None, {}, {}),
+                    ),
+                    patch.object(
+                        mca_mod,
+                        "resolve_targets",
+                        return_value=[("f", 0x1000, 0x1000 + len(blob))],
+                    ),
+                    patch.object(mca_mod, "_explore_target_cached") as explore,
+                ):
+                    features = mca_mod._target_features(
+                        "/tmp/x", "f", None, combos[0], {"regs": {}, "mem": {}}
+                    )
+                self.assertEqual(features, expected)
+                explore.assert_not_called()
+
+    def test_range_static_features_fall_back_when_both_present(self):
+        import angr
+
+        combos = self._combos()
+        blob = bytes.fromhex("ffd0")
+        project = angr.load_shellcode(blob, arch="x86_64", load_address=0x1000)
+        with (
+            patch.object(mca_mod, "resolve_exec", return_value="/tmp/x"),
+            patch.object(
+                mca_mod, "_bench_project", return_value=(project, None, {}, {})
+            ),
+            patch.object(
+                mca_mod,
+                "resolve_targets",
+                return_value=[("f", 0x1000, 0x1000 + len(blob))],
+            ),
+            patch.object(mca_mod, "_explore_target_cached", return_value=[]) as explore,
+        ):
+            features = mca_mod._target_features(
+                "/tmp/x", "f", None, combos[0], {"regs": {}, "mem": {}}
+            )
+        self.assertEqual(features, {"branches": True, "memory": True})
+        explore.assert_called_once()
 
     def test_static_features_detect_memory_and_control_flow(self):
         self.assertEqual(
@@ -2578,7 +2760,7 @@ class TestConfigPruning(unittest.TestCase):
                 {"stack": {"size": 256, "align": 16, "mode": "random"}},
                 {"regs": {}, "mem": {}},
             )
-        self.assertEqual(features, {"branches": False, "memory": False})
+        self.assertEqual(features, {"branches": True, "memory": True})
         resolve.assert_called_once_with(None, "a..b", {})
 
 

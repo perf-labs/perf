@@ -1,5 +1,19 @@
 namespace HarnessMemory
 
+-- Memory replay/restore model (src/perf/bench.py, src/perf/arch/x86_64.py):
+--   bench._per_iter_data / _fill_evict_tables pack value slots
+--   bench._restore_state_addrs(models, meta) computes the restore set
+--   arch.x86_64.restore_values_asm(meta, data_ptr, addrs) emits restore asm
+--   bench._build_loop_asm: inter_reload / throughput_restore
+-- Assembly restore sequence:
+--   call rax
+--   movabs r11, <values>
+--   mov rax, [r11 + r8*8]
+--   movabs r11, <addr>
+--   mov [r11], rax
+--   call rax
+
+-- Python: bench._entry_data / arch.x86_64.data_setup_asm pack little-endian words
 -- mov r12, <addr>
 -- mov byte ptr [r12], <value>
 -- mov dword ptr [r12], <value>
@@ -8,8 +22,10 @@ namespace HarnessMemory
 def byteOf (word : Nat) (idx : Nat) : Nat :=
   (word / 256 ^ idx) % 256
 
+-- Python: bench._per_iter_data value table memory image
 abbrev Mem := Nat → Nat
 
+-- Python: bench._restore_state_addrs entry = (addr, length, word)
 abbrev Entry := Nat × Nat × Nat
 
 def entryAddr (e : Entry) : Nat := e.1
@@ -18,15 +34,19 @@ def entryLen (e : Entry) : Nat := e.2.1
 
 def entryWord (e : Entry) : Nat := e.2.2
 
+-- Python: bench._restore_state_addrs overlap test addr <= x < addr + len
 abbrev coversEntry (e : Entry) (x : Nat) : Prop :=
   entryAddr e ≤ x ∧ x < entryAddr e + entryLen e
 
+-- Python: restore_values_asm writes later entries over earlier bytes
 def storeEntry (mem : Mem) (e : Entry) : Mem :=
   fun y => if coversEntry e y then byteOf (entryWord e) (y - entryAddr e) else mem y
 
+-- Python: bench._per_iter_data / restore_values_asm: List.foldl storeEntry mem entries
 def applyEntries (mem : Mem) (entries : List Entry) : Mem :=
   entries.foldl storeEntry mem
 
+-- Python: last writer covering byte x wins (later entries override earlier ones)
 def lastCoverByte : List Entry → Nat → Option Nat
   | [], _ => none
   | e :: rest, x =>
@@ -35,6 +55,7 @@ def lastCoverByte : List Entry → Nat → Option Nat
       | none =>
           if coversEntry e x then some (byteOf (entryWord e) (x - entryAddr e)) else none
 
+-- Python: bench._restore_state_addrs / restore_values_asm last-write-wins replay
 theorem applyEntries_byte (entries : List Entry) (mem : Mem) (x : Nat) :
     applyEntries mem entries x = (lastCoverByte entries x).getD (mem x) := by
   induction entries generalizing mem with
@@ -60,6 +81,7 @@ theorem applyEntries_byte (entries : List Entry) (mem : Mem) (x : Nat) :
           rw [hhead]
           rfl
 
+-- Python: no restore entry covers x -> mem x unchanged
 theorem lastCoverByte_eq_none {entries : List Entry} {x : Nat}
     (h : ∀ e ∈ entries, ¬coversEntry e x) : lastCoverByte entries x = none := by
   induction entries with
@@ -70,6 +92,7 @@ theorem lastCoverByte_eq_none {entries : List Entry} {x : Nat}
       have hhead : ¬coversEntry e x := h e List.mem_cons_self
       simp [lastCoverByte, hrest, hhead]
 
+-- Python: any covering restore entry -> a replay byte exists
 theorem lastCoverByte_ne_none_of_exists {entries : List Entry} {x : Nat}
     (h : ∃ e ∈ entries, coversEntry e x) : ∃ v, lastCoverByte entries x = some v := by
   induction entries with
@@ -94,6 +117,7 @@ theorem lastCoverByte_ne_none_of_exists {entries : List Entry} {x : Nat}
           obtain ⟨v, hv⟩ := ih ⟨e, hrest, hcov⟩
           exact ⟨v, by simp [lastCoverByte, hv]⟩
 
+-- Python: replay byte comes from a covering entry with last-writer priority
 theorem exists_of_lastCoverByte_some {entries : List Entry} {x v : Nat}
     (h : lastCoverByte entries x = some v) :
     ∃ e ∈ entries, coversEntry e x ∧ v = byteOf (entryWord e) (x - entryAddr e) := by
@@ -121,6 +145,7 @@ theorem exists_of_lastCoverByte_some {entries : List Entry} {x v : Nat}
           obtain ⟨e, he, hcov, hbyte⟩ := ih hlast
           exact ⟨e, List.mem_cons_of_mem a he, hcov, hbyte⟩
 
+-- Python: restore ordering writes ++ reads: reads override earlier writes
 theorem lastCoverByte_append_of_exists {w r : List Entry} {x : Nat}
     (h : ∃ e ∈ r, coversEntry e x) :
     lastCoverByte (w ++ r) x = lastCoverByte r x := by
@@ -133,6 +158,7 @@ theorem lastCoverByte_append_of_exists {w r : List Entry} {x : Nat}
         simp only [lastCoverByte, ih, hv]
       rw [h1, hv]
 
+-- Python: bench._restore_state_addrs: restore reads see original initial bytes
 theorem applyEntries_writes_then_reads {writes reads : List Entry} {mem : Mem} {x : Nat}
     {e0 : Entry}
     (he0 : e0 ∈ reads) (hcov0 : coversEntry e0 x)
@@ -147,6 +173,7 @@ theorem applyEntries_writes_then_reads {writes reads : List Entry} {mem : Mem} {
   rw [he1byte]
   exact hcons e1 he1reads hcov1
 
+-- Python: bench._per_iter_data val_col: exact-address 8-byte slot lookup
 def lastExactWord : List Entry → Nat → Option Nat
   | [], _ => none
   | e :: rest, a =>
@@ -154,6 +181,7 @@ def lastExactWord : List Entry → Nat → Option Nat
       | some v => some v
       | none => if entryAddr e = a then some (entryWord e) else none
 
+-- Python: any entry at exact slot address -> slot word exists
 theorem lastExactWord_ne_none_of_exists {entries : List Entry} {a : Nat}
     (h : ∃ e ∈ entries, entryAddr e = a) : ∃ v, lastExactWord entries a = some v := by
   induction entries with
@@ -177,6 +205,7 @@ theorem lastExactWord_ne_none_of_exists {entries : List Entry} {a : Nat}
           obtain ⟨v, hv⟩ := ih ⟨e, hrest, haddr⟩
           exact ⟨v, by simp [lastExactWord, hv]⟩
 
+-- Python: slot word comes from the last exact-address entry
 theorem exists_of_lastExactWord_some {entries : List Entry} {a v : Nat}
     (h : lastExactWord entries a = some v) :
     ∃ e ∈ entries, entryAddr e = a ∧ entryWord e = v := by
@@ -203,6 +232,7 @@ theorem exists_of_lastExactWord_some {entries : List Entry} {a v : Nat}
           obtain ⟨e, he, haddr, hword⟩ := ih hlast
           exact ⟨e, List.mem_cons_of_mem b he, haddr, hword⟩
 
+-- Python: slot writes ++ reads: later exact slot entries win
 theorem lastExactWord_append_of_exists {w r : List Entry} {a : Nat}
     (h : ∃ e ∈ r, entryAddr e = a) :
     lastExactWord (w ++ r) a = lastExactWord r a := by
@@ -215,6 +245,7 @@ theorem lastExactWord_append_of_exists {w r : List Entry} {a : Nat}
         simp only [lastExactWord, ih, hv]
       rw [h1, hv]
 
+-- Python: bench._slot_columns / _fill_evict_tables slot value
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
 -- movabs r11, <addr>
@@ -222,6 +253,7 @@ theorem lastExactWord_append_of_exists {w r : List Entry} {a : Nat}
 def slotWord (entries : List Entry) (a : Nat) : Nat :=
   (lastExactWord entries a).getD 0
 
+-- Python: bench._restore_state_addrs: read slot observes initial value
 theorem slotWord_writes_then_reads {writes reads : List Entry} {a : Nat} {e0 : Entry}
     (he0 : e0 ∈ reads) (ha : entryAddr e0 = a)
     (hcons : ∀ e ∈ reads, entryAddr e = a → ∀ i, i < entryLen e0 →
@@ -237,9 +269,11 @@ theorem slotWord_writes_then_reads {writes reads : List Entry} {a : Nat} {e0 : E
   rw [hslot]
   exact hcons e1 he1reads he1addr i hi
 
+-- Python: bench._per_iter_data slotEntry = (addr, 8, value)
 def slotEntry (slot : Nat → Nat) (w : Nat) : Entry :=
   (w, 8, slot w)
 
+-- Python: bench._build_loop_asm inter_reload restore sequence
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
 -- movabs r11, <addr>
@@ -247,6 +281,7 @@ def slotEntry (slot : Nat → Nat) (w : Nat) : Entry :=
 def replayImage (mem : Mem) (S : List Nat) (slot : Nat → Nat) : Mem :=
   applyEntries mem (S.map (slotEntry slot))
 
+-- Python: bench._per_iter_data initial value table
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
 -- movabs r11, <addr>
@@ -254,6 +289,7 @@ def replayImage (mem : Mem) (S : List Nat) (slot : Nat → Nat) : Mem :=
 def initialImage (W : List Nat) (slot : Nat → Nat) : Mem :=
   applyEntries (fun _ => 0) (W.map (slotEntry slot))
 
+-- Python: bench._restore_state_addrs: unique max slot covering byte x
 theorem exists_max_cover (W : List Nat) (x : Nat) :
     (∃ w ∈ W, w ≤ x ∧ x < w + 8) →
     ∃ m ∈ W, (m ≤ x ∧ x < m + 8) ∧ ∀ w ∈ W, w ≤ x ∧ x < w + 8 → w ≤ m := by
@@ -299,6 +335,7 @@ theorem exists_max_cover (W : List Nat) (x : Nat) :
             | inr hrestmem => exact absurd ⟨w', hrestmem, hwc'⟩ hrest
         | inr hrestmem => exact absurd ⟨w, hrestmem, hwc⟩ hrest
 
+-- Python: last-writer byte in a sorted slot map
 theorem lastCoverByte_map_slotEntry_of_max (L : List Nat) (slot : Nat → Nat) (x m : Nat) :
     L.Pairwise (· < ·) → m ∈ L →
     (∀ w ∈ L, w ≤ x ∧ x < w + 8 → w ≤ m) → (m ≤ x ∧ x < m + 8) →
@@ -337,10 +374,12 @@ theorem lastCoverByte_map_slotEntry_of_max (L : List Nat) (slot : Nat → Nat) (
         have hrest_byte := ih htailpair hmrest hmaxrest hcov
         simp only [List.map_cons, lastCoverByte, hrest_byte]
 
+-- Python: bench._restore_state_addrs overlapping packed-neighbour closure
 inductive Chain (W : List Nat) : Nat → Nat → Prop
   | refl (a : Nat) : Chain W a a
   | step {a b c : Nat} : Chain W a b → b ∈ W → c ∈ W → b < c + 8 → c < b + 8 → Chain W a c
 
+-- Python: bench._restore_state_addrs read/write intervals = (addr, length)
 abbrev Interval := Nat × Nat
 
 abbrev inInterval (iv : Interval) (x : Nat) : Prop :=
@@ -349,6 +388,7 @@ abbrev inInterval (iv : Interval) (x : Nat) : Prop :=
 abbrev intervalsOverlap (a b : Interval) : Prop :=
   a.1 < b.1 + b.2 ∧ b.1 < a.1 + a.2
 
+-- Python: bench._restore_state_addrs restore closure for overlapping slots
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
 -- movabs r11, <addr>
@@ -414,6 +454,7 @@ theorem replay_eq_initial_on_reads {W S : List Nat} {slot : Nat → Nat}
       rw [hrep]
       exact hmem x ⟨r, hr, hx⟩ (fun w hw hwx => hchanged ⟨w, hw, hwx⟩) hcovx
 
+-- Python: bench._build_loop_asm repeat/inter_reload: target then restore
 -- call rax
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
@@ -424,6 +465,7 @@ def copyInput (target rst : Mem → Mem) (initial : Mem) : Nat → Mem
   | 0 => initial
   | (n + 1) => rst (target (copyInput target rst initial n))
 
+-- Python: repeated target + restore keeps initial read slots
 theorem copyInput_reads_eq_initial {target rst : Mem → Mem} {initialMem : Mem}
     {reads writes : List Interval} {W : List Nat}
     (htarget : ∀ (mem : Mem) (x : Nat), (∀ w ∈ writes, ¬inInterval w x) →
@@ -450,6 +492,7 @@ theorem copyInput_reads_eq_initial {target rst : Mem → Mem} {initialMem : Mem}
         exact ih y hy hycov
       exact hrst _ hmem x hx hcov
 
+-- Python: target output depends only on initial read slots
 theorem copy_outputs_eq_initial {target rst : Mem → Mem} {initialMem : Mem}
     {reads : List Interval} {W : List Nat}
     (hcopies : ∀ n x, (∃ r ∈ reads, inInterval r x) →
@@ -461,13 +504,16 @@ theorem copy_outputs_eq_initial {target rst : Mem → Mem} {initialMem : Mem}
     target (copyInput target rst initialMem n) = target initialMem :=
   hreadsOnly _ _ (fun x hx hcov => hcopies n x hx hcov)
 
+-- Python: copyInput n + 1 = rst(target(copyInput n))
 theorem copyInput_succ (target rst : Mem → Mem) (initial : Mem) (n : Nat) :
     copyInput target rst initial (n + 1)
       = rst (target (copyInput target rst initial n)) := rfl
 
+-- Python: copyInput 0 = initial
 theorem copyInput_zero (target rst : Mem → Mem) (initial : Mem) :
     copyInput target rst initial 0 = initial := rfl
 
+-- Python: base case of copyInput reads invariant
 theorem copyInput_reads_eq_initial_zero
     {target rst : Mem → Mem} {initialMem : Mem}
     {reads : List Interval} {W : List Nat}
@@ -476,6 +522,7 @@ theorem copyInput_reads_eq_initial_zero
     copyInput target rst initialMem 0 x = initialMem x := by
   rfl
 
+-- Python: inductive step of copyInput reads invariant
 theorem copyInput_reads_succ
     {target rst : Mem → Mem} {initialMem : Mem}
     {reads writes : List Interval} {W : List Nat}
@@ -498,14 +545,17 @@ theorem copyInput_reads_succ
   exact hx
   exact hcov
 
+-- Python: Chain helpers model restore closure steps
 theorem Chain.refl' {W : List Nat} (a : Nat) : Chain W a a := Chain.refl a
 
+-- Python: one overlapping packed-neighbour step
 theorem Chain.step'
     {W : List Nat} {a b c : Nat}
     (hab : Chain W a b) (hb : b ∈ W) (hc : c ∈ W)
     (hbc : b < c + 8) (hcb : c < b + 8) : Chain W a c :=
   Chain.step hab hb hc hbc hcb
 
+-- Python: closure is transitive
 theorem Chain.trans {W : List Nat} {a b c : Nat}
     (hab : Chain W a b) (hbc : Chain W b c) : Chain W a c := by
   induction hbc generalizing a with
@@ -513,12 +563,14 @@ theorem Chain.trans {W : List Nat} {a b c : Nat}
   | step _ hb hc hbc hcb ih =>
       exact Chain.step (ih hab) hb hc hbc hcb
 
+-- Python: append one overlapping neighbour to a chain
 theorem Chain.tail
     {W : List Nat} {a b c : Nat}
     (hab : Chain W a b) (hb : b ∈ W) (hc : c ∈ W)
     (hbc : b < c + 8) (hcb : c < b + 8) : Chain W a c := by
   exact Chain.trans hab (Chain.step (Chain.refl b) hb hc hbc hcb)
 
+-- Python: slotEntry fields = (addr, 8, word)
 theorem slotEntry_addr (slot : Nat → Nat) (w : Nat) :
     entryAddr (slotEntry slot w) = w := rfl
 
@@ -528,19 +580,23 @@ theorem slotEntry_len (slot : Nat → Nat) (w : Nat) :
 theorem slotEntry_word (slot : Nat → Nat) (w : Nat) :
     entryWord (slotEntry slot w) = slot w := rfl
 
+-- Python: applyEntries (a ++ b) = applyEntries (applyEntries a) b
 theorem applyEntries_append (mem : Mem) (a b : List Entry) :
     applyEntries mem (a ++ b) = applyEntries (applyEntries mem a) b := by
   simp [applyEntries, List.foldl_append]
 
+-- Python: replayImage consumes slots in order
 theorem replayImage_succ (mem : Mem) (S : List Nat) (slot : Nat → Nat)
     (w : Nat) :
     replayImage mem (w :: S) slot = replayImage (storeEntry mem (slotEntry slot w)) S slot := by
   rfl
 
+-- Python: bench._restore_state_addrs: 8-byte packed slots overlap within 7 bytes
 theorem overlap_packed_neighbour (a b : Nat) (h : a < b + 8 ∧ b < a + 8) :
     b ≤ a + 7 ∧ a ≤ b + 7 := by
   omega
 
+-- Python: bench._build_loop_asm target writes before restore
 -- call rax
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
@@ -550,6 +606,7 @@ theorem overlap_packed_neighbour (a b : Nat) (h : a < b + 8 ∧ b < a + 8) :
 def writeTarget (writes : List Interval) (mem : Mem) : Mem :=
   fun x => if ∃ w ∈ writes, inInterval w x then 0 else mem x
 
+-- Python: target leaves addresses outside write intervals unchanged
 theorem writeTarget_unchanged_outside_writes (writes : List Interval) (mem : Mem)
     (x : Nat) (h : ∀ w ∈ writes, ¬inInterval w x) :
     writeTarget writes mem x = mem x := by
@@ -559,6 +616,7 @@ theorem writeTarget_unchanged_outside_writes (writes : List Interval) (mem : Mem
     exact absurd hx (h w hw)
   · rw [if_neg hcover]
 
+-- Python: bench._build_loop_asm inter_reload = restore + prime + reload
 -- call rax
 -- movabs r11, <values>
 -- mov rax, [r11 + r8*8]
@@ -590,6 +648,7 @@ theorem repeated_target_with_restore_observes_initial
     exact replay_eq_initial_on_reads hpairW hpairS hSdef hreadW hreadLen hseed
       (fun z hz hzw hzcov => hm z hz hzw hzcov) hr hrint hycov
 
+-- Python: writeTarget outside [100, 104) leaves memory unchanged
 example : writeTarget [((100, 4) : Interval)] (fun _ => 7) 104 = 7 := by
   apply writeTarget_unchanged_outside_writes
   intro w hw hx
