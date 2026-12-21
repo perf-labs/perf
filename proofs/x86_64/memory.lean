@@ -28,10 +28,13 @@ abbrev Mem := Nat → Nat
 -- Python: bench._restore_state_addrs entry = (addr, length, word)
 abbrev Entry := Nat × Nat × Nat
 
+-- Python: entryAddr (addr, length, word) = addr
 def entryAddr (e : Entry) : Nat := e.1
 
+-- Python: entryLen (addr, length, word) = length
 def entryLen (e : Entry) : Nat := e.2.1
 
+-- Python: entryWord (addr, length, word) = word
 def entryWord (e : Entry) : Nat := e.2.2
 
 -- Python: bench._restore_state_addrs overlap test addr <= x < addr + len
@@ -382,9 +385,11 @@ inductive Chain (W : List Nat) : Nat → Nat → Prop
 -- Python: bench._restore_state_addrs read/write intervals = (addr, length)
 abbrev Interval := Nat × Nat
 
+-- Python: addr <= x < addr + length
 abbrev inInterval (iv : Interval) (x : Nat) : Prop :=
   iv.1 ≤ x ∧ x < iv.1 + iv.2
 
+-- Python: overlap test a.addr < b.addr + b.len and b.addr < a.addr + a.len
 abbrev intervalsOverlap (a b : Interval) : Prop :=
   a.1 < b.1 + b.2 ∧ b.1 < a.1 + a.2
 
@@ -574,9 +579,11 @@ theorem Chain.tail
 theorem slotEntry_addr (slot : Nat → Nat) (w : Nat) :
     entryAddr (slotEntry slot w) = w := rfl
 
+-- Python: entryLen (slotEntry slot w) = 8
 theorem slotEntry_len (slot : Nat → Nat) (w : Nat) :
     entryLen (slotEntry slot w) = 8 := rfl
 
+-- Python: entryWord (slotEntry slot w) = slot w
 theorem slotEntry_word (slot : Nat → Nat) (w : Nat) :
     entryWord (slotEntry slot w) = slot w := rfl
 

@@ -846,6 +846,7 @@ class Tuner:
                     capture_output=True,
                     text=True,
                     timeout=10,
+                    check=False,
                 )
             except (OSError, subprocess.SubprocessError):
                 pass
@@ -867,6 +868,7 @@ class Tuner:
                             capture_output=True,
                             text=True,
                             timeout=10,
+                            check=False,
                         )
                     except (OSError, subprocess.SubprocessError):
                         pass
@@ -891,6 +893,7 @@ class Tuner:
                     capture_output=True,
                     text=True,
                     timeout=10,
+                    check=False,
                 )
             except (OSError, subprocess.SubprocessError):
                 return None
@@ -922,6 +925,7 @@ class Tuner:
                     capture_output=True,
                     text=True,
                     timeout=30,
+                    check=False,
                 )
             except (OSError, subprocess.SubprocessError) as ex:
                 errors.append(ex if isinstance(ex, OSError) else OSError(str(ex)))
@@ -938,6 +942,7 @@ class Tuner:
                     capture_output=True,
                     text=True,
                     timeout=30,
+                    check=False,
                 )
             except (OSError, subprocess.SubprocessError) as ex:  # pragma: no cover
                 errors.append(ex if isinstance(ex, OSError) else OSError(str(ex)))
@@ -1167,14 +1172,21 @@ class Tuner:
                 self._write(target, self._format_affinity_mask(desired))
             except OSError as ex:
                 failures.append(ex)
-        row = self._readonly_row(name, value, self._irq_affinity_current(), True)
-        if row["before"] is None or row["before"] == "":
+        after = self._irq_affinity_current()
+        if after is None:
             return self._readonly_row(name, value, current, False)
+        row = {
+            "setting": name,
+            "path": str(_SETTINGS[name]["path"]),
+            "before": _display(name, current),
+            "after": _display(name, after),
+            "status": "unchanged",
+        }
         if failures:
             row["after"] = row["before"]
             row["status"] = self._failure_status(failures)
             return row
-        if row["before"] == "on":
+        if after == "on":
             row["status"] = "tuned"
         else:
             row["after"] = row["before"]
@@ -1182,19 +1194,13 @@ class Tuner:
         return row
 
     def _msr_value(self, path):
-        try:
-            fd = os.open(path, os.O_RDONLY)
-        except OSError:  # pragma: no cover
-            raise
+        fd = os.open(path, os.O_RDONLY)
         try:
             try:
                 data = os.pread(fd, 8, _MSR_ENABLE)
             except (AttributeError, OSError):  # pragma: no cover
-                try:
-                    os.lseek(fd, _MSR_ENABLE, os.SEEK_SET)
-                    data = os.read(fd, 8)
-                except OSError:  # pragma: no cover
-                    raise
+                os.lseek(fd, _MSR_ENABLE, os.SEEK_SET)
+                data = os.read(fd, 8)
         finally:
             try:
                 os.close(fd)

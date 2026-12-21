@@ -589,3 +589,12 @@ parameters used by `group-by` defaults and the benchmark DataFrame output. It al
 defines common metrics such as `@ipc`, `@cpi`, `@branch-miss-rate`,
 `@cache-miss-rate`, `@l1-dcache-miss-rate`, `@llc-miss-rate`, `@dtlb-miss-rate`,
 `@itlb-miss-rate`, and stall/per-operation rates.
+
+## References
+
+- [linux-perf](https://perfwiki.github.io/main) - Linux perf documentation
+- [ipython](https://ipython.org) - Interactive Python shell
+- [matplotlib](https://matplotlib.org) - Python plotting library
+- [markdown](https://en.wikipedia.org/wiki/Markdown) - Markdown markup language
+- [json](https://en.wikipedia.org/wiki/JSON) - JSON data interchange format
+- [sixel](https://en.wikipedia.org/wiki/Sixel) - Terminal graphics format

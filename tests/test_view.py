@@ -136,7 +136,7 @@ class TestBaselineRefs(unittest.TestCase):
         )
 
     def test_unknown_group_skipped(self):
-        df, out = cli.eval_events(_df(), ["cycles/'nope'.cycles", "cycles"])
+        _frame_df, out = cli.eval_events(_df(), ["cycles/'nope'.cycles", "cycles"])
         self.assertEqual(out, ["cycles"])
 
     def test_unknown_metric_skipped(self):
@@ -307,7 +307,7 @@ class TestEnvelope(unittest.TestCase):
     def test_load_reinflates(self):
         env = _record_envelope(self._df())
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "x.json").write_text(json.dumps(env))
+            Path(tmp, "x.json").write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(loaded["file"].tolist(), ["branch@abc12345"] * 2)
         self.assertEqual(loaded["name"].tolist(), [env["name"]] * 2)
@@ -329,7 +329,9 @@ class TestGenericJsonLoad(unittest.TestCase):
 
     def test_load_split_orientation_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "data.json").write_text(json.dumps(self._split_payload()))
+            Path(tmp, "data.json").write_text(
+                json.dumps(self._split_payload()), encoding="utf-8"
+            )
             loaded = cli.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(len(loaded), 20)
         self.assertEqual(loaded["cycles"].tolist(), [float(i) for i in range(20)])
@@ -337,7 +339,7 @@ class TestGenericJsonLoad(unittest.TestCase):
     def test_column_named_output_is_not_an_envelope(self):
         payload = {"output": {"0": "ok"}, "cycles": {"0": 1.0}}
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "data.json").write_text(json.dumps(payload))
+            Path(tmp, "data.json").write_text(json.dumps(payload), encoding="utf-8")
             loaded = cli.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(loaded["output"].tolist(), ["ok"])
         self.assertEqual(loaded["cycles"].tolist(), [1.0])
@@ -345,7 +347,7 @@ class TestGenericJsonLoad(unittest.TestCase):
     def test_load_records_orientation_file(self):
         payload = [{"file": "a", "cycles": 1.0}, {"file": "a", "cycles": 2.0}]
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "data.json").write_text(json.dumps(payload))
+            Path(tmp, "data.json").write_text(json.dumps(payload), encoding="utf-8")
             loaded = cli.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(loaded["cycles"].tolist(), [1.0, 2.0])
 
@@ -389,7 +391,7 @@ class TestOutputRoundTrip(unittest.TestCase):
 
     def _frame(self, series):
         rows = []
-        for i, (mode, col, value, cycles, iterations) in enumerate(series):
+        for _i, (mode, col, value, cycles, iterations) in enumerate(series):
             rows.append(
                 {
                     "file": None,
@@ -459,7 +461,7 @@ class TestOutputRoundTrip(unittest.TestCase):
         )
         self.assertEqual(env["output"][0]["config"]["dtlb"], {"hit_rate": 50})
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "x.json").write_text(json.dumps(env))
+            Path(tmp, "x.json").write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.load(SimpleNamespace(data=[tmp]))
         self._assert_same(loaded)
 

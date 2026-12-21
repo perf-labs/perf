@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import importlib.machinery
 import importlib.util
 import inspect
@@ -97,19 +99,19 @@ def _args(**kw):
     target = kw.pop("target", None)
     if code is None:
         code = f"{file}:{target}" if file and target else (file or target)
-    base = dict(
-        code=code,
-        name=kw.get("name", None),
-        config=kw.get("config", None),
-        data=kw.get("data", None),
-        event=kw.get("event", None),
-        data_paths=kw.get("data_paths", None),
-        json=kw.get("json", False),
-        interactive=False,
-        setup=kw.get("setup", None),
-        teardown=kw.get("teardown", None),
-        filter=kw.get("filter", None),
-    )
+    base = {
+        "code": code,
+        "name": kw.get("name", None),
+        "config": kw.get("config", None),
+        "data": kw.get("data", None),
+        "event": kw.get("event", None),
+        "data_paths": kw.get("data_paths", None),
+        "json": kw.get("json", False),
+        "interactive": False,
+        "setup": kw.get("setup", None),
+        "teardown": kw.get("teardown", None),
+        "filter": kw.get("filter", None),
+    }
     return SimpleNamespace(**base)
 
 
@@ -628,10 +630,12 @@ class TestCliDataPaths(unittest.TestCase):
             a = os.path.join(tmp, "a.json")
             b = os.path.join(tmp, "b.json")
             Path(a).write_text(
-                json.dumps({"file": "a@1", "name": "a", "output": [{"m": 1}]})
+                json.dumps({"file": "a@1", "name": "a", "output": [{"m": 1}]}),
+                encoding="utf-8",
             )
             Path(b).write_text(
-                json.dumps({"file": "b@1", "name": "b", "output": [{"m": 2}]})
+                json.dumps({"file": "b@1", "name": "b", "output": [{"m": 2}]}),
+                encoding="utf-8",
             )
             frames = cli.load_paths([a, b])
         self.assertEqual(len(frames), 2)
@@ -646,7 +650,8 @@ class TestCliDataPaths(unittest.TestCase):
                         "address": {"0": 0x1000, "1": 0x1001},
                         "cycles": {"0": 1.0, "1": 2.0},
                     }
-                )
+                ),
+                encoding="utf-8",
             )
             frames = cli.load_paths([path])
         self.assertEqual(len(frames), 1)
@@ -663,7 +668,8 @@ class TestPerfConfig(unittest.TestCase):
         Path(".perfconfig").write_text(
             "; a comment\n"
             "[analyze]\nfilter = analyze\nfunc.align = 32 # inline\n"
-            "[view]\nstat = p50\n"
+            "[view]\nstat = p50\n",
+            encoding="utf-8",
         )
         self.entries = cli._config_entries()
 
@@ -724,7 +730,8 @@ def _debug_exe(test, source=None, opt="-O0", debug=True, compiler="gcc"):
             "  return sum;\n"
             "}\n"
             "int main() { return (int)myfunc(3); }\n"
-        )
+        ),
+        encoding="utf-8",
     )
     if shutil.which(compiler) is None:
         test.skipTest(f"{compiler} unavailable")
@@ -735,7 +742,7 @@ def _debug_exe(test, source=None, opt="-O0", debug=True, compiler="gcc"):
         if debug:
             command.append("-g")
         command += ["-fno-inline", "-o", "prog", source_name]
-        done = subprocess.run(command, capture_output=True)
+        done = subprocess.run(command, capture_output=True, check=False)
     finally:
         os.chdir(cwd)
     exe = os.path.join(tmp, "prog")
@@ -1087,6 +1094,7 @@ class TestFieldColumns(unittest.TestCase):
         done = subprocess.run(
             ["gcc", "-O2", "-g", "-fno-inline", "-c", "-o", obj, source],
             capture_output=True,
+            check=False,
         )
         if done.returncode != 0:
             self.skipTest("gcc object build failed")
@@ -1570,6 +1578,7 @@ class TestSourceEvents(unittest.TestCase):
                 ["gcc", "-O0", "-fno-inline", str(source), "-o", str(exe)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if result.returncode != 0:
                 self.skipTest("gcc build failed")
@@ -1636,7 +1645,7 @@ class TestSourceEvents(unittest.TestCase):
         self.assertIn("long sum = 0;", rendered)
 
     def test_source_events_work_from_perfconfig(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / "analyze.perfconfig"
         path.write_text("[analyze]\nevent = source\n")
@@ -1747,10 +1756,12 @@ class TestDecompile(unittest.TestCase):
             map_addr_to_pos = {}
 
         class _Analyses:
-            def CFGFast(self, **kwargs):
+            def CFGFast(self, **kwargs):  # pylint: disable=invalid-name
                 return object()
 
-            def Decompiler(self, func, cfg=None, flavor=None, preset=None):
+            def Decompiler(  # pylint: disable=invalid-name
+                self, func, cfg=None, flavor=None, preset=None
+            ):
                 seen.append(flavor)
                 presets.append(preset)
                 return SimpleNamespace(codegen=_Codegen())
@@ -3288,7 +3299,7 @@ class TestMcaDataRecords(unittest.TestCase):
 
         class Arch:
             @property
-            def _HARNESS_REGS(self):
+            def _HARNESS_REGS(self):  # pylint: disable=invalid-name
                 raise RuntimeError("bad")
 
         solution = {"state": object(), "inputs": {}}
@@ -4438,7 +4449,7 @@ class TestCondBranchAnalysis(unittest.TestCase):
         self.assertIn("rcx", regs)
         self.assertIn("rbx", regs)
         self.assertTrue(mems)
-        base, index, scale, disp = mems[0]
+        base, *_ = mems[0]
 
         self.assertTrue(base)
 
@@ -4609,7 +4620,7 @@ class TestDebugSources(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             path = f"{directory}/ok.c"
-            with open(path, "w") as handle:
+            with open(path, "w", encoding="utf-8") as handle:
                 handle.write("int f(void) { return 0; }\n")
             table = {0x1000: (path, 1), 0x1001: (path, 2)}
             self.assertTrue(debug_sources_available(table, {0x1000, 0x1001}))
@@ -4994,7 +5005,7 @@ class TestAssemblyEvents(unittest.TestCase):
                 self.assertEqual(df.columns.tolist(), [event])
 
     def test_assembly_event_works_from_perfconfig(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name) / "analyze.perfconfig"
         path.write_text("[analyze]\nevent = assembly-att\n")
@@ -5062,3 +5073,64 @@ class TestMcaCaches(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMcAAuditRegressions(unittest.TestCase):
+    def test_models_cached_keeps_every_solution(self):
+        from perf import mca as mca_mod
+
+        mca_mod._MODEL_CACHE.clear()
+        solutions = [{"n": i} for i in range(7)]
+        with patch.object(
+            mca_mod,
+            "solve",
+            side_effect=lambda sols, **kw: [{"n": s["n"]} for s in sols],
+        ) as solve:
+            out = mca_mod._models_cached(solutions, None, None)
+        self.assertEqual(len(out), 7)
+        self.assertEqual(len(solve.call_args.args[0]), 7)
+        mca_mod._MODEL_CACHE.clear()
+
+    def test_map_state_mem_pages_stores_64bit_and_maps_crossing_page(self):
+        from angr import claripy
+
+        from perf.mca import _map_state_mem_pages
+
+        state = Mock()
+        state.arch.memory_endness = "Iend_LE"
+        _map_state_mem_pages(state, {"0xff9": 1})
+        pages = [call.args[0] for call in state.memory.map_region.call_args_list]
+        self.assertEqual(pages, [0x0, 0x1000])
+        store = state.memory.store.call_args
+        self.assertEqual(store.kwargs["size"], 8)
+        self.assertIsInstance(store.args[1], claripy.ast.BV)
+        self.assertEqual(store.args[1].size(), 64)
+
+    def test_explore_asm_bytes_keeps_memory_base_registers(self):
+        from perf.arch import x86_64 as arch
+        from perf.mca import explore_asm
+
+        raw = bytes(arch.assemble("mov rax, [rdi]", arch._SETUP_BASE))
+        records = explore_asm(raw, pin=False, stack_mode="zero", timeout=2)
+        self.assertTrue(records)
+        regs = records[0].get("reg") or {}
+        self.assertTrue(any("rdi" in str(name) for name in regs))
+
+    def test_explore_asm_step_budget_completion(self):
+        from perf.mca import explore_asm
+
+        meta = {}
+        records = explore_asm(
+            "mov eax, 1", steps=1, pin=False, stack_mode="zero", meta=meta, timeout=2
+        )
+        self.assertTrue(records)
+        self.assertTrue(meta["complete"])
+
+    def test_faulted_on_unmapped_handles_non_readable(self):
+        from perf.mca import _faulted_on_unmapped
+
+        self.assertTrue(
+            _faulted_on_unmapped(
+                SimpleNamespace(errored=[SimpleNamespace(error="non-readable")])
+            )
+        )

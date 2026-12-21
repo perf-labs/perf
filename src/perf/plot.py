@@ -44,6 +44,7 @@ from matplotlib import rcsetup
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
+from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon, Rectangle
 from matplotlib.path import Path as _MplPath
 from mpl_ascii.parsing import figure
@@ -53,7 +54,7 @@ from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
 from . import data as _data
 from .arch import arch as get_arch
 from .cfg import normalize_config
-from .core import _split_groups, _text, serialized
+from .core import _LazyModule, _split_groups, _text, serialized
 
 __all__ = [
     "PlotConfig",
@@ -80,8 +81,8 @@ def _config_flag(config, name):
 _CHART = {
     "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
     "point": lambda df, e, **k: _cat(df, e, sns.pointplot, **k),
-    "scatter": lambda df, e, **k: _xy(df, e, sns.scatterplot, **k),
-    "line": lambda df, e, **k: _xy(df, e, sns.lineplot, **k),
+    "scatter": lambda df, e, **k: _scatter(df, e, **k),
+    "line": lambda df, e, **k: _line(df, e, **k),
     "hist": lambda df, e, **k: _dist(df, e, sns.histplot, element="step", **k),
     "bar": lambda df, e, **k: _cat(df, e, sns.barplot, **k),
     "box": lambda df, e, **k: _cat(df, e, sns.boxplot, **k),
@@ -111,6 +112,7 @@ _TERMINAL_CELL_W = 7.0
 _TERMINAL_CELL_H = 14.0
 _SCREEN_MARGIN = 0.92
 _ASCII_LEGEND_MAX = 8
+_LEGEND_SUPPRESS_GROUPS = 24
 _CHART_CELL_IN = (5.0, 4.0)
 _MAX_FIGURE_IN = (16.0, 12.0)
 _FLOW_FONT_SIZE = 9.0
@@ -394,7 +396,7 @@ def _has_auto_rows(type_rows):
             try:
                 yield str(value).strip().lower()
             except Exception:
-                return
+                pass
 
     try:
         return any(name == "auto" for name in _iter(type_rows))
@@ -498,7 +500,7 @@ def _grid_for_explicit(nrows, ncols, output_path):
 
 class PlotConfig:
     def __init__(self):
-        self._params = {}
+        self._params = _plot_cfg(None)
         self._raw = None
 
     def __call__(self, *args, **kwargs):
@@ -765,6 +767,13 @@ def plot(
     fig.set_size_inches(cols * cell_w, rows * cell_h)
     flat = [ax for row in axes for ax in row]
     secondaries = []
+    suppress_legend = bool(
+        label is not None
+        and hue_order is not None
+        and len(hue_order) > _LEGEND_SUPPRESS_GROUPS
+    )
+    extras = {}
+    y_cache = {}
     for row_idx, type_row in enumerate(type_rows):
         pairs = []
         for type_overlay in type_row:
@@ -780,13 +789,22 @@ def plot(
             secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
             if secondary is not None:
                 secondaries.append(secondary)
-            ys = [_yaxis(df, yaxis, ev) for ev in event_overlay]
+            ys = [
+                y_cache.setdefault((yaxis, ev), _yaxis(df, yaxis, ev))
+                for ev in event_overlay
+            ]
             for y, ev in zip(ys, event_overlay):
+                extra = extras.get(ev)
+                if extra is None:
+                    extra = _extra_for_event(df, label, hue_order, palette, ev)
+                    extras[ev] = extra
                 for name in type_overlay:
                     use_secondary = secondary is not None and name == "ecdf"
                     target = secondary if use_secondary else ax
-                    call_kw = dict(_extra_for_event(df, label, hue_order, palette, ev))
+                    call_kw = dict(extra)
                     call_kw["ax"] = target
+                    if suppress_legend:
+                        call_kw["legend"] = False
                     if name in _ERRORBAR_CHARTS:
                         call_kw.setdefault("errorbar", _nonnegative_sd)
                         if name in ("bar", "point"):
@@ -821,7 +839,10 @@ def plot(
             _ascii_log_axes(ax, update_axis=False)
         for ax in flat:
             _ascii_log_axes(ax)
-    entries = _legend_entries(flat + secondaries) if ascii_backend else None
+    if suppress_legend:
+        entries = _proxy_legend_entries(extras, hue_order, palette)
+    else:
+        entries = _legend_entries(flat + secondaries) if ascii_backend else None
     if ascii_backend:
         _ascii_legend_frames()
         _ascii_prepare(fig)
@@ -991,6 +1012,7 @@ def _flow_from_frame(df):
         return _empty_flow()
     for record in items:
         mnemonic, operand = _asm_parts(record["asm"])
+        record["mnemonic"] = mnemonic
         record["target"] = _branch_target(mnemonic, operand)
     items.sort(key=lambda record: record["address"])
     addresses = {record["address"] for record in items}
@@ -1003,25 +1025,29 @@ def _flow_from_frame(df):
                 record["address"] != previous["address"] + previous["size"]
             ):
                 leaders.add(record["address"])
-        mnemonic = _asm_parts(record["asm"])[0]
+        mnemonic = record["mnemonic"]
         target = record.get("target")
         if target in addresses:
             record["target"] = target
             leaders.add(target)
-        if _is_branch(mnemonic) or _is_terminator(mnemonic):
+        record["branch"] = _is_branch(mnemonic)
+        record["terminator"] = _is_terminator(mnemonic)
+        if record["branch"] or record["terminator"]:
             if i + 1 < len(items):
                 leaders.add(items[i + 1]["address"])
 
     blocks = []
     current = []
     for record in items:
-        if current and (
-            record["address"] in leaders
-            or _is_branch(_asm_parts(current[-1]["asm"])[0])
-            or _is_terminator(_asm_parts(current[-1]["asm"])[0])
-        ):
-            blocks.append(current)
-            current = []
+        if current:
+            previous = current[-1]
+            if (
+                record["address"] in leaders
+                or previous["branch"]
+                or previous["terminator"]
+            ):
+                blocks.append(current)
+                current = []
         current.append(record)
     if current:
         blocks.append(current)
@@ -1035,7 +1061,7 @@ def _flow_from_frame(df):
             block_of[record["address"]] = start
         lines = [f"0x{start:x}"]
         lines.extend(record["asm"] for record in block)
-        mnemonics = [_asm_parts(record["asm"])[0] for record in block]
+        mnemonics = [record["mnemonic"] for record in block]
         nodes.append(
             {
                 "id": start,
@@ -1044,7 +1070,7 @@ def _flow_from_frame(df):
                 "kind": _node_kind(
                     start,
                     mnemonics[-1],
-                    any(_is_branch(name) for name in mnemonics),
+                    any(record["branch"] for record in block),
                     entry,
                 ),
                 "label": "\n".join(line for line in lines if line),
@@ -1066,7 +1092,7 @@ def _flow_from_frame(df):
     for block in blocks:
         start = block[0]["address"]
         last = block[-1]
-        mnemonic = _asm_parts(last["asm"])[0]
+        mnemonic = last["mnemonic"]
         target = last.get("target")
         target_block = block_of.get(target) if target is not None else None
         if target_block is not None:
@@ -1715,7 +1741,7 @@ def _sample_cap(type_groups):
             try:
                 yield str(value).strip().lower()
             except Exception:
-                return
+                pass
 
     flat_types = set(_collect(type_groups))
     if "swarm" in flat_types:
@@ -1733,14 +1759,18 @@ def _sample_rows(df, keys, cap):
     try:
         if keys:
             try:
-                ngroups = max(1, int(df.groupby(keys, dropna=False).ngroups))
+                grouped = df.groupby(keys, dropna=False)
+                ngroups = max(1, int(grouped.ngroups))
             except Exception:
+                grouped = None
                 ngroups = 1
             if ngroups > cap:
                 return df.sample(n=cap, random_state=0).reset_index(drop=True)
             quota = max(1, cap // ngroups)
+            if grouped is None:
+                grouped = df.groupby(keys, dropna=False)
             parts = []
-            for _, part in df.groupby(keys, dropna=False):
+            for _, part in grouped:
                 if len(part) > quota:
                     part = part.sample(n=quota, random_state=0)
                 parts.append(part)
@@ -1754,14 +1784,6 @@ def _sample_rows(df, keys, cap):
             return df.sample(n=cap, random_state=0).reset_index(drop=True)
         except Exception:
             return df
-
-
-class _LazyModule:
-    def __init__(self, name):
-        self._name = name
-
-    def __getattr__(self, attr):
-        return getattr(import_module(self._name), attr)
 
 
 def _nonnegative_sd(values):
@@ -1778,9 +1800,10 @@ def _nonnegative_sd(values):
         return (0.0, 0.0)
     mean = float(arr.mean())
     sd = float(arr.std(ddof=1)) if arr.size > 1 else 0.0
-    if sd != sd:
+    if math.isnan(sd):
         sd = 0.0
-    return (max(0.0, mean - sd), mean + sd)
+    low = max(0.0, mean - sd)
+    return (low, max(low, mean + sd))
 
 
 def _plot_cfg(config=None):
@@ -1797,9 +1820,11 @@ def _plot_cfg(config=None):
 
 def _plot_options(config=None):
     flat, style = _split_config(config)
+    params = dict(_PLOT)
+    params.update(flat)
     if style:
         plt.style.use(style)
-    _set_rcparams(flat)
+    _set_rcparams(params)
     return _config_flag(config, "logx"), _config_flag(config, "logy")
 
 
@@ -1972,10 +1997,7 @@ def _resolve_x_series(df, x, axis="x"):
 
 def _xaxis(df, x=None):
     if x is not None:
-        try:
-            series = _resolve_x_series(df, x)
-        except KeyError:
-            raise
+        series = _resolve_x_series(df, x)
         if series is not None:
             return series
     col = _first_col(df, "time")
@@ -2058,7 +2080,7 @@ def _ecdf_median_line(ax, value, color="gray"):
         value = float(value)
     except (TypeError, ValueError):
         return
-    if value != value or value in (float("inf"), float("-inf")):
+    if not math.isfinite(value):
         return
     try:
         ax.axvline(
@@ -2088,14 +2110,28 @@ def _ecdf_medians(df, event, ax, group=None, palette=None, hue_order=None):
             grouped = df[group].astype(str)
         except Exception:
             grouped = None
+        medians = None
+        if grouped is not None and len(labels) > 4:
+            try:
+                frame = pd.DataFrame(
+                    {"_group": grouped.to_numpy(), "_value": values.to_numpy()}
+                )
+                medians = (
+                    frame.groupby("_group", sort=False)["_value"].median().to_dict()
+                )
+            except Exception:
+                medians = None
         for label in labels:
             label = str(label)
             try:
-                if grouped is not None:
-                    subset = values[grouped == label]
+                if medians is not None:
+                    if label not in medians:
+                        continue
+                    median = medians[label]
+                elif grouped is not None:
+                    median = values[grouped == label].median()
                 else:
-                    subset = values[df[group] == label]
-                median = subset.median()
+                    median = values[df[group] == label].median()
             except Exception:
                 continue
             color = palette.get(label, "gray") if isinstance(palette, dict) else "gray"
@@ -2180,6 +2216,156 @@ def _xy(df, event, fn, group=_UNSET, palette=None, hue_order=None, x=None, **kw)
     )
 
 
+def _fast_grouped_xy(df, event, group, palette, hue_order, x, scatter, kw):
+    ax = kw.pop("ax", None)
+    if ax is None:
+        try:
+            ax = plt.gca()
+        except Exception:
+            ax = None
+    for key in (
+        "errorbar",
+        "err_style",
+        "err_kws",
+        "estimator",
+        "n_boot",
+        "seed",
+        "capsize",
+        "legend",
+        "hue",
+        "style",
+        "size",
+        "units",
+        "weights",
+        "sort",
+        "orient",
+    ):
+        kw.pop(key, None)
+    if ax is None:
+        return None
+    try:
+        xvals = _xaxis(df, x)
+    except Exception:
+        xvals = range(len(df))
+    try:
+        xarr = np.asarray(xvals)
+    except Exception:
+        xarr = np.asarray(list(xvals))
+    try:
+        yarr = np.asarray(df[event])
+    except Exception:
+        yarr = np.asarray(list(df[event]))
+    group_labels = None
+    if group is not None and group in df.columns:
+        try:
+            group_labels = df[group].astype(str).to_numpy()
+        except Exception:
+            group_labels = None
+    if group_labels is None:
+        if scatter:
+            ax.scatter(xarr, yarr, label=str(event), **kw)
+        else:
+            ax.plot(xarr, yarr, label=str(event), **kw)
+        try:
+            ax.set_ylabel(str(event))
+        except Exception:
+            pass
+        return ax
+    labels = list(hue_order or ())
+    if not labels:
+        try:
+            labels = list(pd.unique(group_labels))
+        except Exception:
+            labels = []
+    for label in labels:
+        label_text = str(label)
+        mask = group_labels == label_text
+        if not mask.any():
+            continue
+        color = palette.get(label_text) if isinstance(palette, dict) else None
+        options = dict(kw)
+        options["label"] = label_text
+        if color is not None:
+            options.setdefault("color", color)
+        if scatter:
+            ax.scatter(xarr[mask], yarr[mask], **options)
+        else:
+            ax.plot(xarr[mask], yarr[mask], **options)
+    try:
+        ax.set_ylabel(str(event))
+    except Exception:
+        pass
+    return ax
+
+
+def _line(df, event, group=_UNSET, palette=None, hue_order=None, x=None, **kw):
+    resolved = _default_group(df, group)
+    fast = False
+    if resolved is None:
+        fast = len(df) > 2000
+    elif resolved in df.columns:
+        try:
+            count = (
+                len(hue_order)
+                if hue_order is not None
+                else df[resolved].nunique(dropna=False)
+            )
+            fast = int(count) > _LEGEND_SUPPRESS_GROUPS
+        except Exception:
+            fast = False
+    if fast:
+        try:
+            return _fast_grouped_xy(
+                df, event, resolved, palette, hue_order, x, False, dict(kw)
+            )
+        except Exception:
+            pass
+    return _xy(
+        df,
+        event,
+        sns.lineplot,
+        group=group,
+        palette=palette,
+        hue_order=hue_order,
+        x=x,
+        **kw,
+    )
+
+
+def _scatter(df, event, group=_UNSET, palette=None, hue_order=None, x=None, **kw):
+    resolved = _default_group(df, group)
+    fast = False
+    if resolved is None:
+        fast = len(df) > 2000
+    elif resolved in df.columns:
+        try:
+            count = (
+                len(hue_order)
+                if hue_order is not None
+                else df[resolved].nunique(dropna=False)
+            )
+            fast = int(count) > _LEGEND_SUPPRESS_GROUPS
+        except Exception:
+            fast = False
+    if fast:
+        try:
+            return _fast_grouped_xy(
+                df, event, resolved, palette, hue_order, x, True, dict(kw)
+            )
+        except Exception:
+            pass
+    return _xy(
+        df,
+        event,
+        sns.scatterplot,
+        group=group,
+        palette=palette,
+        hue_order=hue_order,
+        x=x,
+        **kw,
+    )
+
+
 def _shared_palette(df, label):
     if label is None or label not in df.columns:
         return None, None
@@ -2223,7 +2409,7 @@ def _figsize():
         w, h = float(fs[0]), float(fs[1])
     except Exception:
         w, h = _PLOT.get("figure.figsize", (10, 5))
-    if not w > 0 or not h > 0:
+    if math.isnan(w) or math.isnan(h) or w <= 0 or h <= 0:
         w, h = _PLOT.get("figure.figsize", (10, 5))
     return w, h
 
@@ -2389,7 +2575,7 @@ def _bar_mean_dots(ax):
         try:
             w = patch.get_width()
             h = patch.get_height()
-            if not w > 0 or not h > 0:
+            if math.isnan(w) or math.isnan(h) or w <= 0 or h <= 0:
                 continue
             x = patch.get_x() + w / 2.0
             y = h
@@ -2514,16 +2700,16 @@ def _layout_renderer(fig):
 
 
 def _legend_kwargs(ncol=1, fontsize="medium"):
-    return dict(
-        title=None,
-        fontsize=fontsize,
-        ncol=ncol,
-        frameon=False,
-        borderaxespad=0.0,
-        borderpad=0.4,
-        handlelength=1.6,
-        handletextpad=0.4,
-    )
+    return {
+        "title": None,
+        "fontsize": fontsize,
+        "ncol": ncol,
+        "frameon": False,
+        "borderaxespad": 0.0,
+        "borderpad": 0.4,
+        "handlelength": 1.6,
+        "handletextpad": 0.4,
+    }
 
 
 def _legend_below_ncol(fig, labels):
@@ -2587,9 +2773,22 @@ def _fit_legend_below(
     legend_budget = max(0.4, max_height * 0.55) if max_height else None
     max_width_px = (max_width if max_width else width_in) * dpi * 0.98
     n = len(labels)
+    renderer_holder = {}
+
+    def _renderer():
+        if "value" not in renderer_holder:
+            renderer_holder["value"] = _layout_renderer(fig)
+        return renderer_holder["value"]
+
+    skip_estimate = n > _LEGEND_SUPPRESS_GROUPS
     for fontsize in (10, 9, 8, 7, 6):
         char_px = max(3.0, 6.5 * fontsize / 10.0 * dpi / 100.0)
         for columns in range(1, min(n, 8) + 1):
+            if skip_estimate and legend_budget is not None:
+                rows_est = (n + columns - 1) // columns
+                row_h_est = fontsize * 1.45 / 72.0
+                if rows_est * row_h_est > legend_budget * 1.2:
+                    continue
             col_px = (max_width_px - (columns - 1) * 20.0) / columns
             max_chars = int((col_px - 50.0) / char_px)
             if max_chars < 4:
@@ -2603,7 +2802,7 @@ def _fit_legend_below(
                 **_legend_kwargs(ncol=columns, fontsize=fontsize),
             )
             try:
-                renderer = _layout_renderer(fig)
+                renderer = _renderer()
                 bbox = leg.get_window_extent(renderer)
             except Exception:
                 bbox = None
@@ -2633,7 +2832,7 @@ def _fit_legend_below(
             **_legend_kwargs(ncol=columns, fontsize=fontsize),
         )
         try:
-            renderer = _layout_renderer(fig)
+            renderer = _renderer()
             probe_bbox = probe.get_window_extent(renderer)
             row_h = max(1.0, float(probe_bbox.height) / dpi)
             rows = max(1, int(legend_budget / row_h))
@@ -2665,7 +2864,7 @@ def _fit_legend_below(
         **_legend_kwargs(ncol=columns, fontsize=fontsize),
     )
     try:
-        renderer = _layout_renderer(fig)
+        renderer = _renderer()
         bbox = leg.get_window_extent(renderer)
     except Exception:
         bbox = None
@@ -2769,7 +2968,15 @@ def _move_legend_below(fig, handles, labels, max_width=None, max_height=None):
                 leg.remove()
             except Exception:
                 pass
-            ncol -= 1
+            next_ncol = ncol - 1
+            if len(legend_labels) > _LEGEND_SUPPRESS_GROUPS:
+                try:
+                    needed = int(ncol * bbox.width / max(1.0, fig_w_px * 0.96)) + 1
+                    if needed < ncol:
+                        next_ncol = max(1, min(ncol - 1, needed))
+                except Exception:
+                    next_ncol = ncol - 1
+            ncol = next_ncol
     extra_height = 0.0
     if _ascii_canvas(fig):
         extra_height = _ascii_legend_height(fig, labels) * height_in
@@ -2828,6 +3035,31 @@ def _move_legend_below(fig, handles, labels, max_width=None, max_height=None):
         except Exception:
             continue
     return leg
+
+
+def _proxy_legend_entries(extras, hue_order, palette):
+    labels = []
+    seen = set()
+    for extra in extras.values():
+        for name in extra.get("hue_order") or ():
+            text = str(name)
+            if text not in seen:
+                seen.add(text)
+                labels.append(text)
+    for name in hue_order or ():
+        text = str(name)
+        if text not in seen:
+            seen.add(text)
+            labels.append(text)
+    entries = {}
+    for index, text in enumerate(labels):
+        color = None
+        if isinstance(palette, dict):
+            color = palette.get(text)
+        if color is None:
+            color = f"C{index % 10}"
+        entries[text] = Line2D([], [], color=color, linewidth=1.5)
+    return entries
 
 
 def _legend_entries(axes):
@@ -3285,7 +3517,7 @@ def _window_backend(mpl):
         if name not in candidates:
             candidates.append(name)
     try:
-        candidates.extend(rcsetup.interactive_bk)
+        candidates.extend(getattr(rcsetup, "interactive_bk", ()))
     except Exception:
         pass
     for name in candidates:
@@ -3355,6 +3587,7 @@ def _query_sixel_support(timeout=0.2):
     try:
         attrs = termios.tcgetattr(fd)
         raw = list(attrs)
+        raw[6] = list(raw[6])
         raw[3] &= ~(termios.ICANON | termios.ECHO)
         raw[6][termios.VMIN] = 0
         raw[6][termios.VTIME] = 1
@@ -3447,8 +3680,15 @@ def _auto_backend(mpl, current=None):
 def _ensure_backend(backend=None):
     text = "" if backend is None else str(backend).strip()
     if text.lower() not in _BACKEND_AUTO:
+        target = _backend_name(mpl, text)
         try:
-            mpl.use(_backend_name(mpl, text), force=True)
+            current = mpl.get_backend()
+        except Exception:
+            current = None
+        if current is not None and str(current).lower() == str(target).lower():
+            return current
+        try:
+            mpl.use(target, force=True)
         except Exception as ex:
             raise ValueError(f"cannot use matplotlib backend {backend!r}: {ex}") from ex
         return mpl.get_backend()

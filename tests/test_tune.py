@@ -2441,3 +2441,25 @@ class TestUser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIrqAffinityRegression(unittest.TestCase):
+    def test_irq_affinity_row_keeps_original_before_value(self):
+        import perf.tune as tune_mod
+
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+        def write(name, text):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+        write("proc/cmdline", "isolcpus=1\n")
+        write("proc/irq/default_smp_affinity", "3\n")
+        tuner = tune_mod.Tuner(self.root)
+        with patch.object(tuner, "_irq_affinity_current", side_effect=["off", "on"]):
+            row = tuner._irq_affinity_row("irq_affinity", True)
+        self.assertEqual(row["before"], "off")
+        self.assertEqual(row["after"], "on")
+        self.assertEqual(row["status"], "tuned")

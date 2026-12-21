@@ -46,6 +46,7 @@ _SUBMODULES = frozenset(
         "bench",
         "cfg",
         "cmp",
+        "core",
         "data",
         "dbg",
         "exec",
@@ -55,6 +56,7 @@ _SUBMODULES = frozenset(
         "plot",
         "prof",
         "tune",
+        "util",
     }
 )
 _ATTRS = {
@@ -113,6 +115,7 @@ class _PerfModule(_types.ModuleType):
 
 _sys.modules[__name__].__class__ = _PerfModule
 
+# pylint: disable=undefined-all-variable
 __all__ = [
     "__version__",
     "system",

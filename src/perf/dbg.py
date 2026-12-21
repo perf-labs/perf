@@ -261,7 +261,7 @@ class _FieldIndex:
         if index < 0:  # pragma: no cover - defensive
             return None
         start, end, points = self._frames[index]
-        if not (start <= address < end):  # pragma: no cover - defensive
+        if not start <= address < end:  # pragma: no cover - defensive
             return None
         row = bisect.bisect_right([point[0] for point in points], address) - 1
         if row < 0:  # pragma: no cover - defensive
@@ -684,7 +684,7 @@ class _FieldIndex:
         self._env_size = size
 
     def _seed_env(self, function, address):
-        lo, hi, params, _frame = function
+        _, _, params, _frame = function
         for die, cu, name, pointee, is_param in params:
             if not is_param:  # pragma: no cover - locals are seeded by loads
                 continue
@@ -744,7 +744,7 @@ class _FieldIndex:
         frame_offset = self._frame_offset(function, address, base, displacement)
         if frame_offset is None:
             return None
-        lo, hi, params, _frame = function
+        _, _, params, _frame = function
         locals_ = []
         for die, cu, name, pointee, is_param in params:
             for expr in self._expressions(die, address):
@@ -827,7 +827,7 @@ class _FieldIndex:
         return ([], offset, size) if size is not None else None  # pragma: no cover
 
     def _register_variable(self, function, address, register):
-        lo, hi, params, _frame = function
+        _, _, params, _frame = function
         return self._match_register(params, address, register)
 
     def _match_register(self, params, address, register):

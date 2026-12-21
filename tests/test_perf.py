@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=no-member,reimported
+
 import contextlib
 import ctypes
 import importlib.machinery
@@ -92,7 +94,7 @@ class TestLazyImports(unittest.TestCase):
             "assert perf.__version__ == '0.0.0', perf.__version__\n"
         )
         done = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True
+            [sys.executable, "-c", code], capture_output=True, text=True, check=False
         )
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -103,7 +105,7 @@ class TestLazyImports(unittest.TestCase):
             "assert not heavy, heavy"
         )
         done = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True
+            [sys.executable, "-c", code], capture_output=True, text=True, check=False
         )
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -409,7 +411,7 @@ class TestMetricColumns(unittest.TestCase):
     def test_explicit_event_keeps_bookkeeping(self):
         df = _df()
         df["operations"] = [1] * 4
-        df2, out = cli.v.eval_events(df, ["operations"])
+        _df2, out = cli.v.eval_events(df, ["operations"])
         self.assertIn("operations", out)
 
     def test_excludes_data_columns(self):
@@ -827,7 +829,7 @@ class TestStatFunc(unittest.TestCase):
         self.assertEqual(func, "median")
 
     def test_min_passthrough(self):
-        name, func = cli.v._stat_func("min")
+        name, _func = cli.v._stat_func("min")
         self.assertEqual(name, "min")
 
     def test_p50(self):
@@ -850,7 +852,7 @@ class TestStatFunc(unittest.TestCase):
         self.assertEqual(func(s), 10.0)
 
     def test_p100(self):
-        name, func = cli.v._stat_func("p100")
+        _name, func = cli.v._stat_func("p100")
         s = pd.Series([10, 20])
         self.assertEqual(func(s), 20.0)
 
@@ -1400,7 +1402,7 @@ class TestLoad(unittest.TestCase):
     def test_json_envelope(self):
         env = _record_envelope(_env_df())
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "x.json").write_text(json.dumps(env))
+            Path(tmp, "x.json").write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(
             loaded["file"].tolist(),
@@ -1422,7 +1424,7 @@ class TestLoad(unittest.TestCase):
             {"cycles": 20, "name": "b"},
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "x.json").write_text(json.dumps(records))
+            Path(tmp, "x.json").write_text(json.dumps(records), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(loaded["name"].tolist(), ["a", "b"])
         self.assertEqual(loaded["cycles"].tolist(), [10, 20])
@@ -1431,8 +1433,8 @@ class TestLoad(unittest.TestCase):
         env1 = _record_envelope(_env_df())
         env2 = _record_envelope(_env_df())
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "a.json").write_text(json.dumps(env1))
-            Path(tmp, "b.json").write_text(json.dumps(env2))
+            Path(tmp, "a.json").write_text(json.dumps(env1), encoding="utf-8")
+            Path(tmp, "b.json").write_text(json.dumps(env2), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(len(loaded), 4)
 
@@ -1440,7 +1442,7 @@ class TestLoad(unittest.TestCase):
         raw = cli.v.format_table(_table_df()).to_string(index=False)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "run.txt")
-            path.write_text(raw)
+            path.write_text(raw, encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[str(path)]))
         self.assertEqual(loaded["name"].tolist(), ["mov r11, rax"] * 2)
         self.assertEqual(loaded[cli.v._SOURCE_COL].tolist(), ["run.txt"] * 2)
@@ -1449,7 +1451,10 @@ class TestLoad(unittest.TestCase):
     def test_csv_result_table_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "run.csv")
-            path.write_text("file,name,mode,duration_time\na.out,foo,latency,1.5\n")
+            path.write_text(
+                "file,name,mode,duration_time\na.out,foo,latency,1.5\n",
+                encoding="utf-8",
+            )
             loaded = cli.v.load(SimpleNamespace(data=[str(path)]))
         self.assertEqual(loaded["name"].tolist(), ["foo"])
         self.assertEqual(loaded["duration_time"].tolist(), [1.5])
@@ -1458,7 +1463,8 @@ class TestLoad(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "run.tsv")
             path.write_text(
-                "file\tname\tmode\tduration_time\na.out\tfoo\tlatency\t1.5\n"
+                "file\tname\tmode\tduration_time\na.out\tfoo\tlatency\t1.5\n",
+                encoding="utf-8",
             )
             loaded = cli.v.load(SimpleNamespace(data=[str(path)]))
         self.assertEqual(loaded["name"].tolist(), ["foo"])
@@ -1466,7 +1472,7 @@ class TestLoad(unittest.TestCase):
     def test_table_files_are_found_in_directories(self):
         raw = cli.v.format_table(_table_df()).to_string(index=False)
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "run.txt").write_text(raw)
+            Path(tmp, "run.txt").write_text(raw, encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(len(loaded), 2)
 
@@ -1481,7 +1487,7 @@ class TestLoad(unittest.TestCase):
     def test_unparsable_table_in_directory_is_skipped(self):
         raw = cli.v.format_table(_table_df()).to_string(index=False)
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "run.txt").write_text(raw)
+            Path(tmp, "run.txt").write_text(raw, encoding="utf-8")
             Path(tmp, "notes.txt").write_text("not a table at all")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(len(loaded), 2)
@@ -1831,7 +1837,7 @@ class TestConfigFile(unittest.TestCase):
     def _parse_config(self, config_dict, *extra):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp, "config.json")
-            cfg_path.write_text(json.dumps(config_dict))
+            cfg_path.write_text(json.dumps(config_dict), encoding="utf-8")
             argv = [f"--config={cfg_path}", *extra]
             return cli.bm.parse_target_args(self._bench_parser(), argv)
 
@@ -2001,7 +2007,7 @@ class TestConfigFile(unittest.TestCase):
         self.assertEqual(args.config["thread"], [[{"affinity": 1}]])
         from perf.bench import _concrete_configs
 
-        spec, combos = _concrete_configs(args.config)
+        _spec, combos = _concrete_configs(args.config)
         self.assertEqual(combos[0]["code"], {"align": 32})
         self.assertEqual(combos[0]["thread"], [{"affinity": 1}])
 
@@ -2358,14 +2364,14 @@ class TestViewCmd(unittest.TestCase):
         return table.call_args[0][0]
 
     def _args(self, **kw):
-        base = dict(
-            event=None,
-            groupby=",".join(cli.v._DEFAULT_GROUPBY),
-            stat="min",
-            filter=None,
-            interactive=False,
-            paths=[],
-        )
+        base = {
+            "event": None,
+            "groupby": ",".join(cli.v._DEFAULT_GROUPBY),
+            "stat": "min",
+            "filter": None,
+            "interactive": False,
+            "paths": [],
+        }
         base.update(kw)
         return SimpleNamespace(**base)
 
@@ -2680,7 +2686,8 @@ class TestPlotCmd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "run.txt")
             path.write_text(
-                cli.v.format_table(_table_df()).to_string(index=False) + "\n"
+                cli.v.format_table(_table_df()).to_string(index=False) + "\n",
+                encoding="utf-8",
             )
             args = SimpleNamespace(
                 data=[str(path)],
@@ -2786,6 +2793,7 @@ class TestBenchCmd(unittest.TestCase):
 
 
 def _write_perfconfig(case, text):
+    # pylint: disable-next=consider-using-with
     fh = tempfile.NamedTemporaryFile("w", suffix=".perfconfig", delete=False)
     try:
         fh.write(text)
@@ -3808,18 +3816,18 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
             "dtlb": "hot",
             "itlb": "hot",
         }
-        base = dict(
-            asm="nop",
-            name=None,
-            event=None,
-            config=hot,
-            config_explicit=(),
-            data=None,
-            setup=None,
-            teardown=None,
-            interactive=False,
-            topdown=False,
-        )
+        base = {
+            "asm": "nop",
+            "name": None,
+            "event": None,
+            "config": hot,
+            "config_explicit": (),
+            "data": None,
+            "setup": None,
+            "teardown": None,
+            "interactive": False,
+            "topdown": False,
+        }
         for mode in (["latency"], ["throughput"], ["latency", "throughput"]):
             cli.bm._bench_asm(SimpleNamespace(mode=mode, backend=None, **base))
             self.assertIsNone(mock_bench.call_args.kwargs["backend"])
@@ -3836,18 +3844,18 @@ class TestBenchAsmCmdMeasure(unittest.TestCase):
         mock_bench.return_value = pd.DataFrame(
             {"duration_time": [1.0]}, index=pd.Index([0])
         )
-        base = dict(
-            asm="nop",
-            name=None,
-            event=None,
-            config_explicit=(),
-            data=None,
-            setup=None,
-            teardown=None,
-            backend=None,
-            interactive=False,
-            topdown=False,
-        )
+        base = {
+            "asm": "nop",
+            "name": None,
+            "event": None,
+            "config_explicit": (),
+            "data": None,
+            "setup": None,
+            "teardown": None,
+            "backend": None,
+            "interactive": False,
+            "topdown": False,
+        }
         cli.bm._bench_asm(
             SimpleNamespace(
                 mode=["latency"],
@@ -4157,7 +4165,7 @@ class TestLoadWalksDirectories(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             subdir = Path(tmp, "sub")
             subdir.mkdir()
-            subdir.joinpath("x.json").write_text(json.dumps(env))
+            subdir.joinpath("x.json").write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(len(loaded), 2)
 
@@ -4165,7 +4173,7 @@ class TestLoadWalksDirectories(unittest.TestCase):
         env = _record_envelope(_env_df())
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp, "perf.data.abc")
-            p.write_text(json.dumps(env))
+            p.write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
             self.assertIsNotNone(loaded)
 
@@ -4173,7 +4181,7 @@ class TestLoadWalksDirectories(unittest.TestCase):
         env = _record_envelope(_env_df())
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp, "run1.data")
-            p.write_text(json.dumps(env))
+            p.write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
             self.assertIsNotNone(loaded)
             self.assertEqual(len(loaded), 2)
@@ -4182,7 +4190,7 @@ class TestLoadWalksDirectories(unittest.TestCase):
 def _binary_with_labels(tmp):
     src = os.path.join(tmp, "cmds.c")
     exe = os.path.join(tmp, "cmds")
-    with open(src, "w") as fh:
+    with open(src, "w", encoding="utf-8") as fh:
         fh.write(
             '#include "perf/perf.h"\n'
             "int add42(int x){return x+42;}\n"
@@ -4205,6 +4213,7 @@ def _binary_with_labels(tmp):
     r = subprocess.run(
         ["g++", "-O2", f"-I{repo}/lib", "-o", exe, src],
         capture_output=True,
+        check=False,
     )
     if r.returncode != 0 or not os.path.exists(exe):
         return None
@@ -4251,10 +4260,12 @@ def _binary_with_argv(tmp):
         return None
     src = os.path.join(tmp, "argv.c")
     exe = os.path.join(tmp, "argv")
-    with open(src, "w") as fh:
+    with open(src, "w", encoding="utf-8") as fh:
         fh.write(_ARGV_SOURCE)
     r = subprocess.run(
-        ["gcc", "-O2", "-fPIE", "-pie", "-o", exe, src], capture_output=True
+        ["gcc", "-O2", "-fPIE", "-pie", "-o", exe, src],
+        capture_output=True,
+        check=False,
     )
     if r.returncode != 0 or not os.path.exists(exe):
         return None
@@ -4540,7 +4551,7 @@ class TestAsmCommands(unittest.TestCase):
             self.skipTest(f"rdpmc unavailable: {ex}")
         try:
             c.enable()
-            c.rdpmc_index
+            _ = c.rdpmc_index
             c.close()
         except Exception as ex:
             self.skipTest(f"rdpmc unavailable: {ex}")
@@ -4570,7 +4581,7 @@ class TestAsmCommands(unittest.TestCase):
             self.skipTest(f"rdpmc unavailable: {ex}")
         try:
             c.enable()
-            c.rdpmc_index
+            _ = c.rdpmc_index
             c.close()
         except Exception as ex:
             self.skipTest(f"rdpmc unavailable: {ex}")
@@ -5029,7 +5040,7 @@ class TestViewPlotCommands(unittest.TestCase):
         env = _record_envelope(df)
         self.assertIn("output", env)
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "x.json").write_text(json.dumps(env))
+            Path(tmp, "x.json").write_text(json.dumps(env), encoding="utf-8")
             loaded = cli.v.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(len(loaded), len(df))
         agg = cli.v._aggregate(
@@ -5056,43 +5067,43 @@ class TestViewPlotCommands(unittest.TestCase):
 
 class TestCliBenchMapping(unittest.TestCase):
     def _asm_args(self, **kw):
-        base = dict(
-            code="nop",
-            name="n",
-            mode=["latency"],
-            event=None,
-            topdown=False,
-            config={},
-            data=None,
-            setup=None,
-            teardown=None,
-            backend=None,
-            interactive=False,
-            output=None,
-            json=False,
-            list=False,
-        )
+        base = {
+            "code": "nop",
+            "name": "n",
+            "mode": ["latency"],
+            "event": None,
+            "topdown": False,
+            "config": {},
+            "data": None,
+            "setup": None,
+            "teardown": None,
+            "backend": None,
+            "interactive": False,
+            "output": None,
+            "json": False,
+            "list": False,
+        }
         base.update(kw)
         return SimpleNamespace(**base)
 
     def _func_args(self, **kw):
-        base = dict(
-            code="a.out:foo",
-            name="lbl",
-            mode=["latency"],
-            event=None,
-            topdown=False,
-            config={},
-            data=None,
-            setup="s",
-            teardown="t",
-            backend=None,
-            debug=False,
-            interactive=False,
-            output=None,
-            json=False,
-            list=False,
-        )
+        base = {
+            "code": "a.out:foo",
+            "name": "lbl",
+            "mode": ["latency"],
+            "event": None,
+            "topdown": False,
+            "config": {},
+            "data": None,
+            "setup": "s",
+            "teardown": "t",
+            "backend": None,
+            "debug": False,
+            "interactive": False,
+            "output": None,
+            "json": False,
+            "list": False,
+        }
         base.update(kw)
         return SimpleNamespace(**base)
 

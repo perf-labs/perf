@@ -4,7 +4,7 @@
 
 ## Overview
 
-Symbolic performance engineering, powered by solver-synthesized JIT harnesses, controlled hardware-counter measurements, statistical verification, and proven-equivalent binary rewrites.
+Performance engineering through synthesized benchmarks, controlled CPU/OS execution, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.eb1355b1-dde2-4894-b86f-35388cca7c07.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261220/auto/storage/goog4_request%26X-Goog-Date%3D20261220T234440Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D79a6034e94df11fdd958c66dbba37fd27d1bc1740b2c047a928bb70abb950154e27cae86c7d3e55d0f2e3f153801ca4af074c0b1995464fd1700f90909f6dd2f6f2dca88799d63b449e0b1c127ecaf9c6344d2dcd02fcf2801b740af6fbe9fac9b0cd82be33d1853896c6314285c3a1474e255806c5d7c3567fccebe7e353742a656fa3eb28b766d85792cdf6c55017ebf90efdb282d784391286974f4f27573a0a31fe8baef8ce7c798fcfee730c0710a88201d5ba1ac23fd8a641e69a24e3da31488e4d9b2c9c057ef6734483db05ca827925b1927d73726bb602b8c13de4b65cd8da0503ef061ea768c787db37156242a73c45111495ae527fe4ed31be640)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.dd74bda9-920b-4996-a274-ddac0aa241c5.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261221/auto/storage/goog4_request%26X-Goog-Date%3D20261221T210053Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D4bfea51c9d6a0dd4821aee7f3109278b618bafc46de6b2c8ed54470587df5f84b677bff22c0553bff952c0931310c709191c1c30cf05ad89486957f956272db46a9a0bcd58c6be7b6ba657a1b11d2437290a1059f3e93ed59361116ff61252d465fd63a0346d69fefc3b15222bd914e1a8a776b6a1eb3f13ed2fe2935a94553e7c78d4283f083faa537f5e0f28fc21fb0e09712a2dbdc7c945d2d5ea07b97ef3b780f381afdacd5669f30f5bb13fe7d40ecb5394c5cdb2281e4b2dfe2571d42252de2ae2a1dc2570f9d4d0755a15aa4cfd4143137a525d833aa8cd5bdcae0b1fd72465cb07dd2835ce60df25e633d7dd6516dbb692602ccfbe84627d734b30f5)
 
 ```sh
 perf system info # -e cpu,core,L1d
@@ -48,9 +48,10 @@ perf stat -- ./a.out.opt
 
 See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
 
-## Further Readings
+## Further Reading
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
+- [Samples](samples/README.md) - Self-contained C, C++, Rust, Zig, and assembly benchmarks
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters

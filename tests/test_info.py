@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import io
 import os
 import shutil
@@ -30,7 +32,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import perf.info as info
+from perf import info
 from perf.info import _span, functions, perf_labels, targets
 
 
@@ -64,7 +66,7 @@ class TestLabels(unittest.TestCase):
             + struct.pack("<Q", 0x5678)
             + b"helper\0"
         )
-        project, label = self._project(blob)
+        project, _label = self._project(blob)
         obj = project.loader.main_object
         obj.binary = _write_binary(self, blob)
         self.assertEqual(
@@ -896,7 +898,7 @@ class TestAsmSource(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.path = os.path.join(self.dir, "f.s")
-        with open(self.path, "w") as fh:
+        with open(self.path, "w", encoding="utf-8") as fh:
             fh.write(ASM_SOURCE)
 
     def test_is_asm_source(self):
@@ -911,7 +913,7 @@ class TestAsmSource(unittest.TestCase):
     def test_labels_with_size_and_position(self):
         from perf.info import asm_labels
 
-        text = Path(self.path).read_text()
+        text = Path(self.path).read_text(encoding="utf-8")
         labels = asm_labels(self.path)
         self.assertEqual(
             [name for name, _pos, _size in labels], ["foo", "bar", ".Llocal", "loop"]
@@ -924,7 +926,7 @@ class TestAsmSource(unittest.TestCase):
     def test_body_of_a_label_ends_at_the_next_label(self):
         from perf.info import asm_labels
 
-        text = Path(self.path).read_text()
+        text = Path(self.path).read_text(encoding="utf-8")
         bodies = {
             name: text[position : position + size].strip()
             for name, position, size in asm_labels(self.path)
@@ -941,7 +943,9 @@ class TestAsmSource(unittest.TestCase):
 
         name, position, size = asm_labels(self.path)[-1]
         self.assertEqual(name, "loop")
-        self.assertEqual(position + size, len(Path(self.path).read_text()))
+        self.assertEqual(
+            position + size, len(Path(self.path).read_text(encoding="utf-8"))
+        )
 
     def test_missing_file(self):
         from perf.info import asm_labels
@@ -1035,7 +1039,7 @@ class TestInfoHelpers(unittest.TestCase):
 
 class TestFunctionsCacheConcurrency(unittest.TestCase):
     def test_functions_cache_releases_lock_during_compute(self):
-        import perf.info as info
+        from perf import info
 
         info._FUNCTIONS_MEMO.clear()
         self.addCleanup(info._FUNCTIONS_MEMO.clear)
@@ -1044,6 +1048,7 @@ class TestFunctionsCacheConcurrency(unittest.TestCase):
         real_analyze = info._analyze_functions
 
         def fake_analyze(symtab, cfg):
+            # pylint: disable-next=consider-using-with
             held_during_compute["held"] = info._FUNCTIONS_LOCK.acquire(blocking=False)
             if held_during_compute["held"]:
                 info._FUNCTIONS_LOCK.release()
@@ -1176,7 +1181,7 @@ class TestRelocations(unittest.TestCase):
                 self._relocs = relocs
                 self._rela = rela
 
-            def is_RELA(self):
+            def is_RELA(self):  # pylint: disable=invalid-name
                 return self._rela
 
             def iter_relocations(self):
@@ -1191,8 +1196,8 @@ class TestRelocations(unittest.TestCase):
             def iter_sections(self):
                 return iter(self._sections)
 
-        self.RelocSection = RelocSection
-        self.Elf = Elf
+        self.reloc_section = RelocSection
+        self.elf_cls = Elf
 
     def test_rela_addends_filters_relocations(self):
         relocs = [
@@ -1211,10 +1216,10 @@ class TestRelocations(unittest.TestCase):
                 "r_addend": 6,
             },
         ]
-        elf = self.Elf([self.RelocSection(relocs)])
+        elf = self.elf_cls([self.reloc_section(relocs)])
         with (
             patch.object(self.info, "ELFFile", return_value=elf),
-            patch.object(self.info, "RelocationSection", self.RelocSection),
+            patch.object(self.info, "RelocationSection", self.reloc_section),
         ):
             out = self.info._rela_addends(self.binary, 0x1000, 0x2000)
         self.assertEqual(out, {0x1000: 1, 0x1008: 2})
@@ -1225,7 +1230,7 @@ class TestRelocations(unittest.TestCase):
             def name(self):
                 raise RuntimeError("bad")
 
-            def is_RELA(self):
+            def is_RELA(self):  # pylint: disable=invalid-name
                 return True
 
             def iter_relocations(self):
@@ -1234,17 +1239,17 @@ class TestRelocations(unittest.TestCase):
         sections = [
             BadName(),
             SimpleNamespace(name=".rela.plt"),
-            self.RelocSection([], rela=False),
+            self.reloc_section([], rela=False),
             SimpleNamespace(name=".text"),
-            self.RelocSection([], rela=True),
-            self.RelocSection(RuntimeError("bad")),
+            self.reloc_section([], rela=True),
+            self.reloc_section(RuntimeError("bad")),
         ]
         sections[1].is_RELA = lambda: True
         sections[1].iter_relocations = lambda: iter(())
-        elf = self.Elf(sections)
+        elf = self.elf_cls(sections)
         with (
             patch.object(self.info, "ELFFile", return_value=elf),
-            patch.object(self.info, "RelocationSection", self.RelocSection),
+            patch.object(self.info, "RelocationSection", self.reloc_section),
         ):
             self.assertEqual(self.info._rela_addends(self.binary, 0, 1), {})
 
@@ -2137,9 +2142,7 @@ class TestFunctionsCachedRace(unittest.TestCase):
                     return None
                 return (found, {})
 
-        project = SimpleNamespace(
-            analyses=SimpleNamespace(CFGFast=lambda: SimpleNamespace())
-        )
+        project = SimpleNamespace(analyses=SimpleNamespace(CFGFast=SimpleNamespace))
         memo = RaceMemo()
         with (
             patch.object(info, "_FUNCTIONS_MEMO", memo),
@@ -2324,3 +2327,16 @@ class TestCpuinfoEvent(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCpuinfoCopyRegression(unittest.TestCase):
+    def test_cpuinfo_does_not_mutate_proc_cache(self):
+        from perf import info
+
+        cached = {"brand_raw": "CPU"}
+        with patch.object(info, "_proc_cpuinfo", return_value=cached):
+            info._cpuinfo.cache_clear()
+            out = info._cpuinfo()
+        self.assertIn("arch_string_raw", out)
+        self.assertNotIn("arch_string_raw", cached)
+        info._cpuinfo.cache_clear()

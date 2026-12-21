@@ -47,8 +47,8 @@ from perf.data import (
     _json_records,
     emit_json,
     format_trace_table,
-    parse_option_value as _config_value,
 )
+from perf.util import parse_option_value as _config_value
 
 _CONFIG_DEFAULTS = {"cpu": None, "iterations": 20, "samples": 1}
 
@@ -64,11 +64,10 @@ def embed(ns):
     df.L1d
     %notebook session.ipynb""")
 
-    import sys
-
     if not getattr(sys.stdin, "isatty", lambda: False)():
         try:
-            sys.stdin = open("/dev/tty")
+            # pylint: disable-next=consider-using-with
+            sys.stdin = open("/dev/tty", encoding="utf-8")
         except Exception:
             pass
 
@@ -160,7 +159,7 @@ def _st_cache_bytes(value):
 
 def _st_read_text(path):
     try:
-        return Path(path).read_text().strip()
+        return Path(path).read_text(encoding="utf-8").strip()
     except OSError:
         return None
 
@@ -390,7 +389,7 @@ def _st_measure_branch(cpu=None, iterations=20, samples=1):
 
 def _st_capacity(rows, factor):
     base = rows[0][1]
-    for index, (size, value) in enumerate(rows):
+    for index, (_size, value) in enumerate(rows):
         if value > factor * base:
             return rows[index - 1][0] if index else None
     return None
@@ -420,13 +419,13 @@ def _st_measure(cpu=None, iterations=20, samples=1):
     from perf.info import cpuinfo
 
     info = cpuinfo()
-    if info is None or not len(info):
+    if info is None or len(info) == 0:
         raise RuntimeError("cannot read CPU information")
     if cpu is None:
         row = info.iloc[0]
     else:
         matches = info[info["cpu"] == int(cpu)]
-        if not len(matches):
+        if len(matches) == 0:
             raise ValueError(f"CPU {cpu} is not online")
         row = matches.iloc[0]
     cpu = int(row["cpu"])
@@ -844,7 +843,7 @@ def _st_collect(result):
         )
     )
 
-    for prop, key, instruction in (
+    for prop, key, _instruction in (
         ("Integer ALU throughput", "int_alu", "add rax, rdi"),
         ("Floating-point throughput", "fp_alu", "addss xmm0, xmm0"),
     ):
@@ -918,7 +917,11 @@ def _st_collect(result):
         if tlb_error
         else _st_measured(miss, "cold minus hot TLB load")
     )
-    if status == "ok" and not (_st_float(miss) > 1.0):
+    if (
+        status == "ok"
+        and math.isnan(_st_float(miss))
+        or (status == "ok" and _st_float(miss) <= 1.0)
+    ):
         status, detail = "fail", "cold TLB load is not slower than hot"
     rows.append(
         _st_row(

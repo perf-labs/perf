@@ -459,9 +459,9 @@ class Elf:
                     sym = symtab.get_symbol(reloc["r_info_sym"])
                 except Exception:
                     sym = None
-                S = resolve_symbol(sym) if sym else 0
-                A = reloc["r_addend"] if reloc.is_RELA() else 0
-                P = base + reloc["r_offset"] if is_pie else reloc["r_offset"]
+                sym_value = resolve_symbol(sym) if sym else 0
+                rel_addend = reloc["r_addend"] if reloc.is_RELA() else 0
+                rel_place = base + reloc["r_offset"] if is_pie else reloc["r_offset"]
                 rel_type = reloc["r_info_type"]
 
                 try:
@@ -478,11 +478,11 @@ class Elf:
                     "sym": sym.name if sym is not None else None,
                     "value": sval,
                     "undef": shndx in ("SHN_UNDEF", 0),
-                    "addend": int(A),
+                    "addend": int(rel_addend),
                 }
 
                 if rel_type == ElfConst.R_X86_64_RELATIVE:
-                    value = base + A if is_pie else A
+                    value = base + rel_addend if is_pie else rel_addend
                 elif rel_type in (
                     ElfConst.R_X86_64_GLOB_DAT,
                     ElfConst.R_X86_64_JUMP_SLOT,
@@ -491,23 +491,23 @@ class Elf:
                     if rec.get("undef"):
                         _ext = _resolve_external(sym.name if sym is not None else None)
                         if _ext:
-                            value = _ext + A
+                            value = _ext + rel_addend
                         else:
-                            value = A
+                            value = rel_addend
                     else:
-                        value = S + A
+                        value = sym_value + rel_addend
                 elif rel_type == ElfConst.R_X86_64_COPY:
                     self.applied_relocs.append(rec)
-                    self._apply_copy(P, sym)
+                    self._apply_copy(rel_place, sym)
                     continue
                 elif rel_type == ElfConst.R_X86_64_IRELATIVE:
-                    resolver = base + A if is_pie else A
-                    value = self._resolve_ifunc_at(A, resolver)
+                    resolver = base + rel_addend if is_pie else rel_addend
+                    value = self._resolve_ifunc_at(rel_addend, resolver)
                 else:
                     self.applied_relocs.append(rec)
                     continue
 
-                ctypes.c_uint64.from_address(P).value = value
+                ctypes.c_uint64.from_address(rel_place).value = value
                 self.applied_relocs.append(rec)
 
         for section in elffile.iter_sections():
@@ -526,13 +526,13 @@ class Elf:
                 continue
             for target in targets:
                 try:
-                    P = base + int(target) if is_pie else int(target)
-                    addend = ctypes.c_uint64.from_address(P).value
+                    rel_place = base + int(target) if is_pie else int(target)
+                    addend = ctypes.c_uint64.from_address(rel_place).value
                 except Exception:
                     continue
                 value = base + addend if is_pie else addend
                 try:
-                    ctypes.c_uint64.from_address(P).value = value
+                    ctypes.c_uint64.from_address(rel_place).value = value
                 except Exception:
                     continue
                 self.applied_relocs.append(
@@ -555,15 +555,18 @@ class Elf:
             self._ifunc_names = cached
         return cached
 
-    def get_symbol(self, name):
+    def get_symbol(self, name, value=None):
         resolved = (getattr(self, "ifuncs", {}) or {}).get(name)
         if resolved:
             return resolved
-        values, _ = _symtab_values(self.loader.main_object.binary)
-        raw = self.raw_symbol(name)
-        st_value = values.get(raw) if raw else None
-        if st_value is None:
-            raise ValueError(f"Symbol {name} not found")
+        if value is not None:
+            st_value = int(value)
+        else:
+            values, _ = _symtab_values(self.loader.main_object.binary)
+            raw = self.raw_symbol(name)
+            st_value = values.get(raw) if raw else None
+            if st_value is None:
+                raise ValueError(f"Symbol {name} not found")
 
         for fs, (fe, nb) in (getattr(self, "moved_functions", {}) or {}).items():
             if fs <= st_value < fe:
@@ -571,8 +574,7 @@ class Elf:
 
         if self.is_pie:
             return self.runtime_base + st_value
-        else:
-            return st_value
+        return st_value
 
     def raw_symbol(self, name):
         values, demangled = _symtab_values(self.loader.main_object.binary)
@@ -1001,8 +1003,10 @@ class Elf:
                             if not sym.name or size <= 0:
                                 continue
                             try:
-                                addr = self.get_symbol(sym.name)
-                            except (ValueError, OSError):
+                                addr = self.get_symbol(
+                                    sym.name, value=int(sym.entry["st_value"])
+                                )
+                            except (ValueError, OSError, TypeError, KeyError):
                                 continue
                             entries.append((addr, size, f"{prefix}{sym.name}"))
             except (OSError, ValueError):
@@ -1213,7 +1217,7 @@ def link_object(path):
     with _EXEC_LOCK:
         _OBJ_LINK_DEPS.append(d)
     driver = os.path.join(d, "perf_driver.c")
-    with open(driver, "w") as fh:
+    with open(driver, "w", encoding="utf-8") as fh:
         fh.write("int main(void) { return 0; }\n")
     exe = os.path.join(d, _link_name(path))
     pie_flags = ["-pie", "-fPIE"]
@@ -1228,7 +1232,7 @@ def link_object(path):
             else:
                 cmd += [path]
             cmd += ["-o", exe]
-            r = subprocess.run(cmd, capture_output=True, text=True)
+            r = subprocess.run(cmd, capture_output=True, text=True, check=False)
             if r.returncode == 0 and os.path.exists(exe):
                 return exe
             last_err = (
@@ -1342,6 +1346,8 @@ def initializers(binary_path):
         init = 0
         init_array = None
         init_array_size = 0
+        preinit_array = None
+        preinit_array_size = 0
         if dynamic is not None:
             for tag in dynamic.iter_tags():
                 if tag.entry.d_tag == "DT_INIT":
@@ -1350,22 +1356,35 @@ def initializers(binary_path):
                     init_array = int(tag.entry.d_val)
                 elif tag.entry.d_tag == "DT_INIT_ARRAYSZ":
                     init_array_size = int(tag.entry.d_val)
+                elif tag.entry.d_tag == "DT_PREINIT_ARRAY":
+                    preinit_array = int(tag.entry.d_val)
+                elif tag.entry.d_tag == "DT_PREINIT_ARRAYSZ":
+                    preinit_array_size = int(tag.entry.d_val)
+        arch = get_arch()
+
+        def _array_values(address, total, section_name):
+            if address is None or total <= 0:
+                return []
+            section = elf.get_section_by_name(section_name)
+            size = arch._POINTER_SIZE
+            if section is not None and int(section["sh_addr"]) == address:
+                size = int(section["sh_entsize"] or size) or size
+            count = total // size
+            offset = _vaddr_to_offset(elf, address)
+            values = []
+            if offset is None:
+                return values
+            for i in range(count):
+                start = offset + i * size
+                if start + size > len(data):
+                    break
+                values.append(arch.unpack_pointer(data, start))
+            return values
+
+        out.extend(_array_values(preinit_array, preinit_array_size, ".preinit_array"))
         if init:
             out.append(init)
-        if init_array is not None and init_array_size > 0:
-            arch = get_arch()
-            section = elf.get_section_by_name(".init_array")
-            size = arch._POINTER_SIZE
-            if section is not None and int(section["sh_addr"]) == init_array:
-                size = int(section["sh_entsize"] or size) or size
-            count = min(init_array_size // size, 64)
-            offset = _vaddr_to_offset(elf, init_array)
-            if offset is not None:
-                for i in range(count):
-                    start = offset + i * size
-                    if start + size > len(data):
-                        break
-                    out.append(arch.unpack_pointer(data, start))
+        out.extend(_array_values(init_array, init_array_size, ".init_array"))
         return [a for a in out if a]
 
 
@@ -1388,16 +1407,22 @@ def is_shared_library(path):
             dynamic = elf.get_section_by_name(".dynamic")
             if dynamic is None:
                 return False
+            soname = False
+            pie = False
             for tag in dynamic.iter_tags():
                 if tag.entry.d_tag == "DT_SONAME":
-                    return True
-                if tag.entry.d_tag == "DT_FLAGS_1":
+                    soname = True
+                elif tag.entry.d_tag == "DT_FLAGS_1":
                     try:
                         flags = int(tag.entry.d_val)
                     except Exception:
                         flags = 0
                     if flags & 0x08000000:
-                        return False
+                        pie = True
+            if pie:
+                return False
+            if soname:
+                return True
             if elf.get_section_by_name(".interp") is None:
                 return True
     except Exception:
@@ -1435,7 +1460,7 @@ def _module_mappings(path):
     real = os.path.realpath(str(path))
     out = []
     try:
-        with open("/proc/self/maps") as fh:
+        with open("/proc/self/maps", encoding="utf-8") as fh:
             for line in fh:
                 parts = line.split(None, 5)
                 if len(parts) < 6 or not parts[5].startswith("/"):
@@ -1547,7 +1572,7 @@ def _ensure_elf(path):
             head = fh.read(4)
     except OSError:
         return
-    if head == b"\x7fELF" or head == b"":
+    if head in (b"\x7fELF", b""):
         return
     try:
         with open(path, "rb") as fh:
@@ -1651,7 +1676,7 @@ def _ifunc_symbols(binary):
 @functools.lru_cache(maxsize=4096)
 def _short_symbol(name):
     text = str(name or "").strip()
-    head = text.split("(")[0].strip()
+    head = text.split("(", maxsplit=1)[0].strip()
     return head or None
 
 
@@ -1673,6 +1698,12 @@ def _symtab_values(binary):
                     continue
                 for sym in symtab.iter_symbols():
                     if not sym.name:
+                        continue
+                    try:
+                        shndx = sym.entry.get("st_shndx")
+                    except Exception:
+                        shndx = None
+                    if shndx in ("SHN_UNDEF", "SHN_ABS", "SHN_COMMON", 0):
                         continue
                     values.setdefault(sym.name, sym.entry["st_value"])
                     demangled.setdefault(demangle(sym.name), sym.entry["st_value"])
@@ -1707,7 +1738,7 @@ def _module_ranges(path):
     real = os.path.realpath(str(path))
     ranges = []
     try:
-        with open("/proc/self/maps") as fh:
+        with open("/proc/self/maps", encoding="utf-8") as fh:
             for line in fh:
                 parts = line.split(None, 5)
                 if len(parts) < 6 or not parts[5].startswith("/"):
@@ -1751,7 +1782,7 @@ def _dlsym(handle, name):
 def _live_ranges():
     out = []
     try:
-        with open("/proc/self/maps") as fh:
+        with open("/proc/self/maps", encoding="utf-8") as fh:
             for line in fh:
                 parts = line.split(" ", 1)[0].split("-", 1)
                 if len(parts) != 2:

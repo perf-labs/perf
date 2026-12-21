@@ -94,7 +94,7 @@ def _perfconfig_path():
                 return candidate
         except OSError:
             pass
-        if current == home or current.parent == current:
+        if current in (home, current.parent):
             return None
         current = current.parent
 
@@ -143,7 +143,7 @@ def _history(parser, section):
     node = parser._sections.get(section)
     history = getattr(node, "entries", None)
     if history is None:
-        history = [(key, value) for key, value in parser.items(section)]
+        history = list(parser.items(section))
     return history
 
 
@@ -223,6 +223,11 @@ def expand_perfconfig_aliases(value, path=None, aliases=None):
     return ",".join(_alias_events(value, aliases, frozenset()))
 
 
+_ALIAS_VALUE_OPTIONS = frozenset(
+    {"-e", "--event", "--sort-by", "sort-by", "--group-by", "group-by"}
+)
+
+
 def _expand_cli_aliases(argv, aliases):
     if not aliases or not argv:
         return list(argv)
@@ -235,15 +240,32 @@ def _expand_cli_aliases(argv, aliases):
             out.append(arg)
             out.extend(argv[index:])
             break
+        if arg in _ALIAS_VALUE_OPTIONS and index < len(argv):
+            value = argv[index]
+            index += 1
+            if isinstance(value, str):
+                out.extend([arg, expand_perfconfig_aliases(value, aliases=aliases)])
+            else:
+                out.extend([arg, value])
+            continue
         if not isinstance(arg, str) or "@" not in arg:
             out.append(arg)
-        elif "=" in arg:
+            continue
+        if "=" in arg:
             key, value = arg.split("=", 1)
-            out.append(f"{key}={expand_perfconfig_aliases(value, aliases=aliases)}")
-        elif arg.startswith("-e") and len(arg) > 2:
+            name = key[2:] if key.startswith("--") else key
+            if key in _ALIAS_VALUE_OPTIONS or name in ("event", "sort-by", "group-by"):
+                out.append(f"{key}={expand_perfconfig_aliases(value, aliases=aliases)}")
+            else:
+                out.append(arg)
+            continue
+        if arg.startswith("-e") and len(arg) > 2:
             out.append(f"-e{expand_perfconfig_aliases(arg[2:], aliases=aliases)}")
-        else:
+            continue
+        if arg.startswith("@") and not any(ch.isspace() or ch in "'\"`" for ch in arg):
             out.append(expand_perfconfig_aliases(arg, aliases=aliases))
+            continue
+        out.append(arg)
     return out
 
 
@@ -261,8 +283,10 @@ def _aliases(parser, key, dotted_keys=()):
         return {key}
     aliases = {key}
     for action in parser._actions:
-        if action.dest == key:
-            aliases |= {o.lstrip("-") for o in action.option_strings}
+        names = {o.lstrip("-") for o in action.option_strings}
+        if action.dest == key or key in names:
+            aliases |= names
+            aliases.add(action.dest)
     return aliases
 
 

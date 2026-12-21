@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import io
 import math
 import os
@@ -507,7 +509,7 @@ class TestBenchTemplates(unittest.TestCase):
 
     def test_placeholders_format(self):
         t0, t1 = x86_64.timing()
-        for mode, templ in x86_64._BENCH.items():
+        for _mode, templ in x86_64._BENCH.items():
             out = templ.format(
                 code="nop",
                 setup="",
@@ -1248,14 +1250,14 @@ class TestBenchTemplates(unittest.TestCase):
             )
 
     def test_timing_avoid_r11_uses_callee_saved(self):
-        start, end = x86_64.timing("duration_time", None, avoid={"r11"})
+        start, _end = x86_64.timing("duration_time", None, avoid={"r11"})
         self.assertNotIn("r11", start)
         self.assertIn("rbx", start)
         start, _ = x86_64.timing("duration_time", None)
         self.assertIn("mov r11, rax", start)
 
     def test_timing_multi_event_avoids_baselines(self):
-        start, end = x86_64.timing(
+        start, _end = x86_64.timing(
             ["cycles", "instructions"], [4, 7], avoid={"rbx", "rbp"}
         )
         self.assertNotIn("mov rbx, rax", start)
@@ -2206,7 +2208,7 @@ class TestTierTagCache(unittest.TestCase):
 
 class TestTlbToggleRuns(unittest.TestCase):
     def _protection(self, addr):
-        with open("/proc/self/maps") as fh:
+        with open("/proc/self/maps", encoding="utf-8") as fh:
             for line in fh:
                 fields = line.split()
                 low, high = (int(v, 16) for v in fields[0].split("-"))
@@ -4805,6 +4807,58 @@ class TestThreadTools(unittest.TestCase):
         self.assertIs(x86_64.disassembler(), x86_64.disassembler())
         self.assertIs(x86_64.att_disassembler(), x86_64.att_disassembler())
         self.assertIsNot(x86_64.disassembler(), x86_64.att_disassembler())
+
+
+class TestBenchAuditRegressions(unittest.TestCase):
+    def test_stack_refresh_preserves_argument_registers(self):
+        cases = (
+            x86_64.stack_refresh_asm(0x7000, 16, zero=True),
+            x86_64.stack_refresh_asm(0x7000, 16, src=0x8000, iterations=4),
+        )
+        for asm in cases:
+            with self.subTest(asm=asm):
+                self.assertIn("mov rbx, rdi", asm)
+                self.assertIn("mov rbp, rsi", asm)
+                self.assertIn("mov r11, rcx", asm)
+                self.assertIn("mov rdi, rbx", asm)
+                self.assertIn("mov rsi, rbp", asm)
+                self.assertIn("mov rcx, r11", asm)
+                self.assertNotIn("push", asm)
+                self.assertTrue(x86_64.assemble(asm))
+        self.assertIn("mov r14, rax", cases[0])
+        self.assertIn("mov rax, r14", cases[0])
+
+    def test_call_seq_preserves_target_and_aligns_stack(self):
+        for serialize in (False, True):
+            with self.subTest(serialize=serialize):
+                asm = x86_64.call_seq_asm(
+                    0x401000,
+                    serialize=serialize,
+                    preserve=["edi", "rdi"],
+                    target_reg="rbp",
+                )
+                self.assertEqual(asm.count("push rdi"), 1)
+                self.assertEqual(asm.count("pop rdi"), 1)
+                self.assertIn("mov rax, rbp", asm)
+                self.assertIn("sub rsp, 8", asm)
+                self.assertIn("add rsp, 8", asm)
+                self.assertTrue(x86_64.assemble(asm))
+        with self.assertRaises(ValueError):
+            x86_64.call_seq_asm()
+        with self.assertRaises(ValueError):
+            x86_64.call_seq_asm(0x401000, preserve=["rsp"])
+        with self.assertRaises(ValueError):
+            x86_64.call_seq_asm(0x401000, target_reg="bogus")
+
+    def test_stack_helpers_reject_oversized_alignment(self):
+        from unittest.mock import Mock
+
+        with self.assertRaises(ValueError):
+            x86_64.process_stack_top(0x1000, 64, align=128)
+        with self.assertRaises(ValueError):
+            x86_64.process_stack_top(0x1000, 0, align=16)
+        with self.assertRaises(ValueError):
+            x86_64.map_stack(Mock(), size=64, align=128)
 
 
 if __name__ == "__main__":

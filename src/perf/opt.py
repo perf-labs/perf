@@ -222,7 +222,7 @@ def collect_hotness(paths):
                 current = float(value)
             except (TypeError, ValueError, OverflowError):
                 continue
-            if current != current or not math.isfinite(current) or current <= 0:
+            if not math.isfinite(current) or current <= 0:
                 continue
             peak_f = max(peak_f, current)
         if peak_f <= 0:
@@ -232,7 +232,7 @@ def collect_hotness(paths):
                 norm = float(value) / peak_f
             except (TypeError, ValueError, OverflowError):
                 continue
-            if norm != norm:
+            if math.isnan(norm):
                 continue
             if not math.isfinite(norm) or norm < 0:
                 continue
@@ -454,7 +454,7 @@ def optimize(
 
     def _apply_verified(name, before, after):
         if before == after:
-            return after
+            return after, True
         proof_stats["checked"] += 1
         result = _prove_rewrite(
             before, after, all_funcs[name][0], config={"explore": explore_cfg}
@@ -463,10 +463,10 @@ def optimize(
             proof_stats["skipped"] += 1
         elif bool(result):
             proof_stats["proven"] += 1
-            return after
+            return after, True
         else:
             proof_stats["failed"] += 1
-        return before
+        return before, False
 
     protected = (
         _branch_targets(all_funcs, blobs)
@@ -479,18 +479,20 @@ def optimize(
         for name, (start, _end) in funcs.items():
             before = blobs[name]
             new_blob, stats = _peephole_function(before, start, protected=protected)
-            blobs[name] = _apply_verified(name, before, new_blob)
-            for key, value in stats.items():
-                peephole_stats[key] = peephole_stats.get(key, 0) + value
+            blobs[name], accepted = _apply_verified(name, before, new_blob)
+            if accepted:
+                for key, value in stats.items():
+                    peephole_stats[key] = peephole_stats.get(key, 0) + value
         end_stage()
     if "branch" in selected:
         begin_stage("branch")
         for name, (start, _end) in funcs.items():
             before = blobs[name]
             new_blob, stats = _branch_function(before, start, protected=protected)
-            blobs[name] = _apply_verified(name, before, new_blob)
-            for key, value in stats.items():
-                branch_stats[key] = branch_stats.get(key, 0) + value
+            blobs[name], accepted = _apply_verified(name, before, new_blob)
+            if accepted:
+                for key, value in stats.items():
+                    branch_stats[key] = branch_stats.get(key, 0) + value
         end_stage()
 
     safe_blobs = dict(blobs)
@@ -1098,7 +1100,7 @@ def _hotness_from_envelope(payload):
             raw_ops = float(row.get("operations", 1) or 1)
         except (TypeError, ValueError, OverflowError):
             raw_ops = 1.0
-        if raw_ops != raw_ops or not math.isfinite(raw_ops) or raw_ops <= 0:
+        if not math.isfinite(raw_ops) or raw_ops <= 0:
             ops = 1.0
         else:
             ops = raw_ops
@@ -1107,12 +1109,12 @@ def _hotness_from_envelope(payload):
                 value = float(row.get(candidate))
             except (TypeError, ValueError, OverflowError):
                 continue
-            if value == value and value >= 0:
+            if not math.isnan(value) and value >= 0:
                 return value / ops if ops else value
         return None
 
     def _add(scores, name, value):
-        key = _strip_run_id(name.split("(")[0].strip() or name) or name
+        key = _strip_run_id(name.split("(", maxsplit=1)[0].strip() or name) or name
         scores[key] = scores.get(key, 0.0) + value
         if ".." in key:
             for part in key.split(".."):
@@ -1129,7 +1131,7 @@ def _hotness_from_envelope(payload):
             name = str(row.get("name") or "").strip()
             if not name:
                 continue
-            key = name.split("(")[0].strip() or name
+            key = name.split("(", maxsplit=1)[0].strip() or name
             metric = _row_score(row)
             grouped[key] = grouped.get(key, 0.0) + (
                 metric if metric is not None else 1.0
@@ -1149,7 +1151,7 @@ def _hotness_from_envelope(payload):
                     value = float(row.get(key))
                 except (TypeError, ValueError, OverflowError):
                     continue
-                if value == value:
+                if not math.isnan(value):
                     total += value
                     break
         if total > 0:
@@ -1163,7 +1165,11 @@ def _hotness_from_envelope(payload):
             if not isinstance(row, dict):
                 continue
             name = str(row.get("name") or "").strip()
-            key = name.split("(")[0].strip() or _strip_run_id(top_name) or "unknown"
+            key = (
+                name.split("(", maxsplit=1)[0].strip()
+                or _strip_run_id(top_name)
+                or "unknown"
+            )
             metric = _row_score(row)
             grouped[key] = grouped.get(key, 0.0) + (
                 metric if metric is not None else 1.0
@@ -1216,7 +1222,9 @@ def _hotness_from_perf_data(path):
             return {}
     for name, value in grouped.items():
         try:
-            key = _strip_run_id(str(name).split("(")[0].strip() or str(name))
+            key = _strip_run_id(
+                str(name).split("(", maxsplit=1)[0].strip() or str(name)
+            )
             scores[key] = scores.get(key, 0.0) + float(value)
         except (TypeError, ValueError, OverflowError):
             continue
@@ -1279,19 +1287,19 @@ def _match_hotness(func_name, scores):
     try:
         demangled = str(demangle(str(func_name)))
         candidates.append(demangled)
-        candidates.append(demangled.split("(")[0].strip())
+        candidates.append(demangled.split("(", maxsplit=1)[0].strip())
         if name != str(func_name):
             demangled = str(demangle(name))
             candidates.append(demangled)
-            candidates.append(demangled.split("(")[0].strip())
+            candidates.append(demangled.split("(", maxsplit=1)[0].strip())
     except Exception:
         pass
-    short = str(func_name).split("(")[0].strip()
+    short = str(func_name).split("(", maxsplit=1)[0].strip()
     candidates.append(short)
     if name != str(func_name):
-        candidates.append(name.split("(")[0].strip())
+        candidates.append(name.split("(", maxsplit=1)[0].strip())
     for cand in list(candidates):
-        base = str(cand).split("(")[0].strip()
+        base = str(cand).split("(", maxsplit=1)[0].strip()
         if base:
             candidates.append(base)
             if "::" in base:
@@ -1303,7 +1311,7 @@ def _match_hotness(func_name, scores):
                 value = float(scores[cand])
             except (TypeError, ValueError, OverflowError):
                 continue
-            if value == value and math.isfinite(value) and value > 0:
+            if math.isfinite(value) and value > 0:
                 return value
             continue
         base = _strip_run_id(cand)
@@ -1312,7 +1320,7 @@ def _match_hotness(func_name, scores):
                 value = float(scores[base])
             except (TypeError, ValueError, OverflowError):
                 continue
-            if value == value and math.isfinite(value) and value > 0:
+            if math.isfinite(value) and value > 0:
                 return value
     return 0.0
 
@@ -1785,12 +1793,13 @@ def _patch_eh_frame_hdr(data, old_to_new, section_addr=0):
     count, pos = count_decoded
     if table_enc == 0xFF or count == 0:
         return bytes(out), 0
-    if (table_enc & 0x0F) in (0x01, 0x09):
+    table_format = table_enc & 0x0F
+    if table_format in (0x01, 0x09):
         raise ValueError("cannot update variable-length .eh_frame_hdr entries")
     try:
         count_int = int(count)
-    except (TypeError, ValueError):
-        raise ValueError("cannot decode .eh_frame_hdr count")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("cannot decode .eh_frame_hdr count") from exc
     if count_int < 0:
         raise ValueError("cannot decode .eh_frame_hdr count")
     table = pos

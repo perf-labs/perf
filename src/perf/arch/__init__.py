@@ -96,7 +96,9 @@ def cache_dir():
 def download(url, path):
     temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        directory = os.path.dirname(path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
         request = urllib.request.Request(
             url, headers={"User-Agent": "perf-labs uops.info model"}
         )

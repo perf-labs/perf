@@ -36,7 +36,9 @@ from perf.cfg import (
     apply_perfconfig as _cfg_apply_perfconfig,
     perfconfig_entries,
 )
-from perf.cmp import _DEFAULT_ALPHA, _detect_variant, compare
+from perf.cmp import _DEFAULT_ALPHA, _detect_variant, _per_operation, compare
+
+# pylint: disable-next=unused-import
 from perf.data import (
     _DEFAULT_CONFIG,
     _SOURCE_COL,
@@ -44,7 +46,6 @@ from perf.data import (
     _write_frame,
     apply_filter,
     apply_sort,
-    derived_metrics,
     emit_json,
     eval_events,
     format_duration,
@@ -54,13 +55,16 @@ from perf.data import (
     loads_json,
     metric_columns,
     parse,
-    parse_value,
-    split_after_dashes,
-    split_spec,
     stdin_is_pipe,
     strip_run_id,
     table_to_df as table_to_df,
     to_float,
+)
+from perf.util import (
+    embed as _embed,
+    parse_value,
+    split_after_dashes,
+    split_spec,
 )
 
 _COMMAND = "compare"
@@ -95,26 +99,13 @@ def _aliases(parser, key):
 
 
 def embed(ns):
-    def help(_line=None):
-        print("""
+    _embed(
+        ns,
+        """
     df
     df[df.significant]
-    %notebook session.ipynb""")
-
-    import sys
-
-    if not getattr(sys.stdin, "isatty", lambda: False)():
-        try:
-            sys.stdin = open("/dev/tty")
-        except Exception:
-            pass
-
-    from IPython.terminal.embed import InteractiveShellEmbed
-
-    ipshell = InteractiveShellEmbed(user_ns=ns, display_banner=False)
-    ipshell.editing_mode = "vi"
-    ipshell.register_magic_function(help, magic_kind="line", magic_name="help")
-    ipshell()
+    %notebook session.ipynb""",
+    )
 
 
 _ASM_KEYS = (
@@ -147,11 +138,11 @@ def _analyze_payload_from_path(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
             text = fh.read()
     except OSError as ex:
-        raise SystemExit(f"cannot read {path!r}: {ex}")
+        raise SystemExit(f"cannot read {path!r}: {ex}") from ex
     try:
         payload = loads_json(text)
     except ValueError as ex:
-        raise SystemExit(f"invalid JSON in {path!r}: {ex}")
+        raise SystemExit(f"invalid JSON in {path!r}: {ex}") from ex
     if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
         return None
     if not _is_analyze_payload(payload):
@@ -241,7 +232,7 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
     try:
         from perf.mca import prove as _prove
     except Exception as ex:
-        raise SystemExit(f"cannot prove analyze outputs: {ex}")
+        raise SystemExit(f"cannot prove analyze outputs: {ex}") from ex
     explore = dict(explore_config or {})
     prove_kwargs = {}
     if explore:
@@ -252,9 +243,9 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
     try:
         result = _prove(left_bytes, right_bytes, **prove_kwargs)
     except ValueError as ex:
-        raise SystemExit(str(ex))
+        raise SystemExit(str(ex)) from ex
     except Exception as ex:
-        raise SystemExit(f"cannot prove analyze outputs: {ex}")
+        raise SystemExit(f"cannot prove analyze outputs: {ex}") from ex
     left_name = _analyze_names(payloads[0], paths[0])
     right_name = _analyze_names(payloads[1], paths[1])
     if baseline is not None and str(baseline).strip():
@@ -279,9 +270,7 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
         "detail": str(result.get("detail") or ""),
     }
     out = pd.DataFrame([row])
-    out.attrs["alpha"] = float(
-        getattr(sys.modules.get("perf.cmp"), "_DEFAULT_ALPHA", 0.05)
-    )
+    out.attrs["alpha"] = float(_DEFAULT_ALPHA)
     return out, result
 
 
@@ -321,9 +310,9 @@ def _load_explore_file_config(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
             loaded = loads_json(fh.read())
     except OSError as ex:
-        raise SystemExit(f"cannot read --config {path!r}: {ex}")
+        raise SystemExit(f"cannot read --config {path!r}: {ex}") from ex
     except ValueError as ex:
-        raise SystemExit(f"invalid JSON in --config {path!r}: {ex}")
+        raise SystemExit(f"invalid JSON in --config {path!r}: {ex}") from ex
     if not isinstance(loaded, dict):
         raise SystemExit("config file must contain a JSON object")
     explore = loaded.get("explore")
@@ -338,10 +327,8 @@ def main(args, unknown=None):
     explore_cli, _remaining = _explore_config_from_unknown(unknown or [])
     try:
         file_explore = _load_explore_file_config(getattr(args, "config", None))
-    except SystemExit:
-        raise
     except Exception as ex:
-        raise SystemExit(str(ex))
+        raise SystemExit(str(ex)) from ex
     explore_config = {**file_explore, **explore_cli}
     if explore_config:
         try:
@@ -349,7 +336,7 @@ def main(args, unknown=None):
 
             _validate_explore_fn({"explore": explore_config})
         except ValueError as ex:
-            raise SystemExit(str(ex))
+            raise SystemExit(str(ex)) from ex
     args.data = getattr(args, "paths", None) or getattr(args, "data", None) or []
     if not args.data and not stdin_is_pipe():
         args.data = ["."]
@@ -367,10 +354,8 @@ def main(args, unknown=None):
                     baseline=getattr(args, "baseline", None),
                     explore_config=explore_config or None,
                 )
-            except SystemExit:
-                raise
             except Exception as ex:
-                raise SystemExit(str(ex))
+                raise SystemExit(str(ex)) from ex
             out = apply_sort(out, getattr(args, "sort_by", None))
             if getattr(args, "json", False):
                 emit_json(out.to_dict(orient="records"), args.json)
@@ -395,8 +380,8 @@ def main(args, unknown=None):
     try:
         raw_alpha = getattr(args, "alpha", None)
         alpha = _DEFAULT_ALPHA if raw_alpha is None else float(raw_alpha)
-    except (TypeError, ValueError):
-        raise SystemExit("--alpha must be a float in (0, 1)")
+    except (TypeError, ValueError) as exc:
+        raise SystemExit("--alpha must be a float in (0, 1)") from exc
     if not 0.0 < alpha < 1.0:
         raise SystemExit("--alpha must be in (0, 1)")
     df = _as_records(load(args))
@@ -426,7 +411,7 @@ def main(args, unknown=None):
             quiet=bool(getattr(args, "quiet", False)),
         )
     except ValueError as ex:
-        raise SystemExit(str(ex))
+        raise SystemExit(str(ex)) from ex
     out = apply_sort(out, getattr(args, "sort_by", None))
     if getattr(args, "json", False):
         emit_json(out.to_dict(orient="records"), args.json)
@@ -509,7 +494,7 @@ def _format_cmp_table(df):
         if str(c).startswith(("data.", "config.")):
             out[c] = [_format_data_value(v) for v in out[c]]
             continue
-        if c == "p_value" or c == "p_adjusted":
+        if c in ("p_value", "p_adjusted"):
             out[c] = [_format_p_value(v) for v in out[c]]
         elif c == "diff":
             vals = out[c].tolist()
@@ -545,32 +530,6 @@ def _format_cmp_table(df):
     except Exception:
         pass
     return out
-
-
-def _per_operation(df):
-    try:
-        derived = derived_metrics(df)
-    except Exception:
-        return None
-    try:
-        import pandas as _pd
-
-        if "threads" not in df.columns:
-            per_thread = False
-        else:
-            threads = _pd.to_numeric(df["threads"], errors="coerce")
-            clean = threads.dropna()
-            per_thread = bool(len(clean) and bool((clean != 1).any()))
-    except Exception:
-        per_thread = False
-    if per_thread:
-        threaded = [d for d in derived if str(d).endswith("/operations/threads")]
-        if threaded:
-            return threaded
-        threaded = [d for d in derived if str(d).endswith("/threads")]
-        if threaded:
-            return threaded
-    return [d for d in derived if str(d).endswith("/operations")] or None
 
 
 def _build_parser():

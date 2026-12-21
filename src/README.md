@@ -1085,3 +1085,13 @@ overhead[kind] = median of 64 detour-pair trials in a forked child on the tracke
 `duration_time` rows are scaled to nanoseconds with the detected TSC frequency. The default filter
 is `main`; a function name produces an entry+exit pair, while labels, hex addresses, and
 `begin..end` regions track one point or an explicit pair.
+
+## References
+
+- [angr](https://angr.io/) - Binary analysis platform
+- [uops](https://uops.info/xml.html) - Instruction latency and throughput data
+- [capstone](https://www.capstone-engine.org) - Disassembly framework
+- [keystone](https://www.keystone-engine.org) - Assembler framework
+- [elf-tools](https://github.com/eliben/pyelftools) - ELF and DWARF parsing library
+- [z3-solver](https://github.com/Z3Prover/z3) - SMT solver
+- [pandas](https://pandas.pydata.org) - Data analysis library

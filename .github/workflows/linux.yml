@@ -11,12 +11,12 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: checkout
@@ -58,18 +58,24 @@ jobs:
       - name: lit
         run: lit -v -j2 --timeout 600 tests/x86_64
 
+      - name: samples
+        run: lit -v -j2 --timeout 600 samples
+
       - name: ruff check
         run: ruff check src tests bin
 
       - name: ruff format
         run: ruff format --check src tests bin
 
+      - name: pylint
+        run: python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test
+
       - name: lean
         run: for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done
 
   notebooks:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     needs: test
 
     steps:

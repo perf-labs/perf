@@ -33,6 +33,7 @@ from .data import (
     _CONFIG_PREFIX,
     _DATA_PREFIX,
     _SOURCE_COL,
+    _inject_baselines,
     data_columns as _data_columns_all,
     derived_metrics,
     metric_columns,
@@ -514,10 +515,10 @@ def compare(
                     frame_modes = set()
                 shared = base_modes & frame_modes
                 if not shared and (base_modes or frame_modes):
-                    for event in events:
+                    for event_name in events:
                         _inconclusive(
                             match,
-                            event,
+                            event_name,
                             group_base,
                             label,
                             match.get("mode", ""),
@@ -556,35 +557,40 @@ def compare(
                 sliced = [(m, base_m, frame_m, []) for m, base_m, frame_m in pairs]
             for m, base_m, frame_m, strata in sliced:
                 mode_out = match.get("mode", m if m is not None else "")
-                for event in events:
-                    if event not in base_m.columns or event not in frame_m.columns:
-                        _inconclusive(match, event, group_base, label, mode_out)
+                for event_name in events:
+                    if (
+                        event_name not in base_m.columns
+                        or event_name not in frame_m.columns
+                    ):
+                        _inconclusive(match, event_name, group_base, label, mode_out)
                         continue
                     try:
-                        b_vals = base_m[event]
-                        f_vals = frame_m[event]
+                        b_vals = base_m[event_name]
+                        f_vals = frame_m[event_name]
                     except Exception:
-                        _inconclusive(match, event, group_base, label, mode_out)
+                        _inconclusive(match, event_name, group_base, label, mode_out)
                         continue
                     if not _can_compare(b_vals, f_vals):
-                        _inconclusive(match, event, group_base, label, mode_out)
+                        _inconclusive(match, event_name, group_base, label, mode_out)
                         continue
                     try:
                         r = clt_test(b_vals, f_vals, alpha=alpha)
                     except Exception:
-                        _inconclusive(match, event, group_base, label, mode_out)
+                        _inconclusive(match, event_name, group_base, label, mode_out)
                         continue
                     try:
                         if not math.isfinite(float(r["p_value"])):
-                            _inconclusive(match, event, group_base, label, mode_out)
+                            _inconclusive(
+                                match, event_name, group_base, label, mode_out
+                            )
                             continue
                     except (TypeError, ValueError):
-                        _inconclusive(match, event, group_base, label, mode_out)
+                        _inconclusive(match, event_name, group_base, label, mode_out)
                         continue
                     rows.append(
                         {
                             **match,
-                            "event": event,
+                            "event": event_name,
                             "baseline": group_base,
                             "challenger": label,
                             "mode": mode_out,
@@ -603,41 +609,46 @@ def compare(
                     for data_vals, b_sub, f_sub in strata:
                         extra = dict(data_vals)
                         try:
-                            bb = b_sub[event]
-                            ff = f_sub[event]
+                            bb = b_sub[event_name]
+                            ff = f_sub[event_name]
                         except Exception:
                             _inconclusive(
-                                match, event, group_base, label, mode_out, extra
+                                match, event_name, group_base, label, mode_out, extra
                             )
                             continue
                         if not _can_compare(bb, ff):
                             _inconclusive(
-                                match, event, group_base, label, mode_out, extra
+                                match, event_name, group_base, label, mode_out, extra
                             )
                             continue
                         try:
                             rd = clt_test(bb, ff, alpha=alpha)
                         except Exception:
                             _inconclusive(
-                                match, event, group_base, label, mode_out, extra
+                                match, event_name, group_base, label, mode_out, extra
                             )
                             continue
                         try:
                             if not math.isfinite(float(rd["p_value"])):
                                 _inconclusive(
-                                    match, event, group_base, label, mode_out, extra
+                                    match,
+                                    event_name,
+                                    group_base,
+                                    label,
+                                    mode_out,
+                                    extra,
                                 )
                                 continue
                         except (TypeError, ValueError):
                             _inconclusive(
-                                match, event, group_base, label, mode_out, extra
+                                match, event_name, group_base, label, mode_out, extra
                             )
                             continue
                         rows.append(
                             {
                                 **match,
                                 **extra,
-                                "event": event,
+                                "event": event_name,
                                 "baseline": group_base,
                                 "challenger": label,
                                 "mode": mode_out,
@@ -888,12 +899,18 @@ def _eval_events(df, events):
         except Exception:
             wanted = metric_columns(df)
     out = []
+    created = []
+    counter = [0]
     for name in wanted:
         if name in df.columns:
             out.append(name)
             continue
         try:
-            expr = quote_columns(df, name)
+            expression = name
+            if isinstance(name, str):
+                expression, temps = _inject_baselines(df, name, counter)
+                created.extend(temps)
+            expr = quote_columns(df, expression)
         except Exception:
             continue
         try:
@@ -901,6 +918,12 @@ def _eval_events(df, events):
         except Exception:
             continue
         out.append(name)
+    for name in created:
+        if name in df.columns:
+            try:
+                del df[name]
+            except Exception:
+                pass
     return df, out
 
 
@@ -978,7 +1001,7 @@ def _summarize(values):
     if n < 2:
         return {"n": n, "mean": mean, "std": float("nan"), "se": float("nan")}
     std = float(arr.std(ddof=1))
-    if std != std:
+    if math.isnan(std):
         std = 0.0
     se = float(std / math.sqrt(n))
     return {"n": n, "mean": mean, "std": std, "se": se}
@@ -1155,8 +1178,10 @@ def _t_two_sided_p(value, df):
         value, df = float(value), float(df)
     except (TypeError, ValueError):
         return float("nan")
+    if math.isnan(value):
+        return float("nan")
     if not math.isfinite(value):
-        return 0.0 if value == value else float("nan")
+        return 0.0
     if not math.isfinite(df) or df > 1.0e7:
         try:
             return min(max(math.erfc(abs(value) / math.sqrt(2.0)), 0.0), 1.0)
@@ -1429,7 +1454,7 @@ def _bootstrap_ci(
             return _norm_cdf(adjusted)
 
         low_level, high_level = _level(z_low), _level(z_high)
-        if not (0.0 < low_level < high_level < 1.0):
+        if not 0.0 < low_level < high_level < 1.0:
             low_level, high_level = alpha / 2.0, 1.0 - alpha / 2.0
         low, high = np.quantile(stats, [low_level, high_level])
     except (TypeError, ValueError, OverflowError, ZeroDivisionError):

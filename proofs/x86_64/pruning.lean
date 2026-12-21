@@ -164,9 +164,11 @@ theorem dropBranch_unknownMemory (feat : Features) :
 def unknownBranches (feat : Features) : Features :=
   ⟨none, feat.memory⟩
 
+-- Python: unknown branches never drop the branch axis
 theorem dropBranch_unknownBranches (feat : Features) :
     dropBranch (unknownBranches feat) = false := rfl
 
+-- Python: unknown branches leave the cache decision unchanged
 theorem dropCaches_unknownBranches (feat : Features) :
     dropCaches (unknownBranches feat) = dropCaches feat := rfl
 

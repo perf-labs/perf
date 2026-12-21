@@ -638,3 +638,66 @@ class TestPerfconfigInputHandling(unittest.TestCase):
             cg.apply_perfconfig(parser, ["--", "data/"], "view", path),
             ["--json", "--", "data/"],
         )
+
+
+class TestAliasRegression(unittest.TestCase):
+    def _write(self, text):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".perfconfig", delete=False, encoding="utf-8"
+        )
+        with handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_aliases_include_option_string_aliases(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-e", "--event", action="append")
+        parser.add_argument("-g", "--group-by", dest="groupby")
+        self.assertEqual(cg._aliases(parser, "event"), {"event", "e"})
+        self.assertEqual(cg._aliases(parser, "e"), {"event", "e"})
+        self.assertEqual(cg._aliases(parser, "groupby"), {"groupby", "g", "group-by"})
+
+    def test_cli_alias_expansion_does_not_corrupt_filters_or_snippets(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-e", "--event", action="append")
+        parser.add_argument("-f", "--filter")
+        parser.add_argument("--sort-by")
+        parser.add_argument("target", nargs="*")
+        path = self._write("@mem = LLC-loads\n@ipc = (instructions/cycles)\n")
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser,
+                ["-e", "@mem", "--filter", 'name == "@mem"', "data/"],
+                "view",
+                path,
+            ),
+            ["-e", "LLC-loads", "--filter", 'name == "@mem"', "data/"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser,
+                ["--filter=name == '@mem'", "--event=@mem", "data/"],
+                "view",
+                path,
+            ),
+            ["--filter=name == '@mem'", "--event=LLC-loads", "data/"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser,
+                ["mov eax, @mem", "--", "@mem"],
+                "view",
+                path,
+            ),
+            ["mov eax, @mem", "--", "@mem"],
+        )
+        self.assertEqual(
+            cg.apply_perfconfig(
+                parser,
+                ["--sort-by=@ipc", "data/"],
+                "view",
+                path,
+            ),
+            ["--sort-by=(instructions/cycles)", "data/"],
+        )

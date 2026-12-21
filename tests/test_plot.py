@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import importlib
 import os
 import sys
@@ -568,7 +570,7 @@ class TestChartRegistry(unittest.TestCase):
         import matplotlib.pyplot as plt
 
         try:
-            fig, ax = plt.subplots()
+            _fig, ax = plt.subplots()
             pl._ecdf_median_line(ax, float("nan"))
             pl._ecdf_median_line(ax, "bad")
             pl._ecdf_medians(pd.DataFrame({"cycles": [1.0]}), "missing", ax)
@@ -595,7 +597,7 @@ class TestChartRegistry(unittest.TestCase):
         with patch.object(pl.pd, "to_numeric", side_effect=RuntimeError("boom")):
             pl._ecdf_medians(pd.DataFrame({"cycles": [1.0]}), "cycles", None)
         try:
-            fig, ax = plt.subplots()
+            _fig, ax = plt.subplots()
             with patch.object(pl.pd, "unique", side_effect=RuntimeError("boom")):
                 pl._ecdf_medians(
                     pd.DataFrame({"name": ["a"], "cycles": [1.0]}),
@@ -1234,7 +1236,7 @@ class TestChartRegistry(unittest.TestCase):
             ]
             self.assertEqual(len(dots), 2)
             for d in dots:
-                for x, y in d.get_offsets().tolist():
+                for _x, y in d.get_offsets().tolist():
                     self.assertGreater(y, 0)
         finally:
             plt.close("all")
@@ -1561,10 +1563,10 @@ class TestFlowGraph(unittest.TestCase):
             pl.flow_graph("a.out")
 
     def test_draw_empty_flow_and_connected(self):
-        fig, ax = plt.subplots()
+        _fig, ax = plt.subplots()
         pl._draw_flow(ax, pl._empty_flow())
         self.assertTrue(ax.texts)
-        fig, ax = plt.subplots()
+        _fig, ax = plt.subplots()
         graph = pl._flow_from_frame(self._df())
         pl._draw_flow(ax, graph)
         self.assertGreaterEqual(len(ax.patches), 2)
@@ -1574,7 +1576,7 @@ class TestFlowGraph(unittest.TestCase):
     def test_draw_flow_uses_node_and_edge_colors(self):
         from matplotlib.patches import Polygon
 
-        fig, ax = plt.subplots()
+        _fig, ax = plt.subplots()
         graph = pl._flow_from_frame(self._df())
         pl._draw_flow(ax, graph)
         faces = {tuple(patch.get_facecolor()) for patch in ax.patches}
@@ -1670,7 +1672,7 @@ class TestFlowGraph(unittest.TestCase):
             path = Path(tmp) / "cfg.txt"
             with patch.object(pl, "_ensure_backend", return_value="module://mpl_ascii"):
                 pl.plot(self._df(), ["cfg"], config={"backend": "ascii"}, output=path)
-            text = Path(path).read_text()
+            text = Path(path).read_text(encoding="utf-8")
             self.assertIn("cmp eax, 1", text)
             self.assertTrue(any(char in text for char in "┌└┐┘"))
 
@@ -3518,7 +3520,7 @@ class TestPlotBackendAndAscii(unittest.TestCase):
                 with patch.object(
                     pl,
                     "_module_available",
-                    side_effect=lambda name: name == module,
+                    side_effect=lambda name, module=module: name == module,
                 ):
                     self.assertEqual(pl._sixel_backend_name(), f"module://{module}")
         with patch.object(pl, "_module_available", return_value=False):
@@ -3533,6 +3535,7 @@ class TestPlotBackendAndAscii(unittest.TestCase):
             capture_output=True,
             text=True,
             cwd=str(Path(__file__).resolve().parent.parent),
+            check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
@@ -4064,7 +4067,7 @@ class TestCatAndDurations(unittest.TestCase):
 
     def test_cat_legend_label_failures(self):
         df = pd.DataFrame({"name": ["a", "b"], "cycles": [1, 2]})
-        fig, ax = plt.subplots()
+        _fig, ax = plt.subplots()
         ax.plot([0, 1], [0, 1], label="a")
         methods = [
             "get_legend_handles_labels",
@@ -4178,7 +4181,7 @@ class TestCatAndDurations(unittest.TestCase):
             self.assertEqual(list(pl._duration_per_op_ns_values(per_op)), [1.0, 2.0])
 
     def test_apply_duration_label_edge_paths(self):
-        fig, ax = plt.subplots()
+        _fig, ax = plt.subplots()
         ax.set_xlabel("other")
         ax.set_ylabel("other")
         pl._apply_duration_label(ax, ["duration_time"], "duration_time[ns]")
@@ -4483,7 +4486,7 @@ class TestAsciiPrepare(unittest.TestCase):
         pl._ascii_prepare(fig)
 
         fake = _fake_axes()
-        fake.collections = [_obj(get_offsets=lambda: _raise())]
+        fake.collections = [_obj(get_offsets=_raise)]
         pl._ascii_prepare(_obj(axes=[fake], legends=[]))
 
     def test_ascii_prepare_path_collection_facecolor_fallback(self):
@@ -4944,5 +4947,167 @@ class TestFlowFromFrame(unittest.TestCase):
         self.assertIn("| test edi, 1", text)
 
 
+class TestPlotPerformancePaths(_PlotTestBase):
+    def test_nonnegative_sd_negative_values_are_ordered_nonnegative(self):
+        lo, hi = pl._nonnegative_sd([-10.0, -12.0])
+        self.assertGreaterEqual(lo, 0.0)
+        self.assertGreaterEqual(hi, lo)
+        self.assertEqual((lo, hi), (0.0, 0.0))
+
+    def test_proxy_legend_entries_uses_palette_and_fallback_colors(self):
+        extras = {"cycles": {"hue_order": ["a", "b"]}}
+        entries = pl._proxy_legend_entries(
+            extras, ["b", "c"], {"a": "red", "b": "blue"}
+        )
+        self.assertEqual(list(entries), ["a", "b", "c"])
+        self.assertEqual(entries["a"].get_color(), "red")
+        self.assertEqual(entries["b"].get_color(), "blue")
+        plain = pl._proxy_legend_entries({}, ["x"], None)
+        self.assertIn("x", plain)
+
+    @patch("perf.plot.plt.show")
+    def test_many_group_line_and_scatter_use_fast_path_with_legend(self, _show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame(
+            {
+                "name": [f"g{i:02d}" for i in range(30) for _ in range(4)],
+                "samples": [0, 1, 2, 3] * 30,
+                "cycles": [float(i) for i in range(120)],
+                "instructions": [float(i * 2) for i in range(120)],
+            }
+        )
+        for chart in ("line", "scatter"):
+            with self.subTest(chart=chart):
+                try:
+                    pl.plot(df, [chart], ["cycles"], groupby=["name"])
+                    fig = plt.gcf()
+                    self.assertTrue(fig.axes[0].lines or fig.axes[0].collections)
+                    self.assertEqual(
+                        [text.get_text() for text in fig.legends[0].get_texts()],
+                        [f"g{i:02d}" for i in range(30)],
+                    )
+                finally:
+                    plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_fast_xy_handles_large_ungrouped_and_fallback_group_paths(self, _show):
+        import matplotlib.pyplot as plt
+
+        large = pd.DataFrame(
+            {
+                "name": ["a"] * 2100,
+                "samples": range(2100),
+                "cycles": [float(i) for i in range(2100)],
+            }
+        )
+        for chart in ("line", "scatter"):
+            with self.subTest(chart=chart, group="none"):
+                try:
+                    pl.plot(large, [chart], ["cycles"], groupby=[])
+                    self.assertTrue(plt.gcf().axes)
+                finally:
+                    plt.close("all")
+        grouped = large.head(40)
+        for chart in ("line", "scatter"):
+            with self.subTest(chart=chart, group="fallback"):
+                try:
+                    pl.plot(grouped, [chart], ["cycles"], groupby=["name"])
+                    self.assertTrue(plt.gcf().axes)
+                finally:
+                    plt.close("all")
+
+    @patch("perf.plot.plt.show")
+    def test_many_group_ecdf_medians_use_grouped_path(self, _show):
+        import matplotlib.pyplot as plt
+
+        df = pd.DataFrame(
+            {
+                "name": [f"g{i}" for i in range(8) for _ in range(4)],
+                "cycles": [float(i) for i in range(32)],
+            }
+        )
+        try:
+            pl.plot(df, ["ecdf"], ["cycles"], groupby=["name"])
+            ax = plt.gcf().axes[0]
+            dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
+            self.assertEqual(len(dotted), 8)
+        finally:
+            plt.close("all")
+
+    def test_fit_legend_below_skips_tall_large_legend_candidates(self):
+        import matplotlib.pyplot as plt
+
+        fig, _ = plt.subplots(figsize=(6, 4))
+        try:
+            labels = [f"group-{i:03d}-long-name" for i in range(100)]
+            handles = [plt.Line2D([], [], label=label) for label in labels]
+            leg, _bbox, ncol, fontsize, fitted = pl._fit_legend_below(
+                fig, handles, labels, 1, 6, 4, 100, None, 0.5
+            )
+            self.assertIsNotNone(leg)
+            self.assertEqual(fontsize, 6)
+            self.assertEqual(ncol, 8)
+            self.assertLess(len(fitted), len(labels))
+        finally:
+            plt.close(fig)
+
+    def test_move_legend_below_jumps_ncol_for_many_labels(self):
+        fig = Mock()
+        fig.get_size_inches.return_value = (10, 5)
+        fig.dpi = 100
+        fig.axes = []
+        fig.legends = []
+        narrow = Mock()
+        narrow.get_window_extent.return_value = types.SimpleNamespace(
+            width=200, height=50, x0=0, x1=200, y0=0, y1=50
+        )
+        wide = Mock()
+        wide.get_window_extent.return_value = types.SimpleNamespace(
+            width=5000, height=50, x0=0, x1=5000, y0=0, y1=50
+        )
+        wide.remove = Mock()
+        fig.legend.side_effect = [wide, narrow]
+        labels = [f"g{i}" for i in range(40)]
+        with patch.object(pl, "_legend_below_ncol", return_value=6):
+            leg = pl._move_legend_below(fig, [1] * 40, labels)
+        self.assertIs(leg, narrow)
+        self.assertGreaterEqual(wide.remove.call_count, 1)
+
+    def test_ensure_backend_skips_reapply_when_already_selected(self):
+        import matplotlib
+
+        with (
+            patch.object(matplotlib, "get_backend", return_value="Agg"),
+            patch.object(matplotlib, "use") as use,
+        ):
+            self.assertEqual(pl._ensure_backend("Agg"), "Agg")
+        use.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlotAuditRegressions(unittest.TestCase):
+    def test_query_sixel_support_restores_nested_cc_mode(self):
+        attrs = [0, 0, 0, 0, 0, 0, [5, 6, 7, 8, 9, 10, 0]]
+        with (
+            patch("os.open", return_value=99),
+            patch("termios.tcgetattr", return_value=attrs),
+            patch("termios.tcsetattr") as setattr,
+            patch("os.write"),
+            patch("select.select", return_value=([99], [], [])),
+            patch("os.read", side_effect=[b"\x1b[?4c"]),
+            patch("os.close"),
+        ):
+            self.assertTrue(pl._query_sixel_support(timeout=1.0))
+        restored = setattr.call_args_list[-1].args[2]
+        self.assertEqual(restored[6], attrs[6])
+        self.assertEqual(attrs[6][6], 0)
+
+    def test_fresh_plot_config_exposes_defaults(self):
+        config = pl.PlotConfig()
+        params = config.config
+        self.assertEqual(params["figure.figsize"], (10, 5))
+        self.assertTrue(params["axes.grid"])

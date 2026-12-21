@@ -246,7 +246,7 @@ def targets(project, name, funcs=None):
         start, end = entries[name]
         yield (demangle(name), start, end)
         return
-    short = str(name).split("(")[0].strip()
+    short = str(name).split("(", maxsplit=1)[0].strip()
     if short:
         if short in entries and short != name:
             start, end = entries[short]
@@ -255,11 +255,11 @@ def targets(project, name, funcs=None):
         cands = [
             (label, se)
             for label, se in entries.items()
-            if str(label).split("(")[0].strip() == short
+            if str(label).split("(", maxsplit=1)[0].strip() == short
         ]
         uniq = {tuple(se) for _, se in cands}
         if len(uniq) == 1:
-            start, end = next(iter(uniq))
+            start, end = tuple(uniq)[0]
             yield (demangle(cands[0][0]), start, end)
             return
         if len(uniq) > 1:
@@ -267,18 +267,18 @@ def targets(project, name, funcs=None):
             if len(uncloned) < len(cands):
                 uniq = {tuple(se) for _, se in uncloned}
                 if len(uniq) == 1:
-                    start, end = next(iter(uniq))
+                    start, end = tuple(uniq)[0]
                     yield (demangle(uncloned[0][0]), start, end)
                     return
         if not cands and "::" not in short:
             cands = [
                 (label, se)
                 for label, se in entries.items()
-                if str(label).split("(")[0].strip().endswith(f"::{short}")
+                if str(label).split("(", maxsplit=1)[0].strip().endswith(f"::{short}")
             ]
             uniq = {tuple(se) for _, se in cands}
             if len(uniq) == 1:
-                start, end = next(iter(uniq))
+                start, end = tuple(uniq)[0]
                 yield (demangle(cands[0][0]), start, end)
                 return
             if len(uniq) > 1:
@@ -286,7 +286,7 @@ def targets(project, name, funcs=None):
                 if len(uncloned) < len(cands):
                     uniq = {tuple(se) for _, se in uncloned}
                     if len(uniq) == 1:
-                        start, end = next(iter(uniq))
+                        start, end = tuple(uniq)[0]
                         yield (demangle(uncloned[0][0]), start, end)
                         return
         try:
@@ -363,7 +363,9 @@ def hex_addresses(df, columns=_METADATA_ADDRESS_COLUMNS):
             continue
         try:
             vals = pd.to_numeric(out[col], errors="coerce")
-            out[col] = [f"0x{int(v):x}" if v == v else "" for v in vals.tolist()]
+            out[col] = [
+                f"0x{int(v):x}" if not pd.isna(v) else "" for v in vals.tolist()
+            ]
         except Exception:
             try:
                 out[col] = out[col].map(
@@ -393,7 +395,8 @@ def cpuinfo(event=None):
     frame = _CpuInfoFrame(_cpuinfo_rows()).reindex(columns=cols)
     if event is None:
         return frame
-    from .data import expand_names, split_spec
+    from .data import expand_names
+    from .util import split_spec
 
     spec = expand_names(frame, split_spec(event))
     unknown = [c for c in spec if c not in frame.columns]
@@ -808,7 +811,7 @@ def _proc_cpu_mhz(cpu):
     except Exception:
         wanted = None
     try:
-        with open(_PROC_CPUINFO) as fh:
+        with open(_PROC_CPUINFO, encoding="utf-8") as fh:
             text = fh.read()
     except OSError:
         return None
@@ -987,7 +990,7 @@ def _format_size(v):
 
 @functools.lru_cache(maxsize=1)
 def _cpuinfo():
-    out = _proc_cpuinfo()
+    out = dict(_proc_cpuinfo())
     if out.get("brand_raw"):
         out["arch_string_raw"] = platform.machine()
         return out
@@ -1002,7 +1005,7 @@ def _proc_cpuinfo():
     out = {}
     processor_count = 0
     try:
-        with open(_PROC_CPUINFO) as fh:
+        with open(_PROC_CPUINFO, encoding="utf-8") as fh:
             for line in fh:
                 key, sep, value = line.partition(":")
                 if not sep:
@@ -1223,7 +1226,7 @@ def _symtab_functions(project):
             seen.add(item)
             yield item
     except Exception:
-        return
+        pass
 
 
 def _is_function_type(typ):
@@ -1281,7 +1284,7 @@ def _region_endpoint(expr, label_addrs, entries, is_begin, _offset=False):
         return _label_addr(label_addrs[base], is_begin)
     if base in entries:
         return entries[base][0 if is_begin or _offset else 1]
-    short = base.split("(")[0].strip()
+    short = base.split("(", maxsplit=1)[0].strip()
     if short and short != base:
         if short in label_addrs:
             return _label_addr(label_addrs[short], is_begin)
@@ -1290,7 +1293,7 @@ def _region_endpoint(expr, label_addrs, entries, is_begin, _offset=False):
         cands = {
             tuple(se)
             for label, se in entries.items()
-            if str(label).split("(")[0].strip() == short
+            if str(label).split("(", maxsplit=1)[0].strip() == short
         }
         if len(cands) == 1:
             return next(iter(cands))[0 if is_begin or _offset else 1]

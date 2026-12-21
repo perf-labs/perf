@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=no-member,reimported
+
 import ctypes
 import errno
 import os
@@ -35,10 +37,9 @@ from unittest.mock import Mock, patch
 
 import pandas as pd
 
-import perf.bench as bench
 import perf.bench as bench_impl
 import perf.bench as cfg_mod
-import perf.core as core
+from perf import bench, core
 
 
 class TestConstants(unittest.TestCase):
@@ -75,6 +76,7 @@ class TestPerfCounterFd(unittest.TestCase):
             patch.object(core.os, "close", side_effect=closed.append),
         ):
             with self.assertRaises(OSError):
+                # pylint: disable-next=unnecessary-dunder-call
                 c.__init__(0x0, type=0, flags=0)
         self.assertEqual(closed, [4242])
 
@@ -96,7 +98,7 @@ class TestRdpmcIndex(unittest.TestCase):
         c.meta.index = 0
         c.refresh_meta = lambda: None
         with self.assertRaises(RuntimeError):
-            c.rdpmc_index
+            _ = c.rdpmc_index
 
 
 class TestEventsMapping(unittest.TestCase):
@@ -334,7 +336,7 @@ class TestArchDelegation(unittest.TestCase):
 
 class TestPinPmuRestore(unittest.TestCase):
     def test_created_thread_entry_is_removed(self):
-        import perf.core as core
+        from perf import core
 
         config = {}
         with (
@@ -348,7 +350,7 @@ class TestPinPmuRestore(unittest.TestCase):
             self.assertIsNone(config["thread"])
 
     def test_existing_affinity_is_restored(self):
-        import perf.core as core
+        from perf import core
 
         config = {"thread": [{"affinity": [1]}]}
         with (
@@ -362,7 +364,7 @@ class TestPinPmuRestore(unittest.TestCase):
             self.assertEqual(config["thread"][0]["affinity"], [1])
 
     def test_spec_form_affinity_is_restored(self):
-        import perf.core as core
+        from perf import core
 
         config = {"thread": [[{"affinity": [1], "priority": "normal"}]]}
         with (
@@ -1165,6 +1167,7 @@ class TestPerfCounterLifecycle(unittest.TestCase):
             c = core.PerfCounter(0x0, type=0, flags=0, pid=1, cpu=2, group_fd=3)
         self.assertEqual(c.fd, 41)
         self.assertEqual(c.meta.index, 0)
+        # pylint: disable-next=unnecessary-dunder-call
         self.assertIs(c.__enter__(), c)
         with patch.object(c, "close") as close:
             self.assertFalse(c.__exit__(None, None, None))
@@ -1250,7 +1253,7 @@ class TestPerfCounterLifecycle(unittest.TestCase):
     def test_del_never_raises(self):
         c = self._new_counter()
         c.close = Mock(side_effect=RuntimeError("boom"))
-        c.__del__()
+        c.__del__()  # pylint: disable=unnecessary-dunder-call
 
 
 class TestEvalHelpers(unittest.TestCase):
@@ -1527,7 +1530,9 @@ class TestPmuCpuDiscovery(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "cpu_core"))
-            with open(os.path.join(tmp, "cpu_core", "cpus"), "w") as fh:
+            with open(
+                os.path.join(tmp, "cpu_core", "cpus"), "w", encoding="utf-8"
+            ) as fh:
                 fh.write("0-3\n")
             with (
                 patch.object(core, "_SYSFS_EVENT_SOURCES", tmp),
@@ -1555,7 +1560,7 @@ class TestPmuCpuDiscovery(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "dev"))
-            with open(os.path.join(tmp, "dev", "cpus"), "w") as fh:
+            with open(os.path.join(tmp, "dev", "cpus"), "w", encoding="utf-8") as fh:
                 fh.write("bogus\n")
             with (
                 patch.object(core, "_SYSFS_EVENT_SOURCES", tmp),
@@ -2098,9 +2103,9 @@ class TestSysfsDiscovery(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
-            with open(os.path.join(tmp, "event"), "w") as fh:
+            with open(os.path.join(tmp, "event"), "w", encoding="utf-8") as fh:
                 fh.write("event:0-7\n")
-            open(os.path.join(tmp, "empty"), "w").close()
+            Path(tmp, "empty").touch()
             self.assertEqual(core._sysfs_formats(tmp), {"event": "event:0-7"})
         self.assertEqual(core._sysfs_formats("/nonexistent/perf/formats"), {})
 
@@ -2111,26 +2116,34 @@ class TestSysfsDiscovery(unittest.TestCase):
             core_dev = os.path.join(tmp, "cpu_core")
             os.makedirs(os.path.join(core_dev, "events"))
             os.makedirs(os.path.join(core_dev, "format"))
-            with open(os.path.join(core_dev, "type"), "w") as fh:
+            with open(os.path.join(core_dev, "type"), "w", encoding="utf-8") as fh:
                 fh.write("4\n")
-            with open(os.path.join(core_dev, "events", "good"), "w") as fh:
+            with open(
+                os.path.join(core_dev, "events", "good"), "w", encoding="utf-8"
+            ) as fh:
                 fh.write("event=0x10\n")
-            open(os.path.join(core_dev, "events", "empty"), "w").close()
-            with open(os.path.join(core_dev, "events", "good.scale"), "w") as fh:
+            Path(core_dev, "events", "empty").touch()
+            with open(
+                os.path.join(core_dev, "events", "good.scale"), "w", encoding="utf-8"
+            ) as fh:
                 fh.write("1e-3\n")
-            with open(os.path.join(core_dev, "events", "good.unit"), "w") as fh:
+            with open(
+                os.path.join(core_dev, "events", "good.unit"), "w", encoding="utf-8"
+            ) as fh:
                 fh.write("MiB\n")
-            with open(os.path.join(core_dev, "format", "event"), "w") as fh:
+            with open(
+                os.path.join(core_dev, "format", "event"), "w", encoding="utf-8"
+            ) as fh:
                 fh.write("config:0-7\n")
 
             bad_type = os.path.join(tmp, "bad_type")
             os.makedirs(os.path.join(bad_type, "events"))
-            with open(os.path.join(bad_type, "type"), "w") as fh:
+            with open(os.path.join(bad_type, "type"), "w", encoding="utf-8") as fh:
                 fh.write("nope\n")
 
             no_events = os.path.join(tmp, "no_events")
             os.makedirs(no_events)
-            with open(os.path.join(no_events, "type"), "w") as fh:
+            with open(os.path.join(no_events, "type"), "w", encoding="utf-8") as fh:
                 fh.write("8\n")
 
             with patch.object(core, "_SYSFS_EVENT_SOURCES", tmp):
@@ -2686,6 +2699,7 @@ class TestPerfCounterErrorPaths(unittest.TestCase):
             patch.object(core.os, "close", side_effect=OSError("no close")),
         ):
             with self.assertRaises(OSError):
+                # pylint: disable-next=unnecessary-dunder-call
                 counter.__init__(0, type=0, flags=0)
 
     def test_exit_swallows_close_errors(self):
@@ -2976,7 +2990,7 @@ class TestFuncPrototypeBranches(unittest.TestCase):
 
         arch = SimpleNamespace(
             _ARG_REGS=[BadReg()],
-            canonical_data_reg=lambda name: str(name),
+            canonical_data_reg=str,
         )
         with patch.object(core, "get_arch", return_value=arch):
             proto = core._func_prototype(None, {"regs": {"rdi": 1}})
@@ -3287,6 +3301,7 @@ class TestThreadSharedState(unittest.TestCase):
             return None
 
         def fake_remember(key):
+            # pylint: disable-next=consider-using-with
             acquired = bench._FORK_LOCK.acquire(blocking=False)
             fork_free["value"] = acquired
             if acquired:
@@ -3853,7 +3868,7 @@ class TestCoreGroupAndMemoryState(unittest.TestCase):
 
     def test_duration_event_returns_false_when_string_strip_fails(self):
         class BadString(str):
-            def strip(self):
+            def strip(self, *args, **kwargs):
                 raise RuntimeError("no strip")
 
         self.assertFalse(core._is_duration_event(BadString("duration_time")))
@@ -3883,3 +3898,25 @@ class TestCoreGroupAndMemoryState(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAuditRegressions(unittest.TestCase):
+    def test_pin_pmu_restore_keeps_existing_thread_entry_shape(self):
+        config = {"thread": [{"priority": 1}]}
+        with (
+            patch.object(core, "cpus_for_type", return_value=[0]),
+            patch.object(core.os, "sched_getaffinity", return_value={0}),
+            patch.object(core.os, "sched_setaffinity"),
+        ):
+            restore = core.pin_pmu(config, 4, requested=[0])
+            restore()
+        self.assertEqual(config, {"thread": [{"priority": 1}]})
+
+    def test_get_mempolicy_passes_all_syscall_arguments(self):
+        syscall = Mock(return_value=0)
+        with patch.object(core, "_libc_syscall", return_value=syscall):
+            core._get_mempolicy()
+        args = syscall.call_args.args
+        self.assertEqual(len(args), 6)
+        self.assertEqual(args[0], core._NR_GET_MEMPOLICY)
+        self.assertEqual(args[2:], (None, 0, 0, 0))

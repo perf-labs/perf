@@ -645,3 +645,275 @@ theorem fallbackAllowed_disjoint (code pool nonCode : List Nat) :
   exact of_decide_eq_true hnon
 
 end Harness
+
+
+namespace HarnessCalibration
+
+-- Calibration / aggregation model for src/perf/bench.py:
+--   bench._measure_runs(mode, samples, runs)
+--   bench._aggregate_over_runs(values, events, minimize=...)
+--   bench._calibrated_overhead(result, mode=...)
+--   bench._resolve_probe_runs(config, backend, runs)
+--   bench._plan_iterations(...) / _plan_throughput_iterations(...)
+--   bench._resolve_throughput_scale(config, mode)
+
+inductive Mode where
+  | latency
+  | throughput
+
+-- Python: bench._measure_runs: throughput -> samples * runs; else runs
+def measureRuns (mode : Mode) (samples runs : Nat) : Nat :=
+  match mode with
+  | .latency => runs
+  | .throughput => samples * runs
+
+-- Python: measureRuns .latency samples runs = runs
+theorem measureRuns_latency (samples runs : Nat) :
+    measureRuns .latency samples runs = runs := rfl
+
+-- Python: measureRuns .throughput samples runs = samples * runs
+theorem measureRuns_throughput (samples runs : Nat) :
+    measureRuns .throughput samples runs = samples * runs := rfl
+
+-- Python: runs ≤ measureRuns mode samples runs when samples > 0
+theorem measureRuns_ge_runs (mode : Mode) (samples runs : Nat)
+    (hsamples : 0 < samples) :
+    runs ≤ measureRuns mode samples runs := by
+  cases mode with
+  | latency => simp [measureRuns]
+  | throughput =>
+      rw [measureRuns_throughput]
+      exact Nat.le_mul_of_pos_left runs hsamples
+
+-- Python: measureRuns .throughput samples runs > 0 when samples > 0 and runs > 0
+theorem measureRuns_throughput_positive (samples runs : Nat)
+    (hsamples : 0 < samples) (hruns : 0 < runs) :
+    0 < measureRuns .throughput samples runs := by
+  rw [measureRuns_throughput]
+  exact Nat.mul_pos hsamples hruns
+
+-- Python: bench._resolve_throughput_scale: mode != throughput -> 1
+def throughputScale (mode : Mode) (loopCount : Nat) : Nat :=
+  match mode with
+  | .latency => 1
+  | .throughput => loopCount
+
+-- Python: throughputScale .latency loopCount = 1
+theorem throughputScale_latency (loopCount : Nat) :
+    throughputScale .latency loopCount = 1 := rfl
+
+-- Python: throughputScale .throughput loopCount = loopCount
+theorem throughputScale_throughput (loopCount : Nat) :
+    throughputScale .throughput loopCount = loopCount := rfl
+
+-- Python: throughputScale mode loopCount > 0 when loopCount > 0
+theorem throughputScale_positive (mode : Mode) (loopCount : Nat)
+    (hcount : 0 < loopCount) :
+    0 < throughputScale mode loopCount := by
+  cases mode <;> simp [throughputScale, hcount]
+
+-- Python: bench._resolve_probe_runs: max(1, min(runs, probes))
+def probeRuns (runs probes : Nat) : Nat :=
+  max 1 (min runs probes)
+
+-- Python: 1 ≤ max(1, min(runs, probes)) ≤ runs when runs ≥ 1
+theorem probeRuns_bounds (runs probes : Nat) (hruns : 1 ≤ runs) :
+    1 ≤ probeRuns runs probes ∧ probeRuns runs probes ≤ runs := by
+  unfold probeRuns
+  constructor
+  · exact Nat.le_max_left 1 (min runs probes)
+  · apply Nat.max_le.mpr
+    constructor
+    · exact hruns
+    · exact Nat.min_le_left runs probes
+
+-- Python: probeRuns runs probes is monotone in probes
+theorem probeRuns_monotone_probes (runs p q : Nat) (h : p ≤ q) :
+    probeRuns runs p ≤ probeRuns runs q := by
+  unfold probeRuns
+  by_cases hp : p ≤ runs
+  · have hq : p ≤ runs ∧ p ≤ q := ⟨hp, h⟩
+    have hminp : min runs p = p := Nat.min_eq_right hp
+    have hminq : p ≤ min runs q := by
+      by_cases hqr : q ≤ runs
+      · rw [Nat.min_eq_right hqr]
+        exact h
+      · have hrn : runs ≤ q := by omega
+        rw [Nat.min_eq_left hrn]
+        exact hp
+    rw [hminp]
+    omega
+  · have hpr : runs ≤ p := by omega
+    have hqr : runs ≤ q := by omega
+    rw [Nat.min_eq_left hpr, Nat.min_eq_left hqr]
+    exact Nat.le_refl (max 1 runs)
+
+-- Python: bench._calibrated_overhead latency trim:
+--   values.size >= 10 -> keep = size - size // 10 (max(1, ...) is 1 for size >= 10)
+def keepCount (n : Nat) : Nat :=
+  if 10 ≤ n then n - n / 10 else n
+
+-- Python: keepCount n ≤ n
+theorem keepCount_le_self (n : Nat) : keepCount n ≤ n := by
+  unfold keepCount
+  by_cases h : 10 ≤ n
+  · rw [if_pos h]
+    exact Nat.sub_le n (n / 10)
+  · rw [if_neg h]
+    exact Nat.le_refl n
+
+-- Python: 0 < keepCount n when n > 0
+theorem keepCount_positive (n : Nat) (h : 0 < n) : 0 < keepCount n := by
+  unfold keepCount
+  by_cases h10 : 10 ≤ n
+  · rw [if_pos h10]
+    have hdiv_lt : n / 10 < n := Nat.div_lt_self h (by decide)
+    exact Nat.sub_pos_of_lt hdiv_lt
+  · rw [if_neg h10]
+    exact h
+
+-- Python: keepCount 0 = 0
+theorem keepCount_zero : keepCount 0 = 0 := by
+  decide
+
+-- Python: keepCount 10 = 9
+theorem keepCount_ten : keepCount 10 = 9 := by
+  decide
+
+-- Python: bench._calibrated_overhead throughput -> min over runs;
+-- latency -> mean over lowest keepCount values.
+-- Mean and min of identical runs are exact:
+def sumList : List Nat → Nat
+  | [] => 0
+  | x :: rest => x + sumList rest
+
+-- Python: meanList xs = sumList xs / len(xs)
+def meanList (xs : List Nat) : Nat :=
+  sumList xs / xs.length
+
+-- Python: sumList [x, ..., x] = n * x
+theorem sumList_replicate (n x : Nat) :
+    sumList (List.replicate n x) = n * x := by
+  induction n with
+  | zero => simp [sumList]
+  | succ n ih =>
+      rw [List.replicate_succ]
+      simp only [sumList, ih]
+      rw [Nat.add_comm, Nat.succ_mul]
+
+-- Python: meanList (List.replicate n x) = x when n > 0
+theorem meanList_replicate (n x : Nat) (hn : 0 < n) :
+    meanList (List.replicate n x) = x := by
+  unfold meanList
+  rw [sumList_replicate, List.length_replicate]
+  exact Nat.mul_div_cancel_left x hn
+
+-- Python: bench._aggregate_over_runs: minimize=True -> min for timing events;
+-- minimize=False -> mean over runs. Constant runs aggregate to the same value.
+def aggregateTiming (minimize : Bool) : List Nat → Nat
+  | [] => 0
+  | x :: rest =>
+      if minimize then rest.foldr min x else (x + sumList rest) / (rest.length + 1)
+
+-- Python: min over n copies of x equals x
+theorem foldr_min_replicate (n x : Nat) :
+    (List.replicate n x).foldr min x = x := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+      rw [List.replicate_succ]
+      simp only [List.foldr, ih, Nat.min_self]
+
+-- Python: aggregateTiming minimize=True on constant runs equals x
+theorem aggregateTiming_replicate (n x : Nat) (hn : 0 < n) :
+    aggregateTiming true (List.replicate n x) = x := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hn)
+  rw [List.replicate_succ]
+  change (List.replicate k x).foldr min x = x
+  exact foldr_min_replicate k x
+
+-- Python: aggregateTiming minimize=False on constant runs equals x
+theorem aggregateCount_replicate (n x : Nat) (hn : 0 < n) :
+    aggregateTiming false (List.replicate n x) = x := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hn)
+  rw [List.replicate_succ]
+  change (x + sumList (List.replicate k x)) /
+    ((List.replicate k x).length + 1) = x
+  have hsum : x + sumList (List.replicate k x) = (k + 1) * x := by
+    rw [sumList_replicate]
+    rw [Nat.add_comm]
+    exact (Nat.succ_mul k x).symm
+  have hlen : (List.replicate k x).length + 1 = k + 1 := by
+    rw [List.length_replicate]
+  rw [hsum, hlen]
+  exact Nat.mul_div_cancel_left x (by omega)
+
+-- Python: bench._plan_iterations / _plan_throughput_iterations clip to
+-- [min_total, max_total] with max_total = max(min_total, max_iterations).
+def clipIterations (total lo hi : Nat) : Nat :=
+  max lo (min hi total)
+
+-- Python: lo ≤ max(lo, min(hi, total)) ≤ hi when lo ≤ hi
+theorem clipIterations_bounds (total lo hi : Nat) (hlo : lo ≤ hi) :
+    lo ≤ clipIterations total lo hi ∧ clipIterations total lo hi ≤ hi := by
+  unfold clipIterations
+  constructor
+  · exact Nat.le_max_left lo (min hi total)
+  · apply Nat.max_le.mpr
+    constructor
+    · exact hlo
+    · exact Nat.min_le_left hi total
+
+-- Python: clipIterations (clipIterations total lo hi) lo hi = clipIterations total lo hi
+theorem clipIterations_idempotent (total lo hi : Nat) (hlo : lo ≤ hi) :
+    clipIterations (clipIterations total lo hi) lo hi
+      = clipIterations total lo hi := by
+  have hb := clipIterations_bounds total lo hi hlo
+  unfold clipIterations at hb ⊢
+  have hb2 : max lo (min hi total) ≤ hi := hb.2
+  have hb1 : lo ≤ max lo (min hi total) := hb.1
+  rw [Nat.min_eq_right hb2, Nat.max_eq_right hb1]
+
+-- Python: bench._plan_iterations: total = max(required, _MIN_GROUP_ITERATIONS) * groups
+def groupTotal (required minGroup groups : Nat) : Nat :=
+  max required minGroup * groups
+
+-- Python: groupTotal required minGroup groups is monotone in groups
+theorem groupTotal_monotone_groups (required minGroup groups : Nat) :
+    groupTotal required minGroup groups ≤ groupTotal required minGroup (groups + 1) := by
+  unfold groupTotal
+  rw [Nat.mul_succ]
+  exact Nat.le_add_right _ _
+
+-- Python: groupTotal required minGroup groups is monotone in required
+theorem groupTotal_monotone_required (a b minGroup groups : Nat) (h : a ≤ b) :
+    groupTotal a minGroup groups ≤ groupTotal b minGroup groups := by
+  unfold groupTotal
+  have hmax : max a minGroup ≤ max b minGroup := by
+    apply Nat.max_le.mpr
+    constructor
+    · exact Nat.le_trans h (Nat.le_max_left b minGroup)
+    · exact Nat.le_max_right b minGroup
+  exact Nat.mul_le_mul_right groups hmax
+
+-- Python: bench._plan_throughput_iterations: ceil(noise / (target * per_trip))
+-- clamped into [min_total, max_total].
+def ceilDiv (a b : Nat) : Nat := (a + b - 1) / b
+
+-- Python: a ≤ ceil(a / b) * b when b > 0
+theorem ceilDiv_ge_exact (a b : Nat) (hb : 0 < b) : a ≤ ceilDiv a b * b := by
+  unfold ceilDiv
+  have h := Nat.div_add_mod (a + b - 1) b
+  have hmod : (a + b - 1) % b < b := Nat.mod_lt _ hb
+  have hb1 : b - 1 + 1 = b := by omega
+  have h1 : a + b - 1 = (a + b - 1) / b * b + (a + b - 1) % b := by
+    rw [Nat.mul_comm]
+    exact h.symm
+  omega
+
+-- Python: clipIterations need lo hi stays in [lo, hi] when lo ≤ hi
+theorem planThroughput_bounded (need lo hi : Nat) (hlo : lo ≤ hi) :
+    lo ≤ clipIterations need lo hi ∧ clipIterations need lo hi ≤ hi :=
+  clipIterations_bounds need lo hi hlo
+
+end HarnessCalibration

@@ -39,9 +39,9 @@ from perf.data import (
     emit_json,
     format_frame,
     loads_json,
-    split_after_dashes,
 )
 from perf.opt import default_output, describe, merge_config, report_json
+from perf.util import split_after_dashes
 
 _COMMAND = "optimize"
 _DOTTED_KEYS = ("config.",)
@@ -93,7 +93,7 @@ def parse_exec_args(parser, argv):
     config = {}
     if getattr(args, "config", None):
         try:
-            with open(args.config) as fh:
+            with open(args.config, encoding="utf-8") as fh:
                 loaded = loads_json(fh.read())
         except OSError as ex:
             parser.error(f"cannot read --config {args.config!r}: {ex}")
@@ -134,7 +134,7 @@ def format_report(df):
                 formatted = []
                 for v in vals.tolist():
                     try:
-                        if v != v or pd.isna(v):
+                        if pd.isna(v):
                             formatted.append("")
                             continue
                         iv = int(v)
@@ -150,7 +150,7 @@ def format_report(df):
             formatted = []
             for v in vals:
                 try:
-                    if v != v or pd.isna(v):
+                    if pd.isna(v):
                         formatted.append("")
                         continue
                     value = float(v)
@@ -188,7 +188,7 @@ def main(args, data_paths):
         try:
             funcs = discover_functions(file)
         except Exception as ex:
-            raise SystemExit(str(ex))
+            raise SystemExit(str(ex)) from ex
         scores, _ = collect_hotness(data_paths)
         if not scores:
             raise SystemExit(
@@ -244,7 +244,7 @@ def main(args, data_paths):
             quiet=bool(getattr(args, "quiet", False)),
         )
     except (ValueError, OSError) as ex:
-        raise SystemExit(str(ex))
+        raise SystemExit(str(ex)) from ex
     if getattr(args, "json", False):
         emit_json(report_json(df), args.json)
     elif bool(getattr(args, "dry_run", False)):

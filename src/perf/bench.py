@@ -60,7 +60,6 @@ from .core import (
     _FALLBACK_START_PAGES,
     _FALLBACK_STEER_MAX,
     _FORK_LOCK,
-    _INF,
     _MEMORY_CHECK_EVERY,
     _MODEL_PROBE_TIMEOUT,
     _MPOL_BIND,
@@ -126,13 +125,10 @@ from .core import (
     dumps_json,
 )
 from .data import (
-    _ASM_NAME_RE,
     _IDENTITY_COLUMNS,
     _as_records,
     _format_char,
     _order_bench_columns,
-    parse_code,
-    region,
 )
 from .exec import (
     _MIN_STACK_SIZE,
@@ -155,8 +151,11 @@ from .info import (
     targets as resolve_targets,
 )
 from .util import (
+    _ASM_NAME_RE,
     begin_stage,
     end_stage,
+    parse_code,
+    region,
     set_label,
     set_total,
     with_progress,
@@ -461,18 +460,19 @@ def _stack_size(spec):
     value = _stack_entry(spec).get("size")
     if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
         return _DEFAULT_STACK_SIZE
+    if isinstance(value, bool):
+        return None
     try:
-        return int(value)
+        size = int(value, 0) if isinstance(value, str) else int(value)
     except (TypeError, ValueError):
         return None
+    return size if size > 0 else None
 
 
 def _stack_align(spec):
     value = _stack_entry(spec).get("align")
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return 16
     try:
-        return int(value)
+        return _resolve_stack_align(value)
     except (TypeError, ValueError):
         return 16
 
@@ -805,10 +805,10 @@ def _parse_affinity(spec):
     if isinstance(spec, (list, tuple, set)):
         try:
             cpus = sorted({int(c, 0) if isinstance(c, str) else int(c) for c in spec})
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
             raise ValueError(
                 f"unknown affinity {spec!r}; expected a cpu id or a list like [0, 1]"
-            )
+            ) from exc
         if not cpus:
             return None
         return cpus
@@ -870,11 +870,11 @@ def _parse_priority(spec):
             return level
         try:
             return int(s, 0)
-        except ValueError:
+        except ValueError as exc:
             raise ValueError(
                 f"unknown priority {spec!r}; expected an integer nice value like "
                 "1 or -5, or a level like 'lowest', 'low', 'normal', 'high', 'highest'"
-            )
+            ) from exc
     raise ValueError(
         f"unknown priority {spec!r}; expected an integer nice value like "
         "1 or -5, or a level like 'lowest', 'low', 'normal', 'high', 'highest'"
@@ -1020,6 +1020,39 @@ def _canonical_data_reg_key(key):
     return get_arch().canonical_data_reg(key)
 
 
+def _canonical_arg_reg(key, arch=None):
+    if arch is None:
+        arch = get_arch()
+    try:
+        canon = arch.canonical_data_reg(key)
+    except Exception:
+        canon = str(key).strip().lower()
+    try:
+        canon = arch._canonical_reg(canon)
+    except Exception:
+        pass
+    return canon
+
+
+def _has_full_arg_reg(data, arch=None):
+    if arch is None:
+        arch = get_arch()
+    try:
+        arg_regs = set(getattr(arch, "_ARG_REGS", ()) or ())
+    except Exception:
+        return False
+    for key in (data or {}).get("regs") or {}:
+        raw = str(key).strip().lower()
+        if raw in arg_regs:
+            return True
+        try:
+            if arch.canonical_data_reg(key) in arg_regs:
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _normalize_data_regs(regs):
     out = {}
     for key, val in (regs or {}).items():
@@ -1099,7 +1132,7 @@ def _validate_positive_number(path, value):
             number = float(item)
         except (TypeError, ValueError) as e:
             raise ValueError(f"{path} must be a number, got {item!r}") from e
-        if not number > 0:
+        if math.isnan(number) or number <= 0:
             raise ValueError(f"{path} must be > 0, got {item!r}")
 
 
@@ -1825,8 +1858,8 @@ def _config_data(config):
 
 
 def _is_entry_label(label):
-    name = str(label or "").split("..")[0]
-    return name.split("@")[0].strip() in _ENTRY_LABELS
+    name = str(label or "").split("..", maxsplit=1)[0]
+    return name.split("@", maxsplit=1)[0].strip() in _ENTRY_LABELS
 
 
 def _entry_data(label, file, data, argv=None, env=None):
@@ -1906,7 +1939,7 @@ def _missing_arg_regs(data, arch=None):
     explicit = set()
     for key in (data or {}).get("regs") or {}:
         try:
-            explicit.add(_canonical_data_reg_key(key))
+            explicit.add(_canonical_arg_reg(key, arch))
         except Exception:  # pragma: no cover
             try:
                 explicit.add(str(key).strip().lower())
@@ -1915,7 +1948,7 @@ def _missing_arg_regs(data, arch=None):
     missing = []
     for reg in arg_regs:
         try:
-            canon = _canonical_data_reg_key(reg)
+            canon = _canonical_arg_reg(reg, arch)
         except Exception:
             canon = str(reg).strip().lower()
         if canon in harness or canon in explicit:
@@ -1929,7 +1962,7 @@ def _explicit_bound_arg_regs(data, arch=None):
         arch = get_arch()
     try:
         arg_regs = {
-            _canonical_data_reg_key(reg)
+            _canonical_arg_reg(reg, arch)
             for reg in (getattr(arch, "_ARG_REGS", ()) or ())
         }
     except Exception:
@@ -1937,7 +1970,7 @@ def _explicit_bound_arg_regs(data, arch=None):
     bounds = set()
     for key, val in ((data or {}).get("regs") or {}).items():
         try:
-            canon = _canonical_data_reg_key(key)
+            canon = _canonical_arg_reg(key, arch)
         except Exception:
             canon = str(key).strip().lower()
         if canon not in arg_regs:
@@ -2030,7 +2063,7 @@ def _heap_size_hint(data, arch=None):
         arch = get_arch()
     try:
         arg_regs = [
-            _canonical_data_reg_key(reg)
+            _canonical_arg_reg(reg, arch)
             for reg in (getattr(arch, "_ARG_REGS", ()) or ())
         ]
     except Exception:  # pragma: no cover
@@ -2041,7 +2074,7 @@ def _heap_size_hint(data, arch=None):
     stride = None
     for key, val in ((data or {}).get("regs") or {}).items():
         try:
-            canon = _canonical_data_reg_key(key)
+            canon = _canonical_arg_reg(key, arch)
         except Exception:  # pragma: no cover
             continue
         if canon not in arg_regs or canon not in (count_reg, stride_reg):
@@ -2079,7 +2112,7 @@ def _heap_arg_regs(data, arch=None):
         return []
     try:
         order = {
-            _canonical_data_reg_key(reg): i
+            _canonical_arg_reg(reg, arch): i
             for i, reg in enumerate(getattr(arch, "_ARG_REGS", ()) or ())
         }
     except Exception:  # pragma: no cover
@@ -2137,7 +2170,7 @@ def _apply_heap_data(data, config, debug=False):
         page_size = 4096
     try:
         order = {
-            _canonical_data_reg_key(reg): i
+            _canonical_arg_reg(reg, arch): i
             for i, reg in enumerate(getattr(arch, "_ARG_REGS", ()) or ())
         }
     except Exception:  # pragma: no cover
@@ -2183,7 +2216,7 @@ def _needs_pointer_fallback(data, arch=None):
         return False
     try:
         order = {
-            _canonical_data_reg_key(reg): i
+            _canonical_arg_reg(reg, arch): i
             for i, reg in enumerate(getattr(arch, "_ARG_REGS", ()) or ())
         }
     except Exception:
@@ -2218,16 +2251,18 @@ def _augment_data_with_fallback(
     size = int(pages) * page_size
     try:
         arg_regs = list(getattr(arch, "_ARG_REGS", ()) or ())
-        order = {str(r).strip().lower(): i for i, r in enumerate(arg_regs)}
+        order = {_canonical_arg_reg(r, arch): i for i, r in enumerate(arg_regs)}
     except Exception:
         order = {}
-    missing = sorted(set(missing), key=lambda r: order.get(str(r).strip().lower(), 999))
+    missing = sorted(
+        set(missing), key=lambda r: order.get(_canonical_arg_reg(r, arch), 999)
+    )
     regs = dict((data or {}).get("regs") or {})
     mem = dict((data or {}).get("mem") or {})
     code = list((data or {}).get("code") or ())
     for reg in missing:
         try:
-            idx = order.get(str(reg).strip().lower(), len(order))
+            idx = order.get(_canonical_arg_reg(reg, arch), len(order))
         except Exception:
             idx = len(order)
         base = _FALLBACK_DATA_BASE + idx * _FALLBACK_DATA_STRIDE
@@ -2541,7 +2576,7 @@ def _apply_code_tier_defaults(
         ("instruction_tlb_levels", ("TLBi",)),
     )
     data_resolvers = (
-        ("data_cache_levels", ("L1d",)),
+        ("data_cache_levels", ("L1d", "L2", "L3")),
         ("data_tlb_levels", ("TLBd",)),
     )
     for addrs, resolvers in ((code, code_resolvers), (data_refs, data_resolvers)):
@@ -2990,10 +3025,10 @@ def _per_iter_data(
     naddr = len(mem_addrs)
     nwrite = len(write_addrs)
     k = iterations + 1
-    K = max(k, 2 * naddr, 2 * nwrite) if (naddr or nwrite) else k
+    cols = max(k, 2 * naddr, 2 * nwrite) if (naddr or nwrite) else k
 
     total_cols = ncols + 2 * naddr + 2 * nwrite
-    buf = np.zeros((total_cols, K), dtype=np.uint64)
+    buf = np.zeros((total_cols, cols), dtype=np.uint64)
 
     static = (
         len(models) == 1
@@ -3008,19 +3043,13 @@ def _per_iter_data(
         m = models[0]
         regs = m["regs"]
         for name in reg_names:
-            if name in explicit_regs:
-                value = explicit_regs[name]
-            else:
-                value = regs.get(name, 0)
+            value = explicit_regs.get(name, regs.get(name, 0))
             try:
                 buf[reg_col[name], 1 : iterations + 1] = int(value) & 0xFFFFFFFFFFFFFFFF
             except (TypeError, ValueError):
                 buf[reg_col[name], 1 : iterations + 1] = 0
         for a in write_addrs:
-            if a in explicit_mem:
-                value = explicit_mem[a]
-            else:
-                value = model0_mem.get(a, 0)
+            value = explicit_mem.get(a, model0_mem.get(a, 0))
             try:
                 buf[val_col[a], 1 : iterations + 1] = int(value) & 0xFFFFFFFFFFFFFFFF
             except (TypeError, ValueError):
@@ -3074,7 +3103,7 @@ def _per_iter_data(
     meta = {
         "ncols": ncols,
         "k": k,
-        "K": K,
+        "K": cols,
         "reg_col": reg_col,
         "val_col": val_col,
         "mem_addrs": mem_addrs,
@@ -3104,11 +3133,11 @@ def _fill_evict_tables(buf, meta, data_ptr):
     if not addrs:
         return
     n = len(addrs)
-    K = meta["K"]
+    cols = meta["K"]
     et = meta["evict_table_col"]
     for i, a in enumerate(addrs):
         buf[et, i] = a
-        buf[et, n + i] = (data_ptr + meta["val_col"][a] * K * 8) & 0xFFFFFFFFFFFFFFFF
+        buf[et, n + i] = (data_ptr + meta["val_col"][a] * cols * 8) & 0xFFFFFFFFFFFFFFFF
     write_addrs = meta.get("write_addrs")
     wt = meta.get("write_table_col")
     if wt is None or write_addrs is None:
@@ -3116,7 +3145,9 @@ def _fill_evict_tables(buf, meta, data_ptr):
     nw = len(write_addrs)
     for i, a in enumerate(write_addrs):
         buf[wt, i] = a
-        buf[wt, nw + i] = (data_ptr + meta["val_col"][a] * K * 8) & 0xFFFFFFFFFFFFFFFF
+        buf[wt, nw + i] = (
+            data_ptr + meta["val_col"][a] * cols * 8
+        ) & 0xFFFFFFFFFFFFFFFF
 
 
 def _refresh_per_iter_data(
@@ -3874,21 +3905,26 @@ def benchmark(
                 if _iterations_config(combo)[0] is None:
                     backend_cfg["iterations"] = 1
 
-            def _measure(input_data):
+            def _measure(
+                input_data,
+                mode_name=m,
+                combo_config=combo,
+                backend_name=combo_backend,
+            ):
                 return _bench_one(
                     file=file,
                     target=resolved_target,
                     code=code,
                     name=name,
-                    mode=m,
-                    config=copy.deepcopy(combo),
+                    mode=mode_name,
+                    config=copy.deepcopy(combo_config),
                     data=input_data,
                     event=events,
                     setup=setup,
                     teardown=teardown,
                     argv=argv,
                     env=env,
-                    backend=combo_backend,
+                    backend=backend_name,
                     debug=debug,
                     simulated_ranges=simulated_ranges,
                 )
@@ -3946,14 +3982,15 @@ def benchmark(
     for attr in _attrs:
         if attr in first.attrs:
             df.attrs[attr] = first.attrs[attr]
-    spec = resolve_config(spec, _config_output_resolvers())
+    frame_data = first.attrs.get("data", data)
+    spec = resolve_config(spec, _config_output_resolvers(frame_data))
     df.attrs["config"] = spec
     try:
         binary = first.attrs.get("info", {}).get("binary")
     except Exception:
         binary = None
     try:
-        df.attrs["id"] = _id_hash(data, spec, binary)
+        df.attrs["id"] = _id_hash(frame_data, spec, binary)
     except Exception:
         pass
     try:
@@ -4017,8 +4054,14 @@ def add_param_columns(df, data):
 
 
 def _is_char_target(label):
-    name = str(label or "").split("..")[0].split("@")[0].strip().lower()
-    name = name.split("(")[0].strip()
+    name = (
+        str(label or "")
+        .split("..", maxsplit=1)[0]
+        .split("@", maxsplit=1)[0]
+        .strip()
+        .lower()
+    )
+    name = name.split("(", maxsplit=1)[0].strip()
     return name.startswith("str") or name in ("basename", "dirname")
 
 
@@ -4093,7 +4136,7 @@ def format_char_columns(df, data):
 
 
 def _bench_to_json(self, *args, **kwargs):
-    if not args and not (set(kwargs) - {"indent"}):
+    if not args and set(kwargs) <= {"indent"}:
         return to_json(self, **kwargs)
     return pd.DataFrame.to_json(self, *args, **kwargs)
 
@@ -4591,7 +4634,7 @@ def _json_scalar(value):
     if isinstance(value, bool):
         return value
     if isinstance(value, float):
-        if value != value or value == _INF or value == -_INF:
+        if not math.isfinite(value):
             return None
         return value
     if isinstance(value, np.generic):
@@ -5048,9 +5091,9 @@ def _fallback_all_nan_to_raw(diffs, raw_all, result, overhead, events, debug=Fal
             elif raw_arr.ndim == 3:
                 raw_min = np.nanmin(raw_arr, axis=(0, 1))
             else:
-                return
+                return None
     except Exception:
-        return
+        return None
     return _fallback_all_nan_to_raw_min(diffs, raw_min, result, overhead, events, debug)
 
 
@@ -5077,7 +5120,7 @@ def _fallback_all_nan_to_raw_min(diffs, raw_min, result, overhead, events, debug
             oh_e = float(oh[e]) if e < oh.size else 0.0
         except Exception:
             oh_e = 0.0
-        if oh_e != oh_e:
+        if math.isnan(oh_e):
             oh_e = 0.0
         if e >= raw_min_arr.size:
             continue
@@ -5092,10 +5135,9 @@ def _fallback_all_nan_to_raw_min(diffs, raw_min, result, overhead, events, debug
             if not bool(np.isnan(result_arr[e])):
                 continue
             corrected = float(float(raw_min) - float(oh_e))
-            if corrected != corrected:
+            if math.isnan(corrected):
                 continue
-            if corrected < 0.0:
-                corrected = 0.0
+            corrected = max(corrected, 0.0)
             result_arr[e] = float(corrected)
             col = diffs_arr[:, e]
             if bool(np.all(np.isnan(col))) and len(col):
@@ -5116,10 +5158,9 @@ def _fallback_all_nan_to_raw_min(diffs, raw_min, result, overhead, events, debug
             else:
                 continue
             corrected = float(float(raw_min) - float(oh_e))
-            if corrected != corrected:
+            if math.isnan(corrected):
                 continue
-            if corrected < 0.0:
-                corrected = 0.0
+            corrected = max(corrected, 0.0)
             if result_arr.ndim == 2:
                 result_arr[:, e] = float(corrected)
             else:
@@ -5176,13 +5217,12 @@ def _throughput_fallback_by_sample(
                 oh_e = float(oh[e]) if e < oh.size else 0.0
             except (TypeError, ValueError):
                 oh_e = 0.0
-            if oh_e != oh_e:
+            if math.isnan(oh_e):
                 oh_e = 0.0
             value = float(raw_min) - float(oh_e)
-            if value != value:
+            if math.isnan(value):
                 continue
-            if value < 0.0:
-                value = 0.0
+            value = max(value, 0.0)
             block[:, e] = value
             corrected.setdefault(e, []).append(value)
     for e, values in corrected.items():
@@ -5404,8 +5444,8 @@ def _records(
                 vals = vals / div
                 if isinstance(group, (list, tuple)) and vals.ndim == 2:
                     if vals.shape[1] == len(group):
-                        for i, name in enumerate(group):
-                            if _is_topdown_event(name):
+                        for i, column_name in enumerate(group):
+                            if _is_topdown_event(column_name):
                                 vals[:, i] *= div
             except Exception:
                 pass
@@ -5460,8 +5500,8 @@ def _records(
                 arr = arr / div
                 if isinstance(group, (list, tuple)) and arr.ndim == 2:
                     if arr.shape[1] == len(group):
-                        for i, name in enumerate(group):
-                            if _is_topdown_event(name):
+                        for i, column_name in enumerate(group):
+                            if _is_topdown_event(column_name):
                                 arr[:, i] *= div
             n = int(arr.shape[0])
             ng = len(group)
@@ -5742,7 +5782,10 @@ def _bench(
             _backend_name = names[0]
         else:
             _mode_map = _backend_mode_map(_backend_name)
-            _backend_name = next(iter(_mode_map), "loop") if _mode_map else "loop"
+            if _mode_map:
+                _backend_name = _mode_map.get(mode, "loop")
+            else:
+                _backend_name = "loop"
     _backend_name = _backend_name if isinstance(_backend_name, str) else "loop"
     runs = _resolve_runs(config, _backend_name)
 
@@ -5770,7 +5813,14 @@ def _bench(
         _req = _parse_affinity(_affinity_spec(config))
     except Exception:
         _req = None
-    _restore_aff = core.pin_pmu(config, force_typ, _req)
+    _restore = core.pin_pmu(config, force_typ, _req)
+    _restored = [False]
+
+    def _restore_aff():
+        if _restored[0]:
+            return
+        _restored[0] = True
+        _restore()
 
     counters = []
     indices = []
@@ -5794,7 +5844,12 @@ def _bench(
         if _rdpmc is not None:
             counters.append(_rdpmc)
 
+    _closed = [False]
+
     def close():
+        if _closed[0]:
+            return
+        _closed[0] = True
         for counter in counters:
             try:
                 counter.disable()
@@ -6001,7 +6056,12 @@ def _bench_measure(
             _drop_unmappable_models(models)
         _map_scratch_reg_pages(models)
 
-    if data and _missing_arg_regs(data, arch) and _explicit_bound_values(data):
+    if (
+        data
+        and _missing_arg_regs(data, arch)
+        and _explicit_bound_values(data)
+        and _code_may_touch_memory(arch, code)
+    ):
         orig_setup = setup
         probe_regs = _sequence_probe_regs(data)
 
@@ -6663,12 +6723,18 @@ def _measure_group(
         )
 
     n = len(_entries)
-    try:
-        _priorities = {
-            str((e or {}).get("priority", "normal")).strip().lower() for e in _entries
-        }
-    except Exception:
-        _priorities = set()
+    _priorities = set()
+    for entry in _entries:
+        raw_priority = (entry or {}).get("priority")
+        if raw_priority is None:
+            raw_priority = "normal"
+        try:
+            parsed_priority = _parse_priority(raw_priority)
+        except Exception:
+            parsed_priority = str(raw_priority).strip().lower()
+        if parsed_priority is None:
+            parsed_priority = 0
+        _priorities.add(parsed_priority)
     if len(_priorities) > 1:
         out_frames = []
         out_operations = []
@@ -6783,7 +6849,7 @@ def _measure_group(
     try:
         for t in _threads:
             t.start()
-    except BaseException:  # pragma: no cover
+    except BaseException as exc:  # pragma: no cover
         if _barrier is not None:
             try:
                 _barrier.abort()
@@ -6795,7 +6861,7 @@ def _measure_group(
         _measure_threads_forget(_threads)
         for ex in _errors:
             if ex is not None:
-                raise ex
+                raise ex from exc
         raise
     deadline = time.monotonic() + _MEASURE_JOIN_TIMEOUT
     for t in _threads:
@@ -7091,7 +7157,8 @@ def _bench_one(**kwargs):
         if backend == "unroll" and mode == "throughput":
             raise ValueError("backend 'unroll' can only be used with mode 'latency'")
         _select_backend(config, backend)
-        data = _apply_heap_data(data, config, debug)
+        if _code_may_touch_memory(arch, code) or _has_full_arg_reg(data, arch):
+            data = _apply_heap_data(data, config, debug)
         prune = (
             not setup
             and not teardown
@@ -7417,6 +7484,7 @@ def _bench_one(**kwargs):
                         _stack_align,
                         _stack_mode,
                         _config_seed_int(config),
+                        config=config,
                     )
                 except Exception as ex:  # pragma: no cover
                     _mca._warn_exploration(target_label, ex)
@@ -7481,7 +7549,7 @@ def _bench_one(**kwargs):
                         f"at 0x{target:x}"
                     )
             probe_asm = arch.call_seq_asm(target)
-            code_asm = arch.call_seq_asm(target, fence=(mode == "latency"))
+            code_asm = arch.call_seq_asm(target, fence=mode == "latency")
             code_asm = _with_align(code_asm, _resolved_align)
 
             backend = _resolve_backend(backend_arg, config, "loop")
@@ -7550,6 +7618,7 @@ def _bench_one(**kwargs):
                 try:
                     _candidate = int(end) + int(addr_offset)
                     if _poke_addr_safe(obj, _candidate):
+                        # pylint: disable-next=consider-using-with
                         _POKE_LOCK.acquire()
                         _poke_locked = True
                         _patch_addr = _candidate
@@ -7565,7 +7634,7 @@ def _bench_one(**kwargs):
                     _patch_addr = None
                     _saved_byte = None
             try:
-                with _call_stub_code(arch, fence=(mode == "latency")) as _stub_call:
+                with _call_stub_code(arch, fence=mode == "latency") as _stub_call:
                     _stub_call = _with_align(_stub_call, _resolved_align)
                     for group in measure_groups:
                         _pin_group_iterations(None)
@@ -8879,6 +8948,23 @@ def _mode_backends(backend):
 def _contains_call(code):
     try:
         return get_arch().contains_call(code)
+    except Exception:
+        return True
+
+
+def _code_may_touch_memory(arch, code):
+    text = str(code or "")
+    if not text.strip():
+        return True
+    try:
+        if arch.contains_call(text):
+            return True
+    except Exception:
+        return True
+    try:
+        normalized = arch.normalize_asm(text)
+        blob = arch.assemble(normalized, 0)
+        return bool(arch.asm_features(blob, 0).get("memory"))
     except Exception:
         return True
 

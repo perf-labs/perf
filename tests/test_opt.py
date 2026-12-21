@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import importlib.machinery
 import importlib.util
 import json
@@ -72,7 +74,7 @@ def _build_c(tmp, src, name="a.out", extra=None):
     cmd = ["gcc", "-O2", "-fPIE", "-pie", str(src_p), "-o", str(out_p)]
     if extra:
         cmd.extend(extra)
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     return str(out_p)
 
@@ -177,7 +179,7 @@ class TestPeephole(unittest.TestCase):
 
     def test_lea_other_kept(self):
         blob = _asm_bytes("lea rax, [rbx]", 0x1000)
-        new, stats = _peephole_function(blob, 0x1000)
+        _new, stats = _peephole_function(blob, 0x1000)
         self.assertEqual(stats["lea_self"], 0)
 
     def test_lea_index_self_removed(self):
@@ -215,7 +217,7 @@ class TestBranch(unittest.TestCase):
 
     def test_jcc_next_removed(self):
         blob = _asm_bytes("je 0x1002\nnop", 0x1000)
-        new, stats = _branch_function(blob, 0x1000)
+        _new, stats = _branch_function(blob, 0x1000)
         self.assertEqual(stats["jcc_next"], 1)
 
     def test_jmp_chain_folded(self):
@@ -227,7 +229,7 @@ class TestBranch(unittest.TestCase):
 
     def test_no_self_loop(self):
         blob = _asm_bytes("jmp 0x1000", 0x1000)
-        new, stats = _branch_function(blob, 0x1000)
+        new, _stats = _branch_function(blob, 0x1000)
         self.assertEqual(new, blob)
 
     def test_size_preserved(self):
@@ -408,9 +410,9 @@ class TestHotness(unittest.TestCase):
                 "name": "cold-22222222",
                 "output": [{"mode": "latency", "operations": 1, "cycles": 10}],
             }
-            Path(tmp, "hot.json").write_text(json.dumps(hot))
-            Path(tmp, "cold.json").write_text(json.dumps(cold))
-            scores, details = collect_hotness([tmp])
+            Path(tmp, "hot.json").write_text(json.dumps(hot), encoding="utf-8")
+            Path(tmp, "cold.json").write_text(json.dumps(cold), encoding="utf-8")
+            scores, _details = collect_hotness([tmp])
 
             self.assertIn("hot", scores)
             self.assertIn("cold", scores)
@@ -423,7 +425,7 @@ class TestHotness(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "frame.json")
-            path.write_text(json.dumps(payload))
+            path.write_text(json.dumps(payload), encoding="utf-8")
             scores, details = collect_hotness([path])
         self.assertEqual(scores, {"work": 1.0, "other": 5.0 / 30.0})
         self.assertTrue(details)
@@ -436,7 +438,7 @@ class TestHotness(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "hot.json")
-            Path(path).write_text(json.dumps(payload))
+            Path(path).write_text(json.dumps(payload), encoding="utf-8")
             once, _ = collect_hotness([path])
             twice, _ = collect_hotness([tmp, path])
             self.assertEqual(once, twice)
@@ -454,7 +456,7 @@ class TestHotness(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "profile.json")
-            Path(path).write_text(json.dumps(payload))
+            Path(path).write_text(json.dumps(payload), encoding="utf-8")
             scores, _ = collect_hotness([path])
             self.assertGreater(scores.get("hot", 0), scores.get("cold", 0))
 
@@ -982,7 +984,9 @@ class TestOptimizeIntegration(unittest.TestCase):
             self.assertTrue(target.exists())
             self.assertTrue(df.attrs.get("layout"))
             self.assertIn("hot", list(df["name"]))
-            result = subprocess.run([str(target)], capture_output=True, text=True)
+            result = subprocess.run(
+                [str(target)], capture_output=True, text=True, check=False
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_layout_patches_calls_in_other_executable_sections(self):
@@ -1029,6 +1033,7 @@ class TestOptimizeIntegration(unittest.TestCase):
                 ["gcc", "-fPIE", "-pie", str(src), "-o", str(out)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if build.returncode != 0:
                 self.skipTest("assembler does not support custom executable sections")
@@ -1066,7 +1071,9 @@ class TestOptimizeIntegration(unittest.TestCase):
                 opt=["layout"],
             )
             self.assertTrue(df.attrs["layout"], df.attrs["layout_skipped"])
-            result = subprocess.run([str(target)], capture_output=True, text=True)
+            result = subprocess.run(
+                [str(target)], capture_output=True, text=True, check=False
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_layout_honours_align_without_the_align_pass(self):
@@ -1125,7 +1132,9 @@ class TestOptimizeIntegration(unittest.TestCase):
             hot = df[df["hotness"] > 0]
             self.assertFalse(hot.empty)
             self.assertTrue((hot["new_address"] % 16 == 0).all(), hot)
-            result = subprocess.run([str(target)], capture_output=True, text=True)
+            result = subprocess.run(
+                [str(target)], capture_output=True, text=True, check=False
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_relr_layout_updates_packed_relative_relocations(self):
@@ -1182,7 +1191,9 @@ class TestOptimizeIntegration(unittest.TestCase):
                     }
                 )
             )
-            expected = subprocess.run([out], capture_output=True, text=True)
+            expected = subprocess.run(
+                [out], capture_output=True, text=True, check=False
+            )
             target = Path(tmp) / "b.out"
             df = perf.optimize(
                 exec=out,
@@ -1192,7 +1203,9 @@ class TestOptimizeIntegration(unittest.TestCase):
             )
             self.assertTrue(df.attrs["layout"], df.attrs["layout_skipped"])
             self.assertGreater(df.attrs["fixups"]["relr"], 0)
-            result = subprocess.run([str(target)], capture_output=True, text=True)
+            result = subprocess.run(
+                [str(target)], capture_output=True, text=True, check=False
+            )
             self.assertEqual(result.returncode, expected.returncode, result.stderr)
             self.assertEqual(result.stdout, expected.stdout)
 
@@ -1236,10 +1249,13 @@ class TestOptimizeIntegration(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if build.returncode != 0:
                 self.skipTest("assembler does not support text relocations here")
-            expected = subprocess.run([str(out)], capture_output=True, text=True)
+            expected = subprocess.run(
+                [str(out)], capture_output=True, text=True, check=False
+            )
             target = Path(tmp) / "b.out"
             df = perf.optimize(
                 exec=str(out),
@@ -1249,7 +1265,9 @@ class TestOptimizeIntegration(unittest.TestCase):
             )
             self.assertFalse(df.attrs["layout"])
             self.assertIn("absolute addresses", df.attrs["layout_skipped"])
-            result = subprocess.run([str(target)], capture_output=True, text=True)
+            result = subprocess.run(
+                [str(target)], capture_output=True, text=True, check=False
+            )
             self.assertEqual(result.returncode, expected.returncode)
 
 
@@ -1549,7 +1567,7 @@ class TestEnvelopeHelpers(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "data.json")
-            path.write_text(json.dumps(payload))
+            path.write_text(json.dumps(payload), encoding="utf-8")
             scores = _hotness_from_json_file(str(path))
         self.assertEqual(scores, {"work": 8.0, "other": 9.0})
 
@@ -1564,7 +1582,7 @@ class TestEnvelopeHelpers(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "data.json")
-            path.write_text(json.dumps(payload))
+            path.write_text(json.dumps(payload), encoding="utf-8")
             scores = _hotness_from_json_file(str(path))
         self.assertEqual(scores, {"work": 2.0})
 
@@ -1573,7 +1591,7 @@ class TestEnvelopeHelpers(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "bad.json")
-            path.write_text("{")
+            path.write_text("{", encoding="utf-8")
             with self.assertRaises(ValueError):
                 _hotness_from_json_file(str(path))
 
@@ -1683,7 +1701,7 @@ class TestPerfDataHotness(unittest.TestCase):
     def test_record_failures_return_empty(self):
         import pandas as pd
 
-        import perf.data as data
+        from perf import data
         from perf.opt import _hotness_from_perf_data
 
         with patch.object(data, "is_record", return_value=False):
@@ -1710,7 +1728,7 @@ class TestPerfDataHotness(unittest.TestCase):
     def test_record_grouped_and_value_count_fallbacks(self):
         import pandas as pd
 
-        import perf.data as data
+        from perf import data
         from perf.opt import _hotness_from_perf_data
 
         frame = pd.DataFrame({"sym": ["foo", "foo", "bar"], "period": [2, 3, 4]})
@@ -2004,7 +2022,7 @@ class TestEncodedValues(unittest.TestCase):
         ):
             with self.subTest(fmt=fmt):
                 data = struct.pack("<Q", value) + b"\x00" * 8
-                got, pos = _read_encoded(data, 0, fmt)
+                got, _pos = _read_encoded(data, 0, fmt)
                 self.assertEqual(got, value)
 
         self.assertEqual(
@@ -2630,6 +2648,7 @@ class TestOptimizeMocked(unittest.TestCase):
                 pie=False,
                 _peephole_function=Mock(return_value=(b"\x90" * 8, {"mov_self": 2})),
                 _branch_function=Mock(return_value=(b"\x90" * 8, {"jmp_next": 1})),
+                _prove_rewrite=Mock(return_value=True),
             )
         self.assertEqual(df.attrs["peephole"]["mov_self"], 4)
         self.assertEqual(df.attrs["branch"]["jmp_next"], 2)
@@ -3091,6 +3110,7 @@ class TestOptRegression(unittest.TestCase):
                 ["as", "--32", "-o", str(obj), str(source)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if built.returncode != 0:
                 self.skipTest("assembler does not support --32")
@@ -3098,6 +3118,7 @@ class TestOptRegression(unittest.TestCase):
                 ["ld", "-m", "elf_i386", "-o", str(out), str(obj)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if linked.returncode != 0:
                 self.skipTest("linker does not support elf_i386")

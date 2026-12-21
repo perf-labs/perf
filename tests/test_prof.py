@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import importlib.machinery
 import importlib.util
 import json
@@ -37,7 +39,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import perf.prof as prof
+from perf import prof
 from perf.arch.x86_64 import (
     _JMP_OP,
     _PATCH_SIZE,
@@ -104,7 +106,7 @@ def _needs_perf(event="cycles"):
         raise unittest.SkipTest(f"perf event {event!r} unavailable: {ex}")
     try:
         c.enable()
-        c.rdpmc_index
+        _ = c.rdpmc_index
     except Exception as ex:
         raise unittest.SkipTest(f"perf event {event!r} unavailable: {ex}")
     finally:
@@ -450,6 +452,7 @@ class TestCalibrationLayout(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=120,
+            check=False,
         )
         self.assertEqual(r.returncode, 0, r.stderr[-500:])
         for line in r.stdout.strip().splitlines():
@@ -1038,7 +1041,7 @@ class TestTrackOverheadCalib(unittest.TestCase):
             self.skipTest(f"rdpmc unavailable: {ex}")
         try:
             c.enable()
-            c.rdpmc_index
+            _ = c.rdpmc_index
             c.close()
         except Exception as ex:
             self.skipTest(f"rdpmc unavailable: {ex}")
@@ -1465,10 +1468,11 @@ class TestLoadBias(unittest.TestCase):
             self.skipTest("gcc unavailable")
         src = os.path.join(d, "b.c")
         exe = os.path.join(d, "b")
-        Path(src).write_text("int main(void){return 0;}\n")
+        Path(src).write_text("int main(void){return 0;}\n", encoding="utf-8")
         r = subprocess.run(
             ["gcc", "-O2", "-fno-pie", "-no-pie", "-o", exe, src],
             capture_output=True,
+            check=False,
         )
         if r.returncode != 0:
             self.skipTest("gcc build failed")
@@ -1811,6 +1815,7 @@ class TestProfileLive(unittest.TestCase):
                 ["gcc", "-O2", "-fPIE", "-pie", str(src), "-o", str(exe)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             self.assertEqual(built.returncode, 0, built.stderr)
             df = profile(
@@ -1858,6 +1863,7 @@ class TestProfileAddressValidation(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            check=False,
         )
         if built.returncode != 0:
             shutil.rmtree(cls._tmp, ignore_errors=True)
@@ -1883,7 +1889,7 @@ class TestProfileAddressValidation(unittest.TestCase):
         for insn in md.disasm(blob[off : off + 64], start):
             if int(insn.size) >= 2:
                 return int(insn.address) + 1
-        self.skipTest("no multi-byte instruction found")
+        raise unittest.SkipTest("no multi-byte instruction found")
 
     def test_valid_points_are_accepted(self):
         points = [
@@ -1961,6 +1967,7 @@ class TestProfileAddressValidation(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            check=False,
         )
         if built.returncode != 0:
             self.skipTest(built.stderr)
@@ -2372,7 +2379,7 @@ class TestTlsTidDiscovery(unittest.TestCase):
             _track_mod, "read_mem", return_value=struct.pack("<II", 5, 5)
         ):
             self.assertIsNone(_discover_tls_tid_offset(5, 0x1000, 5))
-        self.assertEqual(_tls_tid_offset(1, 0x1000, 7), 0x2D0)
+        self.assertIsNone(_tls_tid_offset(1, 0x1000, 7))
 
 
 class TestDumpDurationTime(unittest.TestCase):
@@ -3077,7 +3084,7 @@ class TestProfileApi(unittest.TestCase):
     def test_filter_is_the_public_parameter(self):
         import inspect
 
-        from perf import profile
+        from perf import profile  # pylint: disable=no-name-in-module
 
         parameters = inspect.signature(profile).parameters
         self.assertIn("filter", parameters)
@@ -3119,6 +3126,7 @@ class TestProfileLivePaths(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            check=False,
         )
         if built.returncode != 0:
             shutil.rmtree(cls._tmp, ignore_errors=True)
@@ -3222,3 +3230,20 @@ class TestProfPure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProfAuditRegressions(unittest.TestCase):
+    def test_match_function_rejects_ambiguous_overloads(self):
+        from perf.prof import _match_function
+
+        funcs = {
+            "foo(int)": (0x1000, 0x1010),
+            "foo(double)": (0x2000, 0x2010),
+        }
+        self.assertIsNone(_match_function("foo", funcs))
+        self.assertEqual(_match_function("foo(int)", funcs), "foo(int)")
+
+    def test_profile_rejects_tiny_and_boolean_buffer_sizes(self):
+        for value in (1, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                profile(["/bin/true"], buffer_size=value)

@@ -23,6 +23,7 @@
 import bisect
 import ctypes
 import functools
+import importlib
 import mmap
 import os
 import random
@@ -578,7 +579,7 @@ _ABS_MOV_OPCODES = (b"\xa0", b"\xa1", b"\xa2", b"\xa3")
 _INSTRUCTION_PREFIXES = frozenset(
     (0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0, 0xF2, 0xF3)
 )
-_NATIVE_RET_TYPE = ctypes.c_long
+_NATIVE_RET_TYPE = ctypes.c_long  # pylint: disable=invalid-name
 _NATIVE_ARG_SCRATCH = (
     "xor eax, eax",
     "xor ecx, ecx",
@@ -1076,7 +1077,7 @@ _PROC_CPUINFO_MAP = {
 def _proc_cpuinfo():
     info = {}
     try:
-        with open("/proc/cpuinfo") as source:
+        with open("/proc/cpuinfo", encoding="utf-8") as source:
             for line in source:
                 key, separator, value = line.partition(":")
                 if not separator:
@@ -1133,9 +1134,9 @@ def _target_arch(target=None):
         result = _amd_arch(family, model)
         if result:
             return result
-    for needle, target in _BRANDS:
+    for needle, arch_name in _BRANDS:
         if needle in brand:
-            return target
+            return arch_name
     return None
 
 
@@ -1161,16 +1162,13 @@ def _int(value):
 
 
 def _xml_path():
-    from . import xml_path
-
-    return xml_path()
+    return importlib.import_module(__package__).xml_path()
 
 
 def _cache_path(stamp, target):
-    from . import cache_dir
-
     name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(target)).strip("._-")[:64]
-    return os.path.join(cache_dir(), f"{name or 'arch'}-{stamp}.json")
+    cache_dir = importlib.import_module(__package__).cache_dir()
+    return os.path.join(cache_dir, f"{name or 'arch'}-{stamp}.json")
 
 
 def _load_cache(path, stamp, target):
@@ -1274,7 +1272,7 @@ def _pattern(elem):
 
 
 def _reg_class(value):
-    first = (value or "").split(",")[0].strip().upper()
+    first = (value or "").split(",", maxsplit=1)[0].strip().upper()
     if not first:
         return ""
     for prefix, cls in _VECTOR_CLASSES:
@@ -1427,8 +1425,8 @@ def imm(v):
 
 
 @functools.lru_cache(maxsize=4096)
-def canonical_data_reg(NAME):
-    n = str(NAME).strip().lower()
+def canonical_data_reg(name):
+    n = str(name).strip().lower()
     if n.startswith("arg"):
         try:
             idx = int(n[3:], 0)
@@ -1561,10 +1559,10 @@ def data_setup_asm(data):
             for i, v in enumerate(vals):
                 try:
                     iv = int(v, 0) if isinstance(v, str) else int(v)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError) as exc:
                     raise ValueError(
                         f"byte range value {v!r} at 0x{base + i:x} must be 0..255"
-                    )
+                    ) from exc
                 if not 0 <= iv <= 0xFF:
                     raise ValueError(
                         f"byte range value {v!r} at 0x{base + i:x} "
@@ -1622,14 +1620,36 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None)
         return ""
     if size <= 0:
         return ""
+
+    def _wrapped(body, preserve_rax=False):
+        saved = [
+            "mov rbx, rdi",
+            "mov rbp, rsi",
+            "mov r11, rcx",
+            "mov r12, r14",
+            "mov r13, r15",
+        ]
+        restored = [
+            "mov rdi, rbx",
+            "mov rsi, rbp",
+            "mov rcx, r11",
+            "mov r14, r12",
+            "mov r15, r13",
+        ]
+        if preserve_rax:
+            saved.append("mov r14, rax")
+            restored.insert(0, "mov rax, r14")
+        return "\n".join([*saved, *body, *restored])
+
     if zero:
-        return "\n".join(
+        return _wrapped(
             [
                 f"mov rdi, {base:#x}",
                 "xor eax, eax",
                 f"mov rcx, {size // 8:#x}",
                 "rep stosq",
-            ]
+            ],
+            preserve_rax=True,
         )
     if src is None or iterations <= 0:
         return ""
@@ -1655,7 +1675,7 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None)
             "rep movsq",
         ]
     )
-    return "\n".join(lines)
+    return _wrapped(lines)
 
 
 _CALL_SEQ_ORDER = (
@@ -1686,6 +1706,16 @@ _REPEAT_SAFE_GPRS = frozenset(
 )
 
 
+def _call_wrapper(regs):
+    regs = list(regs)
+    pre = [f"push {reg}" for reg in regs]
+    post = [f"pop {reg}" for reg in reversed(regs)]
+    if len(regs) % 2:
+        pre.append("sub rsp, 8")
+        post.insert(0, "add rsp, 8")
+    return "\n".join(pre), "\n".join(post)
+
+
 def call_seq_asm(
     target=None,
     fence=False,
@@ -1693,30 +1723,40 @@ def call_seq_asm(
     preserve=(),
     target_reg=None,
 ):
+    if target is None and not target_reg:
+        raise ValueError("call_seq_asm needs a target address or target_reg")
+    wanted = []
+    for reg in preserve or ():
+        try:
+            canon = _canonical_reg(reg)
+        except Exception as ex:
+            raise ValueError(f"cannot preserve register {reg!r}") from ex
+        if canon not in _CALL_SEQ_ORDER:
+            raise ValueError(f"cannot preserve register {reg!r}")
+        if canon not in wanted:
+            wanted.append(canon)
+    if target_reg is not None:
+        try:
+            canon_target = _canonical_reg(target_reg)
+        except Exception as ex:
+            raise ValueError(f"invalid target register {target_reg!r}") from ex
+        if canon_target not in _CALL_SEQ_ORDER:
+            raise ValueError(f"invalid target register {target_reg!r}")
+        call_source = canon_target
+    else:
+        call_source = imm(target)
     if serialize:
-        wanted = set()
-        for reg in preserve or ():
-            try:
-                canon = _canonical_reg(reg)
-            except Exception:
-                continue
-            if canon in _CALL_SEQ_ORDER:
-                wanted.add(canon)
         regs = [reg for reg in _CALL_SEQ_ORDER if reg in wanted]
-        if len(regs) % 2:
-            regs.insert(0, "rax") if "rax" not in regs else regs.append("rax")
-        pre = "\n".join(f"push {reg}" for reg in regs)
-        post = "\n".join(f"pop {reg}" for reg in reversed(regs))
+        pre, post = _call_wrapper(regs)
         body = f"{pre}\n" if pre else ""
         tail = f"\n{post}" if post else ""
-        call_source = str(target_reg) if target_reg else imm(target)
         return f"{body}mov rax, {call_source}\ncall rax\nxor eax, eax\ncpuid{tail}"
+    regs = ["r8", "r9", "r10", "r11"] + [
+        reg for reg in wanted if reg not in ("r8", "r9", "r10", "r11")
+    ]
+    pre, post = _call_wrapper(regs)
     body = "call rax\nlfence\n" if fence else "call rax\n"
-    return (
-        f"push r8\npush r9\npush r10\npush r11\n"
-        f"mov rax, {imm(target)}\n{body}"
-        "pop r11\npop r10\npop r9\npop r8"
-    )
+    return f"{pre}\nmov rax, {call_source}\n{body}{post}"
 
 
 def call_chain_asm(
@@ -1829,7 +1869,7 @@ def repeat_safe_info_blob(blob, base=0):
         group_jump = getattr(capstone.x86, "X86_GRP_JUMP", None)
         if group_jump is not None and group_jump in groups:
             jump_target = immediate_target(insn)
-            if jump_target is None or not (base <= int(jump_target) < end):
+            if jump_target is None or not base <= int(jump_target) < end:
                 return out
         try:
             operands = list(insn.operands or ())
@@ -2085,7 +2125,7 @@ def latency_sink_asm(asm_text, addr=0):
                 continue
             if otype != capstone.x86.X86_OP_REG:
                 continue
-            if not (access & capstone.CS_AC_WRITE):
+            if not access & capstone.CS_AC_WRITE:
                 continue
             try:
                 name = md.reg_name(op.reg)
@@ -2268,6 +2308,10 @@ def map_stack(state, size=None, align=16, mode="random", seed=None, init_zero=Tr
         align = 16
     if align < 1 or (align & (align - 1)):
         raise ValueError(f"stack align must be a power of two >= 1, got {align!r}")
+    if align > size // 2:
+        raise ValueError(
+            f"stack align {align} must not exceed half the stack size {size}"
+        )
     mode = str(mode).strip().lower() if isinstance(mode, str) else None
     if mode not in ("random", "zero", "fixed"):
         raise ValueError(
@@ -2276,6 +2320,7 @@ def map_stack(state, size=None, align=16, mode="random", seed=None, init_zero=Tr
     state.memory.map_region(_STACK_ADDR, size, 7, init_zero=bool(init_zero))
     rsp = _STACK_ADDR + size // 2
     rsp &= ~(align - 1)
+    rsp = max(rsp, _STACK_ADDR)
     state.regs.rsp = rsp
     if mode in ("random", "fixed"):
         span = min(size, _STACK_INIT_WINDOW)
@@ -2455,7 +2500,7 @@ def resolve_mem_cache(config):
 @functools.lru_cache(maxsize=1)
 def has_cldemote():
     try:
-        with open("/proc/cpuinfo") as fh:
+        with open("/proc/cpuinfo", encoding="utf-8") as fh:
             for line in fh:
                 if line.startswith("flags"):
                     _, _, flags = line.partition(":")
@@ -2666,13 +2711,13 @@ def steer_asm(
 def prime_asm(meta, data_ptr):
     if not meta or not meta.get("reg_col"):
         return ""
-    K = meta["K"]
+    cols = meta["K"]
     base = data_ptr or 0
     lines = ["push r14"]
-    for NAME, c in meta["reg_col"].items():
-        col_base = base + c * K * 8
+    for name, c in meta["reg_col"].items():
+        col_base = base + c * cols * 8
         lines.append(f"movabs r14, {imm(col_base)}")
-        lines.append(f"mov {NAME}, [r14 + r8*8]")
+        lines.append(f"mov {name}, [r14 + r8*8]")
     lines.append("pop r14")
     return "\n".join(lines)
 
@@ -3522,7 +3567,7 @@ def cond_branch_analysis(insns):
         if not need:
             break
         insn = insn_list[j]
-        if not (_written(insn) & need):
+        if not _written(insn) & need:
             continue
         r2, m2 = _read_regs(insn)
         regs |= r2
@@ -3565,7 +3610,16 @@ def process_stack_top(base, size, align=_STACK_ENTRY_ALIGN):
     align = int(align)
     if align < 1 or (align & (align - 1)):
         raise ValueError(f"stack align must be a power of two >= 1, got {align!r}")
-    return (int(base) + int(size) - _STACK_ENTRY_ALIGN) & ~(align - 1)
+    base_i, size_i = int(base), int(size)
+    if size_i <= 0 or align > size_i:
+        raise ValueError(f"stack align {align} must not exceed stack size {size_i}")
+    top = (base_i + size_i - _STACK_ENTRY_ALIGN) & ~(align - 1)
+    if top < base_i or top > base_i + size_i - _STACK_ENTRY_ALIGN:
+        raise ValueError(
+            f"stack align {align} does not fit inside stack "
+            f"{base_i:#x}..{base_i + size_i:#x}"
+        )
+    return top
 
 
 def entry_sp(top, gap=0):
@@ -3641,8 +3695,8 @@ def relocate_code(code, base, orig_base, resolve, span=None, md=None):
         off = insn.address - orig_base
         try:
             operands = list(insn.operands)
-        except Exception:
-            raise Unrelocatable()
+        except Exception as exc:
+            raise Unrelocatable() from exc
         for op in operands:
             try:
                 is_mem = op.type == capstone.x86.X86_OP_MEM
@@ -3683,8 +3737,8 @@ def relocate_code(code, base, orig_base, resolve, span=None, md=None):
                 continue
             try:
                 tgt_rt = int(operands[0].imm)
-            except Exception:
-                raise Unrelocatable()
+            except Exception as exc:
+                raise Unrelocatable() from exc
             tgt_file = tgt_rt - orig_base + fs
             if not fs <= tgt_file < fe:
                 try:
@@ -3914,7 +3968,7 @@ def prune_features(blob, base=0):
             memory = True
         if is_jump(insn) or is_branch_mnemonic(base_mnemonic):
             target = immediate_target(insn)
-            if target is None or not (addr <= int(target) < addr + len(raw)):
+            if target is None or not addr <= int(target) < addr + len(raw):
                 memory = True
     return {"branches": branches, "memory": memory}
 
@@ -3949,7 +4003,7 @@ def range_prune_features(project, start, end):
         ):
             branches = True
             target = immediate_target(insn)
-            if target is None or not (start <= int(target) < end):
+            if target is None or not start <= int(target) < end:
                 memory = True
         if base_mnemonic in _CONTROL_FAULT_MNEMONICS:
             branches = True
@@ -4800,7 +4854,7 @@ def _merge_pages(pages, merge_gap, max_pages):
             runs[-1][1] = count
         else:
             runs.append([page, 1])
-    return [(page, count) for page, count in runs]
+    return [tuple(run) for run in runs]
 
 
 def _split_run(run, blocked):
@@ -5126,10 +5180,10 @@ def _tier_levels(config, key, tiers):
 
 
 @functools.lru_cache(maxsize=64)
-def _tier_shortcut(NAME):
-    if not isinstance(NAME, str):
+def _tier_shortcut(name):
+    if not isinstance(name, str):
         return None
-    return _TIER_SHORTCUTS.get(NAME.strip().lower())
+    return _TIER_SHORTCUTS.get(name.strip().lower())
 
 
 def _plain_rate(primary, tiers, rate):
@@ -5259,10 +5313,10 @@ def _tier_rate(levels, tier):
 
 
 @functools.lru_cache(maxsize=4096)
-def _memory_shortcut(NAME):
-    if not isinstance(NAME, str):
+def _memory_shortcut(name):
+    if not isinstance(name, str):
         return None
-    return _MEMORY_SHORTCUTS.get(NAME.strip().lower())
+    return _MEMORY_SHORTCUTS.get(name.strip().lower())
 
 
 def _collect_cache_dicts(config, keys=("dcache", "icache", "dtlb", "itlb")):
@@ -5288,7 +5342,7 @@ def _merge_mem_cache(out, addr, levels):
 
 
 def _value_write_loop(meta, data_ptr):
-    K = meta["K"]
+    cols = meta["K"]
     base = data_ptr or 0
     addrs = meta.get("write_addrs", meta["mem_addrs"])
     n = len(addrs)
@@ -5297,7 +5351,7 @@ def _value_write_loop(meta, data_ptr):
     table_col = meta.get("write_table_col")
     if table_col is None:
         table_col = meta["evict_table_col"]
-    t_addr = base + table_col * K * 8
+    t_addr = base + table_col * cols * 8
     t_vb = t_addr + n * 8
     return f"""\
     push r12
@@ -5329,7 +5383,7 @@ def restore_values_asm(meta, data_ptr, addrs=None):
     if not meta or not addrs:
         return ""
     try:
-        K = int(meta["K"])
+        cols = int(meta["K"])
     except (KeyError, TypeError, ValueError):
         return ""
     base = int(data_ptr or 0)
@@ -5343,7 +5397,7 @@ def restore_values_asm(meta, data_ptr, addrs=None):
         row = val_col.get(a)
         if row is None:
             continue
-        values = base + int(row) * K * 8
+        values = base + int(row) * cols * 8
         lines.extend(
             (
                 f"movabs r11, {imm(values)}",
@@ -5355,8 +5409,8 @@ def restore_values_asm(meta, data_ptr, addrs=None):
     return "\n".join(lines)
 
 
-def _canonical_reg(NAME):
-    n = str(NAME).strip().lower()
+def _canonical_reg(name):
+    n = str(name).strip().lower()
     return _SUBREG_TO_FULL.get(n, n)
 
 

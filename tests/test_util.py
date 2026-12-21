@@ -20,13 +20,37 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
+import importlib.machinery
+import importlib.util
 import io
+import sys
+import tempfile
+import types
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
-import perf.util as util
+from perf import util
+
+_BENCH_CLI = None
+
+
+def _bench_cli():
+    global _BENCH_CLI
+    if _BENCH_CLI is None:
+        path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
+        loader = importlib.machinery.SourceFileLoader(
+            "perfcli_benchmark_util", str(path)
+        )
+        spec = importlib.util.spec_from_loader("perfcli_benchmark_util", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        _BENCH_CLI = module
+    return _BENCH_CLI
 
 
 class _ProgressTty(io.StringIO):
@@ -41,14 +65,14 @@ class _ProgressBadTty:
 
 class TestProgress(unittest.TestCase):
     def test_quiet_is_a_noop(self):
-        bar = util.Progress(2, "fizz", quiet=True)
-        bar.update("before")
-        bar.advance()
+        progress = util.Progress(2, "fizz", quiet=True)
+        progress.update("before")
+        progress.advance()
         with patch.object(util.sys, "stderr", io.StringIO()) as err:
-            with bar:
-                bar.update("fizz/latency")
-                bar.advance()
-            bar.__exit__(None, None, None)
+            with progress:
+                progress.update("fizz/latency")
+                progress.advance()
+            progress.__exit__(None, None, None)
         self.assertEqual(err.getvalue(), "")
 
     def test_auto_requires_terminal(self):
@@ -63,31 +87,31 @@ class TestProgress(unittest.TestCase):
     def test_transient_and_removed_after_exit(self):
         err = _ProgressTty()
         with patch.object(util.sys, "stderr", err):
-            with util.Progress(1, "[bold]fizz") as bar:
-                bar.update("[red]fizz/throughput")
-                task = bar._bar.tasks[bar._task]
+            with util.Progress(1, "[bold]fizz") as progress:
+                progress.update("[red]fizz/throughput")
+                task = progress._bar.tasks[progress._task]
                 desc = getattr(task.description, "plain", task.description)
                 self.assertEqual(str(desc).lstrip("\\"), "[red]fizz/throughput")
-                self.assertTrue(bar._bar.live.transient)
-                bar.advance()
-        self.assertIsNone(bar._bar)
+                self.assertTrue(progress._bar.live.transient)
+                progress.advance()
+        self.assertIsNone(progress._bar)
         self.assertNotIn("fizz", err.getvalue())
 
     def test_set_total_updates_the_task(self):
         err = _ProgressTty()
         with patch.object(util.sys, "stderr", err):
-            with util.Progress(1, "fizz") as bar:
-                bar.set_total(3)
-                task = bar._bar.tasks[bar._task]
+            with util.Progress(1, "fizz") as progress:
+                progress.set_total(3)
+                task = progress._bar.tasks[progress._task]
                 self.assertEqual(task.total, 3)
 
     def test_stops_on_exception(self):
         with patch.object(util.sys, "stderr", _ProgressTty()):
-            bar = util.Progress(1, "fizz")
+            progress = util.Progress(1, "fizz")
             with self.assertRaises(ValueError):
-                with bar:
+                with progress:
                     raise ValueError("boom")
-        self.assertIsNone(bar._bar)
+        self.assertIsNone(progress._bar)
 
     def _recording_bar(self, seen):
         class FakeBar(util.Progress):
@@ -126,22 +150,22 @@ class TestProgress(unittest.TestCase):
         util.stop_progress()
 
     def test_dynamic_total_grows_per_stage(self):
-        with util.Progress(None, "fizz", quiet=True) as bar:
+        with util.Progress(None, "fizz", quiet=True) as progress:
             util.begin_stage("disassemble")
-            self.assertEqual(bar._total, 1)
+            self.assertEqual(progress._total, 1)
             util.end_stage()
             util.begin_stage("explore")
-            self.assertEqual(bar._total, 2)
+            self.assertEqual(progress._total, 2)
             util.end_stage()
-            self.assertEqual(bar._done, 2)
+            self.assertEqual(progress._done, 2)
             util.begin_stage("verify")
             util.end_stage()
-            self.assertEqual(bar._done, 3)
-        self.assertIsNone(bar._bar)
+            self.assertEqual(progress._done, 3)
+        self.assertIsNone(progress._bar)
         self.assertIsNone(util._active_progress.get())
 
     def test_benchmark_quiet_and_label(self):
-        import perf.bench as bench
+        from perf import bench
 
         seen = {}
 
@@ -187,7 +211,7 @@ class TestProgress(unittest.TestCase):
         self.assertEqual(seen["advances"], 3)
 
     def test_analyze_quiet_and_label(self):
-        import perf.mca as mca
+        from perf import mca
 
         seen = {}
         with patch.object(util, "Progress", self._recording_bar(seen)):
@@ -199,7 +223,7 @@ class TestProgress(unittest.TestCase):
         self.assertEqual(seen["advances"], 1)
 
     def test_analyze_reports_required_stages(self):
-        import perf.mca as mca
+        from perf import mca
 
         seen = {}
         with (
@@ -219,7 +243,7 @@ class TestProgress(unittest.TestCase):
         self.assertEqual(seen["bar"]._total, 2)
 
     def test_analyze_auto_explore_grows_total(self):
-        import perf.mca as mca
+        from perf import mca
 
         seen = {}
         with (
@@ -235,3 +259,165 @@ class TestProgress(unittest.TestCase):
         self.assertEqual(seen["begins"], ["disassemble", "explore"])
         self.assertEqual(seen["advances"], 2)
         self.assertEqual(seen["bar"]._total, 2)
+
+
+class TestProgressRegression(unittest.TestCase):
+    def test_update_sets_label_for_later_stages(self):
+        with util.Progress(None, "initial", quiet=True) as progress:
+            progress.update("renamed")
+            progress.begin("stage")
+            self.assertEqual(progress._description, "renamed/stage")
+
+    def test_stage_advances_when_body_raises(self):
+        with util.Progress(None, "work", quiet=True) as progress:
+            with self.assertRaises(RuntimeError):
+                with progress.stage("one"):
+                    raise RuntimeError("boom")
+            self.assertEqual(progress._done, 1)
+
+
+class TestSharedCliCoverage(unittest.TestCase):
+    def _parse(self, argv):
+        bm = _bench_cli()
+        return bm.parse_target_args(bm._build_parser(), argv)
+
+    def test_shared_embed_invokes_ipython(self):
+        import perf.util as pcli
+
+        shell = Mock()
+        shell_cls = Mock(return_value=shell)
+        fake = types.ModuleType("IPython.terminal.embed")
+        fake.InteractiveShellEmbed = shell_cls
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "IPython": types.ModuleType("IPython"),
+                    "IPython.terminal.embed": fake,
+                },
+            ),
+            patch.object(sys.stdin, "isatty", return_value=True),
+        ):
+            pcli.embed({"df": 1}, "help")
+        shell_cls.assert_called_once()
+        shell.register_magic_function.assert_called_once()
+        shell.assert_called_once()
+
+    def test_shared_embed_ignores_missing_tty(self):
+        import perf.util as pcli
+
+        shell_cls = Mock(return_value=Mock())
+        fake = types.ModuleType("IPython.terminal.embed")
+        fake.InteractiveShellEmbed = shell_cls
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "IPython": types.ModuleType("IPython"),
+                    "IPython.terminal.embed": fake,
+                },
+            ),
+            patch.object(sys.stdin, "isatty", return_value=False),
+            patch("builtins.open", side_effect=OSError("no tty")),
+        ):
+            pcli.embed({"df": 1})
+        shell_cls.assert_called_once()
+
+    def test_address_and_nested_config_parsing(self):
+        args = self._parse(
+            [
+                "mov eax, 42",
+                "--config.branch.mem[0x1000]=predictable",
+                "--config.dcache.L1[0x2000]=50",
+                "--config.stack.size=[4096,8192]",
+                "--config.thread.affinity=0",
+                "--config.dcache.hit_rate=75",
+                "--config.branch=predictable",
+            ]
+        )
+        self.assertTrue(args.config_explicit)
+        self.assertEqual(args.config["branch"], "predictable")
+        self.assertEqual(args.config["dcache"]["hit_rate"], 75)
+        self.assertEqual(args.config["thread"][0][0]["affinity"], 0)
+        self.assertEqual(len(args.config["stack"]), 2)
+        addressed = self._parse(
+            [
+                "mov eax, 42",
+                "--config.branch.mem[0x1000]=predictable",
+                "--config.dcache.L1[0x2000]=50",
+            ]
+        )
+        self.assertIn("0x1000", addressed.config["branch"][0]["mem"])
+        self.assertIn("L1", addressed.config["dcache"][0])
+
+    def test_invalid_config_and_data_overrides_exit(self):
+        bad = [
+            ["--config.bogus=1"],
+            ["--config.backend.bogus=1"],
+            ["--config.backend.seed.extra=1"],
+            ["--config.backend.iterations.min.extra=1"],
+            ["--config.backend.iterations.bad=1"],
+            ["--config.backend.external.bad=1"],
+            ["--config.backend.external.lib.extra=1"],
+            ["--config.backend.loop.bad=1"],
+            ["--config.stack.bad=1"],
+            ["--config.branch.bad[0x1000]=predictable"],
+            ["--config.branch.mem.x[0x1000]=predictable"],
+            ["--config.dcache.L4[0x1000]=50"],
+            ["--config.dcache.L1.x[0x1000]=50"],
+            ["--config.stack[0x1000]=1"],
+            ["--config.=1"],
+            ["--data.=1"],
+            ["--data.bad.key=1"],
+            ["--data[0x1000:]=[256]"],
+            ["--config", "/nonexistent/config.json"],
+            ["--data", "/nonexistent/data.json"],
+            ["--data", "{bad json"],
+        ]
+        for extra in bad:
+            with self.subTest(args=extra):
+                with self.assertRaises(SystemExit):
+                    self._parse(["mov eax, 42", *extra])
+
+    def test_config_and_data_files_and_backend_map(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.json"
+            cfg.write_text(json.dumps({"backend": {"latency": "unroll"}}))
+            data = Path(tmp) / "data.json"
+            data.write_text(json.dumps({"rdi": 7}))
+            args = self._parse(
+                ["mov eax, 42", "--config", str(cfg), "--data", str(data)]
+            )
+            self.assertEqual(args.config["backend"]["latency"], "unroll")
+            self.assertEqual(args.data["regs"]["rdi"], 7)
+            invalid = Path(tmp) / "bad.json"
+            invalid.write_text("[1]")
+            with self.assertRaises(SystemExit):
+                self._parse(["mov eax, 42", "--config", str(invalid)])
+            invalid.write_text("{bad")
+            with self.assertRaises(SystemExit):
+                self._parse(["mov eax, 42", "--config", str(invalid)])
+            with self.assertRaises(SystemExit):
+                self._parse(["mov eax, 42", "--data", str(invalid)])
+            has_data = Path(tmp) / "data_cfg.json"
+            has_data.write_text(json.dumps({"data": {}}))
+            with self.assertRaises(SystemExit):
+                self._parse(["mov eax, 42", "--config", str(has_data)])
+
+    def test_data_pointer_and_char_range_and_unknown_argument(self):
+        args = self._parse(
+            [
+                "mov eax, 42",
+                "--data[0x4200000000:]=hi",
+                "--data[0x4200000100]=7",
+                "--data.rax=1",
+            ]
+        )
+        self.assertIn("0x4200000000", args.data["mem"])
+        self.assertIn("chars", args.data)
+        with self.assertRaises(SystemExit):
+            self._parse(["mov eax, 42", "--unknown=1"])
+        with self.assertRaises(SystemExit):
+            self._parse(["mov eax, 42", "--data.=1"])

@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported,unsubscriptable-object
+
 import copy
 import inspect
 import json
@@ -38,9 +40,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 
-import perf.bench as bench
-import perf.core as core
 import perf.mca as mca_mod
+from perf import bench, core
 from perf.bench import (
     _DEFAULT_BENCH,
     _contains_call,
@@ -669,7 +670,7 @@ class TestBenchDataSetup(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         path = os.path.join(d, "att.s")
-        with open(path, "w") as fh:
+        with open(path, "w", encoding="utf-8") as fh:
             fh.write("att:\n\tmovl $42, %eax\n\tretl\n")
         self.assertIsNone(asm_source_code(path, "att"))
 
@@ -1088,7 +1089,7 @@ class TestSolverDataModels(unittest.TestCase):
             {"regs": {"rdi": 15}, "reads": [], "writes": []},
             {"regs": {"rdi": 3}, "reads": [], "writes": []},
         ]
-        buf, meta = _per_iter_data(models, 200, None, False, random.Random(7))
+        buf, _meta = _per_iter_data(models, 200, None, False, random.Random(7))
         self.assertEqual(set(buf[0, 1:201]), {3, 15})
 
     def test_per_iter_heap_modes(self):
@@ -1127,7 +1128,7 @@ class TestSolverDataModels(unittest.TestCase):
         )
         self.assertEqual(set(zero[zero_meta["val_col"][heap], 1:17]), {0})
 
-        fixed, fixed_meta = _per_iter_data(
+        _fixed, fixed_meta = _per_iter_data(
             [],
             16,
             None,
@@ -1145,7 +1146,7 @@ class TestSolverDataModels(unittest.TestCase):
         from perf.bench import _per_iter_data
 
         models = [{"regs": {"r8": 99, "rdi": 5}, "reads": [], "writes": []}]
-        buf, meta = _per_iter_data(models, 10, None, True, random.Random(1))
+        _buf, meta = _per_iter_data(models, 10, None, True, random.Random(1))
         self.assertNotIn("r8", meta["reg_col"])
         self.assertIn("rdi", meta["reg_col"])
 
@@ -3159,7 +3160,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
 
         arch = get_arch()
         models = [{"regs": {"rdi": 9}, "reads": [], "writes": []}]
-        asm, meta, buf = _build_loop_asm(
+        asm, _meta, _buf = _build_loop_asm(
             6,
             "latency",
             "call rax",
@@ -3841,7 +3842,7 @@ class TestThreads(unittest.TestCase):
 
             return pd.DataFrame({"cycles": [10.0, 20.0]}), 8
 
-        import perf.bench as bench
+        from perf import bench
         from perf.bench import _thread_group as _thread_group_for
 
         orig = bench._measure_group_single
@@ -4195,7 +4196,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         }
 
     def _install_fake_single(self, behavior):
-        import perf.bench as bench
+        from perf import bench
 
         orig = bench._measure_group_single
         bench._measure_group_single = behavior
@@ -5161,7 +5162,7 @@ class TestResolveTargetEdges(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         path = os.path.join(d, "target.s")
-        Path(path).write_text("foo:\n\tmov eax, 42\n\tret\n")
+        Path(path).write_text("foo:\n\tmov eax, 42\n\tret\n", encoding="utf-8")
         return path
 
     def test_dict_forms(self):
@@ -5364,7 +5365,7 @@ class TestSlotColumns(unittest.TestCase):
     def test_trailing_colons_are_accepted_for_memory_keys(self):
         from perf.bench import _slot_columns
 
-        buf, meta, models, data = self._buffer()
+        buf, meta, models, _data = self._buffer()
         slots = _slot_columns(buf, meta, models, {"mem": {"0x41000000000:": None}})
         self.assertIn("data.0x41000000000", slots)
         self.assertNotIn("data.0x42000000000", slots)
@@ -5417,7 +5418,7 @@ class TestSlotColumns(unittest.TestCase):
     def test_code_addresses_are_never_used_as_data(self):
         from perf.bench import _slot_columns
 
-        buf, meta, models, data = self._buffer()
+        buf, meta, models, _data = self._buffer()
         with_l1i = dict(meta)
         with_l1i["l1i_addrs"] = list(meta["val_col"])
         slots = _slot_columns(
@@ -6914,7 +6915,7 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(result["cycles"].tolist(), [3.0, 3.0])
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
-    def test_asm_unroll_is_2N_minus_N(self, mock_bench):
+    def test_asm_unroll_is_2n_minus_n(self, mock_bench):
         result = benchmark(
             config={
                 "backend": {"iterations": 1000, "samples": 3},
@@ -11881,7 +11882,6 @@ class TestExplicitBoundFallback(unittest.TestCase):
             seen.append(len(augmented["mem"]))
             if len(augmented["mem"]) < 3 * 4:
                 raise ValueError("faulted with a segmentation fault (SIGSEGV)")
-            return None
 
         out = _grow_fallback_data(data, None, _probe)
         self.assertGreaterEqual(len(out["mem"]), 3 * 4)
@@ -12565,6 +12565,7 @@ class TestBenchRegression(unittest.TestCase):
                 ["gcc", "-O2", "-fPIE", "-pie", str(src), "-o", str(exe)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if built.returncode != 0:
                 self.skipTest(built.stderr)
@@ -13235,6 +13236,54 @@ class TestBenchConfigAndLookupHelpers(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             _entry("func", object())
+
+
+class TestBenchAuditRegressions(unittest.TestCase):
+    def test_stack_size_and_align_accept_hex_strings(self):
+        from perf.bench import _stack_align, _stack_size
+
+        self.assertEqual(_stack_size({"stack": {"size": "0x1000"}}), 0x1000)
+        self.assertEqual(_stack_size({"stack": {"size": "32"}}), 32)
+        self.assertEqual(_stack_align({"stack": {"align": "0x20"}}), 0x20)
+        self.assertIsNone(_stack_size({"stack": {"size": "bogus"}}))
+        self.assertIsNone(_stack_size({"stack": {"size": 0}}))
+
+    def test_canonical_arg_regs_handle_subregisters(self):
+        from perf.bench import (
+            _explicit_bound_arg_regs,
+            _heap_arg_regs,
+            _heap_size_hint,
+            _missing_arg_regs,
+            _needs_pointer_fallback,
+        )
+
+        data = {"regs": {"esi": 4, "edx": 8}}
+        self.assertNotIn("rsi", _missing_arg_regs(data))
+        self.assertIn("rsi", _explicit_bound_arg_regs(data))
+        self.assertEqual(_heap_size_hint(data), 32)
+        bound = {"regs": {"esi": 1}}
+        self.assertEqual(_heap_arg_regs(bound), ["rdi"])
+        self.assertTrue(_needs_pointer_fallback(bound))
+
+    def test_apply_code_tier_defaults_covers_all_data_tiers(self):
+        from perf.arch import x86_64
+        from perf.bench import _apply_code_tier_defaults
+
+        levels = _apply_code_tier_defaults(
+            x86_64, {"dcache": "hot"}, {}, extra_addrs=[0x1000]
+        )
+        self.assertEqual(
+            set(levels[0x1000]),
+            {"L1d", "L2", "L3"},
+        )
+
+    def test_code_memory_guard_skips_unused_pointer_arguments(self):
+        from perf.arch import x86_64
+        from perf.bench import _code_may_touch_memory
+
+        self.assertFalse(_code_may_touch_memory(x86_64, "idiv ecx;"))
+        self.assertTrue(_code_may_touch_memory(x86_64, "mov rax, [rdi];"))
+        self.assertTrue(_code_may_touch_memory(x86_64, "call rax;"))
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ import contextlib
 import copy
 import importlib
 import logging
+import math
 import mmap
 import os
 import sys
@@ -293,7 +294,7 @@ def _parse_explore_timeout(value):
         number = float(value)
     except (TypeError, ValueError) as ex:
         raise ValueError(f"explore.timeout must be > 0, got {value!r}") from ex
-    if not number > 0:
+    if math.isnan(number) or number <= 0:
         raise ValueError(f"explore.timeout must be > 0, got {value!r}")
     return number
 
@@ -366,7 +367,7 @@ def _explore_float_value(config, key, default):
         number = float(raw)
     except (TypeError, ValueError):
         return float(default)
-    if not number > 0:
+    if math.isnan(number) or number <= 0:
         return float(default)
     return number
 
@@ -769,6 +770,7 @@ def explore_asm(
 
     raw = bytes(code) if isinstance(code, (bytes, bytearray, memoryview)) else None
     start = int(base) if base is not None else int(arch._SETUP_BASE)
+    raw_mem_bases = set()
     setup_region = None
     if raw is not None:
         encoding = raw
@@ -795,6 +797,19 @@ def explore_asm(
             return []
         if not encoding:
             return []
+    if raw is not None:
+        try:
+            md = arch.disassembler()
+            md.detail = True
+            for insn in md.disasm(bytes(encoding), start):
+                for operand in arch.instruction_operands(insn):
+                    if not operand or operand[0] != "mem":
+                        continue
+                    for reg in (operand[1], operand[2]):
+                        if reg:
+                            raw_mem_bases.add(str(reg))
+        except Exception:
+            raw_mem_bases = set()
 
     mode = stack_mode
     skip_stack_init = False
@@ -958,9 +973,9 @@ def explore_asm(
         )
 
     try:
-        mem_bases = set(arch.mem_regs(full))
+        mem_bases = set(arch.mem_regs(full)) | raw_mem_bases
     except Exception:
-        mem_bases = set()
+        mem_bases = set(raw_mem_bases)
 
     def _keep(found, name, sym):
         try:
@@ -1266,7 +1281,7 @@ def _prove_window_equality(expr):
             number = int(value.args[0])
         except (IndexError, TypeError, ValueError):
             continue
-        if not (_ADDRESS_WINDOW[0] <= number < _ADDRESS_WINDOW[1]):
+        if not _ADDRESS_WINDOW[0] <= number < _ADDRESS_WINDOW[1]:
             continue
         try:
             names = getattr(other, "variables", ()) or ()
@@ -1476,7 +1491,7 @@ def solve(solutions, branch_cfg=None, arch=None):
                     addr, length, value = entry
                     if addr is None or length is None:
                         continue
-                    if not (0 <= addr < (1 << 64)):
+                    if not 0 <= addr < (1 << 64):
                         continue
                     _collapse_access(
                         out,
@@ -2519,7 +2534,7 @@ def _decompile_function(cfg, label, start):
         func = None
     if func is not None:
         return func
-    for name in (label, str(label or "").split("(")[0].strip()):
+    for name in (label, str(label or "").split("(", maxsplit=1)[0].strip()):
         if not name:
             continue
         try:
@@ -3181,6 +3196,14 @@ def _explore_states(
         except Exception as ex:  # pragma: no cover
             _debug_log(f"exploration step failed: {ex!r}")
             break
+    try:
+        simgr.move(
+            from_stash="active",
+            to_stash="found",
+            filter_func=lambda s: _terminal(s, wanted, ranges),
+        )
+    except Exception:
+        pass
     return simgr
 
 
@@ -3342,7 +3365,7 @@ def _models_cached(solutions, branch_cfg, arch, config=None):
     if hit is not None:
         return copy.deepcopy(hit)
     try:
-        solutions = list(solutions)[:4]
+        solutions = list(solutions)
     except TypeError:
         solutions = []
     models = solve(solutions, branch_cfg=branch_cfg, arch=arch)
@@ -3350,7 +3373,7 @@ def _models_cached(solutions, branch_cfg, arch, config=None):
         limit = int(_solve_cache_max_value(config))
     except Exception:
         limit = int(_SOLVE_CACHE_MAX)
-    if limit > 0 and len(_MODEL_CACHE) >= limit:
+    if 0 < limit <= len(_MODEL_CACHE):
         try:
             _MODEL_CACHE.pop(next(iter(_MODEL_CACHE)))
         except Exception:
@@ -3371,7 +3394,7 @@ def _explore_cached(key, factory, config=None):
         limit = int(_explore_cache_max_value(config))
     except Exception:
         limit = int(_EXPLORE_CACHE_MAX)
-    if limit > 0 and len(_EXPLORE_CACHE) >= limit:
+    if 0 < limit <= len(_EXPLORE_CACHE):
         try:
             _EXPLORE_CACHE.pop(next(iter(_EXPLORE_CACHE)))
         except Exception:
@@ -4045,7 +4068,7 @@ def _tail_jump_targets(proj, start, end):
             continue
         for target in arch.branch_imm_targets(insn):
             target = int(target)
-            if not (int(start) <= target < int(end)):
+            if not int(start) <= target < int(end):
                 targets.append(target)
     return tuple(targets)
 
@@ -4132,8 +4155,7 @@ def _pin_unknown_regs(state, sym_regs, explicit_canon, arch, concrete=False):
 
 def _faulted_on_unmapped(simgr):
     for st in getattr(simgr, "errored", None) or ():
-        err = getattr(st, "error", None)
-        if "unmapped" in str(err).lower():
+        if _unmapped_fault(st):
             return True
     return False
 
@@ -4267,7 +4289,7 @@ def _static_table_addrs(
             limit = int(_static_table_cache_max_value(config))
         except Exception:
             limit = int(_STATIC_TABLE_CACHE_MAX)
-        if limit > 0 and len(_STATIC_TABLE_CACHE) >= limit:
+        if 0 < limit <= len(_STATIC_TABLE_CACHE):
             try:
                 _STATIC_TABLE_CACHE.pop(next(iter(_STATIC_TABLE_CACHE)))
             except Exception:
@@ -4461,7 +4483,11 @@ def _deterministic_memory(prefix="asm_mem"):
         def _default_value(memory, address, size, **kwargs):
             if getattr(memory, "category", None) == "mem" and not kwargs.get("name"):
                 try:
-                    key = f"{int(address):x}" if type(address) is int else str(address)
+                    key = (
+                        f"{int(address):x}"
+                        if isinstance(address, int)
+                        else str(address)
+                    )
                     return claripy.BVS(
                         f"{prefix}_{key}_{size}",
                         size * memory.state.arch.byte_width,
@@ -4583,35 +4609,37 @@ def _track_branches(state):
 
 def _map_state_mem_pages(state, mem):
     seen = set()
+    entries = []
     for addr_str, value in (mem or {}).items():
         try:
             s = str(addr_str).strip()
             if s.endswith(":"):
                 s = s[:-1].strip()
             addr = int(s, 0)
-            page = addr & ~0xFFF
         except (TypeError, ValueError):
             continue
-        if page not in seen:
-            seen.add(page)
+        page = addr & ~0xFFF
+        pages = {page}
+        if (addr & 0xFFF) + 8 > 0x1000:
+            pages.add(page + 0x1000)
+        for candidate in pages:
+            if candidate in seen:
+                continue
+            seen.add(candidate)
             try:
-                state.memory.map_region(page, 0x1000, 7, init_zero=True)
+                state.memory.map_region(candidate, 0x1000, 7, init_zero=True)
             except Exception:
                 pass
         if isinstance(value, (list, tuple)) or value is None:
             continue
+        entries.append((addr, value))
+    for addr, value in entries:
         try:
-            v = _to_u64(value)
-            if v < 256:
-                width = 8
-            elif v <= 0xFFFFFFFF:
-                width = 32
-            else:
-                width = 64
             state.memory.store(
                 addr,
-                claripy.BVV(v, width),
+                claripy.BVV(_to_u64(value), 64),
                 endness=state.arch.memory_endness,
+                size=8,
             )
         except Exception:
             pass

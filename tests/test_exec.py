@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import ctypes
 import inspect
 import os
@@ -97,10 +99,10 @@ class TestPerfMap(unittest.TestCase):
             [(0x1000, 0x20, "a"), (0x2000, 0x30, "b")], path=path, append=False
         )
         self.assertEqual(out, path)
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "1000 20 a\n2000 30 b\n")
         write_perf_map([(0x3000, 0x10, "c")], path=path, append=True)
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             lines = [ln for ln in f.read().splitlines() if ln.strip()]
         self.assertEqual(len(lines), 3)
         self.assertTrue(lines[2].endswith(" c"))
@@ -122,6 +124,7 @@ class TestOutputSinkThreadSafety(unittest.TestCase):
         thread.start()
         try:
             self.assertTrue(entered.wait(5))
+            # pylint: disable-next=consider-using-with
             self.assertFalse(exec_mod._OUTPUT_LOCK.acquire(blocking=False))
         finally:
             release.set()
@@ -135,7 +138,7 @@ class TestAsmSource(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         src = os.path.join(d, "g.s")
-        with open(src, "w") as f:
+        with open(src, "w", encoding="utf-8") as f:
             f.write(".globl gfunc\n gfunc:\n  ret\n")
         self.assertEqual(resolve_exec(src), src)
 
@@ -246,7 +249,7 @@ class TestResolveExecHardening(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         src = os.path.join(d, "g.S")
-        with open(src, "w") as f:
+        with open(src, "w", encoding="utf-8") as f:
             f.write(".globl gfunc\n gfunc:\n  ret\n")
         self.assertEqual(resolve_exec(src), src)
 
@@ -258,7 +261,7 @@ class TestResolveExecHardening(unittest.TestCase):
         with open(real, "wb") as f:
             f.write(b"\x7fELFfake")
         script = os.path.join(d, "libc.so")
-        with open(script, "w") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write("GROUP ( " + real + " )")
         self.assertEqual(resolve_exec(script), real)
 
@@ -267,7 +270,7 @@ class TestResolveExecHardening(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         script = os.path.join(d, "libc.so")
-        with open(script, "w") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write("GROUP ( /nonexistent-perf-test-lib.so )")
         with self.assertRaises(ValueError) as ctx:
             resolve_exec(script)
@@ -278,7 +281,7 @@ class TestResolveExecHardening(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         path = os.path.join(d, "note.txt")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write("hello")
         with self.assertRaises(ValueError) as ctx:
             resolve_exec(path)
@@ -413,6 +416,7 @@ def _build(tmp, flags, name="a.out"):
         ["gcc", *flags, str(source), "-o", str(target)],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr)
@@ -603,6 +607,7 @@ class TestElfRelocationKinds(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if result.returncode != 0:
                 self.skipTest("gcc does not support -z pack-relative-relocs")
@@ -634,6 +639,7 @@ class TestElfRelocationKinds(unittest.TestCase):
                 ["gcc", "-O2", "-static-pie", str(source), "-o", str(target)],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             if result.returncode != 0:
                 self.skipTest("gcc cannot build static PIE")
@@ -645,7 +651,7 @@ class TestElfClosePaths(unittest.TestCase):
         obj = Elf.__new__(Elf)
         obj.close = MagicMock(side_effect=RuntimeError("boom"))
         self.assertFalse(obj.__exit__(None, None, None))
-        obj.__del__()
+        obj.__del__()  # pylint: disable=unnecessary-dunder-call
         self.assertEqual(obj.close.call_count, 2)
 
     def test_mapped_region_reset_failure_is_ignored(self):
@@ -1029,7 +1035,7 @@ class TestExecHelperPaths(unittest.TestCase):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, True)
         source = os.path.join(directory, "g.s")
-        with open(source, "w") as fh:
+        with open(source, "w", encoding="utf-8") as fh:
             fh.write("ret\n")
         self.assertEqual(resolve_exec(source), source)
         self.assertEqual(resolve_exec(source), source)
@@ -1073,10 +1079,10 @@ class TestExecHelperPaths(unittest.TestCase):
         ]
         section = {"sh_addr": 0x100, "sh_entsize": 8}
         elf = MagicMock()
-        elf.get_section_by_name.side_effect = lambda name: {
+        elf.get_section_by_name.side_effect = {
             ".dynamic": dynamic,
             ".init_array": section,
-        }.get(name)
+        }.get
         arch = SimpleNamespace(_POINTER_SIZE=8, unpack_pointer=lambda _d, off: 0x401234)
         fd, path = tempfile.mkstemp()
         os.write(fd, data)
@@ -1178,7 +1184,7 @@ class TestLinkObjectUnit(unittest.TestCase):
             self._calls.append(list(cmd))
             if outcome[0] == 0:
                 out = cmd[cmd.index("-o") + 1]
-                Path(out).write_text("")
+                Path(out).write_text("", encoding="utf-8")
             return SimpleNamespace(returncode=outcome[0], stderr=outcome[1])
 
         self._calls = []
@@ -1251,7 +1257,7 @@ class TestSharedLibraryDetectionUnit(unittest.TestCase):
     def _check(self, header, sections, expected):
         elf = MagicMock()
         elf.header = {"e_type": header}
-        elf.get_section_by_name.side_effect = lambda name: sections.get(name)
+        elf.get_section_by_name.side_effect = sections.get
         with (
             patch("builtins.open", MagicMock()),
             patch.object(self.exec_mod, "ELFFile", return_value=elf),
@@ -1297,10 +1303,10 @@ class TestElfRelocationsUnit(unittest.TestCase):
         from perf.exec import Elf
 
         self.exec_mod = exec_mod
-        self.Elf = Elf
+        self.elf_cls = Elf
 
     def _elf(self):
-        obj = self.Elf.__new__(self.Elf)
+        obj = self.elf_cls.__new__(self.elf_cls)
         obj.applied_relocs = []
         obj.initializers_done = False
         obj.ran_initializers = []
@@ -1591,7 +1597,7 @@ class TestElfContextManagerUnit(unittest.TestCase):
         obj = Elf.__new__(Elf)
         obj.close = MagicMock()
         self.assertFalse(obj.__exit__(None, None, None))
-        obj.__del__()
+        obj.__del__()  # pylint: disable=unnecessary-dunder-call
         self.assertEqual(obj.close.call_count, 2)
 
 
@@ -1677,7 +1683,7 @@ class TestElfAuxvUnit(unittest.TestCase):
         obj = Elf.__new__(Elf)
         obj.loader = SimpleNamespace(main_object=main)
         obj.is_pie = False
-        obj.runtime_addr = lambda value: int(value)
+        obj.runtime_addr = int
         return obj
 
     def test_auxv_contains_the_process_facts(self):
@@ -1774,7 +1780,7 @@ class TestElfTextRangeUnit(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         path = os.path.join(d, "note.txt")
-        with open(path, "w") as fh:
+        with open(path, "w", encoding="utf-8") as fh:
             fh.write("hello")
         obj.loader.main_object.binary = path
         self.assertIsNone(obj._text_range())
@@ -1854,7 +1860,7 @@ class TestPerfMapWriteEdges(unittest.TestCase):
             path=path,
             append=False,
         )
-        with open(path) as fh:
+        with open(path, encoding="utf-8") as fh:
             lines = fh.read().splitlines()
         self.assertEqual(lines, ["1000 20 a_b", "2000 10 jit"])
 
@@ -2089,7 +2095,7 @@ class TestHostSymbolUnit(unittest.TestCase):
         for path in ("/lib/x86_64-linux-gnu/libc.so.6", "/lib64/libc.so.6"):
             if os.path.exists(path):
                 return path
-        self.skipTest("no libc.so.6")
+        raise unittest.SkipTest("no libc.so.6")
 
     def test_libc_symbol_resolves_inside_the_host_mapping(self):
         from perf.exec import _module_ranges, host_symbol
@@ -2120,7 +2126,7 @@ class TestHostSymbolUnit(unittest.TestCase):
             with open(real, "wb") as fh:
                 fh.write(b"\x7fELFfake")
             script = os.path.join(directory, "libc.so")
-            with open(script, "w") as fh:
+            with open(script, "w", encoding="utf-8") as fh:
                 fh.write(f"GROUP ( {real} )")
             with (
                 patch.object(
@@ -2143,7 +2149,7 @@ class TestHostSymbolUnit(unittest.TestCase):
             with open(real, "wb") as fh:
                 fh.write(b"\x7fELFfake")
             script = os.path.join(directory, "libc.so")
-            with open(script, "w") as fh:
+            with open(script, "w", encoding="utf-8") as fh:
                 fh.write(f"GROUP ( {real} )")
             exec_mod.host_symbol_offset.cache_clear()
             with (
@@ -2336,10 +2342,111 @@ class TestCleanupObjLinksUnit(unittest.TestCase):
         import perf.exec as exec_mod
 
         d = tempfile.mkdtemp()
-        Path(d, "driver.c").write_text("int main(void) { return 0; }\n")
+        Path(d, "driver.c").write_text(
+            "int main(void) { return 0; }\n", encoding="utf-8"
+        )
         saved = list(exec_mod._OBJ_LINK_DEPS)
         self.addCleanup(exec_mod._OBJ_LINK_DEPS.__setitem__, slice(None), saved)
         exec_mod._OBJ_LINK_DEPS.append(d)
         exec_mod._cleanup_obj_links()
         self.assertFalse(os.path.exists(d))
         self.assertEqual(exec_mod._OBJ_LINK_DEPS, [])
+
+
+class TestExecAuditRegressions(unittest.TestCase):
+    def test_symtab_values_skip_undefined_symbols(self):
+        from perf.exec import _SYMTAB_CACHE, _symtab_values
+
+        class _Sym:
+            def __init__(self, name, value, shndx):
+                self.name = name
+                self.entry = {
+                    "st_value": value,
+                    "st_shndx": shndx,
+                }
+
+        class _Section:
+            def iter_symbols(self):
+                return iter(
+                    [
+                        _Sym("defined", 0x1234, 1),
+                        _Sym("undefined", 0, "SHN_UNDEF"),
+                        _Sym("absolute", 0x20, "SHN_ABS"),
+                    ]
+                )
+
+        class _Elf:
+            def get_section_by_name(self, name):
+                return _Section() if name == ".symtab" else None
+
+        fd, path = tempfile.mkstemp()
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        _SYMTAB_CACHE.clear()
+        self.addCleanup(_SYMTAB_CACHE.clear)
+        with patch("perf.exec.ELFFile", return_value=_Elf()):
+            values, _demangled = _symtab_values(path)
+        self.assertEqual(values, {"defined": 0x1234})
+
+    def test_shared_library_pie_flag_wins_over_soname(self):
+        import perf.exec as exec_mod
+
+        dynamic = MagicMock()
+        dynamic.iter_tags.return_value = [
+            SimpleNamespace(entry=SimpleNamespace(d_tag="DT_SONAME", d_val=1)),
+            SimpleNamespace(
+                entry=SimpleNamespace(d_tag="DT_FLAGS_1", d_val=0x08000000)
+            ),
+        ]
+        elf = MagicMock()
+        elf.header = {"e_type": "ET_DYN"}
+        elf.get_section_by_name.side_effect = {".dynamic": dynamic}.get
+        with (
+            patch("builtins.open", MagicMock()),
+            patch.object(exec_mod, "ELFFile", return_value=elf),
+        ):
+            self.assertFalse(exec_mod.is_shared_library("/tmp/pie"))
+
+    def test_initializers_include_preinit_and_beyond_64(self):
+        import struct
+
+        from perf.exec import initializers
+
+        count = 70
+        array = b"".join(struct.pack("<Q", 0x402000 + i) for i in range(count))
+        data = b"\x00" * 64 + array
+        dynamic = MagicMock()
+        dynamic.iter_tags.return_value = [
+            SimpleNamespace(
+                entry=SimpleNamespace(d_tag="DT_PREINIT_ARRAY", d_val=0x40)
+            ),
+            SimpleNamespace(entry=SimpleNamespace(d_tag="DT_PREINIT_ARRAYSZ", d_val=8)),
+            SimpleNamespace(entry=SimpleNamespace(d_tag="DT_INIT", d_val=0x401000)),
+            SimpleNamespace(entry=SimpleNamespace(d_tag="DT_INIT_ARRAY", d_val=0x48)),
+            SimpleNamespace(
+                entry=SimpleNamespace(d_tag="DT_INIT_ARRAYSZ", d_val=8 * (count - 1))
+            ),
+        ]
+        elf = MagicMock()
+        elf.get_section_by_name.side_effect = {
+            ".dynamic": dynamic,
+            ".preinit_array": {"sh_addr": 0x40, "sh_entsize": 8},
+            ".init_array": {"sh_addr": 0x48, "sh_entsize": 8},
+        }.get
+        arch = SimpleNamespace(
+            _POINTER_SIZE=8,
+            unpack_pointer=lambda blob, off: struct.unpack_from("<Q", blob, off)[0],
+        )
+        fd, path = tempfile.mkstemp()
+        os.write(fd, data)
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        with (
+            patch("perf.exec.ELFFile", return_value=elf),
+            patch("perf.exec.get_arch", return_value=arch),
+            patch("perf.exec._vaddr_to_offset", side_effect=lambda _e, addr: addr),
+        ):
+            values = initializers(path)
+        self.assertEqual(values[0], 0x402000)
+        self.assertIn(0x401000, values)
+        self.assertEqual(len(values), count + 1)

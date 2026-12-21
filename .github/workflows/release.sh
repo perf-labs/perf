@@ -248,7 +248,7 @@ write_report() {
     blob="$repo/blob/v$version"
 
     {
-        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- pip-audit: pass\n\n'
+        printf '### checks\n\n- ruff check: pass\n- ruff format: pass\n- pylint: pass\n- pip-audit: pass\n\n'
         printf '### tests\n\n- [pytest](%s/tests): %s\n' \
             "$tree" "${pytest_summary:-n/a}"
         printf -- '- [coverage](%s/tests/README.md): %s\n' \
@@ -260,9 +260,8 @@ write_report() {
         else
             echo "n/a"
         fi
-        printf '\n### examples\n\n'
-        printf -- '- [verify](%s/.github/workflows/verify.sh): pass\n\n' \
-            "$blob"
+        printf '\n### samples\n\n'
+        printf -- '- [samples](%s/samples/README.md): pass\n\n' "$blob"
         printf '### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
             cat "$work/notebooks"
@@ -270,12 +269,6 @@ write_report() {
             echo "n/a"
         fi
         printf '\n---\n'
-        printf '\n### perf system info\n\n'
-        cat "$work/system-info" 2>/dev/null || true
-        printf '\n### perf system status\n\n'
-        cat "$work/system-status" 2>/dev/null || true
-        printf '\n### perf system test\n\n'
-        cat "$work/system-test" 2>/dev/null || true
         printf '\n### audit\n\n'
         cat "$work/audit" 2>/dev/null || true
         printf '\n### licenses\n\n'
@@ -375,30 +368,22 @@ snapshot_tree
 
 run "ruff check" ruff-check python -m ruff check src tests bin
 run "ruff format" ruff-format python -m ruff format --check src tests bin
+run "pylint" pylint python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test
 say "proofs"
 execute_proofs
 run "pytest" pytest python -m pytest --cov -q
 run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90
 run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
-
-run "verify" smoke env \
-    PERF_SYSTEM_INFO_LOG="$work/system-info" \
-    PERF_SYSTEM_STATUS_LOG="$work/system-status" \
-    PERF_SYSTEM_TUNE_LOG="$work/system-tune" \
-    PERF_SYSTEM_TEST_LOG="$work/system-test" \
-    "$script_dir/verify.sh"
-
+run "samples" samples lit -v -j2 --timeout 600 samples
 say "audit"
 if ! "$script_dir/audit.sh" >"$work/audit" 2>"$work/audit-log"; then
     cat "$work/audit" >&2
     die "audit" "$work/audit-log"
 fi
-
 say "license"
 "$script_dir/license.sh" >"$work/license" 2>"$work/license-log" ||
     die "license" "$work/license-log"
-
 say "notebooks"
 execute_notebooks
 write_report

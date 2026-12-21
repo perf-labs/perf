@@ -43,6 +43,24 @@ from .core import (
     dumps_json_bytes,
     one_line,
 )
+from .util import (
+    _ASM_LABEL as _ASM_LABEL,
+    _ASM_NAME_RE as _ASM_NAME_RE,
+    _is_file as _is_file,
+    _parse_atom as _parse_atom,
+    _parse_scalar as _parse_scalar,
+    _split_seq as _split_seq,
+    _split_top_level as _split_top_level,
+    _unquote as _unquote,
+    bench_code as bench_code,
+    parse_code as parse_code,
+    parse_option_value as parse_option_value,
+    parse_value as parse_value,
+    region as region,
+    split_after_dashes as split_after_dashes,
+    split_spec as split_spec,
+    target_text as target_text,
+)
 
 __all__ = [
     "apply_filter",
@@ -168,8 +186,6 @@ _MEMBERSHIP_RE = re.compile(
     r"\s+in\s+(?P<column>`[^`]+`|[A-Za-z_][A-Za-z_0-9.]*)"
 )
 _STRING_RE = re.compile(r"""('[^']*'|"[^"]*")""")
-_ASM_NAME_RE = re.compile(r"[.\w$@]+")
-_ASM_LABEL = _ASM_NAME_RE
 _FIELD_PATTERNS = {
     "comm": r"(?P<comm>.+?)",
     "pid": r"(?P<pid>-?\d+)",
@@ -391,6 +407,7 @@ def samples(path, bin=None, fields=_FIELDS):
         ],
         capture_output=True,
         text=True,
+        check=False,
     )
     if proc.returncode:
         raise RuntimeError(
@@ -545,13 +562,6 @@ def emit_json(payload, path=None, *, indent=2, stdout=None):
     )
 
 
-def split_after_dashes(argv):
-    if "--" in argv:
-        sep = argv.index("--")
-        return list(argv[:sep]), list(argv[sep + 1 :])
-    return list(argv), []
-
-
 def to_float(value):
     try:
         if pd.isna(value):
@@ -565,14 +575,7 @@ def to_float(value):
     return number if math.isfinite(number) else None
 
 
-def format_duration(value):
-    ns = to_float(value)
-    if ns is None:
-        try:
-            float(value)
-            return ""
-        except (TypeError, ValueError):
-            return "" if _blank(value) else str(value)
+def _format_duration_ns(ns):
     if ns < 0:
         return f"{ns:.2f}"
     if ns < 1e3:
@@ -582,6 +585,17 @@ def format_duration(value):
     if ns < 1e9:
         return f"{ns / 1e6:.2f}ms"
     return f"{ns / 1e9:.2f}s"
+
+
+def format_duration(value):
+    ns = to_float(value)
+    if ns is None:
+        try:
+            float(value)
+            return ""
+        except (TypeError, ValueError):
+            return "" if _blank(value) else str(value)
+    return _format_duration_ns(ns)
 
 
 def format_number(value):
@@ -742,57 +756,6 @@ def print_table(df, max_rows=None, chunk_rows=1000, formatter=None):
         print(f"... ({truncated} more rows truncated)", flush=True)
 
 
-def parse_value(text):
-    v = text.strip()
-    if v.startswith("module://"):
-        return _parse_scalar(v)
-    if v.startswith("{") and v.endswith("}"):
-        body = v[1:-1].strip()
-        if not body:
-            return {}
-        out = {}
-        for item in body.split(","):
-            if ":" not in item:
-                raise ValueError(f"invalid dict item: {item!r}")
-            key, value = item.split(":", 1)
-            out[_unquote(key)] = parse_value(value.strip())
-        return out
-    if v.startswith("[") and v.endswith("]"):
-        return [_parse_atom(x) for x in _split_seq(v[1:-1])]
-    if "," in v:
-        return [x.strip() for x in v.split(",") if x.strip()]
-    if ":" in v and not v.startswith("["):
-        key, value = v.split(":", 1)
-        return {key.strip(): parse_value(value.strip())}
-    return _parse_scalar(v)
-
-
-def parse_option_value(value):
-    text = str(value).strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
-        text = text[1:-1]
-    low = text.lower()
-    if low in ("true", "yes", "on"):
-        return True
-    if low in ("false", "no", "off"):
-        return False
-    try:
-        return int(text, 0)
-    except ValueError:
-        pass
-    try:
-        number = float(text)
-        if math.isfinite(number):
-            return number
-    except ValueError:
-        pass
-    return text
-
-
-def split_spec(value):
-    return _split_list(value, expand=False)
-
-
 def expand_names(df, names, pool=None):
     names = [str(n) for n in names or []]
     if not any(any(w in n for w in _WILDCARDS) for n in names):
@@ -895,7 +858,7 @@ def apply_filter(df, filter):
     try:
         return query(df, filter)
     except Exception as ex:
-        raise SystemExit(f"invalid --filter {filter!r}: {ex}")
+        raise SystemExit(f"invalid --filter {filter!r}: {ex}") from ex
 
 
 def apply_sort(df, sort_by):
@@ -958,7 +921,7 @@ def apply_sort(df, sort_by):
                 ignore_index=True,
             )
         except Exception as ex:
-            raise SystemExit(f"cannot sort by {', '.join(keys)}: {ex}")
+            raise SystemExit(f"cannot sort by {', '.join(keys)}: {ex}") from ex
     try:
         out.attrs.update(getattr(df, "attrs", {}) or {})
     except Exception:
@@ -1065,17 +1028,21 @@ def load(args, stdin=True, numeric=False, parse_fn=None):
             except ValueError as ex:
                 try:
                     return table_to_df(raw)
-                except Exception:
+                except Exception as exc:
                     raise SystemExit(
                         f"failed to parse piped data "
                         f"(expected a JSON envelope or a perf result table): {ex}"
-                    )
+                    ) from exc
             if isinstance(payload, dict) and isinstance(payload.get("output"), list):
                 return _tag_source(
                     merge_envelope_data(payload, envelope_frame(payload)), None
                 )
             frame = json_frame(payload)
             if frame is None or frame.empty:
+                raise SystemExit(
+                    "piped JSON must be an envelope with 'output' or a table of records"
+                )
+            if numeric and not _has_numeric(frame):
                 raise SystemExit(
                     "piped JSON must be an envelope with 'output' or a table of records"
                 )
@@ -1119,7 +1086,9 @@ def load(args, stdin=True, numeric=False, parse_fn=None):
     return out
 
 
-def resolve_groupby(df, groupby, default_groupby=_DEFAULT_GROUPBY):
+def resolve_groupby(df, groupby, default_groupby=None):
+    if default_groupby is None:
+        default_groupby = _DEFAULT_GROUPBY
     rec = _as_records(df)
     return [
         c
@@ -1130,45 +1099,6 @@ def resolve_groupby(df, groupby, default_groupby=_DEFAULT_GROUPBY):
         )
         if c in rec.columns
     ]
-
-
-def target_text(target):
-    if isinstance(target, (list, tuple)):
-        return "..".join(str(p) for p in target)
-    return "" if target is None else str(target)
-
-
-def region(target, end=None):
-    if end is not None:
-        begin = "" if target is None else str(target).strip()
-        end = str(end).strip()
-        if not begin or not end:
-            raise ValueError(f"invalid region {target!r}..{end!r}")
-        return (begin, end)
-    if isinstance(target, (list, tuple)):
-        begin, end = (str(part).strip() for part in target)
-        if not begin or not end:
-            raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
-        return (begin, end)
-    text = str(target or "").strip()
-    if not text:
-        return None
-    if ".." not in text:
-        return text
-    begin, _, end = text.partition("..")
-    begin, end = begin.strip(), end.strip()
-    if not begin or not end:
-        raise ValueError(
-            f"invalid symbol or region {target!r}; expected NAME or BEGIN..END"
-        )
-    return (begin, end)
-
-
-def bench_code(raw):
-    try:
-        return parse_code(raw)
-    except ValueError as ex:
-        raise SystemExit(str(ex))
 
 
 def _nested_key(prefix, node, buckets):
@@ -1624,7 +1554,7 @@ def _read_delimited(lines, header):
         try:
             df = pd.read_csv(raw, sep=sep, engine="python")
         except Exception as ex:
-            raise ValueError(f"unrecognized perf result table ({ex})")
+            raise ValueError(f"unrecognized perf result table ({ex})") from ex
     return _convert_columns(df)
 
 
@@ -1952,18 +1882,10 @@ def _format_duration_values(series):
     append = out.append
     raw = list(series) if not isinstance(series, list) else series
     for x, original in zip(vals, raw):
-        if x != x:
+        if math.isnan(x):
             append(format_duration(original))
-        elif x < 0:
-            append(f"{x:.2f}")
-        elif x < 1e3:
-            append(f"{x:.2f}ns")
-        elif x < 1e6:
-            append(f"{x / 1e3:.2f}us")
-        elif x < 1e9:
-            append(f"{x / 1e6:.2f}ms")
         else:
-            append(f"{x / 1e9:.2f}s")
+            append(_format_duration_ns(x))
     return out
 
 
@@ -1976,7 +1898,7 @@ def _format_number_values(series):
     append = out.append
     raw = list(series) if not isinstance(series, list) else series
     for x, original in zip(vals, raw):
-        if x != x:
+        if math.isnan(x):
             append(format_number(original))
         else:
             append(f"{x:.2f}")
@@ -2024,7 +1946,7 @@ def _cell_text(value):
     if value is None:
         return ""
     if kind is float:
-        return "" if value != value else str(value)
+        return "" if math.isnan(value) else str(value)
     if kind is int or kind is bool:
         return str(value)
     try:
@@ -2122,47 +2044,6 @@ def _write_frame(frame, chunk_rows=1000):
             print(frame.to_string(index=False), flush=True)
         except Exception:
             print(str(frame), flush=True)
-
-
-def _split_seq(text):
-    return [y for y in re.split(r"[,\s]+", text.strip()) if y.strip()]
-
-
-def _unquote(text):
-    s = str(text).strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        return s[1:-1]
-    return s
-
-
-def _parse_scalar(text):
-    s = _unquote(text)
-    if s.lower() == "true":
-        return True
-    if s.lower() == "false":
-        return False
-    try:
-        return int(s, 0)
-    except ValueError:
-        pass
-    try:
-        value = float(s)
-        if math.isfinite(value):
-            return value
-    except ValueError:
-        pass
-    return s
-
-
-def _parse_atom(text):
-    text = text.strip()
-    if text.startswith("{") and text.endswith("}"):
-        return parse_value(text)
-    if text.startswith("[") and text.endswith("]"):
-        return [_parse_atom(y) for y in _split_seq(text[1:-1])]
-    if "," in text:
-        return [_parse_atom(y) for y in text.split(",") if y.strip()]
-    return _parse_scalar(text)
 
 
 @functools.lru_cache(maxsize=1024)
@@ -2273,7 +2154,7 @@ def _read_table_text(text, path, strict=True):
     except ValueError as ex:
         if not strict:
             return None
-        raise SystemExit(f"cannot read {path!r} as a perf result table: {ex}")
+        raise SystemExit(f"cannot read {path!r} as a perf result table: {ex}") from ex
     if df is None or df.empty:
         if not strict:
             return None
@@ -2288,7 +2169,7 @@ def _read_envelope_json(path, strict=True, numeric=False):
     except OSError as ex:
         if not strict:
             return None
-        raise SystemExit(f"cannot read {path!r}: {ex}")
+        raise SystemExit(f"cannot read {path!r}: {ex}") from ex
     try:
         payload = loads_json(text)
     except ValueError:
@@ -2365,7 +2246,7 @@ def _filter_list_df(df, pats):
                 hit = names.str.contains(pat, regex=True, na=False)
             mask = hit if mask is None else mask | hit
     except re.error as ex:
-        raise SystemExit(f"invalid --list pattern {pat!r}: {ex}")
+        raise SystemExit(f"invalid --list pattern {pat!r}: {ex}") from ex
     except Exception:
         mask = None
     if mask is None:
@@ -2378,7 +2259,7 @@ def _filter_list_df(df, pats):
                         hit = True
                         break
                 except re.error as ex:
-                    raise SystemExit(f"invalid --list pattern {pat!r}: {ex}")
+                    raise SystemExit(f"invalid --list pattern {pat!r}: {ex}") from ex
             keep.append(hit)
         try:
             return df[keep].reset_index(drop=True)
@@ -2401,44 +2282,6 @@ def _resolve_list_columns(df, events, strict=True):
             )
         spec = [c for c in spec if c in df.columns]
     return df[spec] if spec else df
-
-
-def parse_code(code):
-    if code is None:
-        return None, None, None
-    if isinstance(code, (list, tuple)):
-        parts = list(code)
-        if not parts:
-            return None, None, None
-        file = str(parts[0]).strip()
-        if len(parts) == 1:
-            return (file or None), None, None
-        return (file or None), region(parts[1]), None
-    text = str(code).strip()
-    if not text:
-        return None, None, None
-    file, sep, rest = text.partition(":")
-    if not sep:
-        return (text, None, None) if _is_file(text) else (None, None, text)
-    prefix = file.strip()
-    if not prefix:
-        return None, region(rest), None
-    if rest[:1].isspace() and not prefix.startswith("~") and not os.path.exists(prefix):
-        if _ASM_NAME_RE.fullmatch(prefix) and not prefix.lower().endswith(
-            (".out", ".so", ".o", ".a", ".exe", ".elf", ".bin", ".dylib", ".dll")
-        ):
-            return None, None, text
-        if prefix.startswith(".") and os.sep not in prefix:
-            return None, None, text
-        if "." not in prefix and os.sep not in prefix:
-            return None, None, text
-    if _is_file(prefix):
-        return prefix, region(rest), None
-    if "\n" in text or "," in prefix or "[" in text:
-        return None, None, text
-    if any(ch.isspace() for ch in prefix):
-        return None, None, text
-    return prefix, region(rest), None
 
 
 def _order_bench_columns(df, events=None):
@@ -2468,14 +2311,6 @@ def _order_bench_columns(df, events=None):
         return df[ordered]
     except Exception:
         return df
-
-
-def _is_file(text):
-    if any(c.isspace() for c in text) or "," in text:
-        return False
-    if os.path.exists(text):
-        return True
-    return os.sep in text or text.startswith((".", "~"))
 
 
 def _as_records(df):

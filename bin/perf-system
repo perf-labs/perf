@@ -48,10 +48,13 @@ from perf.data import (
     _json_records,
     emit_json,
     format_trace_table,
+)
+from perf.tune import _system_test_script, resolve_profile
+from perf.util import (
+    embed as _embed,
     parse_option_value as _profile_value,
     split_after_dashes,
 )
-from perf.tune import _system_test_script, resolve_profile
 
 _COMMAND = "system"
 _DOTTED_KEYS = ("profile.",)
@@ -90,26 +93,13 @@ def _aliases(parser, key):
 
 
 def embed(ns):
-    def help(_line=None):
-        print("""
+    _embed(
+        ns,
+        """
     df
     df.L1d
-    %notebook session.ipynb""")
-
-    import sys
-
-    if not getattr(sys.stdin, "isatty", lambda: False)():
-        try:
-            sys.stdin = open("/dev/tty")
-        except Exception:
-            pass
-
-    from IPython.terminal.embed import InteractiveShellEmbed
-
-    ipshell = InteractiveShellEmbed(user_ns=ns, display_banner=False)
-    ipshell.editing_mode = "vi"
-    ipshell.register_magic_function(help, magic_kind="line", magic_name="help")
-    ipshell()
+    %notebook session.ipynb""",
+    )
 
 
 def profile_overrides(parser, argv):
@@ -244,10 +234,8 @@ def _subparser(parser, command):
 def _info(args):
     try:
         df = perf.system.info(event=getattr(args, "event", None))
-    except SystemExit:
-        raise
     except Exception as ex:
-        raise SystemExit(str(ex).splitlines()[0] or "cannot inspect cpu")
+        raise SystemExit(str(ex).splitlines()[0] or "cannot inspect cpu") from ex
     if getattr(args, "json", False):
         emit_json(_json_records(df), args.json)
     else:
@@ -271,10 +259,10 @@ def _status(args):
                 payload = resolve_profile(profile, overrides)
             else:
                 payload = df.attrs.get("profile")
-    except SystemExit:
-        raise
     except (ValueError, OSError) as ex:
-        raise SystemExit(str(ex).splitlines()[0] or "cannot read the tuning status")
+        raise SystemExit(
+            str(ex).splitlines()[0] or "cannot read the tuning status"
+        ) from ex
     _emit_tune_frame(args, df, payload)
 
 
@@ -287,10 +275,8 @@ def _tune(args):
         df = perf.system.tune(
             profile=profile, overrides=overrides, dry_run=dry_run, user=user
         )
-    except SystemExit:
-        raise
     except (ValueError, OSError) as ex:
-        raise SystemExit(str(ex).splitlines()[0] or "cannot tune the system")
+        raise SystemExit(str(ex).splitlines()[0] or "cannot tune the system") from ex
     _emit_tune_frame(args, df)
 
 
@@ -314,7 +300,7 @@ def _run_test(argv):
     try:
         path = _system_test_script(values, base=Path(__file__).resolve().parent)
     except ValueError as ex:
-        raise SystemExit(str(ex))
+        raise SystemExit(str(ex)) from ex
     configured = perfconfig_entries("system").get("json")
     if isinstance(configured, list):
         configured = configured[-1] if configured else None
@@ -328,7 +314,7 @@ def _run_test(argv):
     try:
         completed = subprocess.run([str(path), *forwarded], check=False)
     except OSError as ex:
-        raise SystemExit(f"cannot run {path}: {ex}")
+        raise SystemExit(f"cannot run {path}: {ex}") from ex
     raise SystemExit(completed.returncode)
 
 

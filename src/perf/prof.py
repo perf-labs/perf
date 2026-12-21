@@ -21,6 +21,7 @@
 # SOFTWARE.
 
 import ctypes
+import math
 import mmap
 import os
 import shlex
@@ -64,12 +65,12 @@ from .core import (
     with_leader,
     write_mem,
 )
-from .data import region as _region
 from .exec import is_shared_library, resolve_exec
 from .info import _region_offset, functions, perf_labels
 from .util import (
     begin_stage,
     end_stage,
+    region as _region,
     set_label,
     stop_progress,
     with_progress,
@@ -112,7 +113,7 @@ def load_bias(pid, exec_path):
     if not is_pie:
         return 0
     want = os.path.realpath(exec_path)
-    with open(f"/proc/{int(pid)}/maps") as fh:
+    with open(f"/proc/{int(pid)}/maps", encoding="utf-8") as fh:
         for line in fh:
             parts = line.split(None, 5)
             if len(parts) < 6:
@@ -126,7 +127,7 @@ def load_bias(pid, exec_path):
                 continue
             if path != want or not parts[1].startswith("r-x"):
                 continue
-            start = int(parts[0].split("-")[0], 16)
+            start = int(parts[0].split("-", maxsplit=1)[0], 16)
             off = int(parts[2], 16)
             return start - (min_vaddr + off)
     raise RuntimeError(f"executable mapping of {exec_path!r} not found in pid {pid}")
@@ -221,12 +222,14 @@ def profile(
     if not cmd:
         raise ValueError("no command to track")
     set_label(cmd[0])
+    if isinstance(buffer_size, bool):
+        raise ValueError("buffer_size must be an integer >= 2")
     try:
         buffer_size = int(buffer_size)
     except (TypeError, ValueError) as e:
         raise ValueError("buffer_size must be an integer") from e
-    if buffer_size < 1:
-        raise ValueError("buffer_size must be > 0")
+    if buffer_size < 2:
+        raise ValueError("buffer_size must be >= 2")
     exec_path = resolve_exec(cmd[0])
     if is_shared_library(exec_path):
         raise ValueError(
@@ -316,6 +319,10 @@ def profile(
         try:
             _tid_off = _tls_tid_offset(pid, int(frozen.fs_base), pid)
         except Exception:
+            _tid_off = None
+        if _tid_off is None and all(
+            str(pt.get("kind", "label")) == "label" for pt in selected
+        ):
             _tid_off = _TLS_TID_OFF_DEFAULT
         pic, angr_base = _info._pic_base(exec_path)
 
@@ -809,8 +816,7 @@ def _discover_tls_tid_offset(pid, fs_base, tid):
 
 
 def _tls_tid_offset(pid, fs_base, tid):
-    off = _discover_tls_tid_offset(pid, fs_base, tid)
-    return off if off is not None else _TLS_TID_OFF_DEFAULT
+    return _discover_tls_tid_offset(pid, fs_base, tid)
 
 
 def _find_trackable(exec_path, with_functions=True):
@@ -888,7 +894,7 @@ def _match_function(name, funcs):
         return None
     if s in funcs:
         return s
-    short = s.split("(")[0].strip()
+    short = s.split("(", maxsplit=1)[0].strip()
     if short and short in funcs and short != s:
         return short
     try:
@@ -899,44 +905,40 @@ def _match_function(name, funcs):
         dem_short = _demangle_sym(short) if short else short
     except Exception:
         dem_short = short
-    if dem_s in funcs:
-        return dem_s
-    if dem_short and dem_short in funcs and dem_short != dem_s:
-        return dem_short
+    exact = []
+    loose = []
     try:
-        for fname in funcs:
-            try:
-                if _demangle_sym(fname) == s or _demangle_sym(fname) == short:
-                    return fname
-            except Exception:
-                continue
-            try:
-                if _demangle_sym(fname) == dem_s or _demangle_sym(fname) == dem_short:
-                    return fname
-            except Exception:
-                continue
-            try:
-                if str(fname).split("(")[0].strip() == short:
-                    return fname
-            except Exception:
-                continue
-            try:
-                if str(fname).split("(")[0].strip() == dem_short:
-                    return fname
-            except Exception:
-                continue
+        items = list(funcs)
     except Exception:
-        pass
-
-    try:
-        cands = [f for f in funcs if str(f).split("(")[0].strip() == short]
-        if not cands and dem_short and dem_short != short:
-            cands = [f for f in funcs if str(f).split("(")[0].strip() == dem_short]
-        uniq = {tuple(funcs[c]) for c in cands}
-        if len(uniq) == 1 and cands:
+        return None
+    for fname in items:
+        try:
+            dem = _demangle_sym(fname)
+        except Exception:
+            dem = fname
+        if dem in (s, short, dem_s, dem_short):
+            exact.append(fname)
+            continue
+        try:
+            base = str(fname).split("(", maxsplit=1)[0].strip()
+        except Exception:
+            base = ""
+        try:
+            dem_base = str(dem).split("(", maxsplit=1)[0].strip()
+        except Exception:
+            dem_base = ""
+        if base in (short, dem_short) or dem_base in (short, dem_short):
+            loose.append(fname)
+    for cands in (exact, loose):
+        if not cands:
+            continue
+        try:
+            uniq = {tuple(funcs[c]) for c in cands}
+        except Exception:
+            uniq = set()
+        if len(uniq) == 1:
             return cands[0]
-    except Exception:
-        pass
+        return None
     return None
 
 
@@ -1115,7 +1117,7 @@ def _executable_code_segments(exec_path):
     with open(real, "rb") as fh:
         elffile = ELFFile(fh)
         for seg in elffile.iter_segments():
-            if seg["p_type"] != "PT_LOAD" or not (int(seg["p_flags"]) & 1):
+            if seg["p_type"] != "PT_LOAD" or not int(seg["p_flags"]) & 1:
                 continue
             filesz = int(seg["p_filesz"])
             if filesz <= 0:
@@ -1161,8 +1163,8 @@ def _validate_track_points(exec_path, points):
         name = pt.get("name", "?")
         try:
             addr = int(pt["addr"])
-        except (KeyError, TypeError, ValueError):
-            raise SystemExit(f"track point {name!r} has no valid address")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SystemExit(f"track point {name!r} has no valid address") from exc
         for idx, (lo, hi, _blob) in enumerate(segments):
             if lo <= addr < hi:
                 resolved.append((name, addr, idx))
@@ -1244,7 +1246,7 @@ def _dump_results(
     records = RingReader(ring_path, ev_list).records()
     if drop_last and records and not open_ended:
         records = records[:-1]
-    id2m = {i: m for i, m in enumerate(selected)}
+    id2m = dict(enumerate(selected))
     hits = [
         {
             "name": id2m.get(r["point_id"], {}).get("name", r["point_id"]),
@@ -1290,7 +1292,7 @@ def _dump_results(
     if open_ended:
         for row in payload_rows:
             for key, value in list(row.items()):
-                if isinstance(value, float) and value != value:
+                if isinstance(value, float) and math.isnan(value):
                     row[key] = None
     payload = _payload(
         exec_path,
@@ -1508,9 +1510,9 @@ def _calibrate_overhead(
     )
     try:
         exec_addr = ctypes.addressof(ctypes.c_char.from_buffer(mm))
-    except Exception:  # pragma: no cover
+    except Exception as exc:  # pragma: no cover
         mm.close()
-        raise RuntimeError("cannot address executable calibration page")
+        raise RuntimeError("cannot address executable calibration page") from exc
     shpage = None
     shadow_top = 0
     if _TRACK_KIND_FUNC in _TRACK_KINDS:

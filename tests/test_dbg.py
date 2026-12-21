@@ -52,13 +52,13 @@ def _exe(test, debug=True):
         test.skipTest("gcc unavailable")
     directory = tempfile.mkdtemp(prefix="perf-dbg-")
     source = os.path.join(directory, "prog.c")
-    with open(source, "w") as handle:
+    with open(source, "w", encoding="utf-8") as handle:
         handle.write(_SOURCE)
     command = ["gcc", "-O2"]
     if debug:
         command.append("-g")
     command += ["-fno-inline", "-o", "prog", "prog.c"]
-    done = subprocess.run(command, cwd=directory, capture_output=True)
+    done = subprocess.run(command, cwd=directory, capture_output=True, check=False)
     exe = os.path.join(directory, "prog")
     if done.returncode != 0 or not os.path.exists(exe):
         test.skipTest("gcc build failed")
@@ -72,7 +72,7 @@ class TestDbgFields(unittest.TestCase):
 
     def test_non_elf_yields_blank_fields(self):
         path = os.path.join(tempfile.mkdtemp(prefix="perf-dbg-"), "note.txt")
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write("not an elf")
         self.assertEqual(field_rows(path, [_FakeInsn()]), [(None, None, None)])
 
@@ -121,7 +121,7 @@ class TestDbgFields(unittest.TestCase):
     def test_source_lines_text_and_code(self):
         directory = tempfile.mkdtemp(prefix="perf-dbg-")
         path = os.path.join(directory, "sample.c")
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write("one\ntwo\n")
         cache = {}
         self.assertEqual(source_lines(path, cache), ["one", "two"])

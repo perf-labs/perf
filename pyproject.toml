@@ -55,6 +55,7 @@ test = [
     "networkx==3.7",
     "papermill==2.7.0",
     "pip-audit==2.10.1",
+    "pylint==4.2.1",
     "pypandoc-binary==1.17",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
@@ -109,6 +110,49 @@ known-first-party = ["perf"]
 
 [tool.ruff.format]
 exclude = []
+
+[tool.pylint.main]
+jobs = 0
+fail-under = 10
+ignore-paths = ["tests/.*/Output/.*"]
+extension-pkg-allow-list = ["meteorjson"]
+
+[tool.pylint.basic]
+module-rgx = "(perf-[a-z0-9-]+|[a-z_][a-z0-9_]*)$"
+
+[tool.pylint.format]
+max-line-length = 88
+
+[tool.pylint.similarities]
+min-similarity-lines = 20
+
+[tool.pylint.messages_control]
+disable = [
+    "attribute-defined-outside-init",
+    "broad-exception-caught",
+    "global-statement",
+    "import-outside-toplevel",
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "missing-module-docstring",
+    "protected-access",
+    "redefined-builtin",
+    "redefined-outer-name",
+    "too-few-public-methods",
+    "too-many-arguments",
+    "too-many-boolean-expressions",
+    "too-many-branches",
+    "too-many-instance-attributes",
+    "too-many-lines",
+    "too-many-locals",
+    "too-many-nested-blocks",
+    "too-many-positional-arguments",
+    "too-many-public-methods",
+    "too-many-return-statements",
+    "too-many-statements",
+    "unused-argument",
+    "useless-import-alias",
+]
 
 [tool.coverage.run]
 source = ["src/perf"]

@@ -29,15 +29,17 @@ import sys
 import perf
 from perf.cfg import (
     _aliases as _cfg_aliases,
-    _flag_only,
+    _flag_only as _flag_only,
     _known as _cfg_known,
-    _optional_value,
-    _truthy,
+    _optional_value as _optional_value,
+    _truthy as _truthy,
     apply_perfconfig as _cfg_apply_perfconfig,
     expand_config_args as _cfg_expand_config_args,
     perfconfig_entries,
 )
 from perf.core import _DURATION_TIME, _split_groups
+
+# pylint: disable-next=unused-import
 from perf.data import (
     _DEFAULT_GROUPBY,
     _as_records,
@@ -51,9 +53,7 @@ from perf.data import (
     load,
     loads_json,
     metric_columns,
-    parse_value,
     resolve_groupby,
-    split_after_dashes,
     stdin_is_pipe,
     table_to_df as table_to_df,
 )
@@ -69,6 +69,7 @@ from perf.plot import (
     _missing_flow_columns,
     _split_type_rows,
 )
+from perf.util import embed as _embed, parse_value, split_after_dashes
 
 _COMMAND = "plot"
 _DOTTED_KEYS = ("config.",)
@@ -97,27 +98,14 @@ def _aliases(parser, key):
 
 
 def embed(ns):
-    def help(_line=None):
-        print("""
+    _embed(
+        ns,
+        """
     df
     df.cycles
     df.ecdf()
-    %notebook session.ipynb""")
-
-    import sys
-
-    if not getattr(sys.stdin, "isatty", lambda: False)():
-        try:
-            sys.stdin = open("/dev/tty")
-        except Exception:
-            pass
-
-    from IPython.terminal.embed import InteractiveShellEmbed
-
-    ipshell = InteractiveShellEmbed(user_ns=ns, display_banner=False)
-    ipshell.editing_mode = "vi"
-    ipshell.register_magic_function(help, magic_kind="line", magic_name="help")
-    ipshell()
+    %notebook session.ipynb""",
+    )
 
 
 def groups(value, expand=True):
@@ -199,6 +187,7 @@ def main(args):
         emit_json(df.to_dict(orient="records"), args.json)
     else:
         try:
+            # pylint: disable-next=not-callable
             perf.plot(
                 df,
                 type_groups,
@@ -210,9 +199,9 @@ def main(args):
                 None,
             )
         except KeyError as e:
-            raise SystemExit(e.args[0] if e.args else e)
+            raise SystemExit(e.args[0] if e.args else e) from e
         except ValueError as e:
-            raise SystemExit(str(e))
+            raise SystemExit(str(e)) from e
     if args.interactive:
         try:
             import matplotlib.pyplot as plt
@@ -284,7 +273,9 @@ def _stdin_has_data():
         buf = getattr(sys.stdin, "buffer", None)
         if buf is not None:
             try:
-                return bool(buf.peek(1))
+                peek = getattr(buf, "peek", None)
+                if peek is not None:
+                    return bool(peek(1))
             except Exception:
                 pass
     except Exception:
@@ -318,6 +309,7 @@ def _main_flow(args, config, type_groups, df):
         emit_json(_flow_records(df), args.json)
     else:
         try:
+            # pylint: disable-next=not-callable
             perf.plot(
                 df,
                 type_groups,
@@ -329,9 +321,9 @@ def _main_flow(args, config, type_groups, df):
                 None,
             )
         except KeyError as e:
-            raise SystemExit(e.args[0] if e.args else e)
+            raise SystemExit(e.args[0] if e.args else e) from e
         except ValueError as e:
-            raise SystemExit(str(e))
+            raise SystemExit(str(e)) from e
     if args.interactive:
         try:
             import matplotlib.pyplot as plt
@@ -344,12 +336,12 @@ def _resolve_plot_config(args, unknown):
     config = {}
     if getattr(args, "config", None):
         try:
-            with open(args.config) as f:
+            with open(args.config, encoding="utf-8") as f:
                 loaded = loads_json(f.read())
         except OSError as ex:
-            raise SystemExit(f"cannot read --config {args.config!r}: {ex}")
+            raise SystemExit(f"cannot read --config {args.config!r}: {ex}") from ex
         except ValueError as ex:
-            raise SystemExit(f"invalid JSON in --config {args.config!r}: {ex}")
+            raise SystemExit(f"invalid JSON in --config {args.config!r}: {ex}") from ex
         if not isinstance(loaded, dict):
             raise SystemExit("--config file must contain a JSON object")
         config.update(loaded)
@@ -366,7 +358,7 @@ def _resolve_plot_config(args, unknown):
         try:
             parsed = parse_value(value)
         except ValueError as ex:
-            raise SystemExit(str(ex))
+            raise SystemExit(str(ex)) from ex
         node = config
         parts = key.split(".")
         for part in parts[:-1]:
@@ -436,12 +428,12 @@ def _resolve_axis(df, axis):
     if axis not in df.columns:
         try:
             df, _ = eval_events(df, [axis])
-        except SystemExit:
+        except SystemExit as exc:
             from perf.bench import data_param_value
 
             value = data_param_value((getattr(df, "attrs", {}) or {}).get("data"), axis)
             if value is None:
-                raise SystemExit(f"axis column not found in data: {axis!r}")
+                raise SystemExit(f"axis column not found in data: {axis!r}") from exc
             df = df.copy()
             df[axis] = value
         if axis not in df.columns:

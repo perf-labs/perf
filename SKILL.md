@@ -95,9 +95,9 @@ the whole experiment; never change governor, frequency, SMT, THP, affinity, or
 kernel between baseline and candidate.
 
 `duration_time` uses `rdtsc` and works without `rdpmc`; every other event needs
-`rdpmc`. `.github/workflows/verify.sh` is the authoritative smoke suite for exact
-flags; `perf <command> -h` (or `perf-<command> --help`) and `bin/README.md` are
-the reference.
+`rdpmc`. The lit suites under `tests/x86_64` and `samples` are the authoritative
+checks for exact flags; `perf <command> -h` (or `perf-<command> --help`) and
+`bin/README.md` are the reference.
 
 ## 2. Controlled experiments
 
@@ -561,10 +561,10 @@ with the available counters, say so and name the experiment that would answer it
 | `src/perf/plot.py`            | Charts and the sixel backend                                                         |
 | `bin/perf-*`                  | One parser per command; `perf <command>` dispatches to it                            |
 | `tests/README.md`             | Test and coverage commands                                                           |
-| `.github/workflows/verify.sh` | End-to-end smoke suite                                                               |
 
 Development loop: `pytest --cov`, `lit -v -j2 --timeout 600 tests/x86_64`,
-`ruff check src tests bin`, `ruff format --check src tests bin`, and papermill
-over `studies/**/*.ipynb` (in place to refresh the checked-in outputs). Keep
-Python code blocks in every `*.md` format-clean.
+`ruff check src tests bin`, `ruff format --check src tests bin`,
+`python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test`, and
+papermill over `studies/**/*.ipynb` (in place to refresh the checked-in
+outputs). Keep Python code blocks in every `*.md` format-clean.
 `bin/README.md` is the CLI reference; `src/README.md` is the API and internals.

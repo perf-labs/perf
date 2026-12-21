@@ -17,7 +17,6 @@ columns.
 | Script from Python           | [Python API](src/README.md#api)            |
 | Mark regions in code         | [Code markers](lib/README.md)              |
 | Follow the full method       | [SKILL.md](SKILL.md)                       |
-| Reproduce the smoke tests    | [`verify.sh`](.github/workflows/verify.sh) |
 | Study real microarchitecture | [Studies](studies/README.md)               |
 | Find papers and manuals      | [Further reading](#further-reading)        |
 
@@ -2595,7 +2594,7 @@ The full state machine, stop rules, and reasoning record are in
 [SKILL.md](SKILL.md). For the general methodology behind this loop, see
 [Performance Analysis Methodology](https://www.brendangregg.com/methodology.html).
 
-## Reference
+## References
 
 ### Events
 
@@ -2636,7 +2635,7 @@ Separate groups when events cannot share counters:
 perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' --data.arg0=1000
 ```
 
-## Further readings
+## Further reading
 
 ### References
 
@@ -2647,20 +2646,22 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 
+### Specifications
+
+- [Intel Software Developer's Manual](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - x86 architecture reference
+- [AMD Reference Manual](https://docs.amd.com) - AMD architecture reference
+- [ARM Architecture Reference Manual](https://developer.arm.com/documentation/ddi0487/latest) - ARM architecture reference
+- [Nvidia Reference Manual](https://docs.nvidia.com) - Nvidia architecture reference
+- [RISC-V Ratified Specifications](https://docs.riscv.org) - RISC-V ISA specifications
+- [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Binary interface and debugging format specifications
+- [Kernel](https://docs.kernel.org) - The Linux Kernel documentation
+
 ### Resources
 
-- [Software Optimization Resources](https://www.agner.org/optimize)
-- [Performance Analysis and Tuning on Modern CPUs](https://github.com/dendibakh/perf-book/releases)
-- [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc)
-- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/)
-- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures)
-- [CPU Performance Engineering](https://github.com/usamahz/cpu-performance-engineering)
-- [GPU Performance Engineering](https://github.com/wafer-ai/gpu-perf-engineering-resources)
-
-### Manuals
-
-- [Intel Software Developer's Manual](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
-- [AMD Reference Manual](https://docs.amd.com)
-- [ARM Architecture Reference Manual](https://developer.arm.com/documentation/ddi0487/latest)
-- [Nvidia Reference Manual](https://docs.nvidia.com)
-- [RISC-V Ratified Specifications](https://docs.riscv.org)
+- [Software Optimization Resources](https://www.agner.org/optimize) - Agner Fog's optimization guides
+- [Performance Analysis and Tuning on Modern CPUs](https://github.com/dendibakh/perf-book/releases) - Denis Bakhvalov's performance book
+- [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc) - Algorithmic performance handbook
+- [Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/video_galleries/lecture-videos/) - MIT course lectures
+- [Computer Architecture](https://www.youtube.com/@OnurMutluLectures) - Onur Mutlu lecture series
+- [CPU Performance Engineering](https://github.com/usamahz/cpu-performance-engineering) - CPU performance engineering resources
+- [GPU Performance Engineering](https://github.com/wafer-ai/gpu-perf-engineering-resources) - GPU performance engineering resources

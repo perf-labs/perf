@@ -103,22 +103,18 @@ __all__ = [
 
 
 class _LazyModule:
-    __slots__ = ("_module_name", "_attributes", "_module")
-
     def __init__(self, module_name, attributes=()):
-        object.__setattr__(self, "_module_name", module_name)
-        object.__setattr__(self, "_attributes", tuple(attributes))
-        object.__setattr__(self, "_module", None)
+        self._module_name = module_name
+        self._attributes = tuple(attributes)
+        self._module = None
 
     def _load(self):
-        module = object.__getattribute__(self, "_module")
+        module = self._module
         if module is None:
-            module = importlib.import_module(
-                object.__getattribute__(self, "_module_name")
-            )
-            for attribute in object.__getattribute__(self, "_attributes"):
+            module = importlib.import_module(self._module_name)
+            for attribute in self._attributes:
                 module = getattr(module, attribute)
-            object.__setattr__(self, "_module", module)
+            self._module = module
         return module
 
     def __getattr__(self, name):
@@ -334,7 +330,7 @@ class PerfCounter:
     PERF_EVENT_IOC_DISABLE = (ord("$") << 8) | 1
     PERF_EVENT_IOC_RESET = (ord("$") << 8) | 3
 
-    class perf_event_attr(ctypes.Structure):
+    class perf_event_attr(ctypes.Structure):  # pylint: disable=invalid-name
         _fields_ = [
             ("type", ctypes.c_uint32),
             ("size", ctypes.c_uint32),
@@ -348,7 +344,7 @@ class PerfCounter:
             ("config2", ctypes.c_uint64),
         ]
 
-    class perf_event_mmap_page(ctypes.Structure):
+    class perf_event_mmap_page(ctypes.Structure):  # pylint: disable=invalid-name
         _fields_ = [
             ("version", ctypes.c_uint32),
             ("compat_version", ctypes.c_uint32),
@@ -767,7 +763,7 @@ def cpus_for_type(typ):
         os.path.join("/sys/devices", dev, "cpus"),
     ):
         try:
-            with open(cand) as fh:
+            with open(cand, encoding="utf-8") as fh:
                 txt = fh.read().strip()
         except OSError:
             continue
@@ -880,10 +876,10 @@ def pin_pmu(config, typ, requested=None):
             if not touched or holder is None or not isinstance(config, dict):
                 return
             try:
-                if created and old_cfg is None:
-                    if set(holder.keys()) == {"affinity"}:
+                if old_cfg is None:
+                    if created and set(holder.keys()) == {"affinity"}:
                         _thread_drop(config, holder)
-                    else:
+                    elif "affinity" in holder:
                         del holder["affinity"]
                 else:
                     holder["affinity"] = old_cfg
@@ -1220,7 +1216,7 @@ def _any_in_range(state, expr, bits, lo, hi):
 
 def _read_text(path):
     try:
-        with open(path) as fh:
+        with open(path, encoding="utf-8") as fh:
             return fh.read().split("\x00", 1)[0].strip()
     except OSError:
         return None
@@ -1569,17 +1565,17 @@ def _parse_range_list(s, err=None):
             lo_s, _, hi_s = part.partition("-")
             try:
                 lo, hi = int(lo_s, 0), int(hi_s, 0)
-            except ValueError:
+            except ValueError as exc:
                 if err is not None:
-                    raise ValueError(err)
+                    raise ValueError(err) from exc
                 continue
             cpus.update(range(min(lo, hi), max(lo, hi) + 1))
         else:
             try:
                 cpus.add(int(part, 0))
-            except ValueError:
+            except ValueError as exc:
                 if err is not None:
-                    raise ValueError(err)
+                    raise ValueError(err) from exc
                 continue
     return cpus
 
@@ -1656,7 +1652,7 @@ def _numa_nodes():
 
 def _numa_cpus(node):
     try:
-        with open(f"{_SYSFS_NODES}/node{int(node)}/cpulist") as f:
+        with open(f"{_SYSFS_NODES}/node{int(node)}/cpulist", encoding="utf-8") as f:
             cpus = _parse_range_list(f.read())
     except (OSError, TypeError, ValueError):
         return []
@@ -1700,7 +1696,7 @@ def _get_mempolicy():
     if syscall is None:
         raise OSError("get_mempolicy is unavailable")
     mode = ctypes.c_int(_MPOL_DEFAULT)
-    if syscall(_NR_GET_MEMPOLICY, ctypes.byref(mode), None, 0) != 0:
+    if syscall(_NR_GET_MEMPOLICY, ctypes.byref(mode), None, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "get_mempolicy failed")
     return int(mode.value)
 
@@ -2026,7 +2022,7 @@ class _Args(ctypes.Structure):
 
 def _min_mmap_addr():
     try:
-        with open("/proc/sys/vm/mmap_min_addr") as fh:
+        with open("/proc/sys/vm/mmap_min_addr", encoding="utf-8") as fh:
             return int(fh.read().strip(), 0)
     except (OSError, ValueError):
         return 0x1000
@@ -2460,10 +2456,9 @@ def _check_target_runnable(fn, args, map_name=None, key=None, config=None):
         with _OUTPUT_LOCK, _FORK_LOCK:
             if key is not None and _is_runnable(key):
                 return
-            result = _check_target_runnable_locked(fn, args, map_name, config)
+            _check_target_runnable_locked(fn, args, map_name, config)
         if key is not None:
             _remember_runnable(key)
-    return result
 
 
 def _check_target_runnable_locked(fn, args, map_name=None, config=None):

@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import importlib.machinery
 import importlib.util
 import io
@@ -848,7 +850,8 @@ class TestCompareCmd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name, mean in (("a", 100.0), ("b", 80.0), ("c", 120.0)):
                 Path(tmp, f"{name}.json").write_text(
-                    json.dumps(self._envelope(name, rng.normal(mean, 3, 60).tolist()))
+                    json.dumps(self._envelope(name, rng.normal(mean, 3, 60).tolist())),
+                    encoding="utf-8",
                 )
             args = self._args(tmp, json=True, event=["cycles"])
             args.sort_by = "diff"
@@ -884,7 +887,7 @@ class TestCompareCmd(unittest.TestCase):
             "cycles": {"0": 1.0, "1": 2.0},
         }
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "data.json").write_text(json.dumps(payload))
+            Path(tmp, "data.json").write_text(json.dumps(payload), encoding="utf-8")
             loaded = cli.load(SimpleNamespace(data=[tmp]))
         self.assertEqual(loaded["cycles"].tolist(), [1.0, 2.0])
 
@@ -902,25 +905,27 @@ class TestCompareCmd(unittest.TestCase):
         }
 
     def _args(self, tmp, **kw):
-        base = dict(
-            data=list(tmp) if isinstance(tmp, (list, tuple)) else [tmp],
-            event=kw.get("event", ["cycles"]),
-            filter=kw.get("filter", None),
-            baseline=kw.get("baseline", None),
-            alpha=kw.get("alpha", 0.05),
-            json=bool(kw.get("json")),
-            interactive=False,
-        )
+        base = {
+            "data": list(tmp) if isinstance(tmp, (list, tuple)) else [tmp],
+            "event": kw.get("event", ["cycles"]),
+            "filter": kw.get("filter", None),
+            "baseline": kw.get("baseline", None),
+            "alpha": kw.get("alpha", 0.05),
+            "json": bool(kw.get("json")),
+            "interactive": False,
+        }
         return SimpleNamespace(**base)
 
     def test_wildcard_event(self):
         rng = np.random.default_rng(7)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._envelope("a", rng.normal(100, 5, 50).tolist()))
+                json.dumps(self._envelope("a", rng.normal(100, 5, 50).tolist())),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._envelope("b", rng.normal(120, 5, 50).tolist()))
+                json.dumps(self._envelope("b", rng.normal(120, 5, 50).tolist())),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -932,10 +937,12 @@ class TestCompareCmd(unittest.TestCase):
         rng = np.random.default_rng(6)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._envelope("a", rng.normal(100, 5, 50).tolist()))
+                json.dumps(self._envelope("a", rng.normal(100, 5, 50).tolist())),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._envelope("b", rng.normal(120, 5, 50).tolist()))
+                json.dumps(self._envelope("b", rng.normal(120, 5, 50).tolist())),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -953,14 +960,16 @@ class TestCompareCmd(unittest.TestCase):
                     self._envelope(
                         "a.out@hash", rng.normal(100, 5, 60).tolist(), name="base"
                     )
-                )
+                ),
+                encoding="utf-8",
             )
             Path(tmp, "fast.json").write_text(
                 json.dumps(
                     self._envelope(
                         "a.out@hash", rng.normal(80, 5, 60).tolist(), name="fast"
                     )
-                )
+                ),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -975,10 +984,12 @@ class TestCompareCmd(unittest.TestCase):
         rng = np.random.default_rng(4)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._envelope("a", rng.normal(100, 5, 50).tolist()))
+                json.dumps(self._envelope("a", rng.normal(100, 5, 50).tolist())),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._envelope("b", rng.normal(100, 5, 50).tolist()))
+                json.dumps(self._envelope("b", rng.normal(100, 5, 50).tolist())),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1017,7 +1028,8 @@ class TestCompareCmd(unittest.TestCase):
                                 for i, v in enumerate(vals)
                             ],
                         }
-                    )
+                    ),
+                    encoding="utf-8",
                 )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1034,7 +1046,8 @@ class TestCompareCmd(unittest.TestCase):
                 ("b", rng.normal(120, 5, 50)),
             ):
                 Path(tmp, f"{name}.json").write_text(
-                    json.dumps(self._envelope(name, vals.tolist(), operations=2))
+                    json.dumps(self._envelope(name, vals.tolist(), operations=2)),
+                    encoding="utf-8",
                 )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1048,12 +1061,14 @@ class TestCompareCmd(unittest.TestCase):
             Path(tmp, "a.json").write_text(
                 json.dumps(
                     self._envelope("a", rng.normal(100, 5, 60).tolist(), operations=10)
-                )
+                ),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
                 json.dumps(
                     self._envelope("b", rng.normal(80, 5, 60).tolist(), operations=10)
-                )
+                ),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1072,12 +1087,14 @@ class TestCompareCmd(unittest.TestCase):
             base.write_text(
                 json.dumps(
                     self._envelope("branch@b04f8237", rng.normal(100, 5, 60).tolist())
-                )
+                ),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
                 json.dumps(
                     self._envelope("branch@b04f8237", rng.normal(120, 5, 60).tolist())
-                )
+                ),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1096,7 +1113,9 @@ class TestCompareCmd(unittest.TestCase):
             ):
                 payload = self._envelope("a.out@hash", values, name="f")
                 payload["shared"] = {"config": {"dcache": config}}
-                Path(tmp, f"{name}.json").write_text(json.dumps(payload))
+                Path(tmp, f"{name}.json").write_text(
+                    json.dumps(payload), encoding="utf-8"
+                )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
                 cli.main(self._args(tmp, json=True))
@@ -1112,12 +1131,14 @@ class TestCompareCmd(unittest.TestCase):
             Path(tmp, "a.json").write_text(
                 json.dumps(
                     self._envelope("branch@aaa", rng.normal(100, 5, 60).tolist())
-                )
+                ),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
                 json.dumps(
                     self._envelope("branch@bbb", rng.normal(120, 5, 60).tolist())
-                )
+                ),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1219,12 +1240,14 @@ class TestCompareCmd(unittest.TestCase):
             Path(tmp, "a.json").write_text(
                 json.dumps(
                     self._envelope("a", rng.normal(100, 5, 30).tolist(), name="f")
-                )
+                ),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
                 json.dumps(
                     self._envelope("b", rng.normal(200, 5, 30).tolist(), name="g")
-                )
+                ),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1239,10 +1262,12 @@ class TestCompareCmd(unittest.TestCase):
         rng = np.random.default_rng(5)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._envelope("a", rng.normal(100, 5, 30).tolist()))
+                json.dumps(self._envelope("a", rng.normal(100, 5, 30).tolist())),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._envelope("b", rng.normal(200, 5, 30).tolist()))
+                json.dumps(self._envelope("b", rng.normal(200, 5, 30).tolist())),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1257,10 +1282,12 @@ class TestCompareCmd(unittest.TestCase):
         rng = np.random.default_rng(15)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._envelope("a", rng.normal(100, 5, 30).tolist()))
+                json.dumps(self._envelope("a", rng.normal(100, 5, 30).tolist())),
+                encoding="utf-8",
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._envelope("b", rng.normal(200, 5, 30).tolist()))
+                json.dumps(self._envelope("b", rng.normal(200, 5, 30).tolist())),
+                encoding="utf-8",
             )
             buf = io.StringIO()
             with patch("sys.stdout", buf):
@@ -1338,16 +1365,20 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_analyze_payload_file_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
             invalid = Path(tmp, "invalid.json")
-            invalid.write_text("{")
+            invalid.write_text("{", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 cli._analyze_payload_from_path(str(invalid))
             other = Path(tmp, "other.json")
-            other.write_text(json.dumps({"output": [{"cycles": 1.0}]}))
+            other.write_text(
+                json.dumps({"output": [{"cycles": 1.0}]}), encoding="utf-8"
+            )
             self.assertIsNone(cli._analyze_payload_from_path(str(other)))
             with self.assertRaises(SystemExit):
                 cli._analyze_payload_from_path(str(Path(tmp, "missing.json")))
             valid = Path(tmp, "valid.json")
-            valid.write_text(json.dumps(self._analyze_envelope("mov eax, 1")))
+            valid.write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1")), encoding="utf-8"
+            )
             self.assertIsNotNone(cli._analyze_payload_from_path(str(valid)))
 
     def test_analyze_names_strip_run_id(self):
@@ -1361,22 +1392,22 @@ class TestAnalyzeCompare(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(Path(tmp, "missing.json")))
             invalid = Path(tmp, "invalid.json")
-            invalid.write_text("{")
+            invalid.write_text("{", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(invalid))
             not_dict = Path(tmp, "not-dict.json")
-            not_dict.write_text("[]")
+            not_dict.write_text("[]", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(not_dict))
             bad_explore = Path(tmp, "bad-explore.json")
-            bad_explore.write_text(json.dumps({"explore": []}))
+            bad_explore.write_text(json.dumps({"explore": []}), encoding="utf-8")
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(bad_explore))
             empty = Path(tmp, "empty.json")
-            empty.write_text(json.dumps({"other": 1}))
+            empty.write_text(json.dumps({"other": 1}), encoding="utf-8")
             self.assertEqual(cli._load_explore_file_config(str(empty)), {})
             valid = Path(tmp, "valid.json")
-            valid.write_text(json.dumps({"explore": {"timeout": 2}}))
+            valid.write_text(json.dumps({"explore": {"timeout": 2}}), encoding="utf-8")
             self.assertEqual(cli._load_explore_file_config(str(valid)), {"timeout": 2})
 
     def test_prove_equivalent_analyze_files(self):
@@ -1385,7 +1416,9 @@ class TestAnalyzeCompare(unittest.TestCase):
                 ("a.json", "mov eax, 1"),
                 ("b.json", "mov eax, 1"),
             ):
-                Path(tmp, name).write_text(json.dumps(self._analyze_envelope(asm)))
+                Path(tmp, name).write_text(
+                    json.dumps(self._analyze_envelope(asm)), encoding="utf-8"
+                )
             out, result = cli._prove_analyze_files(
                 [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
             )
@@ -1396,10 +1429,10 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_prove_different_analyze_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._analyze_envelope("mov eax, 1"))
+                json.dumps(self._analyze_envelope("mov eax, 1")), encoding="utf-8"
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._analyze_envelope("mov eax, 2"))
+                json.dumps(self._analyze_envelope("mov eax, 2")), encoding="utf-8"
             )
             out, result = cli._prove_analyze_files(
                 [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
@@ -1411,11 +1444,13 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_prove_analyze_baseline_swaps_and_validates(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
-            Path(paths[0]).write_text(json.dumps(self._analyze_envelope("mov eax, 1")))
-            Path(paths[1]).write_text(
-                json.dumps(self._analyze_envelope("mov eax, 1; nop"))
+            Path(paths[0]).write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1")), encoding="utf-8"
             )
-            right = json.loads(Path(paths[1]).read_text())
+            Path(paths[1]).write_text(
+                json.dumps(self._analyze_envelope("mov eax, 1; nop")), encoding="utf-8"
+            )
+            right = json.loads(Path(paths[1]).read_text(encoding="utf-8"))
             out, _ = cli._prove_analyze_files(
                 paths, baseline=cli._analyze_names(right, paths[1])
             )
@@ -1429,7 +1464,7 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_compare_cli_rejects_invalid_explore_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp, "config.json")
-            config.write_text(json.dumps({"explore": {"steps": 0}}))
+            config.write_text(json.dumps({"explore": {"steps": 0}}), encoding="utf-8")
             args = SimpleNamespace(
                 paths=[],
                 data=None,
@@ -1480,10 +1515,10 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_compare_cli_analyze_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._analyze_envelope("mov eax, 1"))
+                json.dumps(self._analyze_envelope("mov eax, 1")), encoding="utf-8"
             )
             Path(tmp, "b.json").write_text(
-                json.dumps(self._analyze_envelope("mov eax, 1"))
+                json.dumps(self._analyze_envelope("mov eax, 1")), encoding="utf-8"
             )
             args = SimpleNamespace(
                 paths=[str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))],
@@ -1507,7 +1542,7 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_compare_cli_analyze_needs_two_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a.json").write_text(
-                json.dumps(self._analyze_envelope("mov eax, 1"))
+                json.dumps(self._analyze_envelope("mov eax, 1")), encoding="utf-8"
             )
             with self.assertRaises(SystemExit):
                 cli._prove_analyze_files([str(Path(tmp, "a.json"))])
@@ -2347,12 +2382,12 @@ class TestCompHashableAndStrata(unittest.TestCase):
         from perf.cmp import _eval_events
 
         df = pd.DataFrame({"cycles": [1.0]})
-        out, events = _eval_events(df, 42)
+        _out, events = _eval_events(df, 42)
         self.assertEqual(events, [42])
         with patch(
             "perf.cmp.metric_columns", side_effect=[RuntimeError("boom"), ["cycles"]]
         ):
-            out, events = _eval_events(df, None)
+            _out, events = _eval_events(df, None)
         self.assertEqual(events, ["cycles"])
 
     def test_detect_variant_handles_source_and_nested_failures(self):

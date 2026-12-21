@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=reimported
+
 import io
 import os
 import stat
@@ -1651,6 +1653,7 @@ class TestDataHelperEdges(unittest.TestCase):
 
     def test_json_frame_tolerates_bad_payload_shapes(self):
         class FlakyDataFrame(pd.DataFrame):
+            # pylint: disable-next=keyword-arg-before-vararg
             def __init__(self, data=None, *args, **kwargs):
                 if data is not None and len(data):
                     raise TypeError("boom")
@@ -1811,3 +1814,31 @@ class TestFrameRenderingCoverage(unittest.TestCase):
             self.assertEqual(out.getvalue(), "")
             pr._write_frame(pd.DataFrame({"a": [1]}))
             self.assertIn("a", out.getvalue())
+
+
+class TestParseValueNestedRegression(unittest.TestCase):
+    def test_nested_dict_list_and_quoted_commas(self):
+        import perf.data as pr
+
+        self.assertEqual(
+            pr.parse_value("{a: [1,2], b: {c: 3}}"), {"a": [1, 2], "b": {"c": 3}}
+        )
+        self.assertEqual(pr.parse_value("[[1,2],[3]]"), [[1, 2], [3]])
+        self.assertEqual(pr._split_seq("[1,2], 3"), ["[1,2]", "3"])
+
+    def test_load_numeric_stdin_rejects_non_numeric_records(self):
+        import io
+        import types
+
+        import perf.data as pr
+
+        args = types.SimpleNamespace(data=None)
+        text = '{"name": {"0": "a"}, "value": {"0": "x"}}'
+        with (
+            patch.object(pr.sys.stdin, "isatty", return_value=False),
+            patch.object(pr.sys.stdin, "read", return_value=text),
+            patch.object(pr, "stdin_is_pipe", return_value=False),
+        ):
+            with self.assertRaises(SystemExit):
+                pr.load(args, numeric=True)
+        self.assertIsInstance(io.StringIO(""), io.StringIO)

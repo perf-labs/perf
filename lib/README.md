@@ -103,3 +103,10 @@ added.
 perf profile -f work -e cycles -- ./app
 perf profile -f loop_begin -e cycles --json p.json -- ./app
 ```
+
+## References
+
+- [c](https://en.cppreference.com/w/c) - C language reference
+- [cpp](https://en.cppreference.com/w/cpp) - C++ language reference
+- [rust](https://doc.rust-lang.org/reference/) - Rust language reference
+- [zig](https://ziglang.org/documentation/master/) - Zig language documentation
