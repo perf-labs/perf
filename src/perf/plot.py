@@ -755,6 +755,7 @@ def plot(
     metric_path = (
         _resolve_metric_path(output, type_rows) if output is not None else None
     )
+    available = _available_inches(None) if output is None else None
     nrows = len(type_rows)
     ncols = max((len(row) * len(event_groups) for row in type_rows), default=0)
     if nrows == 0 or ncols == 0:
@@ -829,6 +830,7 @@ def plot(
         flat + secondaries,
         hue_order,
         entries=entries,
+        max_size=available,
     )
     if not nleg:
         fig.tight_layout()
@@ -2511,10 +2513,10 @@ def _layout_renderer(fig):
             pass
 
 
-def _legend_kwargs(ncol=1):
+def _legend_kwargs(ncol=1, fontsize="medium"):
     return dict(
         title=None,
-        fontsize="medium",
+        fontsize=fontsize,
         ncol=ncol,
         frameon=False,
         borderaxespad=0.0,
@@ -2552,7 +2554,125 @@ def _legend_below_ncol(fig, labels):
     return ncol
 
 
-def _move_legend_below(fig, handles, labels):
+def _shorten_legend_label(text, max_chars):
+    text = str(text)
+    if max_chars <= 0:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    if max_chars <= 3:
+        return text[:max_chars]
+    if max_chars <= 12:
+        return text[: max_chars - 3] + "..."
+    keep = max_chars - 3
+    head = (keep + 1) // 2
+    tail = keep - head
+    return text[:head] + "..." + (text[-tail:] if tail else "")
+
+
+def _fit_legend_below(
+    fig,
+    handles,
+    labels,
+    ncol,
+    width_in,
+    height_in,
+    dpi,
+    max_width,
+    max_height,
+):
+    labels = [str(label) for label in labels]
+    if not labels:
+        return None, None, ncol, "medium", labels
+    legend_budget = max(0.4, max_height * 0.55) if max_height else None
+    max_width_px = (max_width if max_width else width_in) * dpi * 0.98
+    n = len(labels)
+    for fontsize in (10, 9, 8, 7, 6):
+        char_px = max(3.0, 6.5 * fontsize / 10.0 * dpi / 100.0)
+        for columns in range(1, min(n, 8) + 1):
+            col_px = (max_width_px - (columns - 1) * 20.0) / columns
+            max_chars = int((col_px - 50.0) / char_px)
+            if max_chars < 4:
+                continue
+            fitted = [_shorten_legend_label(label, max_chars) for label in labels]
+            leg = fig.legend(
+                handles,
+                fitted,
+                loc="lower left",
+                bbox_to_anchor=(0.0, 0.0),
+                **_legend_kwargs(ncol=columns, fontsize=fontsize),
+            )
+            try:
+                renderer = _layout_renderer(fig)
+                bbox = leg.get_window_extent(renderer)
+            except Exception:
+                bbox = None
+            if bbox is None:
+                return leg, None, columns, fontsize, fitted
+            if max_width and bbox.width > max_width * dpi:
+                try:
+                    leg.remove()
+                except Exception:
+                    pass
+                continue
+            if legend_budget is None or bbox.height / dpi <= legend_budget:
+                return leg, bbox, columns, fontsize, fitted
+            try:
+                leg.remove()
+            except Exception:
+                pass
+    max_entries = n
+    columns = min(n, 8)
+    fontsize = 6
+    if legend_budget is not None:
+        probe = fig.legend(
+            handles[:1],
+            [labels[0]],
+            loc="lower left",
+            bbox_to_anchor=(0.0, 0.0),
+            **_legend_kwargs(ncol=columns, fontsize=fontsize),
+        )
+        try:
+            renderer = _layout_renderer(fig)
+            probe_bbox = probe.get_window_extent(renderer)
+            row_h = max(1.0, float(probe_bbox.height) / dpi)
+            rows = max(1, int(legend_budget / row_h))
+            max_entries = max(1, rows * columns - 1)
+        except Exception:
+            max_entries = max(1, columns)
+        finally:
+            try:
+                probe.remove()
+            except Exception:
+                pass
+    if max_entries < n:
+        kept = labels[: max(1, max_entries)]
+        summary = f"... (+{n - len(kept)} more)"
+        fitted = kept + [summary]
+        used_handles = list(handles[: len(kept)]) + [handles[-1]]
+    else:
+        fitted = labels
+        used_handles = list(handles)
+    char_px = max(3.0, 6.5 * fontsize / 10.0 * dpi / 100.0)
+    col_px = (max_width_px - (columns - 1) * 20.0) / columns
+    max_chars = max(4, int((col_px - 50.0) / char_px))
+    fitted = [_shorten_legend_label(label, max_chars) for label in fitted]
+    leg = fig.legend(
+        used_handles,
+        fitted,
+        loc="lower left",
+        bbox_to_anchor=(0.0, 0.0),
+        **_legend_kwargs(ncol=columns, fontsize=fontsize),
+    )
+    try:
+        renderer = _layout_renderer(fig)
+        bbox = leg.get_window_extent(renderer)
+    except Exception:
+        bbox = None
+    return leg, bbox, columns, fontsize, fitted
+
+
+def _move_legend_below(fig, handles, labels, max_width=None, max_height=None):
     try:
         for old in list(fig.legends):
             try:
@@ -2577,33 +2697,6 @@ def _move_legend_below(fig, handles, labels):
         except (TypeError, ValueError):
             continue
         positions.append((ax, (x0, y0, width, height)))
-    ncol = _legend_below_ncol(fig, labels)
-    leg = None
-    bbox = None
-    try:
-        fig_w_px = float(fig.get_size_inches()[0] * fig.dpi)
-    except Exception:
-        fig_w_px = 640.0
-    while True:
-        leg = fig.legend(
-            handles,
-            labels,
-            loc="lower left",
-            bbox_to_anchor=(0.0, 0.0),
-            **_legend_kwargs(ncol=ncol),
-        )
-        try:
-            renderer = _layout_renderer(fig)
-            bbox = leg.get_window_extent(renderer)
-        except Exception:
-            bbox = None
-        if bbox is None or ncol <= 1 or bbox.width <= fig_w_px * 0.96:
-            break
-        try:
-            leg.remove()
-        except Exception:
-            pass
-        ncol -= 1
     try:
         width_in, height_in = (float(v) for v in fig.get_size_inches())
     except Exception:
@@ -2614,6 +2707,69 @@ def _move_legend_below(fig, handles, labels):
         dpi = 100.0
     if dpi <= 0:
         dpi = 100.0
+    try:
+        max_width = float(max_width) if max_width is not None else None
+    except (TypeError, ValueError):
+        max_width = None
+    try:
+        max_height = float(max_height) if max_height is not None else None
+    except (TypeError, ValueError):
+        max_height = None
+    if max_width is not None and max_width <= 0:
+        max_width = None
+    if max_height is not None and max_height <= 0:
+        max_height = None
+    ncol = _legend_below_ncol(fig, labels)
+    leg = None
+    bbox = None
+    fontsize = "medium"
+    legend_labels = [str(label) for label in labels]
+    limited = max_width is not None or max_height is not None
+    if limited:
+        try:
+            leg, bbox, ncol, fontsize, legend_labels = _fit_legend_below(
+                fig,
+                handles,
+                labels,
+                ncol,
+                width_in,
+                height_in,
+                dpi,
+                max_width,
+                max_height,
+            )
+        except Exception:
+            leg = None
+            bbox = None
+    if leg is None:
+        fontsize = "medium"
+        legend_labels = [str(label) for label in labels]
+        try:
+            fig_w_px = float(fig.get_size_inches()[0] * fig.dpi)
+        except Exception:
+            fig_w_px = 640.0
+        if max_width is not None:
+            fig_w_px = min(fig_w_px, max_width * dpi)
+        while True:
+            leg = fig.legend(
+                handles,
+                legend_labels,
+                loc="lower left",
+                bbox_to_anchor=(0.0, 0.0),
+                **_legend_kwargs(ncol=ncol, fontsize=fontsize),
+            )
+            try:
+                renderer = _layout_renderer(fig)
+                bbox = leg.get_window_extent(renderer)
+            except Exception:
+                bbox = None
+            if bbox is None or ncol <= 1 or bbox.width <= fig_w_px * 0.96:
+                break
+            try:
+                leg.remove()
+            except Exception:
+                pass
+            ncol -= 1
     extra_height = 0.0
     if _ascii_canvas(fig):
         extra_height = _ascii_legend_height(fig, labels) * height_in
@@ -2626,6 +2782,12 @@ def _move_legend_below(fig, handles, labels):
     extra_height += 0.1
     new_width = width_in + extra_width
     new_height = height_in + extra_height
+    shrink = False
+    if max_width is not None:
+        new_width = min(new_width, max_width)
+    if max_height is not None and new_height > max_height:
+        new_height = max_height
+        shrink = True
     if new_width <= 0 or new_height <= 0:
         return leg
     try:
@@ -2634,14 +2796,35 @@ def _move_legend_below(fig, handles, labels):
         return leg
     for ax, (x0, y0, width, height) in positions:
         try:
-            ax.set_position(
-                [
-                    x0 * width_in / new_width,
-                    (y0 * height_in + extra_height) / new_height,
-                    width * width_in / new_width,
-                    height * height_in / new_height,
-                ]
-            )
+            if shrink:
+                scale_x = new_width / width_in if width_in > 0 else 1.0
+                vertical = max(0.0, new_height - extra_height)
+                scale_y = vertical / height_in if height_in > 0 else 0.0
+                ax.set_position(
+                    [
+                        x0 * scale_x,
+                        (extra_height + y0 * height_in * scale_y) / new_height,
+                        width * scale_x,
+                        height * height_in * scale_y / new_height,
+                    ]
+                )
+            else:
+                ax.set_position(
+                    [
+                        (
+                            x0 * width_in / new_width
+                            if new_width >= width_in
+                            else x0 * new_width / width_in
+                        ),
+                        (y0 * height_in + extra_height) / new_height,
+                        (
+                            width * width_in / new_width
+                            if new_width >= width_in
+                            else width * new_width / width_in
+                        ),
+                        height * height_in / new_height,
+                    ]
+                )
         except Exception:
             continue
     return leg
@@ -2683,7 +2866,7 @@ def _legend_entries(axes):
     return seen
 
 
-def _single_legend(fig, axes, hue_order=None, entries=None):
+def _single_legend(fig, axes, hue_order=None, entries=None, max_size=None):
     seen = dict(entries) if entries is not None else _legend_entries(axes)
     for ax in axes:
         try:
@@ -2708,7 +2891,21 @@ def _single_legend(fig, axes, hue_order=None, entries=None):
         except Exception:
             pass
         return 0
-    if _move_legend_below(fig, handles, labels) is None:
+    if max_size is not None:
+        try:
+            max_width, max_height = max_size
+        except Exception:
+            max_width = max_height = None
+        moved = _move_legend_below(
+            fig,
+            handles,
+            labels,
+            max_width=max_width,
+            max_height=max_height,
+        )
+    else:
+        moved = _move_legend_below(fig, handles, labels)
+    if moved is None:
         return 0
     return len(labels)
 

@@ -1832,6 +1832,343 @@ class TestPlotLayout(unittest.TestCase):
             plt.close("all")
 
 
+class TestLegendLayout(unittest.TestCase):
+    def setUp(self):
+        pl._ensure_backend("Agg")
+
+    def _fig(self):
+        import matplotlib.pyplot as plt
+
+        return plt.subplots(figsize=(6, 4))
+
+    def _handles(self, labels):
+        return [Line2D([], [], label=label) for label in labels]
+
+    def test_shorten_legend_label_branches(self):
+        self.assertEqual(pl._shorten_legend_label("abcdef", 0), "")
+        self.assertEqual(pl._shorten_legend_label("abcdef", 3), "abc")
+        self.assertEqual(pl._shorten_legend_label("abc", 5), "abc")
+        self.assertEqual(pl._shorten_legend_label("abcdefghijklmnop", 10), "abcdefg...")
+        self.assertEqual(
+            pl._shorten_legend_label("abcdefghijklmnop", 14), "abcdef...lmnop"
+        )
+
+    def test_fit_legend_below_empty_labels(self):
+        import matplotlib.pyplot as plt
+
+        fig, _ = plt.subplots()
+        try:
+            result = pl._fit_legend_below(fig, [], [], 1, 4, 3, 100, None, None)
+            self.assertEqual(result, (None, None, 1, "medium", []))
+        finally:
+            plt.close(fig)
+
+    def test_fit_legend_below_rejects_wide_then_accepts(self):
+        fig = Mock()
+        wide = Mock()
+        wide.get_window_extent.return_value = types.SimpleNamespace(
+            width=500, height=20
+        )
+        wide.remove.side_effect = RuntimeError("cannot remove")
+        ok = Mock()
+        ok.get_window_extent.return_value = types.SimpleNamespace(width=80, height=20)
+        fig.legend.side_effect = [wide, ok]
+        with patch.object(pl, "_layout_renderer", return_value=object()):
+            leg, bbox, ncol, fontsize, labels = pl._fit_legend_below(
+                fig,
+                ["h1", "h2"],
+                ["long label 1", "long label 2"],
+                1,
+                10,
+                5,
+                100,
+                2.0,
+                5.0,
+            )
+        self.assertIs(leg, ok)
+        self.assertIs(bbox, ok.get_window_extent.return_value)
+        self.assertEqual(ncol, 2)
+        self.assertEqual(fontsize, 10)
+        self.assertEqual(len(labels), 2)
+        wide.remove.assert_called_once()
+
+    def test_fit_legend_below_without_renderer(self):
+        fig = Mock()
+        leg = Mock()
+        leg.get_window_extent.side_effect = RuntimeError("no renderer")
+        fig.legend.return_value = leg
+        with patch.object(pl, "_layout_renderer", return_value=None):
+            out_leg, bbox, ncol, fontsize, labels = pl._fit_legend_below(
+                fig, ["h1"], ["group-0"], 1, 10, 5, 100, None, None
+            )
+        self.assertIs(out_leg, leg)
+        self.assertIsNone(bbox)
+        self.assertEqual((ncol, fontsize, labels), (1, 10, ["group-0"]))
+
+    def test_fit_legend_below_truncates_for_tight_height(self):
+        fig = Mock()
+        labels = [f"group-{i}" for i in range(12)]
+        handles = self._handles(labels)
+
+        def make_legend(used_handles, used_labels, **kwargs):
+            leg = Mock()
+            leg.remove = Mock()
+            if used_labels == [labels[0]]:
+                leg.get_window_extent.return_value = types.SimpleNamespace(
+                    width=10, height=1000
+                )
+                leg.remove.side_effect = RuntimeError("cannot remove probe")
+            else:
+                leg.get_window_extent.return_value = types.SimpleNamespace(
+                    width=10, height=300
+                )
+            return leg
+
+        fig.legend.side_effect = make_legend
+        with patch.object(pl, "_layout_renderer", return_value=object()):
+            leg, bbox, ncol, fontsize, fitted = pl._fit_legend_below(
+                fig, handles, labels, 1, 10, 5, 100, None, 1.0
+            )
+        self.assertIsNotNone(leg)
+        self.assertIsNotNone(bbox)
+        self.assertEqual(ncol, 8)
+        self.assertEqual(fontsize, 6)
+        self.assertEqual(len(fitted), 8)
+        self.assertEqual(fitted[-1], "... (+5 more)")
+
+    def test_fit_legend_below_handles_probe_failure(self):
+        fig = Mock()
+        labels = [f"group-{i}" for i in range(12)]
+        handles = self._handles(labels)
+
+        def make_legend(used_handles, used_labels, **kwargs):
+            leg = Mock()
+            leg.remove = Mock()
+            if len(used_labels) == 1:
+                leg.get_window_extent.side_effect = RuntimeError("probe failed")
+            else:
+                leg.get_window_extent.return_value = types.SimpleNamespace(
+                    width=10, height=300
+                )
+            return leg
+
+        fig.legend.side_effect = make_legend
+        with patch.object(pl, "_layout_renderer", return_value=object()):
+            _leg, _bbox, _ncol, _fontsize, fitted = pl._fit_legend_below(
+                fig, handles, labels, 1, 10, 5, 100, None, 1.0
+            )
+        self.assertEqual(fitted[-1], "... (+4 more)")
+        self.assertEqual(len(fitted), 9)
+
+    def test_fit_legend_below_handles_final_extent_failure(self):
+        fig = Mock()
+        labels = ["group-0", "group-1"]
+        handles = self._handles(labels)
+        calls = {"count": 0}
+
+        def make_legend(used_handles, used_labels, **kwargs):
+            calls["count"] += 1
+            leg = Mock()
+            leg.remove = Mock()
+            if len(used_labels) == 1:
+                leg.get_window_extent.return_value = types.SimpleNamespace(
+                    width=10, height=10
+                )
+            elif calls["count"] > 10:
+                leg.get_window_extent.side_effect = RuntimeError("final failed")
+            else:
+                leg.get_window_extent.return_value = types.SimpleNamespace(
+                    width=10, height=300
+                )
+            return leg
+
+        fig.legend.side_effect = make_legend
+        with patch.object(pl, "_layout_renderer", return_value=object()):
+            leg, bbox, _ncol, _fontsize, fitted = pl._fit_legend_below(
+                fig, handles, labels, 1, 10, 5, 100, None, 5.0
+            )
+        self.assertIsNotNone(leg)
+        self.assertIsNone(bbox)
+        self.assertEqual(fitted, labels)
+
+    def test_move_legend_below_respects_limits_and_shrinks_axes(self):
+        import matplotlib.pyplot as plt
+
+        fig, ax = self._fig()
+        try:
+            labels = [f"group-{i}" for i in range(4)]
+            leg = pl._move_legend_below(
+                fig,
+                self._handles(labels),
+                labels,
+                max_width=5.0,
+                max_height=4.3,
+            )
+            width, height = (float(v) for v in fig.get_size_inches())
+            self.assertLessEqual(width, 5.0 + 1e-9)
+            self.assertLessEqual(height, 4.3 + 1e-9)
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            legend_bb = leg.get_window_extent(renderer)
+            axes_bb = ax.get_window_extent(renderer)
+            self.assertLessEqual(legend_bb.y1, axes_bb.y0 + 0.5)
+        finally:
+            plt.close(fig)
+
+    def test_move_legend_below_tolerates_bad_limits(self):
+        def make_fig():
+            fig = Mock()
+            fig.get_size_inches.return_value = (10, 5)
+            fig.dpi = 100
+            fig.axes = []
+            fig.legends = []
+            legend = Mock()
+            legend.get_window_extent.side_effect = RuntimeError
+            fig.legend.return_value = legend
+            return fig, legend
+
+        fig, legend = make_fig()
+        self.assertIs(
+            pl._move_legend_below(fig, [1], ["a"], max_width="bad", max_height="bad"),
+            legend,
+        )
+        fig, legend = make_fig()
+        self.assertIs(
+            pl._move_legend_below(fig, [1], ["a"], max_width=0, max_height=-1),
+            legend,
+        )
+        fig, legend = make_fig()
+        fig.dpi = 0
+        self.assertIs(pl._move_legend_below(fig, [1], ["a"]), legend)
+
+    def test_move_legend_below_falls_back_when_fitting_raises(self):
+        import matplotlib.pyplot as plt
+
+        fig, _ = self._fig()
+        try:
+            labels = ["group-1", "group-2"]
+            with patch.object(
+                pl, "_fit_legend_below", side_effect=RuntimeError("boom")
+            ):
+                leg = pl._move_legend_below(
+                    fig, self._handles(labels), labels, max_width=5.0
+                )
+            self.assertIsNotNone(leg)
+        finally:
+            plt.close(fig)
+
+    def test_move_legend_below_survives_remove_failures(self):
+        fig = Mock()
+        fig.get_size_inches.return_value = (10, 5)
+        fig.dpi = 100
+        fig.axes = []
+        fig.legends = []
+        legend = Mock()
+        legend.get_window_extent.return_value = types.SimpleNamespace(
+            width=5000, height=50, x0=0, x1=5000, y0=0, y1=50
+        )
+        legend.remove.side_effect = RuntimeError("cannot remove")
+        fig.legend.return_value = legend
+        with patch.object(pl, "_legend_below_ncol", return_value=4):
+            self.assertIs(pl._move_legend_below(fig, [1], ["a", "b"]), legend)
+
+    def test_move_legend_below_zero_size_and_resize_failure(self):
+        fig = Mock()
+        fig.get_size_inches.return_value = (0, 0)
+        fig.dpi = 100
+        fig.axes = []
+        fig.legends = []
+        legend = Mock()
+        legend.get_window_extent.return_value = types.SimpleNamespace(
+            width=0, height=0, x0=0, x1=0, y0=0, y1=0
+        )
+        fig.legend.return_value = legend
+        self.assertIs(pl._move_legend_below(fig, [1], ["a"]), legend)
+
+        fig = Mock()
+        fig.get_size_inches.return_value = (10, 5)
+        fig.dpi = 100
+        fig.axes = []
+        fig.legends = []
+        legend = Mock()
+        legend.get_window_extent.return_value = types.SimpleNamespace(
+            width=10, height=5, x0=0, x1=10, y0=0, y1=5
+        )
+        fig.legend.return_value = legend
+        fig.set_size_inches.side_effect = RuntimeError("no resize")
+        self.assertIs(pl._move_legend_below(fig, [1], ["a"]), legend)
+
+    def test_move_legend_below_ignores_axes_position_failures(self):
+        import matplotlib.pyplot as plt
+
+        fig, ax = self._fig()
+        try:
+            with patch.object(ax, "set_position", side_effect=RuntimeError("locked")):
+                leg = pl._move_legend_below(fig, self._handles(["a"]), ["a"])
+            self.assertIsNotNone(leg)
+        finally:
+            plt.close(fig)
+
+    def test_single_legend_forwards_max_size_and_tolerates_bad_size(self):
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 1], label="a")
+        try:
+            with patch.object(pl, "_move_legend_below", return_value=Mock()) as below:
+                self.assertEqual(pl._single_legend(fig, [ax], max_size=(5, 3)), 1)
+            self.assertEqual(below.call_args.kwargs, {"max_width": 5, "max_height": 3})
+            with patch.object(pl, "_move_legend_below", return_value=Mock()) as below:
+                self.assertEqual(pl._single_legend(fig, [ax], max_size=[5, 3]), 1)
+            self.assertEqual(below.call_args.kwargs, {"max_width": 5, "max_height": 3})
+            with patch.object(pl, "_move_legend_below", return_value=Mock()) as below:
+                self.assertEqual(pl._single_legend(fig, [ax], max_size=5), 1)
+            self.assertEqual(
+                below.call_args.kwargs, {"max_width": None, "max_height": None}
+            )
+        finally:
+            plt.close(fig)
+
+    def test_single_legend_ignores_ascii_legend_attribute_failure(self):
+        class BadFigure:
+            @property
+            def _perf_ascii_legend(self):
+                return None
+
+            @_perf_ascii_legend.setter
+            def _perf_ascii_legend(self, value):
+                raise RuntimeError("read-only")
+
+        labels = [f"group-{i}" for i in range(pl._ASCII_LEGEND_MAX + 1)]
+        entries = {label: object() for label in labels}
+        with patch.object(pl, "_ascii_canvas", return_value=True):
+            self.assertEqual(pl._single_legend(BadFigure(), [], entries=entries), 0)
+
+    def test_show_or_save_prints_ascii_legend_after_chart(self):
+        events = []
+
+        def show():
+            events.append("show")
+
+        def print_legend(_fig):
+            events.append("legend")
+
+        fig = object()
+        with (
+            patch.object(pl.plt, "show", side_effect=show),
+            patch.object(pl, "_print_ascii_legend", side_effect=print_legend),
+        ):
+            self.assertIsNone(pl._show_or_save(fig, None))
+            self.assertEqual(events, ["show", "legend"])
+            events.clear()
+            with patch.object(pl, "_ascii_canvas", return_value=True):
+                self.assertIsNone(pl._show_or_save(fig, None))
+            self.assertEqual(events, ["show", "legend"])
+        with patch.object(pl, "_save_fig", return_value="/tmp/out.png") as save:
+            self.assertEqual(pl._show_or_save(fig, "/tmp/out.png"), "/tmp/out.png")
+        save.assert_called_once_with(fig, "/tmp/out.png")
+
+
 class TestPlotCfg(unittest.TestCase):
     def test_defaults(self):
         perf.plot.config = None
