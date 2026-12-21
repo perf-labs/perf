@@ -230,7 +230,8 @@ perf.plot(new, type=["ecdf"], event=["cycles"])
 - Other frames use a row index.
 - Inputs and metadata live in `df.attrs` (`config`, `data`, `info`, `payload`, `debug`,
   `decompile`).
-- Benchmark frames provide `df.to_json()` for the complete envelope.
+- Benchmark frames provide `df.to_json()` for the complete envelope, with
+  `info.cpu`, `info.hostname`, and the current `info.system` status.
 
 ## Shared arguments
 
@@ -683,13 +684,13 @@ reload inputs between copies (`inter_reload`):
     pop r8
 ```
 
-| Harness resource | Use |
-| ---------------- | --- |
-| `r8` | trip counter; also selects target/stub in a paired chain and TLB/PTE parity |
-| `r9` | reserved (`Args.inputs` slot) |
-| `r10` | output cursor; `t1` stores `n_events` qwords and advances by `8 * n_events` |
-| `rsp`, `rip`, `flags` | stack, instruction pointer, flags |
-| timing baselines | chosen from callee-saved `rbx`, `rbp`, `r12`–`r15` plus `r11`; a single free event prefers `r11`, guarded runs exclude it |
+| Harness resource      | Use                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `r8`                  | trip counter; also selects target/stub in a paired chain and TLB/PTE parity                                               |
+| `r9`                  | reserved (`Args.inputs` slot)                                                                                             |
+| `r10`                 | output cursor; `t1` stores `n_events` qwords and advances by `8 * n_events`                                               |
+| `rsp`, `rip`, `flags` | stack, instruction pointer, flags                                                                                         |
+| timing baselines      | chosen from callee-saved `rbx`, `rbp`, `r12`–`r15` plus `r11`; a single free event prefers `r11`, guarded runs exclude it |
 
 `data` may not set `r8`–`r10`, `rsp`, `rip`, or `flags`. A guard is emitted when the target
 may call, for every binary target, or when the target/data touches `r8`–`r10`:
@@ -795,15 +796,15 @@ end:    mov ecx, INDEX
 is the aligned empty body (or latency sink) for snippets, the same call sequence around a `ret` stub
 for binary calls, and runs at the same iteration count:
 
-| Overhead calibration | Aggregation |
-| -------------------- | ----------- |
-| latency: mean of the lowest `n - max(1, n // 10)` samples (all when `n < 10`) | latency rows: one row per loop trip |
-| throughput: take the minimum row | throughput rows: one row per sample (`samples`), one sample = `runs` whole-loop runs |
+| Overhead calibration                                                          | Aggregation                                                                          |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| latency: mean of the lowest `n - max(1, n // 10)` samples (all when `n < 10`) | latency rows: one row per loop trip                                                  |
+| throughput: take the minimum row                                              | throughput rows: one row per sample (`samples`), one sample = `runs` whole-loop runs |
 
 | Branch config | Timing events (cycles, duration, …) | Count events (instructions, misses, …) |
 | ------------- | ----------------------------------- | -------------------------------------- |
-| predictable | minimum over runs | mean over runs |
-| unpredictable | mean over runs | mean over runs |
+| predictable   | minimum over runs                   | mean over runs                         |
+| unpredictable | mean over runs                      | mean over runs                         |
 
 **Low-signal latency chains.** When loop latency is below timer resolution, the target is repeated
 inside each trip and divided back out:
@@ -1059,12 +1060,12 @@ exit:     record exit point
 
 Relocation rules for the overwritten bytes:
 
-| Original | Rewrite |
-| -------- | ------- |
-| direct branch/call | recompute rel8/rel32; internal targets remap to relocated addresses |
-| short branch out of range | widen `jmp rel8` / `jcc rel8` to rel32; other short branch opcodes refuse |
-| RIP-relative memory operand | rewrite disp32 for the new location (internal targets remap) |
-| patch point | needs ≥5 bytes of complete instructions; points may not overlap; a region point must fit before the region end |
+| Original                    | Rewrite                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| direct branch/call          | recompute rel8/rel32; internal targets remap to relocated addresses                                            |
+| short branch out of range   | widen `jmp rel8` / `jcc rel8` to rel32; other short branch opcodes refuse                                      |
+| RIP-relative memory operand | rewrite disp32 for the new location (internal targets remap)                                                   |
+| patch point                 | needs ≥5 bytes of complete instructions; points may not overlap; a region point must fit before the region end |
 
 Pairing and calibration:
 

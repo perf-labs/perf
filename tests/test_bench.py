@@ -3241,7 +3241,18 @@ class TestToJson(unittest.TestCase):
         from perf.bench import to_json
         from perf.info import hostname
 
-        payload = json.loads(to_json(self._df()))
+        status = pd.DataFrame(
+            [
+                {
+                    "setting": "aslr",
+                    "path": "/proc/sys/kernel/randomize_va_space",
+                    "status": "off",
+                }
+            ]
+        )
+        status.attrs["profile"] = {"aslr": 0}
+        with patch("perf.tune.status", return_value=status):
+            payload = json.loads(to_json(self._df()))
         self.assertEqual(
             list(payload), ["file", "name", "id", "time", "info", "output"]
         )
@@ -3254,6 +3265,7 @@ class TestToJson(unittest.TestCase):
             {
                 "cpu": {"freq": 3000000000.0, "arch": "x86_64"},
                 "hostname": hostname(),
+                "system": {"aslr": 0},
             },
         )
         self.assertEqual(len(payload["output"]), 1)
@@ -4850,6 +4862,24 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
             env = _record_envelope(df)
         self.assertIsNone(env["info"]["hostname"])
         self.assertEqual(env["info"]["cpu"], {"arch": "x86_64"})
+
+    def test_system_status_failure_leaves_it_empty(self):
+        from perf.bench import _record_envelope
+
+        df = self._frame(samples=1, iterations=1, duration_time=[1.0])
+        with patch("perf.tune.status", side_effect=OSError("no sysfs")):
+            env = _record_envelope(df)
+        self.assertIsNone(env["info"]["system"])
+
+    def test_system_status_is_not_overwritten(self):
+        from perf.bench import _record_envelope
+
+        df = self._frame(samples=1, iterations=1, duration_time=[1.0])
+        df.attrs["info"]["system"] = {"aslr": 2}
+        with patch("perf.tune.status") as status:
+            env = _record_envelope(df)
+        status.assert_not_called()
+        self.assertEqual(env["info"]["system"], {"aslr": 2})
 
     def test_unhashable_values_do_not_disable_shared_constants(self):
         from perf.bench import _record_envelope

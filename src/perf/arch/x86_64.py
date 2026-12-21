@@ -1780,14 +1780,6 @@ def return_stub_bytes():
 
 
 def repeat_safe_info_blob(blob, base=0):
-    """Analyze machine code for safe repeated serialized calls.
-
-    Returns {"safe": bool, "inputs": [gprs]} where inputs are the GPRs that
-    are live-in at function entry (the registers that must be restored before
-    every repeated call). Only deterministic, memoryless GPR code without
-    calls, stateful/privileged instructions, vector/segment registers, stack
-    pointer manipulation, or callee-saved register use is accepted.
-    """
     out = {"safe": False, "inputs": []}
     try:
         raw = bytes(blob or b"")

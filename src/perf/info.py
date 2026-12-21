@@ -1186,7 +1186,6 @@ def _chip_info():
 
 
 def _symtab_entries(path):
-    """Yield raw (value, size, name) for defined function symbols in an ELF."""
     with open(path, "rb") as fh:
         elf = ELFFile(fh)
         for sec_name in (".symtab", ".dynsym"):

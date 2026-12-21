@@ -4294,6 +4294,27 @@ def _column_uniques(results, columns):
         return None
 
 
+def _system_status():
+    try:
+        from . import tune
+
+        result = tune.status()
+    except Exception:
+        return None
+    if result is None:
+        return None
+    try:
+        if isinstance(result, dict):
+            return _json_safe(result)
+        attrs = getattr(result, "attrs", {}) or {}
+        if isinstance(attrs, dict) and "profile" in attrs:
+            return _json_safe(attrs.get("profile"))
+        records = result.to_dict(orient="records")
+        return _json_safe(records)
+    except Exception:
+        return None
+
+
 def _record_envelope(df):
     rec = _as_records(df)
     attrs = getattr(df, "attrs", {}) or {}
@@ -4318,7 +4339,10 @@ def _record_envelope(df):
                 host = hostname()
             except Exception:
                 host = None
-        info = {"cpu": info.get("cpu"), "hostname": host}
+        system = info.get("system")
+        if system is None:
+            system = _system_status()
+        info = {"cpu": info.get("cpu"), "hostname": host, "system": system}
     drop = {"file", "name", "time"}
     try:
         if len(rec):
