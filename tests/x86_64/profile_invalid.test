@@ -1,0 +1,7 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O2 -fno-inline -fPIE -pie -I%S/../../lib -o %t %S/profile_filter.c
+# RUN: not perf profile -f 0x1 -e duration_time -- %t 2> %t.err
+# RUN: not perf profile -f main..main+0x10000 -e duration_time -- %t 2>> %t.err
+# RUN: cat %t.err | %FileCheck %s
+# CHECK: not in executable code
+# CHECK: not in executable code

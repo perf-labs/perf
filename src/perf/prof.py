@@ -250,6 +250,7 @@ def profile(
             'pass filter= (e.g. filter=["hot"] or filter=["hot_begin..hot_end"]) '
             "or --filter on the CLI (e.g. --filter fizz_buzz)"
         )
+    _validate_track_points(exec_path, selected)
     end_stage()
     begin_stage("setup")
     ring_fd, ring_path = tempfile.mkstemp(prefix="perf-track-", suffix=".ring")
@@ -1104,6 +1105,84 @@ def _resolve_track_points(exec_path, patterns):
         seen.add(key)
         uniq.append(pt)
     return uniq
+
+
+def _executable_code_segments(exec_path):
+    real = resolve_exec(exec_path)
+    pic, angr_base = _info._pic_base(real)
+    base = int(angr_base) if pic else 0
+    segments = []
+    with open(real, "rb") as fh:
+        elffile = ELFFile(fh)
+        for seg in elffile.iter_segments():
+            if seg["p_type"] != "PT_LOAD" or not (int(seg["p_flags"]) & 1):
+                continue
+            filesz = int(seg["p_filesz"])
+            if filesz <= 0:
+                continue
+            fh.seek(int(seg["p_offset"]))
+            blob = fh.read(filesz)
+            if len(blob) < filesz:
+                continue
+            start = int(seg["p_vaddr"]) + base
+            segments.append((start, start + filesz, blob))
+    return segments
+
+
+def _instruction_boundaries(seg_start, blob, stop_addr):
+    md = _ARCH.disassembler()
+    starts = set()
+    seg_start = int(seg_start)
+    limit = min(len(blob), max(0, int(stop_addr) - seg_start + 1))
+    pos = 0
+    while pos < limit:
+        insns = list(md.disasm(blob[pos : limit + 15], seg_start + pos))
+        for insn in insns:
+            starts.add(int(insn.address))
+            pos = int(insn.address) - seg_start + int(insn.size)
+            if pos >= limit:
+                break
+        else:
+            if not insns:
+                pos += 1
+    return starts
+
+
+def _validate_track_points(exec_path, points):
+    patched = [
+        pt for pt in (points or []) if str(pt.get("kind", "label")) != "func_exit"
+    ]
+    if not patched:
+        return
+    segments = _executable_code_segments(exec_path)
+    resolved = []
+    max_addr = {}
+    for pt in patched:
+        name = pt.get("name", "?")
+        try:
+            addr = int(pt["addr"])
+        except (KeyError, TypeError, ValueError):
+            raise SystemExit(f"track point {name!r} has no valid address")
+        for idx, (lo, hi, _blob) in enumerate(segments):
+            if lo <= addr < hi:
+                resolved.append((name, addr, idx))
+                max_addr[idx] = max(max_addr.get(idx, addr), addr)
+                break
+        else:
+            raise SystemExit(
+                f"track point {name!r} at {addr:#x} is not in executable code "
+                f"of {exec_path!r}"
+            )
+    starts_by_seg = {
+        idx: _instruction_boundaries(segments[idx][0], segments[idx][2], top)
+        for idx, top in max_addr.items()
+    }
+    for name, addr, idx in resolved:
+        if addr not in starts_by_seg[idx]:
+            raise SystemExit(
+                f"track point {name!r} at {addr:#x} is not an instruction "
+                f"boundary in {exec_path!r}"
+            )
 
 
 def _elf_image_end(exec_path):

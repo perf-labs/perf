@@ -4881,6 +4881,28 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         status.assert_not_called()
         self.assertEqual(env["info"]["system"], {"aslr": 2})
 
+    def test_system_status_accepts_dict_records_and_none(self):
+        from perf.bench import _system_status
+
+        with patch(
+            "perf.tune.status", return_value={"aslr": np.int64(0), "turbo": True}
+        ):
+            self.assertEqual(_system_status(), {"aslr": 0, "turbo": True})
+        with patch("perf.tune.status", return_value=None):
+            self.assertIsNone(_system_status())
+        status = pd.DataFrame([{"setting": "aslr", "status": "off"}])
+        with patch("perf.tune.status", return_value=status):
+            self.assertEqual(_system_status(), [{"setting": "aslr", "status": "off"}])
+
+    def test_system_status_conversion_failure_returns_none(self):
+        from perf.bench import _system_status
+
+        broken = Mock()
+        broken.attrs = {}
+        broken.to_dict.side_effect = RuntimeError("bad frame")
+        with patch("perf.tune.status", return_value=broken):
+            self.assertIsNone(_system_status())
+
     def test_unhashable_values_do_not_disable_shared_constants(self):
         from perf.bench import _record_envelope
 

@@ -1698,6 +1698,7 @@ class TestProfileCleanup(unittest.TestCase):
                 "perf.prof._resolve_track_points",
                 return_value=[{"name": "main", "addr": 0x1000}],
             ),
+            patch("perf.prof._validate_track_points"),
             patch(
                 "perf.prof.tempfile.mkstemp",
                 return_value=(99, "/tmp/perf-track-x.ring"),
@@ -1743,6 +1744,7 @@ class TestProfileCleanup(unittest.TestCase):
                 "perf.prof._resolve_track_points",
                 return_value=[{"name": "main", "addr": 0x1000}],
             ),
+            patch("perf.prof._validate_track_points"),
             patch(
                 "perf.prof.tempfile.mkstemp",
                 return_value=(99, "/tmp/perf-track-x.ring"),
@@ -1819,6 +1821,156 @@ class TestProfileLive(unittest.TestCase):
             )
             self.assertGreater(len(df), 0)
             self.assertIn("duration_time", df.columns)
+
+
+class TestProfileAddressValidation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if shutil.which("gcc") is None:
+            raise unittest.SkipTest("gcc unavailable")
+        cls._tmp = tempfile.mkdtemp()
+        source = Path(cls._tmp) / "p.c"
+        source.write_text(
+            '#include "perf/perf.h"\n'
+            "__attribute__((noinline)) int work(int n) {\n"
+            "    PERF_LABEL(work_begin);\n"
+            "    int s = 0;\n"
+            "    for (int i = 0; i < n; ++i) s += i;\n"
+            "    PERF_LABEL(work_end);\n"
+            "    return s;\n"
+            "}\n"
+            "int main(void) { return work(1000) == 499500 ? 0 : 1; }\n"
+        )
+        cls.source = str(source)
+        cls.exe = str(Path(cls._tmp) / "p.out")
+        built = subprocess.run(
+            [
+                "gcc",
+                "-O2",
+                "-fno-inline",
+                "-fPIE",
+                "-pie",
+                "-I",
+                str(LIB),
+                cls.source,
+                "-o",
+                cls.exe,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if built.returncode != 0:
+            shutil.rmtree(cls._tmp, ignore_errors=True)
+            raise unittest.SkipTest(built.stderr)
+        cls.labels = {
+            label["name"]: label["addr"]
+            for label in prof._find_trackable(cls.exe, with_functions=False)["labels"]
+        }
+        cls.work = prof._resolve_track_points(cls.exe, ["work"])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def _mid_instruction_addr(self, exe=None):
+        exe = exe or self.exe
+        points = prof._resolve_track_points(exe, ["work"])
+        start = points[0]["addr"]
+        segments = prof._executable_code_segments(exe)
+        lo, _hi, blob = next(seg for seg in segments if seg[0] <= start < seg[1])
+        md = prof._ARCH.disassembler()
+        off = start - lo
+        for insn in md.disasm(blob[off : off + 64], start):
+            if int(insn.size) >= 2:
+                return int(insn.address) + 1
+        self.skipTest("no multi-byte instruction found")
+
+    def test_valid_points_are_accepted(self):
+        points = [
+            {
+                "name": "work_begin",
+                "addr": self.labels["work_begin"],
+                "kind": "label",
+            },
+            {"name": "work_end", "addr": self.labels["work_end"], "kind": "label"},
+            *self.work,
+        ]
+        prof._validate_track_points(self.exe, points)
+
+    def test_func_exit_is_not_validated(self):
+        prof._validate_track_points(
+            self.exe, [{"name": "f", "addr": 1, "kind": "func_exit"}]
+        )
+
+    def test_empty_points_are_ignored(self):
+        prof._validate_track_points(self.exe, [])
+        prof._validate_track_points(self.exe, None)
+
+    def test_mid_instruction_address_is_rejected(self):
+        addr = self._mid_instruction_addr()
+        with self.assertRaises(SystemExit) as ex:
+            prof._validate_track_points(
+                self.exe, [{"name": "mid", "addr": addr, "kind": "label"}]
+            )
+        self.assertIn("not an instruction boundary", str(ex.exception))
+
+    def test_non_executable_address_is_rejected(self):
+        with self.assertRaises(SystemExit) as ex:
+            prof._validate_track_points(
+                self.exe, [{"name": "hdr", "addr": 0x1, "kind": "label"}]
+            )
+        self.assertIn("not in executable code", str(ex.exception))
+
+    def test_missing_address_is_rejected(self):
+        with self.assertRaises(SystemExit) as ex:
+            prof._validate_track_points(self.exe, [{"name": "bad"}])
+        self.assertIn("no valid address", str(ex.exception))
+
+    def test_instruction_boundaries_skips_undecodable_bytes(self):
+        self.assertEqual(
+            prof._instruction_boundaries(0x1000, b"\x90\x90", 0x1000), {0x1000}
+        )
+        starts = prof._instruction_boundaries(0x1000, b"\x06\x90", 0x1001)
+        self.assertNotIn(0x1000, starts)
+        self.assertIn(0x1001, starts)
+
+    def test_profile_rejects_mid_instruction_before_fork(self):
+        addr = self._mid_instruction_addr()
+        with self.assertRaises(SystemExit) as ex:
+            prof.profile([self.exe], event=["duration_time"], filter=[f"{addr:#x}"])
+        self.assertIn("not an instruction boundary", str(ex.exception))
+
+    def test_profile_rejects_non_executable_before_fork(self):
+        with self.assertRaises(SystemExit) as ex:
+            prof.profile([self.exe], event=["duration_time"], filter=["0x1"])
+        self.assertIn("not in executable code", str(ex.exception))
+
+    def test_non_pie_uses_link_addresses(self):
+        exe = str(Path(self._tmp) / "np.out")
+        built = subprocess.run(
+            [
+                "gcc",
+                "-O2",
+                "-fno-inline",
+                "-no-pie",
+                "-I",
+                str(LIB),
+                self.source,
+                "-o",
+                exe,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if built.returncode != 0:
+            self.skipTest(built.stderr)
+        points = prof._resolve_track_points(exe, ["work"])
+        prof._validate_track_points(exe, points)
+        with self.assertRaises(SystemExit):
+            prof._validate_track_points(exe, [{"name": "bad", "addr": 0x1}])
+        mid = self._mid_instruction_addr(exe)
+        with self.assertRaises(SystemExit):
+            prof._validate_track_points(exe, [{"name": "mid", "addr": mid}])
 
 
 class TestPtraceByteData(unittest.TestCase):

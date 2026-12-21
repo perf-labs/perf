@@ -158,6 +158,9 @@ other commands produce.
   through a shared ring buffer; pairing hits produces the deltas.
 - Targets are labels, functions, hex addresses, or `begin..end` regions; endpoints
   accept `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
+- Before forking, each patched target is validated to lie in an executable
+  segment of the main executable and on an instruction boundary; non-code and
+  mid-instruction addresses are rejected.
 - The CLI and Python API default to `main`; pass `-f`/`filter=` to track
   other symbols.
 - The JSON envelope is in `df.attrs["payload"]`.
