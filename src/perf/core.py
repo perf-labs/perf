@@ -102,7 +102,7 @@ __all__ = [
 ]
 
 
-class _LazyModule:
+class _LazyModule:  # pylint: disable=too-few-public-methods
     def __init__(self, module_name, attributes=()):
         self._module_name = module_name
         self._attributes = tuple(attributes)
@@ -1178,7 +1178,7 @@ def expand_event_aliases(events):
     return out
 
 
-class _SizelessImportFilter(logging.Filter):
+class _SizelessImportFilter(logging.Filter):  # pylint: disable=too-few-public-methods
     _MESSAGES = (
         "Symbol imported without a known size",
         "has an invalid tls_data_size",
@@ -2030,7 +2030,6 @@ def _min_mmap_addr():
 
 @_locked
 def _set_simulated_ranges(loader, keep=None):
-    global _SIMULATED_RANGES
     ranges = []
     for obj in getattr(loader, "all_objects", None) or ():
         if keep is not None and obj is keep:
@@ -2042,8 +2041,9 @@ def _set_simulated_ranges(loader, keep=None):
             continue
         if hi > lo:
             ranges.append((lo, hi))
-    _SIMULATED_RANGES = sorted(ranges)
-    return _SIMULATED_RANGES
+    ordered = sorted(ranges)
+    _SIMULATED_RANGES[:] = ordered
+    return ordered
 
 
 def _drop_unmappable_models(models):
@@ -2147,9 +2147,9 @@ def _map_range(addr, size):
         -1,
         0,
     )
-    errno = ctypes.get_errno()
+    err_no = ctypes.get_errno()
     if mapped == ctypes.c_void_p(-1).value or mapped != addr:
-        return False, errno, mapped
+        return False, err_no, mapped
     return True, 0, addr
 
 
@@ -2177,7 +2177,7 @@ def _map_data_pages(data, strict=True):
         for addr in pending[lo:hi]:
             if addr in _MAPPED_DATA_PAGES or addr in _UNMAPPABLE_DATA_PAGES:
                 continue
-            ok, errno, mapped = _map_range(addr, page_size)
+            ok, err_no, mapped = _map_range(addr, page_size)
             if ok:
                 _MAPPED_DATA_PAGES.add(addr)
                 mapped_ranges.append((addr, addr + page_size))
@@ -2187,12 +2187,12 @@ def _map_data_pages(data, strict=True):
                 continue
             if mapped == ctypes.c_void_p(-1).value:
                 raise OSError(
-                    errno,
+                    err_no,
                     f"failed to map data page at 0x{addr:x}; "
                     "address already mapped, choose a different data address",
                 )
             raise OSError(
-                errno,
+                err_no,
                 f"failed to map data page at 0x{addr:x}; got 0x{mapped:x} instead",
             )
         _UNMAPPABLE_DATA_PAGES.update(

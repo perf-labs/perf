@@ -332,7 +332,7 @@ def compare(
     filter=None,
     correction="holm",
     groupby=None,
-    quiet=False,
+    quiet=False,  # pylint: disable=unused-argument
 ):
     begin_stage("prepare")
     if not isinstance(df, pd.DataFrame):

@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=no-member,reimported
+# pylint: disable=no-member,reimported,protected-access,too-few-public-methods,unused-argument
 
 import ctypes
 import errno
@@ -336,7 +336,6 @@ class TestArchDelegation(unittest.TestCase):
 
 class TestPinPmuRestore(unittest.TestCase):
     def test_created_thread_entry_is_removed(self):
-        from perf import core
 
         config = {}
         with (
@@ -350,7 +349,6 @@ class TestPinPmuRestore(unittest.TestCase):
             self.assertIsNone(config["thread"])
 
     def test_existing_affinity_is_restored(self):
-        from perf import core
 
         config = {"thread": [{"affinity": [1]}]}
         with (
@@ -364,7 +362,6 @@ class TestPinPmuRestore(unittest.TestCase):
             self.assertEqual(config["thread"][0]["affinity"], [1])
 
     def test_spec_form_affinity_is_restored(self):
-        from perf import core
 
         config = {"thread": [[{"affinity": [1], "priority": "normal"}]]}
         with (
@@ -573,7 +570,6 @@ class TestDemangle(unittest.TestCase):
         demangle.cache_clear()
 
     def test_mangled_without_subprocess(self):
-        from unittest.mock import patch
 
         from perf.core import demangle
 
@@ -1190,7 +1186,6 @@ class TestPerfCounterLifecycle(unittest.TestCase):
         self.assertEqual(ex.exception.errno, 13)
 
     def test_refresh_meta_rereads_the_page(self):
-        import struct
 
         c = self._new_counter()
         page = bytearray(core.mmap.PAGESIZE)
@@ -1258,7 +1253,6 @@ class TestPerfCounterLifecycle(unittest.TestCase):
 
 class TestEvalHelpers(unittest.TestCase):
     def test_concrete_int_handles_malformed_bvv(self):
-        from types import SimpleNamespace
 
         self.assertIsNone(core.concrete_int(SimpleNamespace(op="BVV", args=[])))
         self.assertIsNone(core.concrete_int(SimpleNamespace(op="BVV", args=["x"])))
@@ -1341,13 +1335,13 @@ class TestLeaderSelection(unittest.TestCase):
     )
     ATOM_PMU = ("cpu_atom", 8, {"topdown-retiring": 0x400}, {})
 
-    def _patched(self, pmus, types=None, has=None):
+    def _patched(self, pmus, type_map=None, has=None):
         return (
             patch.object(core, "_sysfs_pmus", return_value=pmus),
             patch.object(
                 core,
                 "_pmu_for_type",
-                side_effect=types or (lambda _t: "cpu_core"),
+                side_effect=type_map or (lambda _t: "cpu_core"),
             ),
             patch.object(
                 core,
@@ -1526,7 +1520,6 @@ class TestPmuCpuDiscovery(unittest.TestCase):
         core.cpus_for_type.cache_clear()
 
     def test_reads_the_event_source_cpu_list(self):
-        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "cpu_core"))
@@ -1542,7 +1535,6 @@ class TestPmuCpuDiscovery(unittest.TestCase):
 
     def test_falls_back_to_the_device_cpu_list(self):
         import io
-        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             with (
@@ -1556,7 +1548,6 @@ class TestPmuCpuDiscovery(unittest.TestCase):
                 self.assertEqual(core.cpus_for_type(5), [0, 1])
 
     def test_empty_or_invalid_lists_are_ignored(self):
-        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "dev"))
@@ -1844,7 +1835,6 @@ class TestTrackTargetCpus(unittest.TestCase):
 
 class TestPerfAttrBytes(unittest.TestCase):
     def test_tuple_config_packs_all_words(self):
-        import struct
 
         blob = core.perf_attr_bytes(4, (0x1, 0x2, 0x3), 0x40)
         typ, size, config, _period, _sample, _read, flags = struct.unpack_from(
@@ -1858,7 +1848,6 @@ class TestPerfAttrBytes(unittest.TestCase):
 
 class TestRemoteOpenSelfCounters(unittest.TestCase):
     def test_group_plan_and_retryable_candidate(self):
-        import types
 
         prof = types.ModuleType("perf.prof")
         prof.remote_mmap = Mock(return_value=0x5000)
@@ -1887,7 +1876,6 @@ class TestRemoteOpenSelfCounters(unittest.TestCase):
         self.assertEqual(prof.remote_syscall.call_args.kwargs["r10"], (1 << 64) - 1)
 
     def test_exhausted_candidates_report_the_last_error(self):
-        import types
 
         prof = types.ModuleType("perf.prof")
         prof.remote_mmap = Mock(return_value=0x5000)
@@ -1908,7 +1896,6 @@ class TestRemoteOpenSelfCounters(unittest.TestCase):
                 core.remote_open_self_counters(123, ["cycles"], None, False, 0x1000)
 
     def test_non_retryable_candidate_error_stops_the_search(self):
-        import types
 
         prof = types.ModuleType("perf.prof")
         prof.remote_mmap = Mock(return_value=0x5000)
@@ -2011,7 +1998,6 @@ class TestBitHelpers(unittest.TestCase):
 
 class TestReadText(unittest.TestCase):
     def test_reads_stripped_text_and_missing_files(self):
-        import tempfile
 
         with tempfile.NamedTemporaryFile("w", delete=False) as fh:
             fh.write("  hello \n")
@@ -2023,7 +2009,6 @@ class TestReadText(unittest.TestCase):
         self.assertIsNone(core._read_text("/nonexistent/perf/file"))
 
     def test_nul_padding_is_not_part_of_value(self):
-        import tempfile
 
         with tempfile.NamedTemporaryFile("wb", delete=False) as fh:
             fh.write(b"event=0xc2,umask=0x0\x00\x00\x00")
@@ -2100,7 +2085,6 @@ class TestSysfsDiscovery(unittest.TestCase):
         self._clear_caches()
 
     def test_sysfs_formats_reads_regular_files(self):
-        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "event"), "w", encoding="utf-8") as fh:
@@ -2110,7 +2094,6 @@ class TestSysfsDiscovery(unittest.TestCase):
         self.assertEqual(core._sysfs_formats("/nonexistent/perf/formats"), {})
 
     def test_sysfs_pmus_skips_incomplete_devices(self):
-        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             core_dev = os.path.join(tmp, "cpu_core")
@@ -2501,8 +2484,6 @@ class TestNumaHelpers(unittest.TestCase):
         with patch.object(core.os, "listdir", side_effect=OSError("no")):
             self.assertEqual(core._numa_nodes(), [])
 
-        import unittest.mock
-
         with patch("builtins.open", unittest.mock.mock_open(read_data="0-1\n")):
             self.assertEqual(core._numa_cpus(0), [0, 1])
         with patch("builtins.open", side_effect=OSError("no")):
@@ -2816,6 +2797,7 @@ class TestOpenCountersBranches(unittest.TestCase):
         class Counter:
             fd = 10
             rdpmc_index = 1
+            closed = False
 
             def enable(self):
                 pass
@@ -3120,7 +3102,6 @@ class TestDataPageMappingUnit(unittest.TestCase):
     PAGE = 0x42000000000
 
     def setUp(self):
-        from perf import bench
 
         self.bench = bench
         self._mapped = set(core._MAPPED_DATA_PAGES)
@@ -3154,7 +3135,6 @@ class TestDataPageMappingUnit(unittest.TestCase):
         self.assertEqual(mapping.call_args_list[1].args, (self.PAGE + 4096, 4096))
 
     def test_mapping_adds_a_readable_padding_page(self):
-        import ctypes
 
         page = 0x46000000000
         core._map_data_pages({"mem": {hex(page): 1}})
@@ -3271,7 +3251,6 @@ class TestPokeSafety(unittest.TestCase):
 
 class TestLocks(unittest.TestCase):
     def test_placement_lock_is_available(self):
-        from perf import core
 
         self.assertTrue(hasattr(core, "_PLACEMENT_LOCK"))
 
@@ -3479,7 +3458,6 @@ class TestFastProbePaths(unittest.TestCase):
         self.assertFalse(_run_once(target, []))
 
     def test_store_model_bytes_writes_only_valid_sized_scalars(self):
-        import ctypes
 
         from perf.bench import _store_model_bytes
 
@@ -3561,8 +3539,6 @@ class TestFastProbePaths(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGUSR1), signal.SIG_DFL)
 
     def test_runnable_probe_accepts_a_returning_callback(self):
-        import ctypes
-        from types import SimpleNamespace
 
         if not hasattr(os, "fork"):
             self.skipTest("requires fork")
@@ -3573,9 +3549,7 @@ class TestFastProbePaths(unittest.TestCase):
         self.assertIsNone(core._check_target_runnable_locked(callback, args))
 
     def test_runnable_probe_reports_a_signal(self):
-        import ctypes
         import signal
-        from types import SimpleNamespace
 
         if not hasattr(os, "fork"):
             self.skipTest("requires fork")
@@ -3588,9 +3562,7 @@ class TestFastProbePaths(unittest.TestCase):
         self.assertIn("faulted with a segmentation fault", str(ctx.exception))
 
     def test_runnable_probe_reports_a_hang(self):
-        import ctypes
         import time
-        from types import SimpleNamespace
 
         if not hasattr(os, "fork"):
             self.skipTest("requires fork")
@@ -3606,7 +3578,6 @@ class TestFastProbePaths(unittest.TestCase):
         self.assertIn("did not return", str(ctx.exception))
 
     def test_runnable_probe_closes_the_pipe_when_fork_fails(self):
-        from types import SimpleNamespace
 
         if not hasattr(os, "fork"):
             self.skipTest("requires fork")
@@ -3650,8 +3621,12 @@ class TestCoreFallbacks(unittest.TestCase):
             core._debug_log("hello")
 
     def test_set_simulated_ranges_filters_bad_objects_and_keep(self):
-        old = core._SIMULATED_RANGES
-        self.addCleanup(setattr, core, "_SIMULATED_RANGES", old)
+        old = list(core._SIMULATED_RANGES)
+
+        def restore_ranges():
+            core._SIMULATED_RANGES[:] = old
+
+        self.addCleanup(restore_ranges)
         good = SimpleNamespace(min_addr=0x1000, max_addr=0x2000)
         other = SimpleNamespace(min_addr=0x3000, max_addr=0x4000)
         bad = SimpleNamespace(min_addr="bad", max_addr=0x5000)

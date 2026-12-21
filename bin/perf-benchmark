@@ -60,10 +60,10 @@ from perf.data import (
 )
 from perf.util import (
     Progress as _ProgressBar,
-    _parse_atom as _parse_atom,
-    _split_seq as _split_seq,
+    _parse_atom,
+    _split_seq,
     bench_code,
-    bench_snippet as bench_snippet,
+    bench_snippet,
     embed as _embed,
     parse_target_args as _parse_target_args,
     split_after_dashes,
@@ -71,6 +71,8 @@ from perf.util import (
 )
 
 arch = get_arch()
+
+__all__ = ["_parse_atom", "_split_seq"]
 
 _COMMAND = "benchmark"
 _DOTTED_KEYS = ("config.", "data.")
@@ -87,11 +89,10 @@ def apply_perfconfig(parser, argv, config_path=None):
     )
 
 
-def print_table(df, max_rows=None, chunk_rows=1000):
+def print_table(df, max_rows=None):
     return _data_print_table(
         df,
         max_rows=max_rows,
-        chunk_rows=chunk_rows,
         formatter=format_table,
     )
 

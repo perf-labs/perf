@@ -1199,7 +1199,7 @@ def _st_failure(error):
     return df
 
 
-def _st_test(*, cpu=None, iterations=20, samples=1):
+def st_test(*, cpu=None, iterations=20, samples=1):
     if int(iterations) < 1:
         raise ValueError("iterations must be at least 1")
     if int(samples) < 1:
@@ -1274,7 +1274,7 @@ def _run(args, config):
     if int(config["samples"]) < 1:
         raise SystemExit("config.samples must be at least 1")
     cpu = config.get("cpu")
-    df = _st_test(
+    df = st_test(
         cpu=cpu,
         iterations=int(config["iterations"]),
         samples=int(config["samples"]),

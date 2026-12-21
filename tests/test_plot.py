@@ -20,9 +20,10 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
-import importlib
+import importlib.machinery
+import importlib.util
 import os
 import sys
 import tempfile
@@ -80,13 +81,12 @@ class TestChartRegistry(unittest.TestCase):
         self.assertEqual(len(pl._CHART), 14)
 
     def test_all_charts_execute(self):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         for name in pl._CHART:
             with self.subTest(chart=name):
                 try:
-                    with patch("perf.plot.plt.show"):
+                    with patch("perf.plot._plt.show"):
                         pl._CHART[name](df, "cycles")
                 except TypeError as e:
                     self.fail(f"chart {name!r} raised TypeError: {e}")
@@ -265,9 +265,8 @@ class TestChartRegistry(unittest.TestCase):
         self.assertGreater(w, 0)
         self.assertGreater(h, 0)
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_comma_types_overlay_same_chart(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -281,13 +280,10 @@ class TestChartRegistry(unittest.TestCase):
             plt.close("all")
 
     def test_ragged_rows_hide_extra_axes(self):
-        from unittest.mock import patch
-
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame({"name": ["a"] * 8, "cycles": list(range(8))})
         try:
-            with patch("perf.plot.plt.show"):
+            with patch("perf.plot._plt.show"):
                 pl.plot(df, ["ecdf,hist", "bar"], ["cycles"], groupby=["name"])
             fig = plt.gcf()
             visible = [ax for ax in fig.axes if ax.get_visible()]
@@ -298,7 +294,6 @@ class TestChartRegistry(unittest.TestCase):
             plt.close("all")
 
     def test_mixed_cfg_and_metric_rows(self):
-        import tempfile
         from pathlib import Path as _Path
 
         df = pd.DataFrame(
@@ -318,7 +313,6 @@ class TestChartRegistry(unittest.TestCase):
             self.assertTrue(all(_Path(s).is_file() for s in saved))
 
     def test_mixed_cfg_and_metric_single_file_does_not_collide(self):
-        import tempfile
         from pathlib import Path as _Path
 
         df = pd.DataFrame(
@@ -361,8 +355,6 @@ class TestChartRegistry(unittest.TestCase):
         self.assertEqual(pl._split_type_rows([None, 0]), [[["0"]]])
 
     def test_grid_for_explicit_scales_to_terminal(self):
-        import os
-        import sys
 
         orig_tty = sys.stdout.isatty
         orig_tsize = os.get_terminal_size
@@ -398,7 +390,6 @@ class TestChartRegistry(unittest.TestCase):
         self.assertIn("available plot types", ctx.exception.args[0])
 
     def test_type_rows_output_single_file(self):
-        import tempfile
         from pathlib import Path as _Path
 
         df = pd.DataFrame({"name": ["a"] * 8, "cycles": list(range(8))})
@@ -412,9 +403,8 @@ class TestChartRegistry(unittest.TestCase):
             self.assertEqual(len(saved), 1)
             self.assertTrue(_Path(saved[0]).is_file())
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_plus_types_overlay_same_chart(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -425,9 +415,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_comma_types_same_row_separate_axes(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -439,9 +428,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_repeated_types_make_new_rows(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -455,9 +443,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_mixed_overlay_and_columns_in_one_row(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {"name": ["a"] * 20, "cycles": list(range(20))},
@@ -472,9 +459,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_overlay_three_types_single_row(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -485,9 +471,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_ecdf_hist_overlay_uses_secondary_axis(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -519,7 +504,6 @@ class TestChartRegistry(unittest.TestCase):
         self.assertFalse(pl._needs_ecdf_axis(["ecdf"]))
         self.assertFalse(pl._needs_ecdf_axis(["hist"]))
         self.assertFalse(pl._needs_ecdf_axis(["hist", "kde"]))
-        import matplotlib.pyplot as plt
 
         try:
             _fig, ax = plt.subplots()
@@ -532,9 +516,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_ecdf_median_dotted_lines(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -552,9 +535,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_ecdf_median_without_groups(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame({"cycles": [1.0, 2.0, 3.0, 4.0]})
         try:
@@ -567,7 +549,6 @@ class TestChartRegistry(unittest.TestCase):
             plt.close("all")
 
     def test_ecdf_median_helpers_handle_empty(self):
-        import matplotlib.pyplot as plt
 
         try:
             _fig, ax = plt.subplots()
@@ -587,7 +568,6 @@ class TestChartRegistry(unittest.TestCase):
             plt.close("all")
 
     def test_ecdf_median_helper_errors_are_ignored(self):
-        import matplotlib.pyplot as plt
 
         class _BadAx:
             def axvline(self, *args, **kwargs):
@@ -609,9 +589,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_ecdf_chart_accepts_direct_hue(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {"name": ["a", "a", "b", "b"], "cycles": [1.0, 2.0, 10.0, 20.0]}
@@ -624,9 +603,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_single_ecdf_has_no_secondary_axis(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame({"name": ["a"] * 20, "cycles": list(range(20))})
         for chart_types in (["ecdf"], ["hist"], ["kde"]):
@@ -706,9 +684,8 @@ class TestChartRegistry(unittest.TestCase):
         df.attrs["flow_graph"] = {"nodes": [], "edges": [], "entry": None}
         self.assertEqual(pl._auto_types(df), ["cfg"])
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_auto_chart_is_resolved_before_drawing(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         seen = []
@@ -737,7 +714,7 @@ class TestChartRegistry(unittest.TestCase):
         ):
             saved = pl.plot(df, ["cfg"], config={"backend": "auto"})
         self.assertEqual(saved, ["ascii"])
-        self.assertTrue(flow.call_args.args[4])
+        self.assertTrue(flow.call_args.args[3])
 
     def test_auto_backend_falls_back_to_ascii_text_without_the_module(self):
         df = pd.DataFrame({"cycles": [1.0]})
@@ -747,16 +724,15 @@ class TestChartRegistry(unittest.TestCase):
             patch.object(pl, "_plot_flow_groups", return_value=[]) as flow,
         ):
             pl.plot(df, ["cfg"], config={"backend": "auto"})
-        self.assertFalse(flow.call_args.args[4])
+        self.assertFalse(flow.call_args.args[3])
 
     def test_agg_backend_detection(self):
         self.assertTrue(pl._is_agg_backend("Agg"))
         self.assertTrue(pl._is_agg_backend("module://matplotlib.backends.backend_agg"))
         self.assertFalse(pl._is_agg_backend("module://mpl_ascii"))
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_auto_chart_is_the_default(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         seen = []
@@ -772,9 +748,8 @@ class TestChartRegistry(unittest.TestCase):
         self.assertEqual(seen, ["ecdf"])
         mock_show.assert_called_once()
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_repeated_types_make_new_charts(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -786,9 +761,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_comma_events_overlay_same_chart(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -802,9 +776,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_repeated_events_side_by_side(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -817,9 +790,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_types_events_combined_side_by_side(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         orig_line = pl._CHART["line"]
@@ -840,9 +812,8 @@ class TestChartRegistry(unittest.TestCase):
             pl._CHART["scatter"] = orig_scatter
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_types_columns_times_events_columns(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -854,9 +825,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_log_scales_come_from_config(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -952,11 +922,9 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_config_is_read_off_an_object(self, mock_show):
         from types import SimpleNamespace
-
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -968,9 +936,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_config_carries_rcparams(self, mock_show):
-        import matplotlib.pyplot as plt
 
         old = plt.rcParams["axes.grid"]
         try:
@@ -980,9 +947,8 @@ class TestChartRegistry(unittest.TestCase):
             plt.rcParams["axes.grid"] = old
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_config_keeps_log_scales_out_of_rcparams(self, mock_show):
-        import matplotlib.pyplot as plt
 
         try:
             pl.plot(self._df(), ["line"], ["cycles"], config={"logx": True})
@@ -992,9 +958,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_yaxis_overrides_the_event(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -1014,9 +979,8 @@ class TestChartRegistry(unittest.TestCase):
             pl.plot(df, ["line"], ["cycles"], yaxis="bogus")
         self.assertIn("y column not found in data: 'bogus'", ctx.exception.args[0])
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_yaxis_and_event_keep_one_column_per_event(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -1028,9 +992,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_errorbar_default(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1089,9 +1052,8 @@ class TestChartRegistry(unittest.TestCase):
         _, label = pl.ensure_group(df, [])
         self.assertIsNone(label)
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_no_titles_axis_labels_show_event(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         try:
@@ -1103,9 +1065,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_legend_fontsize_medium(self, mock_show):
-        import matplotlib.pyplot as plt
 
         self.assertEqual(pl._legend_kwargs()["fontsize"], "medium")
         df = self._df()
@@ -1124,9 +1085,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_duration_time_ns_label_and_values(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1148,9 +1108,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_duration_time_per_operation(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1167,9 +1126,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_duration_per_op_explicit_both_render(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1190,9 +1148,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_duration_per_op_alone_shows_ns(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1214,9 +1171,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_bar_mean_dots(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1241,9 +1197,8 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_errorbar_caps_and_markers(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -1588,7 +1543,7 @@ class TestFlowGraph(unittest.TestCase):
         }
         self.assertGreater(len(arrows), 1)
         self.assertNotIn(
-            tuple(pl.plt.matplotlib.colors.to_rgba("#666666")),
+            tuple(pl._plt.matplotlib.colors.to_rgba("#666666")),
             arrows,
         )
 
@@ -1603,7 +1558,7 @@ class TestFlowGraph(unittest.TestCase):
         for box in boxes:
             self.assertEqual(
                 tuple(box.get_facecolor()),
-                tuple(pl.plt.matplotlib.colors.to_rgba("#000000")),
+                tuple(pl._plt.matplotlib.colors.to_rgba("#000000")),
             )
         self.assertTrue(ax.texts)
         self.assertTrue(all(text.get_color() == "#ffffff" for text in ax.texts))
@@ -1612,7 +1567,7 @@ class TestFlowGraph(unittest.TestCase):
         fig, ax = plt.subplots()
         with (
             patch.object(
-                pl.plt, "get_backend", return_value="module://matplotlib_backend_sixel"
+                pl._plt, "get_backend", return_value="module://matplotlib_backend_sixel"
             ),
             patch.object(pl, "_available_inches", return_value=(4.0, 3.0)),
         ):
@@ -1633,11 +1588,11 @@ class TestFlowGraph(unittest.TestCase):
                 )
 
     def test_plot_flow_does_not_need_an_event(self):
-        with patch("perf.plot.plt.show") as show:
+        with patch("perf.plot._plt.show") as show:
             pl.plot(self._df(), ["cfg"])
         show.assert_called_once()
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_plot_flow_shows_instead_of_printing(self, show):
         with patch("builtins.print") as printed:
             pl.plot(self._df(), ["cfg"], config={"backend": "sixel"})
@@ -1718,9 +1673,8 @@ class TestPlotLayout(unittest.TestCase):
         )
         self.assertEqual(pl._duration_per_op_ns_values(df).tolist(), [2.0, 3.0])
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_multi_event_grid_figure(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -1736,7 +1690,6 @@ class TestPlotLayout(unittest.TestCase):
             plt.close("all")
 
     def test_legend_below_stays_inside_figure(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = plt.subplots()
         try:
@@ -1759,7 +1712,6 @@ class TestPlotLayout(unittest.TestCase):
             plt.close("all")
 
     def test_legend_below_clears_axes_for_many_labels(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = plt.subplots(figsize=(6, 4))
         try:
@@ -1775,7 +1727,6 @@ class TestPlotLayout(unittest.TestCase):
             plt.close("all")
 
     def test_legend_below_preserves_axes_size(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
         try:
@@ -1803,7 +1754,6 @@ class TestPlotLayout(unittest.TestCase):
             plt.close("all")
 
     def test_single_legend_omits_oversized_ascii_legend(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         ax.plot([0, 1], [0, 1], label="a")
@@ -1818,7 +1768,6 @@ class TestPlotLayout(unittest.TestCase):
             plt.close("all")
 
     def test_legend_below_reserves_ascii_rows(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = plt.subplots(figsize=(10, 4.8))
         try:
@@ -1839,7 +1788,6 @@ class TestLegendLayout(unittest.TestCase):
         pl._ensure_backend("Agg")
 
     def _fig(self):
-        import matplotlib.pyplot as plt
 
         return plt.subplots(figsize=(6, 4))
 
@@ -1856,11 +1804,10 @@ class TestLegendLayout(unittest.TestCase):
         )
 
     def test_fit_legend_below_empty_labels(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = plt.subplots()
         try:
-            result = pl._fit_legend_below(fig, [], [], 1, 4, 3, 100, None, None)
+            result = pl._fit_legend_below(fig, [], [], 1, 4, 100, None, None)
             self.assertEqual(result, (None, None, 1, "medium", []))
         finally:
             plt.close(fig)
@@ -1882,7 +1829,6 @@ class TestLegendLayout(unittest.TestCase):
                 ["long label 1", "long label 2"],
                 1,
                 10,
-                5,
                 100,
                 2.0,
                 5.0,
@@ -1901,7 +1847,7 @@ class TestLegendLayout(unittest.TestCase):
         fig.legend.return_value = leg
         with patch.object(pl, "_layout_renderer", return_value=None):
             out_leg, bbox, ncol, fontsize, labels = pl._fit_legend_below(
-                fig, ["h1"], ["group-0"], 1, 10, 5, 100, None, None
+                fig, ["h1"], ["group-0"], 1, 10, 100, None, None
             )
         self.assertIs(out_leg, leg)
         self.assertIsNone(bbox)
@@ -1929,7 +1875,7 @@ class TestLegendLayout(unittest.TestCase):
         fig.legend.side_effect = make_legend
         with patch.object(pl, "_layout_renderer", return_value=object()):
             leg, bbox, ncol, fontsize, fitted = pl._fit_legend_below(
-                fig, handles, labels, 1, 10, 5, 100, None, 1.0
+                fig, handles, labels, 1, 10, 100, None, 1.0
             )
         self.assertIsNotNone(leg)
         self.assertIsNotNone(bbox)
@@ -1957,7 +1903,7 @@ class TestLegendLayout(unittest.TestCase):
         fig.legend.side_effect = make_legend
         with patch.object(pl, "_layout_renderer", return_value=object()):
             _leg, _bbox, _ncol, _fontsize, fitted = pl._fit_legend_below(
-                fig, handles, labels, 1, 10, 5, 100, None, 1.0
+                fig, handles, labels, 1, 10, 100, None, 1.0
             )
         self.assertEqual(fitted[-1], "... (+4 more)")
         self.assertEqual(len(fitted), 9)
@@ -1987,14 +1933,13 @@ class TestLegendLayout(unittest.TestCase):
         fig.legend.side_effect = make_legend
         with patch.object(pl, "_layout_renderer", return_value=object()):
             leg, bbox, _ncol, _fontsize, fitted = pl._fit_legend_below(
-                fig, handles, labels, 1, 10, 5, 100, None, 5.0
+                fig, handles, labels, 1, 10, 100, None, 5.0
             )
         self.assertIsNotNone(leg)
         self.assertIsNone(bbox)
         self.assertEqual(fitted, labels)
 
     def test_move_legend_below_respects_limits_and_shrinks_axes(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = self._fig()
         try:
@@ -2044,7 +1989,6 @@ class TestLegendLayout(unittest.TestCase):
         self.assertIs(pl._move_legend_below(fig, [1], ["a"]), legend)
 
     def test_move_legend_below_falls_back_when_fitting_raises(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = self._fig()
         try:
@@ -2101,7 +2045,6 @@ class TestLegendLayout(unittest.TestCase):
         self.assertIs(pl._move_legend_below(fig, [1], ["a"]), legend)
 
     def test_move_legend_below_ignores_axes_position_failures(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = self._fig()
         try:
@@ -2112,7 +2055,6 @@ class TestLegendLayout(unittest.TestCase):
             plt.close(fig)
 
     def test_single_legend_forwards_max_size_and_tolerates_bad_size(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         ax.plot([0, 1], [0, 1], label="a")
@@ -2157,7 +2099,7 @@ class TestLegendLayout(unittest.TestCase):
 
         fig = object()
         with (
-            patch.object(pl.plt, "show", side_effect=show),
+            patch.object(pl._plt, "show", side_effect=show),
             patch.object(pl, "_print_ascii_legend", side_effect=print_legend),
         ):
             self.assertIsNone(pl._show_or_save(fig, None))
@@ -2225,12 +2167,11 @@ class TestPlotCfg(unittest.TestCase):
         self.assertEqual(params["figure.figsize"], (6, 4))
 
     def test_style_applied(self):
-        with patch("perf.plot.plt.style.use") as use:
+        with patch("perf.plot._plt.style.use") as use:
             perf.plot.config = {"style": "dark_background"}
             use.assert_called_once_with("dark_background")
 
     def test_rcparams_written(self):
-        import matplotlib.pyplot as plt
 
         old = plt.rcParams["axes.grid"]
         try:
@@ -2244,10 +2185,6 @@ class TestPlotCfg(unittest.TestCase):
 class TestPlotCliConfig(unittest.TestCase):
     @staticmethod
     def _cli():
-        import importlib.machinery
-        import importlib.util
-        from pathlib import Path
-
         path = Path(__file__).resolve().parent.parent / "bin" / "perf-plot"
         loader = importlib.machinery.SourceFileLoader("perfcli", str(path))
         spec = importlib.util.spec_from_loader("perfcli", loader)
@@ -2294,7 +2231,6 @@ class TestPlotCliConfig(unittest.TestCase):
 
     def test_resolve_plot_config_file(self):
         import json
-        import tempfile
 
         cli = self._cli()
         with tempfile.NamedTemporaryFile("w", suffix=".json") as fh:
@@ -2346,7 +2282,6 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertIn("cannot read --config", str(ctx.exception))
 
     def test_resolve_plot_config_non_object_file(self):
-        import tempfile
 
         cli = self._cli()
         with tempfile.NamedTemporaryFile("w", suffix=".json") as fh:
@@ -2371,7 +2306,6 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertIn("unknown plot config", str(ctx.exception))
 
     def test_type_is_a_top_level_perfconfig_option(self):
-        import tempfile
 
         cli = self._cli()
         with tempfile.NamedTemporaryFile("w", suffix=".perfconfig") as fh:
@@ -2467,7 +2401,6 @@ class TestPlotCliConfig(unittest.TestCase):
 
     def test_main_plots_each_file_with_auto_type(self):
         import json
-        import tempfile
 
         cli = self._cli()
         with tempfile.TemporaryDirectory() as tmp:
@@ -2510,9 +2443,9 @@ class TestPlotCliConfig(unittest.TestCase):
             except Exception:
                 return tuple(rows)
 
-        types = {_norm(call.args[1]) for call in plot.call_args_list}
+        chart_types = {_norm(call.args[1]) for call in plot.call_args_list}
         self.assertEqual(plot.call_count, 2)
-        self.assertEqual(types, {((("ecdf",),),), ((("cfg",),),)})
+        self.assertEqual(chart_types, {((("ecdf",),),), ((("cfg",),),)})
 
 
 class TestBackendSelection(unittest.TestCase):
@@ -2542,7 +2475,6 @@ class TestBackendSelection(unittest.TestCase):
         use.assert_not_called()
 
     def test_console_backend_prefers_sixel_when_terminal_supports_it(self):
-        import os
 
         import matplotlib
 
@@ -2566,7 +2498,6 @@ class TestBackendSelection(unittest.TestCase):
         use.assert_called_once_with("module://matplotlib-backend-sixel", force=True)
 
     def test_console_backend_falls_back_to_ascii_without_sixel(self):
-        import os
 
         import matplotlib
 
@@ -2585,7 +2516,6 @@ class TestBackendSelection(unittest.TestCase):
         use.assert_called_once_with("module://mpl_ascii", force=True)
 
     def test_console_backend_falls_back_to_agg_without_terminal_backends(self):
-        import os
 
         import matplotlib
 
@@ -2600,7 +2530,6 @@ class TestBackendSelection(unittest.TestCase):
         use.assert_called_once_with("Agg", force=True)
 
     def test_terminal_capabilities(self):
-        import os
 
         pl._terminal_capabilities.cache_clear()
         self.addCleanup(pl._terminal_capabilities.cache_clear)
@@ -2665,7 +2594,6 @@ class TestBackendSelection(unittest.TestCase):
         self.assertFalse(pl._is_ascii_backend("agg"))
 
     def test_ascii_plot_keeps_legend(self):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -2684,7 +2612,6 @@ class TestBackendSelection(unittest.TestCase):
         self.assertEqual(labels, ["a", "b"])
 
     def test_ascii_distribution_plots_keep_legend_names(self):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -2711,7 +2638,6 @@ class TestBackendSelection(unittest.TestCase):
                     plt.close("all")
 
     def test_ascii_categorical_plots_keep_group_names(self):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -2738,9 +2664,7 @@ class TestBackendSelection(unittest.TestCase):
                     plt.close("all")
 
     def test_ascii_prepare_sanitizes_artists(self):
-        import matplotlib.pyplot as plt
         import numpy as np
-        from matplotlib.collections import LineCollection
 
         fig, ax = plt.subplots()
         try:
@@ -2838,7 +2762,6 @@ class TestPlotThreadSafety(unittest.TestCase):
 
 class _PlotTestBase(unittest.TestCase):
     def setUp(self):
-        import matplotlib.pyplot as plt
 
         pl._ensure_backend("Agg")
         patcher = patch.object(pl, "_ensure_backend", return_value="Agg")
@@ -2857,7 +2780,7 @@ class _PlotTestBase(unittest.TestCase):
 
 
 class TestPlotDataResolution(_PlotTestBase):
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_filter_is_applied_before_plotting(self, mock_show):
         df = self._df()
         filtered = df[df["cycles"] > 15]
@@ -2866,15 +2789,14 @@ class TestPlotDataResolution(_PlotTestBase):
         query.assert_called_once_with(df, "cycles > 15")
         self.assertEqual(mock_show.call_count, 1)
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_missing_event_falls_back_to_metric_columns(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         pl.plot(df, ["line"])
         self.assertEqual(plt.gcf().axes[0].get_ylabel(), "cycles")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_xaxis_values_are_sorted_stably(self, mock_show):
         df = pd.DataFrame(
             {
@@ -2893,9 +2815,8 @@ class TestPlotDataResolution(_PlotTestBase):
         self.assertEqual(seen[0]["samples"].tolist(), [0, 1, 2, 3])
         self.assertEqual(seen[0]["cycles"].tolist(), [0.0, 10.0, 20.0, 30.0])
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_expression_axes_are_materialized(self, mock_show):
-        import matplotlib.pyplot as plt
 
         df = self._df()
         pl.plot(df, ["line"], ["cycles"], xaxis="samples * 2", yaxis="cycles + 1")
@@ -2904,7 +2825,7 @@ class TestPlotDataResolution(_PlotTestBase):
         self.assertEqual(ax.get_ylabel(), "cycles + 1")
 
     def test_plot_rejects_unknown_xaxis(self):
-        with patch("perf.plot.plt.show"):
+        with patch("perf.plot._plt.show"):
             with self.assertRaises(KeyError):
                 pl.plot(self._df(), ["line"], ["cycles"], xaxis="nope")
 
@@ -3104,7 +3025,6 @@ class TestPlotConfigHelpers(_PlotTestBase):
         )
 
     def test_set_rcparams_converts_figsize(self):
-        import matplotlib.pyplot as plt
 
         old = plt.rcParams["figure.figsize"]
         try:
@@ -3114,16 +3034,15 @@ class TestPlotConfigHelpers(_PlotTestBase):
             plt.rcParams["figure.figsize"] = old
 
     def test_plot_cfg_and_options_apply_style(self):
-        import matplotlib.pyplot as plt
 
         old_grid = plt.rcParams["axes.grid"]
         try:
-            with patch("perf.plot.plt.style.use") as use:
+            with patch("perf.plot._plt.style.use") as use:
                 params = pl._plot_cfg({"style": "dark_background", "axes.grid": False})
                 self.assertEqual(params["style"], "dark_background")
                 self.assertFalse(params["axes.grid"])
                 use.assert_called_once_with("dark_background")
-            with patch("perf.plot.plt.style.use") as use:
+            with patch("perf.plot._plt.style.use") as use:
                 logx, logy = pl._plot_options(
                     {"style": "dark_background", "logx": True}
                 )
@@ -3134,12 +3053,11 @@ class TestPlotConfigHelpers(_PlotTestBase):
             plt.rcParams["axes.grid"] = old_grid
 
     def test_plot_config_object_is_callable(self):
-        import matplotlib.pyplot as plt
 
         config = pl.PlotConfig()
         config.config = {"axes.grid": False}
         self.assertFalse(config.config["axes.grid"])
-        with patch("perf.plot.plt.show"):
+        with patch("perf.plot._plt.show"):
             config(self._df(), ["line"], ["cycles"])
         plt.close("all")
         config.config = None
@@ -3158,15 +3076,14 @@ class TestPlotConfigHelpers(_PlotTestBase):
             config.config = None
 
     def test_figsize_falls_back_for_invalid_values(self):
-        with patch.object(pl.plt, "rcParams", {"figure.figsize": None}):
+        with patch.object(pl._plt, "rcParams", {"figure.figsize": None}):
             self.assertEqual(pl._figsize(), (10, 5))
-        with patch.object(pl.plt, "rcParams", {"figure.figsize": (0, -1)}):
+        with patch.object(pl._plt, "rcParams", {"figure.figsize": (0, -1)}):
             self.assertEqual(pl._figsize(), (10, 5))
-        with patch.object(pl.plt, "rcParams", {"figure.figsize": ("a", "b")}):
+        with patch.object(pl._plt, "rcParams", {"figure.figsize": ("a", "b")}):
             self.assertEqual(pl._figsize(), (10, 5))
 
     def test_available_inches_guards(self):
-        import sys
 
         self.assertIsNone(pl._available_inches("/tmp/out.png"))
         with patch.object(sys.stdout, "isatty", return_value=False):
@@ -3196,7 +3113,7 @@ class TestPlotSamplingAndDuration(_PlotTestBase):
         orig = pl._CHART[chart]
         pl._CHART[chart] = lambda data, *a, **k: seen.append(len(data))
         try:
-            with patch("perf.plot.plt.show"):
+            with patch("perf.plot._plt.show"):
                 pl.plot(df, [chart], ["cycles"])
         finally:
             pl._CHART[chart] = orig
@@ -3291,7 +3208,6 @@ class TestPlotSamplingAndDuration(_PlotTestBase):
         self.assertEqual(pl._duration_per_op_ns_values(missing).tolist(), [4.0])
 
     def test_apply_duration_label_updates_matching_axes(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         ax.set_xlabel("duration_time")
@@ -3402,7 +3318,6 @@ class TestPlotLayoutHelpers(_PlotTestBase):
         self.assertIn("x", calls[-1])
 
     def test_move_legend_below_wraps_for_narrow_figures(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = plt.subplots(figsize=(4, 3))
         try:
@@ -3421,7 +3336,6 @@ class TestPlotLayoutHelpers(_PlotTestBase):
             plt.close(fig)
 
     def test_single_legend_collects_and_dedupes(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         ax.plot([0, 1], [0, 1], label="a")
@@ -3442,7 +3356,6 @@ class TestPlotLayoutHelpers(_PlotTestBase):
             plt.close(fig)
 
     def test_single_legend_reports_omitted_placement(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         ax.plot([0, 1], [0, 1], label="a")
@@ -3454,7 +3367,6 @@ class TestPlotLayoutHelpers(_PlotTestBase):
             plt.close(fig)
 
     def test_style_axes(self):
-        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots()
         try:
@@ -3478,17 +3390,13 @@ class TestPlotLayoutHelpers(_PlotTestBase):
         self.assertEqual([str(p) for p in paths], ["o.svg"])
 
     def test_save_and_show_or_save(self):
-        import tempfile
-        from pathlib import Path
-
-        import matplotlib.pyplot as plt
 
         with tempfile.TemporaryDirectory() as tmp:
             fig, _ = plt.subplots()
             path = pl._save_fig(fig, Path(tmp) / "nested" / "out.png")
             self.assertTrue(Path(path).exists())
             fig, _ = plt.subplots()
-            with patch("perf.plot.plt.show"):
+            with patch("perf.plot._plt.show"):
                 self.assertIsNone(pl._show_or_save(fig, None))
             fig, _ = plt.subplots()
             saved = pl._show_or_save(fig, Path(tmp) / "saved.png")
@@ -3497,7 +3405,6 @@ class TestPlotLayoutHelpers(_PlotTestBase):
 
 class TestPlotBackendAndAscii(unittest.TestCase):
     def setUp(self):
-        import matplotlib.pyplot as plt
 
         pl._ensure_backend("Agg")
         self.addCleanup(plt.close, "all")
@@ -3598,7 +3505,6 @@ class TestPlotBackendAndAscii(unittest.TestCase):
             self.assertFalse(pl._query_sixel_support())
 
     def test_terminal_identity_and_capabilities(self):
-        import os
 
         pl._terminal_capabilities.cache_clear()
         self.addCleanup(pl._terminal_capabilities.cache_clear)
@@ -3661,9 +3567,7 @@ class TestPlotBackendAndAscii(unittest.TestCase):
             self.assertEqual(pl._ensure_backend("Agg"), "Agg")
 
     def test_ascii_prepare_filters_invalid_artists(self):
-        import matplotlib.pyplot as plt
         import numpy as np
-        from matplotlib.collections import LineCollection
 
         fig, ax = plt.subplots()
         try:
@@ -3703,9 +3607,7 @@ class TestPlotBackendAndAscii(unittest.TestCase):
             plt.close(fig)
 
     def test_ascii_prepare_handles_empty_collections_and_bad_patches(self):
-        import matplotlib.pyplot as plt
         import numpy as np
-        from matplotlib.collections import LineCollection
 
         fig, ax = plt.subplots()
         try:
@@ -3809,14 +3711,14 @@ class TestEnsureGroupPaths(unittest.TestCase):
         real = pl._group_series
         calls = {"n": 0}
 
-        def group_series(series):
+        def _group_series(series):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise RuntimeError
             return real(series)
 
         with (
-            patch.object(pl, "_group_series", side_effect=group_series),
+            patch.object(pl, "_group_series", side_effect=_group_series),
             patch.object(pd.Series, "to_numpy", side_effect=RuntimeError),
             patch.object(pd.DataFrame, "agg", side_effect=RuntimeError),
         ):
@@ -3842,14 +3744,14 @@ class TestPlotPaths(unittest.TestCase):
         )
 
     def test_three_events_line_charts_hide_extra_axes(self):
-        with patch.object(pl.plt, "show") as show:
+        with patch.object(pl._plt, "show") as show:
             pl.plot(
                 self._df(),
                 ["line"],
                 ["cycles", "instructions", "samples"],
                 xaxis="samples",
             )
-        fig = pl.plt.gcf()
+        fig = pl._plt.gcf()
         visible = [ax for ax in fig.axes if ax.get_visible()]
         self.assertEqual(len(visible), 3)
         self.assertEqual(sum(1 for ax in fig.axes if not ax.get_visible()), 0)
@@ -3857,9 +3759,9 @@ class TestPlotPaths(unittest.TestCase):
 
     def test_line_errorbar_and_materialized_expression(self):
         df = self._df()
-        with patch.object(pl.plt, "show"):
+        with patch.object(pl._plt, "show"):
             pl.plot(df, ["line"], ["cycles"], xaxis="cycles / 2")
-        fig = pl.plt.gcf()
+        fig = pl._plt.gcf()
         self.assertEqual(fig.axes[0].get_xlabel(), "cycles / 2")
         self.assertTrue(fig.axes[0].get_lines())
 
@@ -3867,7 +3769,7 @@ class TestPlotPaths(unittest.TestCase):
         df = self._df()
         with (
             patch.object(pl, "_materialize_axis", side_effect=RuntimeError),
-            patch.object(pl.plt, "show"),
+            patch.object(pl._plt, "show"),
         ):
             pl.plot(df, ["line"], ["cycles"], xaxis="samples", yaxis="cycles")
 
@@ -3876,7 +3778,7 @@ class TestPlotPaths(unittest.TestCase):
         df["duration_time"] = [float(i) for i in range(len(df))]
         with (
             patch.object(pl, "_duration_ns_values", side_effect=RuntimeError),
-            patch.object(pl.plt, "show"),
+            patch.object(pl._plt, "show"),
         ):
             pl.plot(df, ["line"], ["duration_time"])
 
@@ -3884,7 +3786,7 @@ class TestPlotPaths(unittest.TestCase):
         df = pd.DataFrame({"name": ["a"], "cycles": [1]})
         with (
             patch("perf.data.metric_columns", side_effect=RuntimeError),
-            patch.object(pl.plt, "show"),
+            patch.object(pl._plt, "show"),
         ):
             with self.assertRaises(KeyError):
                 pl.plot(df, ["line"])
@@ -3899,7 +3801,7 @@ class TestPlotPaths(unittest.TestCase):
         with (
             patch.object(pl, "_single_legend", return_value=0),
             patch.object(pl, "_shared_palette", return_value=(None, None)),
-            patch.object(pl.plt, "show"),
+            patch.object(pl._plt, "show"),
         ):
             pl.plot(df, ["swarm"], ["cycles"])
 
@@ -3912,7 +3814,7 @@ class TestPlotPaths(unittest.TestCase):
             patch.object(pd.Series, "nunique", side_effect=RuntimeError),
             patch.object(pl, "_single_legend", return_value=0),
             patch.object(pl, "_shared_palette", return_value=(None, None)),
-            patch.object(pl.plt, "show"),
+            patch.object(pl._plt, "show"),
         ):
             pl.plot(df, ["line"], ["cycles"])
 
@@ -4079,7 +3981,7 @@ class TestCatAndDurations(unittest.TestCase):
             with self.subTest(method=name):
                 with patch.object(plt.Axes, name, side_effect=RuntimeError):
                     pl._cat(df, "cycles", Mock(return_value=None), group="name")
-        with patch.object(pl.plt, "gca", side_effect=RuntimeError):
+        with patch.object(pl._plt, "gca", side_effect=RuntimeError):
             pl._cat(df, "cycles", Mock(return_value=None), group="name")
 
     def test_cat_without_legend_leaves_labels(self):
@@ -4243,7 +4145,7 @@ class TestDrawingHelpers(unittest.TestCase):
     def test_style_axes_without_spines_and_despine_failure(self):
         ax = Mock()
         ax.spines = {}
-        with patch.object(pl.sns, "despine", side_effect=RuntimeError):
+        with patch.object(pl._sns, "despine", side_effect=RuntimeError):
             pl._style_axes(ax)
         self.assertTrue(ax.grid.called)
 
@@ -4491,15 +4393,15 @@ class TestAsciiPrepare(unittest.TestCase):
 
     def test_ascii_prepare_path_collection_facecolor_fallback(self):
         from matplotlib.collections import PathCollection
-        from matplotlib.path import Path
+        from matplotlib.path import Path as MplPath
 
         fig, ax = plt.subplots()
         try:
-            fliers = PathCollection([Path.unit_circle()], offsets=[[0, 1], [1, 2]])
+            fliers = PathCollection([MplPath.unit_circle()], offsets=[[0, 1], [1, 2]])
             fliers.set_facecolor("none")
             fliers.set_edgecolor("0.45")
             ax.add_collection(fliers)
-            blank = PathCollection([Path.unit_circle()], offsets=[[0, 0]])
+            blank = PathCollection([MplPath.unit_circle()], offsets=[[0, 0]])
             blank.set_facecolor("none")
             blank.set_edgecolor("none")
             ax.add_collection(blank)
@@ -4565,7 +4467,7 @@ class TestTerminalHelpers(unittest.TestCase):
 
         with (
             patch.object(pl.sys.stdout, "isatty", return_value=True),
-            patch.object(pl.plt, "rcParams", BadParams()),
+            patch.object(pl._plt, "rcParams", BadParams()),
             patch.object(
                 pl.os, "get_terminal_size", return_value=os.terminal_size((80, 24))
             ),
@@ -4774,7 +4676,7 @@ class TestPlotPure(unittest.TestCase):
             with (
                 patch.object(pl, "FigureCanvasAscii", Canvas),
                 patch.object(pl, "_ascii_prepare"),
-                patch.object(pl.plt, "close"),
+                patch.object(pl._plt, "close"),
             ):
                 self.assertEqual(pl._save_ascii_fig(fig, path), str(path))
             self.assertEqual(path.read_text(encoding="utf-8"), "ascii")
@@ -4790,7 +4692,7 @@ class TestPlotPure(unittest.TestCase):
             with (
                 patch.object(pl, "FigureCanvasAscii", side_effect=RuntimeError("boom")),
                 patch.object(pl, "_ascii_prepare"),
-                patch.object(pl.plt, "close"),
+                patch.object(pl._plt, "close"),
             ):
                 self.assertEqual(pl._save_ascii_fig(fake, path2), str(path2))
             self.assertEqual(path2.read_text(encoding="utf-8"), "fallback")
@@ -4817,8 +4719,8 @@ class TestPlotPure(unittest.TestCase):
             path = Path(tmp) / "out.txt"
             with (
                 patch.object(pl, "_ascii_canvas", return_value=False),
-                patch.object(pl.plt, "get_backend", side_effect=RuntimeError("boom")),
-                patch.object(pl.plt, "close"),
+                patch.object(pl._plt, "get_backend", side_effect=RuntimeError("boom")),
+                patch.object(pl._plt, "close"),
             ):
                 self.assertEqual(pl._save_fig(fig, path), str(path))
         fig.savefig.assert_called_once_with(path)
@@ -4842,7 +4744,7 @@ class TestPlotPure(unittest.TestCase):
             with (
                 patch.object(pl, "FigureCanvasAscii", Canvas),
                 patch.object(pl, "_ascii_prepare"),
-                patch.object(pl.plt, "close"),
+                patch.object(pl._plt, "close"),
             ):
                 pl._save_ascii_fig(fig, path)
             self.assertEqual(
@@ -4864,7 +4766,7 @@ class TestPlotPure(unittest.TestCase):
             with (
                 patch.object(pl, "FigureCanvasAscii", side_effect=RuntimeError("boom")),
                 patch.object(pl, "_ascii_prepare"),
-                patch.object(pl.plt, "close"),
+                patch.object(pl._plt, "close"),
             ):
                 with self.assertRaises(RuntimeError):
                     pl._save_ascii_fig(fig, Path(tmp) / "out.txt")
@@ -4874,7 +4776,7 @@ class TestPlotPure(unittest.TestCase):
         fig.canvas.draw_idle.side_effect = RuntimeError("idle")
         ax = Mock()
         with (
-            patch.object(pl.plt, "subplots", return_value=(fig, ax)),
+            patch.object(pl._plt, "subplots", return_value=(fig, ax)),
             patch.object(pl, "_is_window_backend", return_value=True),
             patch.object(pl, "_draw_flow") as draw,
             patch.object(pl, "_show_or_save") as show,
@@ -4891,7 +4793,7 @@ class TestPlotPure(unittest.TestCase):
             patch.object(pl, "_show_flow") as show,
         ):
             saved = pl._plot_flow_groups(
-                pd.DataFrame({"a": [1]}), [["cfg"]], None, {}, True
+                pd.DataFrame({"a": [1]}), [["cfg"]], None, True
             )
         self.assertEqual(saved, [])
         show.assert_called_once_with(graph)
@@ -4965,9 +4867,8 @@ class TestPlotPerformancePaths(_PlotTestBase):
         plain = pl._proxy_legend_entries({}, ["x"], None)
         self.assertIn("x", plain)
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_many_group_line_and_scatter_use_fast_path_with_legend(self, _show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -4990,9 +4891,8 @@ class TestPlotPerformancePaths(_PlotTestBase):
                 finally:
                     plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_fast_xy_handles_large_ungrouped_and_fallback_group_paths(self, _show):
-        import matplotlib.pyplot as plt
 
         large = pd.DataFrame(
             {
@@ -5017,9 +4917,8 @@ class TestPlotPerformancePaths(_PlotTestBase):
                 finally:
                     plt.close("all")
 
-    @patch("perf.plot.plt.show")
+    @patch("perf.plot._plt.show")
     def test_many_group_ecdf_medians_use_grouped_path(self, _show):
-        import matplotlib.pyplot as plt
 
         df = pd.DataFrame(
             {
@@ -5036,14 +4935,13 @@ class TestPlotPerformancePaths(_PlotTestBase):
             plt.close("all")
 
     def test_fit_legend_below_skips_tall_large_legend_candidates(self):
-        import matplotlib.pyplot as plt
 
         fig, _ = plt.subplots(figsize=(6, 4))
         try:
             labels = [f"group-{i:03d}-long-name" for i in range(100)]
             handles = [plt.Line2D([], [], label=label) for label in labels]
             leg, _bbox, ncol, fontsize, fitted = pl._fit_legend_below(
-                fig, handles, labels, 1, 6, 4, 100, None, 0.5
+                fig, handles, labels, 1, 6, 100, None, 0.5
             )
             self.assertIsNotNone(leg)
             self.assertEqual(fontsize, 6)

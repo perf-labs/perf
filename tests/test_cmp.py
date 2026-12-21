@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods
 
 import importlib.machinery
 import importlib.util
@@ -206,7 +206,6 @@ class TestCltTest(unittest.TestCase):
         self.assertGreaterEqual(r["p_value"], r["p_gmean"])
 
     def test_ci_matches_the_conservative_verdict(self):
-        from unittest.mock import patch
 
         fake_mean = {
             "n_a": 60,
@@ -835,7 +834,7 @@ class TestCompareCmd(unittest.TestCase):
         parser = cli._build_parser()
         args = parser.parse_args(["-g", "mode,data.*,config.*"])
         self.assertEqual(args.groupby, "mode,data.*,config.*")
-        self.assertEqual(parser.parse_args([]).groupby, cli._DEFAULT_GROUPBY)
+        self.assertEqual(parser.parse_args([]).groupby, cli.DEFAULT_GROUPBY)
 
     def test_compare_accepts_sort_by(self):
         parser = cli._build_parser()
@@ -1567,7 +1566,6 @@ class TestStratifiedHelpers(unittest.TestCase):
         self.assertEqual(_strip_run_id("base"), "base")
 
     def test_hashable_data_value(self):
-        import numpy as np
 
         from perf.cmp import _hashable_data_value
 
@@ -2402,7 +2400,6 @@ class TestCompHashableAndStrata(unittest.TestCase):
             self.assertEqual(_detect_variant(df), "name")
 
     def test_welch_handles_bad_summary_values(self):
-        from perf.cmp import welch_ttest
 
         bad = {
             "n": 1,
@@ -2478,7 +2475,6 @@ class TestCmpPure(unittest.TestCase):
         self.assertIsInstance(_hashable_data_value([1, 2]), tuple)
 
     def test_welch_small_n(self):
-        from perf.cmp import welch_ttest
 
         out = welch_ttest([0, 0], [0, 0])
         self.assertIn("p_value", out)

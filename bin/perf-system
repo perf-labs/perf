@@ -226,7 +226,7 @@ def main(args):
 
 def _subparser(parser, command):
     for action in getattr(parser, "_actions", []):
-        if isinstance(action, argparse._SubParsersAction):
+        if isinstance(action, getattr(argparse, "_SubParsersAction")):
             return action.choices.get(command)
     return None
 

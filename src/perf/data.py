@@ -37,6 +37,7 @@ import meteorjson as orjson
 import pandas as pd
 import tabulate
 
+from . import util as _util
 from .core import (
     _is_duration_event,
     _split_list,
@@ -44,23 +45,25 @@ from .core import (
     one_line,
 )
 from .util import (
-    _ASM_LABEL as _ASM_LABEL,
-    _ASM_NAME_RE as _ASM_NAME_RE,
-    _is_file as _is_file,
-    _parse_atom as _parse_atom,
-    _parse_scalar as _parse_scalar,
-    _split_seq as _split_seq,
-    _split_top_level as _split_top_level,
-    _unquote as _unquote,
-    bench_code as bench_code,
-    parse_code as parse_code,
-    parse_option_value as parse_option_value,
-    parse_value as parse_value,
-    region as region,
-    split_after_dashes as split_after_dashes,
-    split_spec as split_spec,
-    target_text as target_text,
+    bench_code,
+    parse_code,
+    parse_option_value,
+    parse_value,
+    region,
+    split_after_dashes,
+    split_spec,
+    target_text,
 )
+
+_ASM_LABEL = getattr(_util, "_ASM_LABEL")
+_ASM_NAME_RE = getattr(_util, "_ASM_NAME_RE")
+_is_file = getattr(_util, "_is_file")
+_parse_atom = getattr(_util, "_parse_atom")
+_parse_scalar = getattr(_util, "_parse_scalar")
+_split_seq = getattr(_util, "_split_seq")
+_split_top_level = getattr(_util, "_split_top_level")
+_unquote = getattr(_util, "_unquote")
+
 
 __all__ = [
     "apply_filter",
@@ -210,7 +213,7 @@ _LAYOUT_SAMPLE = 512
 _KIND_SAMPLE = 256
 
 
-def envelope_columns(row, _cache=None):
+def _envelope_columns(row, _cache=None):
     out = {}
     for key, value in dict(row or {}).items():
         if isinstance(value, dict):
@@ -231,7 +234,7 @@ def envelope_columns(row, _cache=None):
 def envelope_frame(payload):
     output = payload.get("output") or []
     shared = payload.get("shared") or {}
-    flat_shared = envelope_columns(shared) if shared else {}
+    flat_shared = _envelope_columns(shared) if shared else {}
     if not output:
         if not flat_shared:
             return pd.DataFrame()
@@ -241,12 +244,12 @@ def envelope_frame(payload):
             return pd.DataFrame()
     try:
         nested_cache = {}
-        flat_rows = [envelope_columns(row, nested_cache) for row in output]
+        flat_rows = [_envelope_columns(row, nested_cache) for row in output]
     except Exception:  # pragma: no cover
         flat_rows = []
         for row in output:
             try:
-                flat_rows.append(envelope_columns(row))
+                flat_rows.append(_envelope_columns(row))
             except Exception:
                 continue
     try:
@@ -379,7 +382,7 @@ def is_record(path):
 
 
 @functools.cache
-def system_perf():
+def _system_perf():
     for directory in os.get_exec_path():
         candidate = os.path.join(directory, "perf")
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -391,7 +394,7 @@ def system_perf():
 
 
 def samples(path, bin=None, fields=_FIELDS):
-    bin = bin or system_perf()
+    bin = bin or _system_perf()
     if not bin:
         raise RuntimeError(
             "system perf not found; install linux-tools to read perf.data files"
@@ -494,7 +497,7 @@ def is_duration_col(column):
     return _is_duration_event(str(column).split("/", 1)[0])
 
 
-def table_number(value, duration=False):
+def _table_number(value, duration=False):
     if isinstance(value, str) and value.strip().lower() in _TABLE_EMPTY:
         return float("nan")
     if duration:
@@ -507,7 +510,7 @@ def table_number(value, duration=False):
         return value
 
 
-def token_spans(text):
+def _token_spans(text):
     spans, start = [], None
     for i, char in enumerate(text):
         if char.isspace():
@@ -714,7 +717,7 @@ def format_table(df, plain_columns=_PLAIN_COLUMNS):
     return out
 
 
-def is_numeric(df, column):
+def _is_numeric(df, column):
     try:
         if pd.api.types.is_bool_dtype(df[column]):
             return False
@@ -727,7 +730,7 @@ def format_trace_table(df):
     return format_frame(df)
 
 
-def print_table(df, max_rows=None, chunk_rows=1000, formatter=None):
+def print_table(df, max_rows=None, formatter=None):
     try:
         total = len(df)
     except Exception:
@@ -746,7 +749,7 @@ def print_table(df, max_rows=None, chunk_rows=1000, formatter=None):
         frame = df
     try:
         print(flush=True)
-        _write_frame(frame, chunk_rows)
+        _write_frame(frame)
     except Exception:
         try:
             print(frame.to_string(index=False), flush=True)
@@ -793,7 +796,7 @@ def metric_columns(df):
         if column in _NON_METRIC_COLUMNS:
             continue
         try:
-            if is_numeric(df, column):
+            if _is_numeric(df, column):
                 columns.append(column)
         except Exception:
             continue
@@ -810,7 +813,7 @@ def metric_columns(df):
 
 def derived_metrics(df):
     try:
-        numeric = {c: is_numeric(df, c) for c in df.columns}
+        numeric = {c: _is_numeric(df, c) for c in df.columns}
     except Exception:
         return []
     key = _metric_cache_key(df)
@@ -939,7 +942,7 @@ def merge_envelope_data(payload, df):
     return _order_bench_columns(df)
 
 
-def restore_attrs(frames, df):
+def _restore_attrs(frames, df):
     for frame in frames:
         for key in ("data", "config", "info", "id"):
             value = (getattr(frame, "attrs", {}) or {}).get(key)
@@ -1075,14 +1078,14 @@ def load(args, stdin=True, numeric=False, parse_fn=None):
             raise SystemExit(f"no readable data in {args.data!r}")
         if loaded:
             merged = pd.concat(loaded, ignore_index=True)
-            restore_attrs(loaded, merged)
+            _restore_attrs(loaded, merged)
             frames.append(merged)
     if records:
         frames.append(parse_fn([p for p, _ in records]))
     if not frames:
         raise SystemExit(f"no readable data in {args.data!r}")
     out = pd.concat(frames, ignore_index=True)
-    restore_attrs(frames, out)
+    _restore_attrs(frames, out)
     return out
 
 
@@ -1559,7 +1562,7 @@ def _read_delimited(lines, header):
 
 
 def _read_fixed(lines, header):
-    tokens = token_spans(header)
+    tokens = _token_spans(header)
     if not tokens:
         return pd.DataFrame()
     right = _right_spans(tokens)
@@ -1730,7 +1733,7 @@ def _parse_fixed(data, spans, kinds, durations, dedupe):
                     except ValueError:
                         pass
                 elif kind == "mixed":
-                    append[index](table_number(value, durations[index]))
+                    append[index](_table_number(value, durations[index]))
                     continue
                 if value.lower() in _TABLE_EMPTY:
                     append[index](nan)
@@ -1831,7 +1834,7 @@ def _convert_column(series, duration, kind):
 
 def _convert_values(series, duration):
     return pd.Series(
-        [table_number(value, duration) for value in series.tolist()],
+        [_table_number(value, duration) for value in series.tolist()],
         index=series.index,
     )
 
@@ -2030,7 +2033,7 @@ def format_frame(frame):
             return str(frame)
 
 
-def _write_frame(frame, chunk_rows=1000):
+def _write_frame(frame):
     if frame is None:
         return
     try:

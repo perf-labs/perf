@@ -69,7 +69,7 @@ from perf.util import (
 
 _COMMAND = "compare"
 _DOTTED_KEYS = ("config.",)
-_DEFAULT_GROUPBY = ",".join(["mode", *_DEFAULT_CONFIG, "data.*"])
+DEFAULT_GROUPBY = ",".join(["mode", *_DEFAULT_CONFIG, "data.*"])
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -555,7 +555,7 @@ def _build_parser():
         "-g",
         "--group-by",
         dest="groupby",
-        default=_DEFAULT_GROUPBY,
+        default=DEFAULT_GROUPBY,
         help="pandas groupby keys (default: mode plus the standard config/data "
         "parameters; `data.*` and `config.*` expand to every matching column; "
         "pass '' for raw rows)",

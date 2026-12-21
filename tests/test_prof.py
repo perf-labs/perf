@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
 import importlib.machinery
 import importlib.util
@@ -300,22 +300,22 @@ class TestProfileCmd(unittest.TestCase):
             with (
                 patch.object(
                     cli, "profile", return_value=SimpleNamespace(attrs={})
-                ) as profile,
+                ) as profile_mock,
                 patch.object(cli, "format_trace_table", return_value=""),
             ):
                 cli.main(args)
-            self.assertEqual(profile.call_args.kwargs["filter"], ["main"])
+            self.assertEqual(profile_mock.call_args.kwargs["filter"], ["main"])
 
     def test_explicit_filter_is_passed_through(self):
         args = self._args(command=["/bin/true"], filter=["hot"])
         with (
             patch.object(
                 cli, "profile", return_value=SimpleNamespace(attrs={})
-            ) as profile,
+            ) as profile_mock,
             patch.object(cli, "format_trace_table", return_value=""),
         ):
             cli.main(args)
-        self.assertEqual(profile.call_args.kwargs["filter"], ["hot"])
+        self.assertEqual(profile_mock.call_args.kwargs["filter"], ["hot"])
 
     def test_parser_uses_filter(self):
         parser = cli._build_parser()
@@ -407,7 +407,6 @@ class TestCalibrationLayout(unittest.TestCase):
             self._check_blob(blob, 0x2000)
 
     def test_measure_pairs_reads_fresh_slots(self):
-        import struct
 
         from perf.arch import x86_64 as arch
         from perf.prof import _measure_pairs
@@ -880,7 +879,6 @@ class TestPtraceLibc(unittest.TestCase):
 
 class TestPtraceCalls(unittest.TestCase):
     def test_int_data_success(self):
-        from unittest.mock import Mock
 
         libc = Mock()
         libc.ptrace.return_value = 0
@@ -888,7 +886,6 @@ class TestPtraceCalls(unittest.TestCase):
             self.assertEqual(ptrace(7, 123, 0, 0), 0)
 
     def test_int_data_error(self):
-        from unittest.mock import Mock
 
         libc = Mock()
         libc.ptrace.return_value = -1
@@ -900,7 +897,6 @@ class TestPtraceCalls(unittest.TestCase):
                 ptrace(7, 123, 0, 0)
 
     def test_peek_masks_to_u64(self):
-        from unittest.mock import Mock
 
         libc = Mock()
         libc.ptrace.return_value = -1
@@ -911,7 +907,6 @@ class TestPtraceCalls(unittest.TestCase):
             self.assertEqual(peek(123, 0x1000), 0xFFFFFFFFFFFFFFFF)
 
     def test_peek_error(self):
-        from unittest.mock import Mock
 
         libc = Mock()
         libc.ptrace.return_value = -1
@@ -1458,7 +1453,6 @@ class TestTidCapture(unittest.TestCase):
 
 class TestLoadBias(unittest.TestCase):
     def test_non_pie_returns_zero(self):
-        import subprocess
 
         from perf.prof import load_bias
 
@@ -1500,9 +1494,6 @@ class TestProfHelpers(unittest.TestCase):
         self.assertIsNone(_parse_hex_addr("xyz"))
 
     def test_waitpid_exited_and_signaled(self):
-        import os
-
-        from perf.prof import waitpid
 
         with patch("os.waitpid", return_value=(1, os.waitstatus_to_exitcode(0) and 0)):
             with patch("os.WIFEXITED", return_value=True):
@@ -1652,9 +1643,9 @@ class TestResolveTrackPointsUnit(unittest.TestCase):
         self.assertEqual(
             single, [{"name": "lab_begin", "addr": 0x1000, "kind": "label"}]
         )
-        region = self._resolve([("lab_begin", "lab_end")])
-        self.assertEqual([p["name"] for p in region], ["lab_begin", "lab_end"])
-        self.assertEqual([p["pair_side"] for p in region], ["begin", "end"])
+        pair = self._resolve([("lab_begin", "lab_end")])
+        self.assertEqual([p["name"] for p in pair], ["lab_begin", "lab_end"])
+        self.assertEqual([p["pair_side"] for p in pair], ["begin", "end"])
         shorthand = self._resolve(["lab_begin..lab_end"])
         self.assertEqual([p["name"] for p in shorthand], ["lab_begin", "lab_end"])
         self.assertEqual([p["pair_side"] for p in shorthand], ["begin", "end"])
@@ -1693,7 +1684,6 @@ class TestResolveTrackPointsUnit(unittest.TestCase):
 
 class TestProfileCleanup(unittest.TestCase):
     def _profile(self, init_side_effect=None, exc=OSError):
-        from perf.prof import profile
 
         with (
             patch("perf.prof.resolve_exec", return_value="/bin/true"),
@@ -1733,7 +1723,6 @@ class TestProfileCleanup(unittest.TestCase):
         unlink.assert_called_once_with("/tmp/perf-track-x.ring")
 
     def test_default_event_is_duration_time(self):
-        from perf.prof import profile
 
         seen = {}
 
@@ -1982,7 +1971,6 @@ class TestProfileAddressValidation(unittest.TestCase):
 
 class TestPtraceByteData(unittest.TestCase):
     def test_byte_data_returns_buffer_contents(self):
-        from unittest.mock import Mock
 
         libc = Mock()
         libc.ptrace.return_value = 0
@@ -1991,7 +1979,6 @@ class TestPtraceByteData(unittest.TestCase):
         self.assertEqual(out, b"\xde\xad\xbe\xef\x00")
 
     def test_byte_data_error_raises(self):
-        from unittest.mock import Mock
 
         libc = Mock()
         libc.ptrace.return_value = -1
@@ -2052,7 +2039,6 @@ class TestRemoteMmapShared(unittest.TestCase):
 class TestLoadBiasUnit(unittest.TestCase):
     def _run(self, segments, e_type="ET_DYN", maps=(), realpath=None):
         import io
-        from types import SimpleNamespace
 
         from perf.prof import load_bias
 
@@ -2219,7 +2205,6 @@ class TestMeasureOverheadBranches(unittest.TestCase):
             )
 
     def test_parent_parses_the_child_payload(self):
-        import json
 
         from perf.prof import measure_track_overhead
 
@@ -2237,7 +2222,6 @@ class TestMeasureOverheadBranches(unittest.TestCase):
             )
 
     def test_parent_parses_integer_event_payloads(self):
-        import json
 
         from perf.prof import measure_track_overhead
 
@@ -2347,7 +2331,6 @@ class TestMeasureOverheadBranches(unittest.TestCase):
             self.assertEqual(measure_track_overhead(["cycles"])["label"]["cycles"], 0)
 
     def test_calibration_payload_values_are_int_cast(self):
-        import json
 
         from perf.prof import measure_track_overhead
 
@@ -2535,7 +2518,6 @@ class TestMeasurePairsGuards(unittest.TestCase):
 
 class TestCalibrationBuilders(unittest.TestCase):
     def test_label_calibration_converges_with_fake_arch(self):
-        from types import SimpleNamespace
 
         from perf.prof import _build_label_calibration
 
@@ -2551,7 +2533,6 @@ class TestCalibrationBuilders(unittest.TestCase):
         fake.patch_jmp.assert_called_once()
 
     def test_func_calibration_converges_with_fake_arch(self):
-        from types import SimpleNamespace
 
         from perf.prof import _build_func_calibration
 
@@ -2568,7 +2549,6 @@ class TestCalibrationBuilders(unittest.TestCase):
 
 class TestCalibrateOverheadMocked(unittest.TestCase):
     def _fake_arch(self):
-        from types import SimpleNamespace
 
         return SimpleNamespace(
             profile_ring_layout=lambda count, slots=0: {
@@ -2865,7 +2845,6 @@ class TestFindCave(unittest.TestCase):
 
 class TestElfImageEnd(unittest.TestCase):
     def test_max_load_segment_end(self):
-        from types import SimpleNamespace
 
         from perf.prof import _elf_image_end
 
@@ -2948,7 +2927,6 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
     FUNCS = {"fizz": (0x3000, 0x3040)}
 
     def test_label_and_hex(self):
-        from perf.prof import _resolve_single_side
 
         self.assertEqual(
             _resolve_single_side("hot", self.LABELS),
@@ -2957,7 +2935,6 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         self.assertEqual(_resolve_single_side("0x5000", [])["addr"], 0x5000)
 
     def test_function_begin_and_end(self):
-        from perf.prof import _resolve_single_side
 
         self.assertEqual(
             _resolve_single_side("fizz", [], self.FUNCS, for_begin=True)["addr"],
@@ -2969,7 +2946,6 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         )
 
     def test_function_and_address_offsets(self):
-        from perf.prof import _resolve_single_side
 
         self.assertEqual(
             _resolve_single_side("fizz+0x20", [], self.FUNCS, for_begin=True)["addr"],
@@ -2984,7 +2960,6 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         )
 
     def test_cloned_label_offsets_follow_side(self):
-        from perf.prof import _resolve_single_side
 
         labels = [
             {"name": "hot", "addr": 100},
@@ -2999,13 +2974,11 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
         )
 
     def test_unknown_side_returns_none(self):
-        from perf.prof import _resolve_single_side
 
         self.assertIsNone(_resolve_single_side(None, self.LABELS))
         self.assertIsNone(_resolve_single_side("nope", self.LABELS, self.FUNCS))
 
     def test_function_lookup_failures_return_none(self):
-        from perf.prof import _resolve_single_side
 
         with patch("perf.prof._match_function", side_effect=RuntimeError("boom")):
             self.assertIsNone(_resolve_single_side("nope", [], self.FUNCS))
@@ -3084,9 +3057,9 @@ class TestProfileApi(unittest.TestCase):
     def test_filter_is_the_public_parameter(self):
         import inspect
 
-        from perf import profile  # pylint: disable=no-name-in-module
+        from perf import profile as public_profile  # pylint: disable=no-name-in-module
 
-        parameters = inspect.signature(profile).parameters
+        parameters = inspect.signature(public_profile).parameters
         self.assertIn("filter", parameters)
 
 

@@ -102,7 +102,7 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-class _PerfModule(_types.ModuleType):
+class _PerfModule(_types.ModuleType):  # pylint: disable=too-few-public-methods
     def __setattr__(self, name, value):
         if (
             name == "plot"
@@ -115,15 +115,20 @@ class _PerfModule(_types.ModuleType):
 
 _sys.modules[__name__].__class__ = _PerfModule
 
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))
+
+
 # pylint: disable=undefined-all-variable
 __all__ = [
     "__version__",
-    "system",
-    "benchmark",
-    "profile",
     "analyze",
-    "prove",
+    "benchmark",
     "compare",
     "optimize",
     "plot",
+    "profile",
+    "prove",
+    "system",
 ]

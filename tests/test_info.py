@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
 import io
 import os
@@ -1039,7 +1039,6 @@ class TestInfoHelpers(unittest.TestCase):
 
 class TestFunctionsCacheConcurrency(unittest.TestCase):
     def test_functions_cache_releases_lock_during_compute(self):
-        from perf import info
 
         info._FUNCTIONS_MEMO.clear()
         self.addCleanup(info._FUNCTIONS_MEMO.clear)
@@ -1053,8 +1052,6 @@ class TestFunctionsCacheConcurrency(unittest.TestCase):
             if held_during_compute["held"]:
                 info._FUNCTIONS_LOCK.release()
             return real_analyze(symtab, cfg)
-
-        from unittest.mock import patch
 
         with (
             patch("angr.Project"),
@@ -1621,7 +1618,7 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(df.iloc[0]["name"], "a")
 
     def test_safe_labels_and_span_errors(self):
-        from perf.info import _safe_labels, _span
+        from perf.info import _safe_labels
 
         with patch("perf.info.perf_labels", side_effect=RuntimeError("bad")):
             self.assertEqual(_safe_labels(None), [])
@@ -1748,9 +1745,9 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.info, "_proc_cpuinfo", return_value={"brand_raw": "CPU"}
         ):
             self.info._cpuinfo.cache_clear()
-            info = self.info._cpuinfo()
-        self.assertEqual(info["brand_raw"], "CPU")
-        self.assertIn("arch_string_raw", info)
+            cpuinfo = self.info._cpuinfo()
+        self.assertEqual(cpuinfo["brand_raw"], "CPU")
+        self.assertIn("arch_string_raw", cpuinfo)
         with patch.object(self.info, "_proc_cpuinfo", return_value={}):
             with patch("cpuinfo.get_cpu_info", return_value={"brand_raw": "x"}):
                 self.info._cpuinfo.cache_clear()
@@ -2331,7 +2328,6 @@ if __name__ == "__main__":
 
 class TestCpuinfoCopyRegression(unittest.TestCase):
     def test_cpuinfo_does_not_mutate_proc_cache(self):
-        from perf import info
 
         cached = {"brand_raw": "CPU"}
         with patch.object(info, "_proc_cpuinfo", return_value=cached):

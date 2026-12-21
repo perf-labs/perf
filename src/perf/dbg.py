@@ -182,7 +182,7 @@ class _FieldIndex:
         )
 
     def _collect_function(self, cu, die):
-        lo, hi = self._range(cu, die)
+        lo, hi = self._range(die)
         if lo is None or hi is None or hi <= lo:
             return
         params = []
@@ -599,7 +599,7 @@ class _FieldIndex:
             return None
         return None  # pragma: no cover - unsupported expression
 
-    def _range(self, cu, die):
+    def _range(self, die):
         low = self._attr(die, "DW_AT_low_pc")
         high = self._attr(die, "DW_AT_high_pc")
         if low is None or high is None:  # pragma: no cover - declaration

@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported,unsubscriptable-object
+# pylint: disable=reimported,unsubscriptable-object,protected-access,too-few-public-methods,unused-argument
 
 import copy
 import inspect
@@ -647,8 +647,6 @@ class TestBenchDataSetup(unittest.TestCase):
             )
 
     def test_asm_source_label_becomes_a_snippet(self):
-        import tempfile
-        from pathlib import Path
 
         from perf.bench import asm_source_code
 
@@ -675,7 +673,6 @@ class TestBenchDataSetup(unittest.TestCase):
         self.assertIsNone(asm_source_code(path, "att"))
 
     def test_asm_source_region_semantics(self):
-        from pathlib import Path
 
         from perf.bench import _asm_region, asm_source_target
 
@@ -739,7 +736,6 @@ class TestSolverDataModels(unittest.TestCase):
 
     def test_cache_levels_default(self):
         from perf.arch.x86_64 import _MEMORY_SHORTCUTS, data_cache_levels
-        from perf.bench import _DEFAULT_BENCH
 
         self.assertEqual(_DEFAULT_BENCH["dcache"], ["hot", "warm", "cool", "cold"])
         self.assertEqual(_DEFAULT_BENCH["icache"], ["hot", "cold"])
@@ -844,7 +840,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(counted[0]["cycles"], 10.0)
 
     def test_topdown_leader_is_not_a_result_column(self):
-        from perf.bench import benchmark
 
         frame = pd.DataFrame(
             {
@@ -874,7 +869,6 @@ class TestSolverDataModels(unittest.TestCase):
         )
 
     def test_latency_steers_before_timing_and_primes_after(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -905,7 +899,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(full.count("mov rdi, [r14 + r8*8]"), 1)
 
     def test_baseline_pool_exhaustion_falls_back_to_guarded_baseline(self):
-        import random
 
         from perf.arch import x86_64
         from perf.bench import _build_loop_asm, get_arch
@@ -935,7 +928,6 @@ class TestSolverDataModels(unittest.TestCase):
                 self.assertIn("pop rbx", full)
 
     def test_baseline_fallback_avoids_data_registers(self):
-        import random
         import re
 
         from perf.arch import x86_64
@@ -989,7 +981,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertIn("mov rdi, 0x1234", full.split(".perfloop:")[0])
 
     def test_harness_zeroes_rdi_before_setup(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -1017,7 +1008,6 @@ class TestSolverDataModels(unittest.TestCase):
                 )
 
     def test_latency_reloads_model_registers_after_timing(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -1043,7 +1033,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertGreater(reload, t0_end)
 
     def test_latency_dereferences_a_model_pointer_after_timing(self):
-        from perf.bench import benchmark
 
         df = benchmark(
             target={"asm": "mov rax, [rdx]; ret"},
@@ -1063,7 +1052,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertIn("duration_time", df.columns)
 
     def test_per_iter_predictable_cycles_models_in_order(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -1081,7 +1069,6 @@ class TestSolverDataModels(unittest.TestCase):
         )
 
     def test_per_iter_unpredictable_varies(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -1093,7 +1080,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(set(buf[0, 1:201]), {3, 15})
 
     def test_per_iter_heap_modes(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -1141,7 +1127,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertNotIn(heap, fixed_meta["write_addrs"])
 
     def test_harness_regs_excluded(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -1151,7 +1136,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertIn("rdi", meta["reg_col"])
 
     def test_data_script_assembles(self):
-        import random
 
         import keystone
 
@@ -1186,7 +1170,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertTrue(enc)
 
     def test_data_script_loop_over_many_addresses(self):
-        import random
 
         import keystone
 
@@ -1214,7 +1197,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertTrue(enc)
 
     def test_fill_evict_tables_bakes_absolute_bases(self):
-        import random
 
         from perf.bench import _fill_evict_tables, _per_iter_data
 
@@ -1232,7 +1214,6 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(list(buf[et][2 * n :]), [0] * (len(buf[et]) - 2 * n))
 
     def test_fill_evict_tables_many_addresses_small_iterations(self):
-        import random
 
         from perf.bench import _fill_evict_tables, _per_iter_data
 
@@ -1258,9 +1239,8 @@ class TestSolverDataModels(unittest.TestCase):
 
 class TestStatisticalIterations(unittest.TestCase):
     def test_plan_iterations_scales_with_noise(self):
-        import numpy as np
 
-        from perf.bench import _MIN_GROUP_ITERATIONS, _plan_iterations
+        from perf.bench import _MIN_GROUP_ITERATIONS
 
         rng = np.random.default_rng(0)
         noisy = rng.exponential(100, 200)
@@ -1308,11 +1288,7 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertEqual((target, lo, hi), (0.5, 64, 9999))
 
     def test_plan_iterations_budgets_every_group(self):
-        from perf.bench import (
-            _MIN_GROUP_ITERATIONS,
-            _iterations_needed,
-            _plan_iterations,
-        )
+        from perf.bench import _MIN_GROUP_ITERATIONS, _iterations_needed
 
         quiet = np.full(100, 10.0)
         noisy = np.array([10.0, 11.0] * 50)
@@ -1329,11 +1305,7 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertEqual(total, max(need, _MIN_GROUP_ITERATIONS) * 3)
 
     def test_plan_iterations_uses_observed_group_count_when_larger(self):
-        from perf.bench import (
-            _MIN_GROUP_ITERATIONS,
-            _iterations_needed,
-            _plan_iterations,
-        )
+        from perf.bench import _MIN_GROUP_ITERATIONS, _iterations_needed
 
         values = np.array([10.0, 11.0] * 50)
         need = _iterations_needed(values, 0.01)
@@ -1349,7 +1321,7 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertEqual(total, max(need, _MIN_GROUP_ITERATIONS) * 5)
 
     def test_plan_iterations_caps_an_unrepresentable_requirement(self):
-        from perf.bench import _iterations_needed, _plan_iterations
+        from perf.bench import _iterations_needed
 
         values = np.array([10.0, 11.0] * 50)
         self.assertIsNotNone(_iterations_needed(values, 5e-324))
@@ -1361,11 +1333,7 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertEqual(_plan_iterations(["bad"], 0.01, 100, 10_000), 100)
 
     def test_plan_iterations_scales_the_mixed_series_by_groups(self):
-        from perf.bench import (
-            _MIN_GROUP_ITERATIONS,
-            _iterations_needed,
-            _plan_iterations,
-        )
+        from perf.bench import _MIN_GROUP_ITERATIONS, _iterations_needed
 
         values = np.array([10.0, 11.0] * 50)
         need = _iterations_needed(values, 0.01)
@@ -1373,7 +1341,6 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertEqual(total, max(need, _MIN_GROUP_ITERATIONS) * 4)
 
     def test_plan_iterations_ignores_unusable_group_statistics(self):
-        from perf.bench import _plan_iterations
 
         values = np.array([10.0, 11.0] * 50)
         total = _plan_iterations(
@@ -2097,7 +2064,6 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
         self.assertEqual(_normalize_groups(7), [["7"]])
 
     def test_guards_restore_process_state(self):
-        import os
 
         from perf.bench import _affinity_guard, _priority_guard
 
@@ -2147,7 +2113,6 @@ def imm_of(value):
 
 class TestExplicitMemSteering(unittest.TestCase):
     def test_explicit_mem_merged_without_models(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -2173,7 +2138,6 @@ class TestExplicitMemSteering(unittest.TestCase):
         self.assertEqual(accesses[0][2], 3)
 
     def test_initial_read_wins_over_a_later_write_for_priming(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -2190,7 +2154,6 @@ class TestExplicitMemSteering(unittest.TestCase):
         self.assertTrue((buf[col, 1:5] == 10).all())
 
     def test_static_and_cache_only_addresses_are_not_written(self):
-        import random
 
         from perf.bench import _fill_evict_tables, _per_iter_data
 
@@ -2215,7 +2178,6 @@ class TestExplicitMemSteering(unittest.TestCase):
         )
 
     def test_explicit_value_overrides_solver(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -2232,7 +2194,6 @@ class TestExplicitMemSteering(unittest.TestCase):
         self.assertTrue((buf[col, 1:9] == 100).all())
 
     def test_steer_prime_split(self):
-        import random
 
         import keystone
 
@@ -2558,7 +2519,6 @@ class TestConfigPruning(unittest.TestCase):
         _EXPLORE_CACHE.clear()
 
     def test_function_exploration_ignores_the_stack_seed(self):
-        from unittest.mock import patch
 
         mca_mod._EXPLORE_CACHE.clear()
         self.addCleanup(mca_mod._EXPLORE_CACHE.clear)
@@ -2808,7 +2768,6 @@ class TestConfigPruning(unittest.TestCase):
         target.assert_called_once()
 
     def test_region_features_normalize_the_target_pair(self):
-        from unittest.mock import patch
 
         with (
             patch.object(mca_mod, "resolve_exec", return_value="/tmp/a.out"),
@@ -2831,7 +2790,6 @@ class TestConfigPruning(unittest.TestCase):
 
 class TestTargetApi(unittest.TestCase):
     def test_symbol_region_and_asm_are_not_accepted(self):
-        from perf.bench import benchmark
 
         for kw in (
             {"symbol": ("a.out", "foo")},
@@ -2842,7 +2800,6 @@ class TestTargetApi(unittest.TestCase):
                 benchmark(mode=["latency"], **kw)
 
     def test_file_and_func_are_not_accepted(self):
-        from perf.bench import benchmark
 
         with self.assertRaises(TypeError):
             benchmark(file="a.out", mode=["latency"])
@@ -2850,11 +2807,6 @@ class TestTargetApi(unittest.TestCase):
             benchmark(func=["a.out", "foo"], mode=["latency"])
 
     def test_symbol_target_is_accepted(self):
-        from unittest.mock import patch
-
-        import pandas as pd
-
-        from perf.bench import benchmark
 
         with patch("perf.bench._bench_one") as mock_one:
             mock_one.side_effect = lambda **kw: pd.DataFrame([{"mode": kw["mode"]}])
@@ -2867,11 +2819,6 @@ class TestTargetApi(unittest.TestCase):
             self.assertEqual((kwargs["file"], kwargs["target"]), ("a.out", "foo"))
 
     def test_asm_target_is_accepted(self):
-        from unittest.mock import patch
-
-        import pandas as pd
-
-        from perf.bench import benchmark
 
         with patch("perf.bench._bench_one") as mock_one:
             mock_one.side_effect = lambda **kw: pd.DataFrame([{"mode": kw["mode"]}])
@@ -2879,11 +2826,6 @@ class TestTargetApi(unittest.TestCase):
             self.assertEqual(mock_one.call_args.kwargs["code"], "nop")
 
     def test_region_target_is_accepted(self):
-        from unittest.mock import patch
-
-        import pandas as pd
-
-        from perf.bench import benchmark
 
         with patch("perf.bench._bench_one") as mock_one:
             mock_one.side_effect = lambda **kw: pd.DataFrame([{"mode": kw["mode"]}])
@@ -2896,7 +2838,6 @@ class TestTargetApi(unittest.TestCase):
             self.assertEqual(kwargs["target"], ("foo", "bar"))
 
     def test_code_is_not_accepted(self):
-        from perf.bench import benchmark
 
         with self.assertRaises(TypeError):
             benchmark(code="nop", mode=["latency"])
@@ -3001,9 +2942,7 @@ class TestBenchTargetSpec(unittest.TestCase):
             analyze(code="mov eax, 42")
 
     def test_analyze_accepts_target_only(self):
-        import inspect
 
-        from perf.bench import benchmark
         from perf.mca import analyze
 
         for fn in (benchmark, analyze):
@@ -3133,7 +3072,6 @@ class TestExplicitDistributionBranching(unittest.TestCase):
         self.assertEqual(seq, [1, 3, 5, 1, 3, 5, 1, 3, 5])
 
     def test_benchmark_keeps_explicit_values_for_unpredictable_branch(self):
-        from perf.bench import benchmark
 
         df = benchmark(
             target={"asm": "mov eax, edi; ret"},
@@ -3379,8 +3317,6 @@ class TestOverheadFallback(unittest.TestCase):
     def test_all_nan_falls_back_to_raw_latency(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw
 
         diffs = np.full((4, 8, 1), np.nan)
@@ -3399,8 +3335,6 @@ class TestOverheadFallback(unittest.TestCase):
     def test_all_nan_falls_back_to_raw_throughput(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw
 
         diffs = np.full((4, 1), np.nan)
@@ -3418,8 +3352,6 @@ class TestOverheadFallback(unittest.TestCase):
     def test_partial_nan_keeps_finite_result(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw
 
         diffs = np.array([[[1.0], [np.nan]]])
@@ -3436,8 +3368,6 @@ class TestOverheadFallback(unittest.TestCase):
     def test_all_nan_with_no_finite_raw_stays_nan(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw
 
         diffs = np.full((2, 4, 1), np.nan)
@@ -3453,8 +3383,6 @@ class TestOverheadFallback(unittest.TestCase):
     def test_raw_min_fallback_matches_raw_all_fallback(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw_min
 
         diffs = np.full((4, 8, 1), np.nan)
@@ -3469,9 +3397,6 @@ class TestOverheadFallback(unittest.TestCase):
         self.assertEqual(len(caught), 1)
 
     def test_bench_measure_recalibrates_throughput_overhead(self):
-        from unittest.mock import patch
-
-        import numpy as np
 
         from perf.arch import arch as get_arch
         from perf.bench import _bench_measure
@@ -3525,7 +3450,6 @@ class TestOverheadFallback(unittest.TestCase):
         self.assertEqual(df["cycles"].tolist(), [50.0, 40.0, 55.0])
 
     def test_bench_measure_propagates_refresh_failures(self):
-        from unittest.mock import patch
 
         from perf.arch import arch as get_arch
         from perf.bench import _bench_measure
@@ -3561,7 +3485,6 @@ class TestOverheadFallback(unittest.TestCase):
                 )
 
     def test_bench_measure_propagates_overhead_calibration_failures(self):
-        from unittest.mock import patch
 
         from perf.arch import arch as get_arch
         from perf.bench import _bench_measure
@@ -3599,7 +3522,6 @@ class TestOverheadFallback(unittest.TestCase):
                 )
 
     def test_bench_measure_prefers_finite_rows(self):
-        import pandas as pd
 
         df = pd.DataFrame({"duration_time": [10.0, float("nan"), 30.0]})
         finite = df.dropna()
@@ -3608,9 +3530,6 @@ class TestOverheadFallback(unittest.TestCase):
         self.assertTrue(sampled["duration_time"].notna().all())
 
     def test_bench_measure_throughput_reports_min_only(self):
-        from unittest.mock import patch
-
-        import numpy as np
 
         from perf.arch import arch as get_arch
         from perf.bench import _bench_measure
@@ -3660,9 +3579,6 @@ class TestOverheadFallback(unittest.TestCase):
         self.assertEqual(iterations, 500)
 
     def test_bench_measure_throughput_all_nan_keeps_every_sample(self):
-        from unittest.mock import patch
-
-        import numpy as np
 
         from perf.arch import arch as get_arch
         from perf.bench import _bench_measure
@@ -3697,9 +3613,6 @@ class TestOverheadFallback(unittest.TestCase):
         self.assertTrue(bool(df["duration_time"].isna().all()))
 
     def test_bench_measure_keeps_cache_levels_with_register_levels(self):
-        from unittest.mock import patch
-
-        import numpy as np
 
         from perf.arch import arch as get_arch
         from perf.bench import _bench_measure
@@ -3838,11 +3751,9 @@ class TestThreads(unittest.TestCase):
             **kw,
         ):
             calls.append(list(_thread_group_for(config)))
-            import pandas as pd
 
             return pd.DataFrame({"cycles": [10.0, 20.0]}), 8
 
-        from perf import bench
         from perf.bench import _thread_group as _thread_group_for
 
         orig = bench._measure_group_single
@@ -3874,7 +3785,6 @@ class TestThreads(unittest.TestCase):
             bench._measure_group_single = orig
 
     def test_benchmark_reports_threads_and_per_thread_operations(self):
-        from perf.bench import benchmark
 
         def fake_group(*args, **kwargs):
             df = pd.DataFrame({"duration_time": [1.0, 2.0]})
@@ -3918,7 +3828,6 @@ class TestThreads(unittest.TestCase):
 
 class TestPerIterationRows(unittest.TestCase):
     def test_records_carry_samples_and_iteration(self):
-        import pandas as pd
 
         from perf.bench import _records
 
@@ -3939,7 +3848,6 @@ class TestPerIterationRows(unittest.TestCase):
         self.assertEqual([r["duration_time"] for r in recs], [1.0, 2.0])
 
     def test_records_without_slots_still_carry_iteration(self):
-        import pandas as pd
 
         from perf.bench import _records
 
@@ -3950,7 +3858,6 @@ class TestPerIterationRows(unittest.TestCase):
         self.assertNotIn("threads", recs[0])
 
     def test_records_carry_the_thread_count_only_when_concurrent(self):
-        import pandas as pd
 
         from perf.bench import _records
 
@@ -3961,7 +3868,6 @@ class TestPerIterationRows(unittest.TestCase):
         self.assertNotIn("threads", recs[0])
 
     def test_records_use_the_operations_of_each_thread(self):
-        import pandas as pd
 
         from perf.bench import _records
 
@@ -3980,9 +3886,6 @@ class TestPerIterationRows(unittest.TestCase):
         self.assertEqual([r["threads"] for r in recs], [2, 2])
 
     def test_to_json_carries_iteration(self):
-        import json
-
-        import pandas as pd
 
         from perf.bench import to_json
 
@@ -4196,7 +4099,6 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         }
 
     def _install_fake_single(self, behavior):
-        from perf import bench
 
         orig = bench._measure_group_single
         bench._measure_group_single = behavior
@@ -4694,9 +4596,6 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self.assertTrue(left["ok"])
 
     def test_apply_seed_has_no_global_side_effects(self):
-        import random
-
-        import numpy as np
 
         from perf.bench import _apply_seed
 
@@ -4710,7 +4609,6 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self.assertEqual(before_py, after_py)
 
     def test_models_cache_is_content_addressed(self):
-        from unittest.mock import patch
 
         from perf.mca import _MODEL_CACHE, _models_cached
 
@@ -4926,7 +4824,6 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
 
 class TestJsonScalars(unittest.TestCase):
     def test_json_safe_normalizes_nested_numpy_and_non_finite(self):
-        import numpy as np
 
         from perf.bench import _json_safe
 
@@ -4959,8 +4856,6 @@ class TestJsonScalars(unittest.TestCase):
         )
 
     def test_json_scalar_handles_pandas_and_containers(self):
-        import numpy as np
-        import pandas as pd
 
         from perf.bench import _json_scalar
 
@@ -5048,7 +4943,6 @@ class TestRecordsEdges(unittest.TestCase):
         self.assertEqual([r["cycles"] for r in recs], [1.0, 2.0])
 
     def test_array_results_without_columns_fall_back_to_the_row(self):
-        import numpy as np
 
         from perf.bench import _records
 
@@ -5313,7 +5207,6 @@ class TestSlotColumns(unittest.TestCase):
         self.assertEqual(_merge_slot_lists([[[1, 2]], [[3]]]), [[1, 2, 3]])
 
     def _buffer(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -5460,8 +5353,6 @@ class TestFallbackNanEdges(unittest.TestCase):
     def test_three_dimensional_results_are_filled_per_event(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw_min
 
         diffs = np.full((2, 3, 2), np.nan)
@@ -5484,8 +5375,6 @@ class TestFallbackNanEdges(unittest.TestCase):
     def test_overhead_larger_than_raw_clamps_to_zero(self):
         import warnings
 
-        import numpy as np
-
         from perf.bench import _fallback_all_nan_to_raw_min
 
         diffs = np.full((1, 2, 1), np.nan)
@@ -5503,8 +5392,6 @@ class TestFallbackNanEdges(unittest.TestCase):
 
     def test_flat_results_are_filled_by_event(self):
         import warnings
-
-        import numpy as np
 
         from perf.bench import _fallback_all_nan_to_raw_min
 
@@ -5524,8 +5411,6 @@ class TestFallbackNanEdges(unittest.TestCase):
 
     def test_events_beyond_the_raw_minimum_are_left_alone(self):
         import warnings
-
-        import numpy as np
 
         from perf.bench import _fallback_all_nan_to_raw_min
 
@@ -5646,7 +5531,6 @@ class TestBranchMeasurement(unittest.TestCase):
         self.assertEqual(averaged[:, 1].tolist(), [1.0, 2.0])
 
     def test_unpredictable_data_is_refreshed_between_runs(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _per_iter_data, _refresh_per_iter_data
@@ -5682,7 +5566,6 @@ class TestBranchMeasurement(unittest.TestCase):
         self.assertNotEqual(before, after)
 
     def test_predictable_data_is_not_refreshed(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _per_iter_data, _refresh_per_iter_data
@@ -6403,7 +6286,6 @@ class TestBenchHelpers(unittest.TestCase):
 
 class TestRecordsMissingEventRegression(unittest.TestCase):
     def test_ndarray_short_row_does_not_fabricate(self):
-        import numpy as np
 
         from perf.bench import _records
 
@@ -6584,11 +6466,6 @@ class TestBackend(unittest.TestCase):
         self.assertIn("code", row["config"])
 
     def test_default_asm_backend(self):
-        from unittest.mock import patch
-
-        import pandas as pd
-
-        from perf.bench import benchmark
 
         with patch("perf.bench._bench", return_value=pd.Series([10, 20, 30])):
             result = benchmark(
@@ -7381,7 +7258,6 @@ class TestBackend(unittest.TestCase):
             self.assertNotIn("mov rdi", code)
 
     def test_data_script_uses_combined_steer(self):
-        import random
 
         import keystone
 
@@ -7414,7 +7290,6 @@ class TestBackend(unittest.TestCase):
 
 class TestHarnessTimingRegisters(unittest.TestCase):
     def test_multi_event_throughput_keeps_saved_scratch_regs_available(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -7442,7 +7317,6 @@ class TestHarnessTimingRegisters(unittest.TestCase):
         self.assertIn(".perfwrite:", full)
 
     def test_throughput_scalar_data_is_reloaded_each_iteration(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -7466,7 +7340,6 @@ class TestHarnessTimingRegisters(unittest.TestCase):
         self.assertIn("mov rbx", after)
 
     def test_throughput_reloads_scalars_not_in_the_per_iter_table(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -7769,7 +7642,6 @@ class TestAsmNormalization(unittest.TestCase):
         self.assertIn("rax", avoid)
 
     def test_collect_rejects_invalid_idiv_syntax(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _collect
@@ -7844,7 +7716,6 @@ class TestAsmAccuracyAlderLake(unittest.TestCase):
             self.assertTrue(enc, code)
 
     def test_invalid_idiv_syntax_raises(self):
-        from perf.bench import benchmark
 
         with self.assertRaises(ValueError):
             benchmark(
@@ -7857,7 +7728,6 @@ class TestAsmAccuracyAlderLake(unittest.TestCase):
 
 class TestFuncCallPreservation(unittest.TestCase):
     def test_call_wrapper_preserves_loop_regs(self):
-        import inspect
 
         from perf.arch import x86_64
         from perf.bench import _bench_one
@@ -8103,7 +7973,6 @@ class TestCallStubBaseline(unittest.TestCase):
         self.assertEqual(result["cycles"].tolist(), [1.0, 2.0])
 
     def test_repeat_safe_range_and_branch_config_edges(self):
-        from types import SimpleNamespace
 
         from perf.arch import x86_64
         from perf.bench import _predictable_config, _stable_branch_config
@@ -8129,7 +7998,6 @@ class TestCallStubBaseline(unittest.TestCase):
         self.assertFalse(_stable_branch_config({"branch": "unpredictable"}))
 
     def test_file_chain_inputs_guard_unstable_inputs(self):
-        from types import SimpleNamespace
 
         from perf.bench import _file_chain_inputs
 
@@ -8146,7 +8014,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 0,
                 1,
-                region=False,
+                is_region=False,
                 features=features,
                 config={"branch": "predictable"},
                 data={},
@@ -8159,7 +8027,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 0,
                 1,
-                region=False,
+                is_region=False,
                 features=features,
                 config={"branch": "unpredictable"},
                 data={},
@@ -8171,7 +8039,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 0,
                 1,
-                region=False,
+                is_region=False,
                 features=features,
                 config={
                     "branch": {
@@ -8188,7 +8056,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 0,
                 1,
-                region=False,
+                is_region=False,
                 features=features,
                 config={"branch": "predictable"},
                 data={"regs": {"rdi": [1, 2]}},
@@ -8200,7 +8068,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 0,
                 1,
-                region=True,
+                is_region=True,
                 features=features,
                 config={"branch": "predictable"},
                 data={},
@@ -8212,7 +8080,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 0,
                 1,
-                region=False,
+                is_region=False,
                 features={"branches": False},
                 config={"branch": "unpredictable"},
                 data={"regs": {"rdi": [1, 2]}},
@@ -8392,7 +8260,7 @@ class TestHarnessHelperEdges(unittest.TestCase):
         arch = SimpleNamespace(
             _HARNESS_LOOP_REGS=["r8"],
             used_regs=Mock(side_effect=RuntimeError("bad")),
-            _canonical_reg=lambda reg: reg,
+            canonical_register=lambda reg: reg,
         )
         self.assertFalse(_needs_guard(arch, "mov r8, 1"))
 
@@ -8458,11 +8326,7 @@ class TestHarnessHelperEdges(unittest.TestCase):
 
 class TestIterationPlan(unittest.TestCase):
     def test_exact_relative_standard_error_formula(self):
-        from perf.bench import (
-            _MIN_GROUP_ITERATIONS,
-            _iterations_needed,
-            _plan_iterations,
-        )
+        from perf.bench import _MIN_GROUP_ITERATIONS, _iterations_needed
 
         values = [95.0, 105.0, 97.0, 103.0, 100.0, 99.0, 101.0]
         self.assertEqual(_iterations_needed(values, 0.005), 125)
@@ -8504,7 +8368,6 @@ class TestCallDetection(unittest.TestCase):
 
 class TestThroughputBatching(unittest.TestCase):
     def test_static_read_only_values_are_written_before_the_timed_loop(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -8538,7 +8401,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertNotIn(".perfwrite", after)
 
     def test_read_only_values_that_change_stay_in_the_timed_loop(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -8572,7 +8434,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertIn(".perfwrite", after)
 
     def test_target_writes_keep_the_value_write_in_the_timed_loop(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -8606,7 +8467,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertIn(".perfwrite", after)
 
     def test_missing_model_keeps_the_value_write_in_the_timed_loop(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -8726,7 +8586,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertEqual(_restore_state_addrs(models, meta), [300])
 
     def test_per_iter_data_keeps_input_value_for_read_write_memory(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -8745,7 +8604,6 @@ class TestThroughputBatching(unittest.TestCase):
             self.assertEqual(buf[meta["val_col"][addr], 1:5].tolist(), [0] * 4)
 
     def test_build_loop_asm_repeats_calls_with_state_restore(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -8797,7 +8655,6 @@ class TestThroughputBatching(unittest.TestCase):
             )
 
     def test_build_loop_asm_does_not_restore_read_only_memory(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -8830,7 +8687,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertNotIn("mov [r11], rax", asm)
 
     def test_build_loop_asm_restores_packed_neighbours(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9009,7 +8865,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertEqual(_unroll_code("mov eax, 1", 1), "mov eax, 1")
 
     def test_build_loop_asm_rejects_invalid_repeats(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9034,7 +8889,6 @@ class TestThroughputBatching(unittest.TestCase):
                 )
 
     def test_build_loop_asm_latency_unroll_restores_between_copies(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9069,7 +8923,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertTrue(arch.assemble(asm))
 
     def test_per_iter_data_orders_writes_before_reads_across_models(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -9106,7 +8959,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertTrue(arch.assemble(asm))
 
     def test_build_loop_asm_repeat_one_keeps_single_copy(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9140,7 +8992,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertTrue(arch.assemble(asm))
 
     def test_build_loop_asm_repeats_labels_and_aligns_once(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9170,7 +9021,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertTrue(arch.assemble(asm))
 
     def test_build_loop_asm_empty_repeat_restore_steps(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9210,7 +9060,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertEqual(_align_only(1), "")
 
     def test_throughput_snippet_skips_the_guard_without_a_call(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9253,7 +9102,6 @@ class TestThroughputBatching(unittest.TestCase):
         self.assertIn("lea rsp, [rsp-128]", forced)
 
     def test_harness_register_snippet_enables_the_guard(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9277,7 +9125,6 @@ class TestThroughputBatching(unittest.TestCase):
             self.assertIn("push r8", asm, mode)
 
     def test_latency_steering_preserves_timing_baselines(self):
-        import random
 
         from perf.arch import arch as get_arch
         from perf.bench import _build_loop_asm
@@ -9312,7 +9159,6 @@ class TestThroughputBatching(unittest.TestCase):
 
 class TestRuntableModelsUnit(unittest.TestCase):
     def setUp(self):
-        from perf import bench
 
         self.bench = bench
         bench._RUNTABLE_MODELS.clear()
@@ -9467,8 +9313,6 @@ class TestFunctionOrder(unittest.TestCase):
         mock_explore,
         mock_bench,
     ):
-        import tempfile
-        from pathlib import Path
 
         from perf.arch import x86_64
 
@@ -9515,8 +9359,6 @@ class TestFunctionOrder(unittest.TestCase):
         mock_explore,
         mock_bench,
     ):
-        import tempfile
-        from pathlib import Path
 
         from perf.arch import x86_64
 
@@ -9559,7 +9401,6 @@ class TestBranchSetup(unittest.TestCase):
         self.assertEqual(idx, [0, 1, 2, 0, 1, 2, 0])
 
     def test_sample_index_unpredictable_varies(self):
-        import random
 
         from perf.bench import _branch_sample_index
 
@@ -9575,7 +9416,6 @@ class TestBranchSetup(unittest.TestCase):
         self.assertEqual(got, [1, 2, 3, 1])
 
     def test_config_prediction_reaches_the_sampler(self):
-        import random
 
         from perf.bench import _branch_config, _per_iter_data
 
@@ -9599,7 +9439,6 @@ class TestBranchSetup(unittest.TestCase):
                 self.assertEqual(set(got), {3, 15})
 
     def test_per_address_override_wins_for_that_address(self):
-        import random
 
         from perf.bench import _branch_config, _per_iter_data
 
@@ -9673,7 +9512,7 @@ class TestCodeAlign(unittest.TestCase):
         self.assertNotEqual(prefix_len % 16, 0)
 
     def test_default_sweeps_one_and_sixteen(self):
-        from perf.bench import _DEFAULT_BENCH, _container
+        from perf.bench import _container
 
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
         self.assertEqual(_container({"code": {"align": 1}}, "code")["align"], 1)
@@ -9692,7 +9531,6 @@ class TestCodeTierDefaults(unittest.TestCase):
     DATA = [0x402000, 0x402100]
 
     def _steer(self, cfg, code=None, data=None):
-        import random
 
         from perf.bench import (
             _apply_code_tier_defaults,
@@ -9753,7 +9591,6 @@ class TestCodeTierDefaults(unittest.TestCase):
         self.assertEqual(asm.count("clflushopt"), len(self.CODE) + len(self.DATA))
 
     def test_code_addresses_are_not_stored_to(self):
-        import random
 
         from perf.bench import _apply_code_tier_defaults, _per_iter_data, get_arch
 
@@ -9811,7 +9648,6 @@ class TestRegisterCacheLevels(unittest.TestCase):
         self.assertEqual(resolved, {self.ADDR: {"L1d": 100}})
 
     def test_per_iter_data_includes_register_level_addresses(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -9828,7 +9664,6 @@ class TestRegisterCacheLevels(unittest.TestCase):
         self.assertIn(self.ADDR, meta["mem_addrs"])
 
     def test_build_loop_asm_steers_register_level_addresses(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -9943,7 +9778,7 @@ class TestConfigShapes(unittest.TestCase):
         self.assertEqual(mock_one.call_count, 1)
 
     def test_seed_defaults_to_zero_and_is_scalar(self):
-        from perf.bench import _DEFAULT_BENCH, _config_seed_int
+        from perf.bench import _config_seed_int
 
         self.assertEqual(_DEFAULT_BENCH["backend"]["seed"], 0)
         self.assertNotIsInstance(_DEFAULT_BENCH["backend"]["seed"], list)
@@ -10024,7 +9859,7 @@ class TestHeapConfig(unittest.TestCase):
         )
 
     def test_heap_defaults_to_random(self):
-        from perf.bench import _DEFAULT_BENCH, _container, _heap_settings
+        from perf.bench import _container, _heap_settings
 
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
@@ -10498,11 +10333,9 @@ class TestStackConfig(unittest.TestCase):
                 _merge_config({"stack": value})
 
     def test_prepare_stack_info_refreshes_random_and_zero(self):
-        import random
 
-        from perf.bench import _prepare_stack_info, get_arch
+        from perf.bench import _prepare_stack_info
 
-        arch = get_arch()
         info = {
             "base": 0x700000,
             "top": 0x800000,
@@ -10510,28 +10343,24 @@ class TestStackConfig(unittest.TestCase):
             "mode": "random",
             "frame": {"save": 0x700000, "sp": 0x800000},
         }
-        out = _prepare_stack_info(info, 10, "latency", random.Random(1), arch)
+        out = _prepare_stack_info(info, 10, "latency", random.Random(1))
         self.assertIsNotNone(out)
         self.assertGreater(out["src"], 0)
         self.assertEqual(out["_buffer"].shape, (10, out["size"]))
         fixed = _prepare_stack_info(
-            {**info, "mode": "fixed"}, 10, "latency", random.Random(1), arch
+            {**info, "mode": "fixed"}, 10, "latency", random.Random(1)
         )
         self.assertNotIn("src", fixed)
         zero = _prepare_stack_info(
-            {**info, "mode": "zero"}, 10, "latency", random.Random(1), arch
+            {**info, "mode": "zero"}, 10, "latency", random.Random(1)
         )
         self.assertNotIn("src", zero)
-        self.assertIsNone(
-            _prepare_stack_info(info, 10, "throughput", random.Random(1), arch)
-        )
+        self.assertIsNone(_prepare_stack_info(info, 10, "throughput", random.Random(1)))
 
     def test_prepare_stack_info_window_does_not_depend_on_iterations(self):
-        import random
 
-        from perf.bench import _prepare_stack_info, get_arch
+        from perf.bench import _prepare_stack_info
 
-        arch = get_arch()
         info = {
             "base": 0x700000,
             "top": 0x800000,
@@ -10539,13 +10368,10 @@ class TestStackConfig(unittest.TestCase):
             "mode": "random",
             "frame": {"save": 0x700000, "sp": 0x800000},
         }
-        small = _prepare_stack_info(info, 100, "latency", random.Random(1), arch)
-        from unittest.mock import patch
+        small = _prepare_stack_info(info, 100, "latency", random.Random(1))
 
         with patch("perf.bench._STACK_REFRESH_BYTES_MAX", 4096):
-            large = _prepare_stack_info(
-                info, 1_000_000, "latency", random.Random(1), arch
-            )
+            large = _prepare_stack_info(info, 1_000_000, "latency", random.Random(1))
         self.assertEqual(small["size"], large["size"])
         self.assertEqual(small["size"], 1024)
         self.assertEqual(small["rows"], 100)
@@ -10554,12 +10380,9 @@ class TestStackConfig(unittest.TestCase):
         self.assertEqual(large["_buffer"].shape, (large["rows"], large["size"]))
 
     def test_prepare_stack_info_wraps_the_payload_buffer(self):
-        import random
-        from unittest.mock import patch
 
-        from perf.bench import _prepare_stack_info, get_arch
+        from perf.bench import _prepare_stack_info
 
-        arch = get_arch()
         info = {
             "base": 0x700000,
             "top": 0x800000,
@@ -10568,7 +10391,7 @@ class TestStackConfig(unittest.TestCase):
             "frame": {"save": 0x700000, "sp": 0x800000},
         }
         with patch("perf.bench._STACK_REFRESH_BYTES_MAX", 4096):
-            out = _prepare_stack_info(info, 1000, "latency", random.Random(1), arch)
+            out = _prepare_stack_info(info, 1000, "latency", random.Random(1))
         self.assertEqual(out["size"], 1024)
         self.assertEqual(out["rows"], 4)
         self.assertEqual(out["_buffer"].shape, (4, 1024))
@@ -10588,7 +10411,6 @@ class TestStackConfig(unittest.TestCase):
                 _heap_settings(bad)
 
     def test_heap_fixed_size_limit_falls_back_to_zeroed_buffer(self):
-        from unittest.mock import patch
 
         from perf.bench import _apply_heap_data, _merge_data
 
@@ -10616,7 +10438,6 @@ class TestStackConfig(unittest.TestCase):
 
 class TestDefaultBench(unittest.TestCase):
     def test_all_keys_have_defaults(self):
-        from perf.bench import _DEFAULT_BENCH
 
         self.assertEqual(_DEFAULT_BENCH["backend"]["seed"], 0)
         self.assertEqual(
@@ -10864,7 +10685,6 @@ class TestBranchConfig(unittest.TestCase):
 
 class TestPerIterDataBranchPinning(unittest.TestCase):
     def test_pins_regs_for_predictable_address(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -10907,7 +10727,6 @@ class TestPerIterDataBranchPinning(unittest.TestCase):
         self.assertGreater(len(vals_si), 1)
 
     def test_pins_mem_values_for_predictable_address(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -10952,7 +10771,6 @@ class TestPerIterDataBranchPinning(unittest.TestCase):
         self.assertEqual(vals, {1})
 
     def test_unpinned_branches_keep_sampling(self):
-        import random
 
         from perf.bench import _per_iter_data
 
@@ -11141,7 +10959,6 @@ class TestDeepMergeConfig(unittest.TestCase):
 
 class TestContainerConfigFormat(unittest.TestCase):
     def test_defaults_keep_the_list_on_the_first_level(self):
-        from perf.bench import _DEFAULT_BENCH
 
         self.assertEqual(
             _DEFAULT_BENCH["thread"],
@@ -11903,7 +11720,6 @@ class TestExplicitBoundFallback(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_grow_stops_at_budget(self):
-        from unittest.mock import patch
 
         from perf.bench import _grow_fallback_data
 
@@ -11973,7 +11789,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
         self.assertIs(_augment_data_with_fallback(inp), inp)
 
     def test_benchmark_supplies_a_pointer_for_an_explicit_sequence(self):
-        from perf.bench import _FALLBACK_DATA_BASE, benchmark
+        from perf.bench import _FALLBACK_DATA_BASE
 
         df = benchmark(
             target={"asm": "mov rax, [rdi]; ret"},
@@ -11994,7 +11810,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
         self.assertEqual(df["data.rsi"].astype(int).tolist(), [0, 1])
 
     def test_benchmark_supplies_a_pointer_for_an_explicit_bound(self):
-        from perf.bench import _FALLBACK_DATA_BASE, benchmark
+        from perf.bench import _FALLBACK_DATA_BASE
 
         df = benchmark(
             target={"asm": "mov rax, [rdi]; ret"},
@@ -12044,7 +11860,6 @@ class TestAutoModelData(unittest.TestCase):
             self.assertEqual(ctypes.c_uint8.from_address(int(value)).value, 0)
 
     def test_safe_inputs_are_selected_by_a_trial_call(self):
-        import os
 
         from perf.bench import _safe_inputs
         from perf.exec import host_symbol
@@ -12066,10 +11881,7 @@ class TestAutoModelData(unittest.TestCase):
         self.assertGreater(int(data["regs"]["rdi"]), 0xFF)
 
     def test_safe_inputs_cache_is_arch_insensitive_and_copied(self):
-        import copy
-        import os
 
-        from perf import bench
         from perf.exec import host_symbol
 
         libc = next(
@@ -12104,8 +11916,6 @@ class TestAutoModelData(unittest.TestCase):
     def test_safe_measurement_data_replaces_missing_inputs(self):
         from unittest import mock
 
-        from perf import bench
-
         original = {"regs": {}, "mem": {}}
         safe = {"regs": {"rdi": 1}, "mem": {}}
         with (
@@ -12139,8 +11949,6 @@ class TestAutoModelData(unittest.TestCase):
 
     def test_safe_candidates_keep_all_regs_when_a_page_fails(self):
         from unittest import mock
-
-        from perf import bench
 
         regs = bench._safe_arg_regs()
         self.assertGreaterEqual(len(regs), 2)
@@ -12186,7 +11994,6 @@ class TestCharData(unittest.TestCase):
         self.assertNotIn("chars", _config_data({"data": {"0x1000": 1}}))
 
     def test_char_columns_are_converted_for_plots_and_groups(self):
-        import pandas as pd
 
         from perf.bench import format_char_columns
 
@@ -12196,7 +12003,6 @@ class TestCharData(unittest.TestCase):
         self.assertEqual(out["data.rdi"].iloc[0], 0x1000)
 
     def test_benchmark_returns_char_metadata(self):
-        from perf.bench import benchmark
         from perf.data import format_table
 
         df = benchmark(
@@ -12224,7 +12030,6 @@ class TestCharData(unittest.TestCase):
 
 class TestAddParamColumns(unittest.TestCase):
     def test_empty_frame_passes_through(self):
-        import pandas as pd
 
         from perf.bench import add_param_columns
 
@@ -12233,7 +12038,6 @@ class TestAddParamColumns(unittest.TestCase):
         self.assertIsNone(add_param_columns(None, {"regs": {"rdi": 1}}))
 
     def test_scalar_data_becomes_column(self):
-        import pandas as pd
 
         from perf.bench import add_param_columns
 
@@ -12243,7 +12047,6 @@ class TestAddParamColumns(unittest.TestCase):
         self.assertEqual(out["data.rdi"].tolist(), [7, 7])
 
     def test_existing_column_not_duplicated(self):
-        import pandas as pd
 
         from perf.bench import add_param_columns
 
@@ -12252,7 +12055,6 @@ class TestAddParamColumns(unittest.TestCase):
         self.assertEqual(out["data.rdi"].tolist(), [5])
 
     def test_param_column_failures_leave_the_frame_usable(self):
-        import pandas as pd
 
         from perf.bench import add_param_columns
 
@@ -12267,7 +12069,6 @@ class TestAddParamColumns(unittest.TestCase):
         self.assertEqual(out["data.rdi"].tolist(), [1])
 
     def test_param_columns_fall_back_when_concat_changes_length(self):
-        import pandas as pd
 
         from perf.bench import add_param_columns
 
@@ -12629,7 +12430,6 @@ class TestBenchRegression(unittest.TestCase):
             )
 
     def test_throughput_uses_direct_tlb_steer(self):
-        import random
 
         from perf.bench import _build_loop_asm, get_arch
 
@@ -12741,7 +12541,6 @@ class TestByteRangeRegression(unittest.TestCase):
         )
 
     def test_solution_code_pages_only_mark_executed_explicit_pages(self):
-        from types import SimpleNamespace
 
         from perf.mca import _solution_code_pages
 
@@ -12803,7 +12602,6 @@ class TestByteRangeRegression(unittest.TestCase):
         self.assertEqual(normalized["code"], [page, page + 0x1000])
 
     def test_merge_code_pages_adds_executed_pages_to_data(self):
-        from types import SimpleNamespace
 
         from perf.mca import _merge_code_pages
 
@@ -13001,7 +12799,6 @@ class TestConfigValidation(unittest.TestCase):
 
 class TestExploreConfig(unittest.TestCase):
     def test_explore_defaults(self):
-        from perf import mca as mca_mod
         from perf.bench import _merge_config
         from perf.mca import _DEFAULT_EXPLORE, _explore_dict
 

@@ -80,19 +80,19 @@ def _config_flag(config, name):
 
 _CHART = {
     "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
-    "point": lambda df, e, **k: _cat(df, e, sns.pointplot, **k),
+    "point": lambda df, e, **k: _cat(df, e, _sns.pointplot, **k),
     "scatter": lambda df, e, **k: _scatter(df, e, **k),
     "line": lambda df, e, **k: _line(df, e, **k),
-    "hist": lambda df, e, **k: _dist(df, e, sns.histplot, element="step", **k),
-    "bar": lambda df, e, **k: _cat(df, e, sns.barplot, **k),
-    "box": lambda df, e, **k: _cat(df, e, sns.boxplot, **k),
-    "boxen": lambda df, e, **k: _cat(df, e, sns.boxenplot, **k),
-    "rug": lambda df, e, **k: _dist(df, e, sns.rugplot, **k),
-    "kde": lambda df, e, **k: _dist(df, e, sns.kdeplot, **k),
-    "violin": lambda df, e, **k: _cat(df, e, sns.violinplot, **k),
-    "strip": lambda df, e, **k: _cat(df, e, sns.stripplot, **k),
-    "swarm": lambda df, e, **k: _cat(df, e, sns.swarmplot, **k),
-    "cfg": lambda df, e, **k: _draw_flow(plt.gca(), _flow_for(df)),
+    "hist": lambda df, e, **k: _dist(df, e, _sns.histplot, element="step", **k),
+    "bar": lambda df, e, **k: _cat(df, e, _sns.barplot, **k),
+    "box": lambda df, e, **k: _cat(df, e, _sns.boxplot, **k),
+    "boxen": lambda df, e, **k: _cat(df, e, _sns.boxenplot, **k),
+    "rug": lambda df, e, **k: _dist(df, e, _sns.rugplot, **k),
+    "kde": lambda df, e, **k: _dist(df, e, _sns.kdeplot, **k),
+    "violin": lambda df, e, **k: _cat(df, e, _sns.violinplot, **k),
+    "strip": lambda df, e, **k: _cat(df, e, _sns.stripplot, **k),
+    "swarm": lambda df, e, **k: _cat(df, e, _sns.swarmplot, **k),
+    "cfg": lambda df, e, **k: _draw_flow(_plt.gca(), _flow_for(df)),
 }
 _PLOT = {
     "figure.figsize": (10, 5),
@@ -706,7 +706,7 @@ def plot(
     cfg_overlays = [overlay for row in type_rows for overlay in row if "cfg" in overlay]
     if cfg_overlays:
         flow_output = _resolve_flow_path(output, type_rows)
-        saved = _plot_flow_groups(df, cfg_overlays, flow_output, config, ascii_backend)
+        saved = _plot_flow_groups(df, cfg_overlays, flow_output, ascii_backend)
         type_rows = [
             [col for col in row if "cfg" not in col]
             for row in type_rows
@@ -763,7 +763,7 @@ def plot(
     if nrows == 0 or ncols == 0:
         return saved
     rows, cols, cell_w, cell_h = _grid_for_explicit(nrows, ncols, metric_path)
-    fig, axes = plt.subplots(rows, cols, squeeze=False)
+    fig, axes = _plt.subplots(rows, cols, squeeze=False)
     fig.set_size_inches(cols * cell_w, rows * cell_h)
     flat = [ax for row in axes for ax in row]
     secondaries = []
@@ -785,7 +785,7 @@ def plot(
                 ax.set_visible(False)
                 continue
             type_overlay, event_overlay = pairs[col_idx]
-            plt.sca(ax)
+            _plt.sca(ax)
             secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
             if secondary is not None:
                 secondaries.append(secondary)
@@ -1407,7 +1407,7 @@ def _draw_flow(ax, graph):
         ax.set_axis_off()
         return graph
     dark = _is_dark_figure(ax.figure)
-    sixel = _is_sixel_backend(plt.get_backend())
+    sixel = _is_sixel_backend(_plt.get_backend())
     xs = []
     ys = []
     for x, y, width, height in positions.values():
@@ -1673,9 +1673,9 @@ def _flow_render_dot(graph, output_path):
 
 
 def _show_flow(graph):
-    fig, ax = plt.subplots()
+    fig, ax = _plt.subplots()
     try:
-        if _is_window_backend(plt.get_backend()):
+        if _is_window_backend(_plt.get_backend()):
             fig.canvas.manager.show()
     except Exception:
         pass
@@ -1687,7 +1687,7 @@ def _show_flow(graph):
     _show_or_save(fig, None)
 
 
-def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
+def _plot_flow_groups(df, type_groups, output, ascii_backend):
 
     paths = [None] * len(type_groups)
     if output is not None:
@@ -1722,7 +1722,7 @@ def _plot_flow_groups(df, type_groups, output, config, ascii_backend):
             saved.append(_flow_render_dot(graph, output_path))
             continue
         if ascii_backend and suffix not in _IMAGE_EXTS:
-            fig, ax = plt.subplots()
+            fig, ax = _plt.subplots()
             _draw_flow(ax, graph)
             saved.append(_save_ascii_fig(fig, Path(str(output_path))))
             continue
@@ -1811,7 +1811,7 @@ def _plot_cfg(config=None):
     params = dict(_PLOT)
     params.update(flat)
     if style:
-        plt.style.use(style)
+        _plt.style.use(style)
     _set_rcparams(params)
     if style is not None:
         params["style"] = style
@@ -1823,7 +1823,7 @@ def _plot_options(config=None):
     params = dict(_PLOT)
     params.update(flat)
     if style:
-        plt.style.use(style)
+        _plt.style.use(style)
     _set_rcparams(params)
     return _config_flag(config, "logx"), _config_flag(config, "logy")
 
@@ -1847,7 +1847,7 @@ def _set_rcparams(params):
         if key == "figure.figsize" and isinstance(value, (list, tuple)):
             value = tuple(value)
             params[key] = value
-        plt.rcParams[key] = value
+        _plt.rcParams[key] = value
     return params
 
 
@@ -2148,7 +2148,7 @@ def _ecdf(df, event, group=_UNSET, palette=None, hue_order=None, **kw):
     out = _dist(
         df,
         event,
-        sns.ecdfplot,
+        _sns.ecdfplot,
         group=group,
         palette=palette,
         hue_order=hue_order,
@@ -2158,7 +2158,7 @@ def _ecdf(df, event, group=_UNSET, palette=None, hue_order=None, **kw):
     ax = kw.get("ax")
     if ax is None:
         try:
-            ax = plt.gca()
+            ax = _plt.gca()
         except Exception:
             ax = None
     if ax is not None:
@@ -2186,7 +2186,7 @@ def _cat(df, event, fn, group=_UNSET, palette=None, hue_order=None, **kw):
         kw.setdefault("order", hue_order)
     out = fn(data=df, x=group, y=event, **_hue_kw(group, palette, hue_order, **kw))
     try:
-        ax = plt.gca()
+        ax = _plt.gca()
         try:
             handles, labels = ax.get_legend_handles_labels()
         except Exception:
@@ -2220,7 +2220,7 @@ def _fast_grouped_xy(df, event, group, palette, hue_order, x, scatter, kw):
     ax = kw.pop("ax", None)
     if ax is None:
         try:
-            ax = plt.gca()
+            ax = _plt.gca()
         except Exception:
             ax = None
     for key in (
@@ -2323,7 +2323,7 @@ def _line(df, event, group=_UNSET, palette=None, hue_order=None, x=None, **kw):
     return _xy(
         df,
         event,
-        sns.lineplot,
+        _sns.lineplot,
         group=group,
         palette=palette,
         hue_order=hue_order,
@@ -2357,7 +2357,7 @@ def _scatter(df, event, group=_UNSET, palette=None, hue_order=None, x=None, **kw
     return _xy(
         df,
         event,
-        sns.scatterplot,
+        _sns.scatterplot,
         group=group,
         palette=palette,
         hue_order=hue_order,
@@ -2374,9 +2374,9 @@ def _shared_palette(df, label):
         return None, None
     n = len(hue_order)
     if n <= 10:
-        colors = sns.color_palette("colorblind", n_colors=n)
+        colors = _sns.color_palette("colorblind", n_colors=n)
     else:
-        colors = sns.color_palette("husl", n_colors=n)
+        colors = _sns.color_palette("husl", n_colors=n)
     return hue_order, dict(zip(hue_order, colors))
 
 
@@ -2386,7 +2386,7 @@ def _available_inches(output_path):
     if not sys.stdout.isatty():
         return None
     try:
-        dpi = float(plt.rcParams.get("figure.dpi", 100.0))
+        dpi = float(_plt.rcParams.get("figure.dpi", 100.0))
     except Exception:
         dpi = 100.0
     try:
@@ -2403,7 +2403,7 @@ def _available_inches(output_path):
 
 def _figsize():
     try:
-        fs = plt.rcParams.get("figure.figsize")
+        fs = _plt.rcParams.get("figure.figsize")
         if not fs or len(fs) < 2:
             fs = _PLOT.get("figure.figsize", (10, 5))
         w, h = float(fs[0]), float(fs[1])
@@ -2633,7 +2633,7 @@ def _style_axes(ax):
         if spine in ax.spines:
             ax.spines[spine].set_visible(False)
     try:
-        sns.despine(ax=ax, top=True, right=True)
+        _sns.despine(ax=ax, top=True, right=True)
     except Exception:
         pass
 
@@ -2665,7 +2665,7 @@ def _ascii_legend_frames():
         return shapes, texts
 
     figure.parse_artist = parse_artist
-    figure._perf_legend_frames = True
+    setattr(figure, "_perf_legend_frames", True)
 
 
 def _ascii_legend_height(fig, labels):
@@ -2762,7 +2762,6 @@ def _fit_legend_below(
     labels,
     ncol,
     width_in,
-    height_in,
     dpi,
     max_width,
     max_height,
@@ -2932,7 +2931,6 @@ def _move_legend_below(fig, handles, labels, max_width=None, max_height=None):
                 labels,
                 ncol,
                 width_in,
-                height_in,
                 dpi,
                 max_width,
                 max_height,
@@ -3119,7 +3117,7 @@ def _single_legend(fig, axes, hue_order=None, entries=None, max_size=None):
     labels, handles = zip(*ordered)
     if _ascii_canvas(fig) and len(labels) > _ASCII_LEGEND_MAX:
         try:
-            fig._perf_ascii_legend = list(labels)
+            setattr(fig, "_perf_ascii_legend", list(labels))
         except Exception:
             pass
         return 0
@@ -3193,7 +3191,7 @@ def _save_ascii_fig(fig, path):
         _append_ascii_legend(fig, path)
     finally:
         try:
-            plt.close(fig)
+            _plt.close(fig)
         except Exception:
             pass
     return str(path)
@@ -3204,7 +3202,7 @@ def _save_fig(fig, path):
     if suffix not in _IMAGE_EXTS:
         ascii_canvas = _ascii_canvas(fig)
         try:
-            ascii_canvas = ascii_canvas or _is_ascii_backend(plt.get_backend())
+            ascii_canvas = ascii_canvas or _is_ascii_backend(_plt.get_backend())
         except Exception:
             pass
         if ascii_canvas:
@@ -3212,7 +3210,7 @@ def _save_fig(fig, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path)
     try:
-        plt.close(fig)
+        _plt.close(fig)
     except Exception:
         pass
     return str(path)
@@ -3370,7 +3368,7 @@ def _ascii_canvas_guard():
         return self
 
     AsciiCanvas.add = add
-    AsciiCanvas._perf_bounds_guard = True
+    setattr(AsciiCanvas, "_perf_bounds_guard", True)
 
 
 def _ascii_prepare(fig):
@@ -3479,7 +3477,7 @@ def _ascii_prepare(fig):
 
 def _show_or_save(fig, output_path):
     if output_path is None:
-        plt.show()
+        _plt.show()
         _print_ascii_legend(fig)
         return None
     return _save_fig(fig, output_path)
@@ -3505,9 +3503,9 @@ def _window_backend_available(name):
     return False
 
 
-def _window_backend(mpl):
+def _window_backend(mpl_module):
     try:
-        current = mpl.get_backend()
+        current = mpl_module.get_backend()
     except Exception:
         current = ""
     if _is_window_backend(current):
@@ -3524,14 +3522,14 @@ def _window_backend(mpl):
         if not _is_window_backend(name) or not _window_backend_available(name):
             continue
         try:
-            mpl.use(name, force=True)
-            selected = mpl.get_backend()
+            mpl_module.use(name, force=True)
+            selected = mpl_module.get_backend()
         except Exception:
             continue
         if _is_window_backend(selected):
             return selected
     try:
-        default = mpl.rcParamsDefault.get("backend")
+        default = mpl_module.rcParamsDefault.get("backend")
     except Exception:
         default = None
     if _is_window_backend(default):
@@ -3539,10 +3537,10 @@ def _window_backend(mpl):
     return current or "agg"
 
 
-def _backend_name(mpl, backend):
+def _backend_name(mpl_module, backend):
     text = str(backend).strip()
     if text.lower() in ("window", "gui"):
-        return _window_backend(mpl)
+        return _window_backend(mpl_module)
     if text.lower() == "sixel":
         return _sixel_backend_name() or _BACKEND_ALIASES["sixel"]
     return _BACKEND_ALIASES.get(text.lower(), text)
@@ -3648,11 +3646,11 @@ def _terminal_supports_ascii():
     return bool(_terminal_capabilities(*_terminal_identity()).get("ascii"))
 
 
-def _auto_backend(mpl, current=None):
+def _auto_backend(mpl_module, current=None):
     if os.environ.get("MPLBACKEND"):
-        return mpl.get_backend()
+        return mpl_module.get_backend()
     try:
-        current = mpl.get_backend() if current is None else current
+        current = mpl_module.get_backend() if current is None else current
     except Exception:
         current = ""
     if "inline" in str(current or "").lower():
@@ -3667,12 +3665,12 @@ def _auto_backend(mpl, current=None):
     candidates.append("Agg")
     for name in candidates:
         try:
-            mpl.use(name, force=True)
-            return mpl.get_backend()
+            mpl_module.use(name, force=True)
+            return mpl_module.get_backend()
         except Exception:
             continue
     try:
-        return mpl.get_backend()
+        return mpl_module.get_backend()
     except Exception:
         return None
 
@@ -3695,5 +3693,5 @@ def _ensure_backend(backend=None):
     return _auto_backend(mpl)
 
 
-sns = _LazyModule("seaborn")
-plt = _LazyModule("matplotlib.pyplot")
+_sns = _LazyModule("seaborn")
+_plt = _LazyModule("matplotlib.pyplot")

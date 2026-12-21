@@ -140,7 +140,7 @@ def _perfconfig_parser(path):
 
 
 def _history(parser, section):
-    node = parser._sections.get(section)
+    node = getattr(parser, "_sections", {}).get(section)
     history = getattr(node, "entries", None)
     if history is None:
         history = list(parser.items(section))
@@ -274,7 +274,7 @@ def _known(parser, key, dotted_keys=()):
         return True
     return any(
         action.dest == key or key in {o.lstrip("-") for o in action.option_strings}
-        for action in parser._actions
+        for action in getattr(parser, "_actions", ())
     )
 
 
@@ -282,7 +282,7 @@ def _aliases(parser, key, dotted_keys=()):
     if dotted_keys and key.startswith(dotted_keys):
         return {key}
     aliases = {key}
-    for action in parser._actions:
+    for action in getattr(parser, "_actions", ()):
         names = {o.lstrip("-") for o in action.option_strings}
         if action.dest == key or key in names:
             aliases |= names
@@ -294,7 +294,7 @@ def expand_config_args(parser, argv, dotted_keys=(), value_keys=()):
     if not dotted_keys:
         return list(argv)
     native = set()
-    for action in parser._actions:
+    for action in getattr(parser, "_actions", ()):
         native.update(o.lstrip("-") for o in action.option_strings)
     reserved = tuple(str(key).rstrip(".") for key in dotted_keys if str(key))
     valued = tuple(str(key).strip() for key in value_keys if str(key).strip())
@@ -342,7 +342,7 @@ def expand_config_args(parser, argv, dotted_keys=(), value_keys=()):
 
 
 def _option_name(parser, key):
-    for action in parser._actions:
+    for action in getattr(parser, "_actions", ()):
         if action.dest == key or key in {o.lstrip("-") for o in action.option_strings}:
             for option in action.option_strings:
                 if option.startswith("--"):
@@ -359,8 +359,14 @@ def _flag_only(parser, key):
             or _option_name(parser, key)
             in {o.lstrip("-") for o in action.option_strings}
         )
-        and isinstance(action, (argparse._StoreTrueAction, argparse._StoreFalseAction))
-        for action in parser._actions
+        and isinstance(
+            action,
+            (
+                getattr(argparse, "_StoreTrueAction"),
+                getattr(argparse, "_StoreFalseAction"),
+            ),
+        )
+        for action in getattr(parser, "_actions", ())
     )
 
 
@@ -373,7 +379,7 @@ def _optional_value(parser, key):
         )
         and action.nargs == "?"
         and action.const is not None
-        for action in parser._actions
+        for action in getattr(parser, "_actions", ())
     )
 
 

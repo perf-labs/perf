@@ -25,7 +25,7 @@ python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test
 deptry src
 ```
 
-## References
+## Resources
 
 - [pytest](https://docs.pytest.org/en/stable) - Python testing framework
 - [ruff](https://docs.astral.sh/ruff/) - Python linter and formatter

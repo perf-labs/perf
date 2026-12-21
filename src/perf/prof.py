@@ -133,7 +133,7 @@ def load_bias(pid, exec_path):
     raise RuntimeError(f"executable mapping of {exec_path!r} not found in pid {pid}")
 
 
-class RingReader:
+class RingReader:  # pylint: disable=too-few-public-methods
     def __init__(self, path_or_bytes, events):
         self.events = list(events or [])
         if isinstance(path_or_bytes, (bytes, bytearray)):
@@ -214,7 +214,7 @@ def profile(
     event=None,
     filter=None,
     buffer_size=_DEFAULT_BUFFER_SIZE,
-    quiet=False,
+    quiet=False,  # pylint: disable=unused-argument
 ):
     if isinstance(cmd, str):
         cmd = shlex.split(cmd)

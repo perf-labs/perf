@@ -623,11 +623,11 @@ class Tuner:
 
     def _status_row(self, name, value):
         row = self._row(name, value, dry_run=True)
-        status = row["status"]
+        row_status = row["status"]
         return {
             "setting": row["setting"],
             "path": row["path"],
-            "status": status if status in _STATUS_REASONS else row["after"],
+            "status": row_status if row_status in _STATUS_REASONS else row["after"],
         }
 
     def _compat_warnings(self, resolved):
@@ -965,13 +965,13 @@ class Tuner:
                 "after": target,
                 "status": "unavailable",
             }
-        status = "unchanged" if current == target else "unsupported"
+        row_status = "unchanged" if current == target else "unsupported"
         return {
             "setting": name,
             "path": str(_SETTINGS[name]["path"]),
             "before": current,
-            "after": current if status == "unchanged" else target,
-            "status": status,
+            "after": current if row_status == "unchanged" else target,
+            "status": row_status,
         }
 
     def _service_row(self, name, value, dry_run):
@@ -1393,9 +1393,9 @@ class Tuner:
             if text not in reread:
                 reread.append(text)
         if failures:
-            status = self._failure_status(failures)
+            status_text = self._failure_status(failures)
         else:
-            status = (
+            status_text = (
                 "tuned"
                 if all(self._current(name, path) == target for path in paths)
                 else "failed"
@@ -1405,7 +1405,7 @@ class Tuner:
             "path": str(_SETTINGS[name]["path"]),
             "before": ",".join(current),
             "after": ",".join(reread),
-            "status": status,
+            "status": status_text,
         }
 
 
@@ -1437,7 +1437,7 @@ def test(cpu=None, iterations=20, samples=1):
     spec = importlib.util.spec_from_loader("perf_system_test", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    return module._st_test(cpu=cpu, iterations=int(iterations), samples=int(samples))
+    return module.st_test(cpu=cpu, iterations=int(iterations), samples=int(samples))
 
 
 @_serialized

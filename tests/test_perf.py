@@ -20,11 +20,12 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=no-member,reimported
+# pylint: disable=no-member,reimported,protected-access,too-few-public-methods,unused-argument
 
 import contextlib
 import ctypes
 import importlib.machinery
+import importlib.metadata
 import importlib.util
 import io
 import json
@@ -79,8 +80,6 @@ _ALIASES = {
 
 class TestLazyImports(unittest.TestCase):
     def test_version_matches_distribution_metadata(self):
-        import importlib.metadata
-
         self.assertEqual(perf.__version__, importlib.metadata.version("perf-labs"))
         self.assertIn("__version__", perf.__all__)
 
@@ -126,7 +125,7 @@ cli = _Cli()
 for _name, _alias in _ALIASES.items():
     setattr(cli, _alias, _cmd(_name))
     setattr(cli, _name, getattr(cli, _alias))
-cli.perf = perf
+setattr(cli, "perf", perf)
 tune_mod = importlib.import_module("perf.tune")
 
 
@@ -189,7 +188,7 @@ def _table_df():
 class TestModuleConstants(unittest.TestCase):
     def test_default_groupby(self):
         self.assertEqual(
-            cli.v._DEFAULT_GROUPBY,
+            cli.v.DEFAULT_GROUPBY,
             [
                 "file",
                 "name",
@@ -951,7 +950,7 @@ class TestPrintTable(unittest.TestCase):
         )
 
     def _printed(self, module, df, tty, **kwargs):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import MagicMock
 
         out, err = MagicMock(), MagicMock()
         out.isatty.return_value = tty
@@ -1094,15 +1093,15 @@ class TestInteractiveBenchDf(unittest.TestCase):
 class TestIsTraceNumeric(unittest.TestCase):
     def test_numeric(self):
         df = pd.DataFrame({"n": [1, 2]})
-        self.assertTrue(perf.data.is_numeric(df, "n"))
+        self.assertTrue(perf.data._is_numeric(df, "n"))
 
     def test_bool_not_numeric(self):
         df = pd.DataFrame({"b": [True, False]})
-        self.assertFalse(perf.data.is_numeric(df, "b"))
+        self.assertFalse(perf.data._is_numeric(df, "b"))
 
     def test_string_not_numeric(self):
         df = pd.DataFrame({"s": ["a", "b"]})
-        self.assertFalse(perf.data.is_numeric(df, "s"))
+        self.assertFalse(perf.data._is_numeric(df, "s"))
 
 
 class TestEvalEvents(unittest.TestCase):
@@ -2366,7 +2365,7 @@ class TestViewCmd(unittest.TestCase):
     def _args(self, **kw):
         base = {
             "event": None,
-            "groupby": ",".join(cli.v._DEFAULT_GROUPBY),
+            "groupby": ",".join(cli.v.DEFAULT_GROUPBY),
             "stat": "min",
             "filter": None,
             "interactive": False,
@@ -4683,7 +4682,6 @@ class TestFuncCommands(unittest.TestCase):
                 self.assertFalse(df.empty)
 
     def test_unknown_func_lists_available(self):
-        import io
 
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -5047,7 +5045,7 @@ class TestViewPlotCommands(unittest.TestCase):
             loaded, ["file", "name", "mode"], ["duration_time"], ["min", "max"]
         )
         self.assertEqual(set(agg["stat"]), {"min", "max"})
-        with patch("perf.plot.plt.show"):
+        with patch("perf.plot._plt.show"):
             perf.plot(loaded, ["ecdf"], ["duration_time"])
 
     def test_cli_plot_config_symmetry(self):

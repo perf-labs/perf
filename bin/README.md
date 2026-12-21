@@ -590,7 +590,7 @@ defines common metrics such as `@ipc`, `@cpi`, `@branch-miss-rate`,
 `@cache-miss-rate`, `@l1-dcache-miss-rate`, `@llc-miss-rate`, `@dtlb-miss-rate`,
 `@itlb-miss-rate`, and stall/per-operation rates.
 
-## References
+## Resources
 
 - [linux-perf](https://perfwiki.github.io/main) - Linux perf documentation
 - [ipython](https://ipython.org) - Interactive Python shell

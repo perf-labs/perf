@@ -31,7 +31,7 @@ import pandas as pd
 import perf
 from perf.cfg import (
     _aliases as _cfg_aliases,
-    _given as _given,
+    _given,
     _known as _cfg_known,
     apply_perfconfig as _cfg_apply_perfconfig,
     perfconfig_entries,
@@ -40,31 +40,43 @@ from perf.core import _split_list
 
 # pylint: disable-next=unused-import
 from perf.data import (
-    _BASELINE_RE as _BASELINE_RE,
-    _DEFAULT_GROUPBY,
-    _SOURCE_COL as _SOURCE_COL,
+    _BASELINE_RE,
+    _SOURCE_COL,
+    _DEFAULT_GROUPBY as DEFAULT_GROUPBY,
     _as_records,
-    _baseline_values as _baseline_values,
-    _find_baseline_rows as _find_baseline_rows,
-    _group_series as _group_series,
-    _inject_baselines as _inject_baselines,
+    _baseline_values,
+    _find_baseline_rows,
+    _inject_baselines,
     apply_filter,
     apply_sort,
     derived_metrics,
     emit_json,
     eval_events,
     expand_names,
-    format_duration as format_duration,
-    format_number as format_number,
+    format_duration,
+    format_number,
     format_table,
+    _group_series,
     load,
     metric_columns,
     print_table as _data_print_table,
     resolve_groupby,
     stdin_is_pipe,
-    table_to_df as table_to_df,
+    table_to_df,
 )
 from perf.util import embed as _embed, split_after_dashes, split_spec
+
+__all__ = [
+    "_BASELINE_RE",
+    "_SOURCE_COL",
+    "_baseline_values",
+    "_find_baseline_rows",
+    "_given",
+    "_inject_baselines",
+    "format_duration",
+    "format_number",
+    "table_to_df",
+]
 
 _COMMAND = "view"
 _DOTTED_KEYS = ()
@@ -171,8 +183,8 @@ def main(args):
         embed({"perf": perf, "df": df})
 
 
-def print_table(df, chunk_rows=5000):
-    return _data_print_table(df, chunk_rows=chunk_rows, formatter=format_table)
+def print_table(df):
+    return _data_print_table(df, formatter=format_table)
 
 
 def _hashable_groups(rec, keys):
@@ -342,7 +354,7 @@ def _build_parser():
         "-g",
         "--group-by",
         dest="groupby",
-        default=",".join(_DEFAULT_GROUPBY),
+        default=",".join(DEFAULT_GROUPBY),
         help="pandas groupby keys (default: file,name,mode and the standard "
         "config/data parameters; `config.*` and `data.*` expand to every "
         "matching column; pass '' for raw rows)",

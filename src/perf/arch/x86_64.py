@@ -4383,11 +4383,11 @@ def peephole_function(blob, base, protected=None):
             and raw[1:2] in (bytes([0xB8 + r]) for r in range(8))
         ):
             try:
-                imm = struct.unpack("<q", raw[2:])[0]
+                imm_value = struct.unpack("<q", raw[2:])[0]
                 imm_u = struct.unpack("<Q", raw[2:])[0]
             except Exception:
-                imm = imm_u = None
-            if imm is not None:
+                imm_value = imm_u = None
+            if imm_value is not None:
                 reg_idx = raw[1] - 0xB8
                 is_extended = raw[:1] == b"\x49"
                 if is_extended:
@@ -4440,9 +4440,9 @@ def peephole_function(blob, base, protected=None):
                             replacement = enc
                     except Exception:
                         replacement = None
-                elif -(2**31) <= imm <= 2**31 - 1:
+                elif -(2**31) <= imm_value <= 2**31 - 1:
                     try:
-                        enc = assemble(f"mov {reg64}, {imm}", int(base) + off)
+                        enc = assemble(f"mov {reg64}, {imm_value}", int(base) + off)
                         if len(enc) == 7:
                             replacement = enc
                     except Exception:

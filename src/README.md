@@ -1,7 +1,9 @@
 ## Architecture
 
 `import perf` is the public API.
-The `bin/` layer parses arguments, prints tables, and writes JSON; most behavior lives in `src/perf/`.
+Every module declares its exports in a sorted `__all__`; helper names are
+private and prefixed with `_`. The `bin/` layer parses arguments, prints tables,
+and writes JSON; most behavior lives in `src/perf/`.
 
 ```mermaid
 flowchart TD
@@ -1086,7 +1088,7 @@ overhead[kind] = median of 64 detour-pair trials in a forked child on the tracke
 is `main`; a function name produces an entry+exit pair, while labels, hex addresses, and
 `begin..end` regions track one point or an explicit pair.
 
-## References
+## Resources
 
 - [angr](https://angr.io/) - Binary analysis platform
 - [uops](https://uops.info/xml.html) - Instruction latency and throughput data

@@ -70,13 +70,13 @@ def arch(name=None):
                 name = candidate
     except Exception:
         pass
-    arch = _ARCHES.get(str(name).lower())
-    if arch is None:
+    resolved_arch = _ARCHES.get(str(name).lower())
+    if resolved_arch is None:
         raise ValueError(
             f"unsupported architecture {name!r}; supported: "
             f"{', '.join(sorted(_ARCHES))}"
         )
-    return arch
+    return resolved_arch
 
 
 def costs(insns, name=None, target=None):

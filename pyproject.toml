@@ -128,17 +128,13 @@ min-similarity-lines = 20
 
 [tool.pylint.messages_control]
 disable = [
-    "attribute-defined-outside-init",
     "broad-exception-caught",
-    "global-statement",
     "import-outside-toplevel",
     "missing-class-docstring",
     "missing-function-docstring",
     "missing-module-docstring",
     "protected-access",
     "redefined-builtin",
-    "redefined-outer-name",
-    "too-few-public-methods",
     "too-many-arguments",
     "too-many-boolean-expressions",
     "too-many-branches",
@@ -150,8 +146,6 @@ disable = [
     "too-many-public-methods",
     "too-many-return-statements",
     "too-many-statements",
-    "unused-argument",
-    "useless-import-alias",
 ]
 
 [tool.coverage.run]

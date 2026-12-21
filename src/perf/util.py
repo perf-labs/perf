@@ -522,7 +522,7 @@ def parse_target_args(
     _branch_value = bench_module._branch_value
     _canonical_data_reg_key = bench_module._canonical_data_reg_key
     _char_range_addrs = bench_module._char_range_addrs
-    _deep_merge = bench_module._deep_merge
+    _deep_merge = cfg_module._deep_merge
     _is_mem_addr_key = bench_module._is_mem_addr_key
     _mem_entries = bench_module._mem_entries
     _merge_data = bench_module._merge_data

@@ -19,6 +19,6 @@ Lean 4 specifications for performance-related functionality, with formal verific
 for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done
 ```
 
-## References
+## Resources
 
 - [lean](https://lean-lang.org) - Formal theorem prover and programming language

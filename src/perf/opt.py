@@ -374,7 +374,7 @@ def optimize(
     opt=None,
     config=None,
     dry_run=False,
-    quiet=False,
+    quiet=False,  # pylint: disable=unused-argument
 ):
     merged_cfg = merge_config(config)
     selected, align, order = plan(config, opt)

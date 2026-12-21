@@ -20,6 +20,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=protected-access,too-few-public-methods,unused-argument
+
 import errno
 import importlib
 import importlib.machinery
@@ -1999,7 +2001,7 @@ class TestSystemTest(unittest.TestCase):
             body
             or (
                 "import pandas as pd\n"
-                "def _st_test(*, cpu=None, iterations=20, samples=1):\n"
+                "def st_test(*, cpu=None, iterations=20, samples=1):\n"
                 "    df = pd.DataFrame({'cpu': [cpu], 'iterations': [iterations],"
                 " 'samples': [samples]})\n"
                 "    df.attrs['ok'] = True\n"
@@ -2191,7 +2193,7 @@ class TestSystemTestExit(unittest.TestCase):
         module = _system_test()
         measured = {"clock": 1.0, "documented_clock": 100.0}
         with patch.object(module, "_st_measure", return_value=measured):
-            frame = module._st_test(iterations=1, samples=1)
+            frame = module.st_test(iterations=1, samples=1)
         self.assertFalse(frame.attrs["ok"])
         clock = frame.loc[frame["property"] == "Clock"].iloc[0]
         self.assertEqual(clock["status"], "fail")
@@ -2199,7 +2201,7 @@ class TestSystemTestExit(unittest.TestCase):
         failed = pd.DataFrame([{"property": "Clock", "status": "fail"}])
         failed.attrs["ok"] = False
         args = SimpleNamespace(cpu=None, json=False, interactive=False)
-        with patch.object(module, "_st_test", return_value=failed):
+        with patch.object(module, "st_test", return_value=failed):
             with self.assertRaises(SystemExit) as error:
                 module._run(args, {"iterations": 1, "samples": 1})
         self.assertEqual(error.exception.code, 1)
@@ -2445,19 +2447,18 @@ if __name__ == "__main__":
 
 class TestIrqAffinityRegression(unittest.TestCase):
     def test_irq_affinity_row_keeps_original_before_value(self):
-        import perf.tune as tune_mod
 
-        self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root, True)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
 
         def write(name, text):
-            path = self.root / name
+            path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
 
         write("proc/cmdline", "isolcpus=1\n")
         write("proc/irq/default_smp_affinity", "3\n")
-        tuner = tune_mod.Tuner(self.root)
+        tuner = tune_mod.Tuner(root)
         with patch.object(tuner, "_irq_affinity_current", side_effect=["off", "on"]):
             row = tuner._irq_affinity_row("irq_affinity", True)
         self.assertEqual(row["before"], "off")

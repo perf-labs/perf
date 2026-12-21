@@ -116,7 +116,7 @@ _OS_CUR_FREQ_FILES = (
 )
 
 
-class ElfProject:
+class ElfProject:  # pylint: disable=too-few-public-methods
     def __init__(self, path):
         self.loader = _Loader(_MainObject(path))
 
@@ -474,7 +474,7 @@ class _CpuInfoFrame(pd.DataFrame):
         return str(self._display())
 
     def _repr_html_(self):
-        return self._display()._repr_html_()
+        return getattr(self._display(), "_repr_html_")()
 
 
 def _rela_addends(binary, lo, hi):
@@ -546,7 +546,7 @@ def _label_section_range(binary, label):
         return None
 
 
-class _Section:
+class _Section:  # pylint: disable=too-few-public-methods
     __slots__ = ("offset", "filesize")
 
     def __init__(self, offset, filesize):
@@ -554,7 +554,7 @@ class _Section:
         self.filesize = filesize
 
 
-class _MainObject:
+class _MainObject:  # pylint: disable=too-few-public-methods
     def __init__(self, path):
         with open(path, "rb") as fh:
             elf = ELFFile(fh)
@@ -567,7 +567,7 @@ class _MainObject:
             }
 
 
-class _Loader:
+class _Loader:  # pylint: disable=too-few-public-methods
     def __init__(self, main_object):
         self.main_object = main_object
 

@@ -127,7 +127,7 @@ def _relr_relocations(data):
     return targets
 
 
-class ElfConst:
+class ElfConst:  # pylint: disable=too-few-public-methods
     R_X86_64_64 = _ARCH._R_X86_64_64
     R_X86_64_COPY = _ARCH._R_X86_64_COPY
     R_X86_64_GLOB_DAT = _ARCH._R_X86_64_GLOB_DAT
@@ -135,7 +135,7 @@ class ElfConst:
     R_X86_64_RELATIVE = _ARCH._R_X86_64_RELATIVE
     R_X86_64_IRELATIVE = _ARCH._R_X86_64_IRELATIVE
     ASLR_DISABLED = 0x40000
-    _PAGE_SIZE = mmap.PAGESIZE
+    PAGE_SIZE = mmap.PAGESIZE
 
 
 class Elf:
@@ -169,6 +169,11 @@ class Elf:
         self.ifuncs = {}
         self.initializers_done = False
         self.ran_initializers = []
+        self.stack_base = 0
+        self.stack_top = 0
+        self.is_pie = False
+        self.start = 0
+        self._ifunc_names = None
 
     def __enter__(self):
         return self
@@ -1269,11 +1274,11 @@ def resolve_exec(path):
     return path
 
 
-def align_down(addr, align=ElfConst._PAGE_SIZE):
+def align_down(addr, align=ElfConst.PAGE_SIZE):
     return addr & ~(align - 1)
 
 
-def align_up(addr, align=ElfConst._PAGE_SIZE):
+def align_up(addr, align=ElfConst.PAGE_SIZE):
     return (addr + align - 1) & ~(align - 1)
 
 
@@ -1774,7 +1779,7 @@ def _dlsym(handle, name):
     if dlsym is None or handle is None:
         return None
     try:
-        return dlsym(ctypes.c_void_p(handle._handle), str(name).encode())
+        return dlsym(ctypes.c_void_p(getattr(handle, "_handle")), str(name).encode())
     except Exception:
         return None
 

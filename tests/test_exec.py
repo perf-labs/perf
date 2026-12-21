@@ -20,9 +20,10 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
 import ctypes
+import ctypes.util
 import inspect
 import os
 import shutil
@@ -68,7 +69,7 @@ class TestElfConst(unittest.TestCase):
         self.assertEqual(ElfConst.ASLR_DISABLED, 0x40000)
 
     def test_page_size_is_power_of_two(self):
-        page = ElfConst._PAGE_SIZE
+        page = ElfConst.PAGE_SIZE
         self.assertEqual(page & (page - 1), 0)
 
 
@@ -145,7 +146,6 @@ class TestAsmSource(unittest.TestCase):
 
 class TestExecNoImportSideEffects(unittest.TestCase):
     def test_aslr_disabled_lazily(self):
-        from perf.exec import Elf, ElfConst
 
         self.assertTrue(hasattr(Elf, "_disable_aslr"))
         src = inspect.getsource(Elf)
@@ -156,7 +156,6 @@ class TestExecNoImportSideEffects(unittest.TestCase):
 class TestSymtabValuesFallback(unittest.TestCase):
     def test_empty_symtab_falls_through_to_dynsym(self):
         import importlib
-        from unittest.mock import patch
 
         exec_mod = importlib.import_module("perf.exec")
 
@@ -191,9 +190,7 @@ class TestSymtabValuesFallback(unittest.TestCase):
 
 class TestRawSymbolNamespace(unittest.TestCase):
     def _elf(self, values, demangled):
-        from unittest.mock import Mock, patch
-
-        from perf.exec import Elf
+        from unittest.mock import Mock
 
         obj = Elf.__new__(Elf)
         obj.loader = Mock()
@@ -357,8 +354,6 @@ class TestOutputFaking(unittest.TestCase):
         )
 
     def test_a_faked_stream_keeps_what_libc_buffered(self):
-        import os
-        import tempfile
 
         from perf.bench import _fake_output
 
@@ -386,7 +381,6 @@ class TestIfuncSymbols(unittest.TestCase):
         self.assertFalse(_is_function_type("STT_OBJECT"))
 
     def test_libc_ifuncs_resolve_to_the_installed_ones(self):
-        from perf.exec import _ifunc_symbols
 
         libc = None
         for path in ("/lib/x86_64-linux-gnu/libc.so.6", "/lib64/libc.so.6"):
@@ -656,6 +650,8 @@ class TestElfClosePaths(unittest.TestCase):
 
     def test_mapped_region_reset_failure_is_ignored(self):
         class BadElf(Elf):
+            _fail = False
+
             def __setattr__(self, name, value):
                 if name == "mapped_regions":
                     raise RuntimeError("frozen")
@@ -685,6 +681,8 @@ class TestElfClosePaths(unittest.TestCase):
 
     def test_state_reset_failures_are_ignored(self):
         class BadElf(Elf):
+            _fail = False
+
             def __setattr__(self, name, value):
                 if getattr(self, "_fail", False) and name != "mapped_regions":
                     raise RuntimeError(name)
@@ -983,8 +981,6 @@ class TestExecHelperPaths(unittest.TestCase):
             patch("perf.exec.os.close") as close,
         ):
             with self.assertRaises(OSError):
-                from perf.exec import write_perf_map
-
                 write_perf_map([(1, 2, "x")], path="/tmp/perf-test.map")
         close.assert_called_once_with(99)
 
@@ -1005,8 +1001,6 @@ class TestExecHelperPaths(unittest.TestCase):
             patch("perf.exec.os.close") as close,
         ):
             with self.assertRaises(OSError):
-                from perf.exec import write_perf_map
-
                 write_perf_map([(1, 2, "x")], path="/tmp/perf-test.map")
         close.assert_not_called()
 
@@ -1165,6 +1159,7 @@ class TestLinkObjectUnit(unittest.TestCase):
         from perf import exec as exec_mod
 
         self.exec_mod = exec_mod
+        self._calls = []
         self._before = set(exec_mod._OBJ_LINK_DEPS)
         self.addCleanup(self._cleanup)
 
@@ -1187,7 +1182,7 @@ class TestLinkObjectUnit(unittest.TestCase):
                 Path(out).write_text("", encoding="utf-8")
             return SimpleNamespace(returncode=outcome[0], stderr=outcome[1])
 
-        self._calls = []
+        self._calls.clear()
         with (
             patch.object(self.exec_mod, "needs_link", return_value=True),
             patch.object(self.exec_mod, "is_archive", return_value=archive),
@@ -1300,7 +1295,6 @@ class TestSharedLibraryDetectionUnit(unittest.TestCase):
 class TestElfRelocationsUnit(unittest.TestCase):
     def setUp(self):
         from perf import exec as exec_mod
-        from perf.exec import Elf
 
         self.exec_mod = exec_mod
         self.elf_cls = Elf
@@ -1382,7 +1376,6 @@ class TestElfRelocationsUnit(unittest.TestCase):
 class TestProcessStackLayout(unittest.TestCase):
     def _elf(self, stack_top=0x700000, stack_base=0x600000):
         from perf.arch import x86_64
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.arch = x86_64
@@ -1424,7 +1417,6 @@ class TestProcessStackLayout(unittest.TestCase):
         self.assertEqual(self._read(obj, frame["strings"] + 9, 4), b"A=1\0")
 
     def test_auxv_is_terminated_and_save_holds_stack_top(self):
-        import struct
 
         obj = self._elf()
         frame = obj.setup_argv(["prog"])
@@ -1457,7 +1449,6 @@ class TestProcessStackLayout(unittest.TestCase):
 
 class TestLayoutShuffleValidation(unittest.TestCase):
     def _elf(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.runtime_base = 0x1000
@@ -1470,7 +1461,6 @@ class TestLayoutShuffleValidation(unittest.TestCase):
         return obj
 
     def test_map_is_required(self):
-        from perf.exec import Elf
 
         with self.assertRaises(RuntimeError):
             Elf.__new__(Elf).randomize_layout({})
@@ -1545,9 +1535,6 @@ class TestExecLinksThreadSafety(unittest.TestCase):
 
 class TestElfLifecycleUnit(unittest.TestCase):
     def _elf(self):
-        import ctypes
-
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.mapped_regions = [
@@ -1563,7 +1550,6 @@ class TestElfLifecycleUnit(unittest.TestCase):
         return obj
 
     def test_close_unmaps_every_valid_region_and_resets_state(self):
-        from perf.exec import Elf
 
         obj = self._elf()
         with patch.object(Elf, "munmap") as munmap:
@@ -1580,7 +1566,6 @@ class TestElfLifecycleUnit(unittest.TestCase):
         self.assertEqual(obj.layout_names, {})
 
     def test_close_ignores_broken_region_entries(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.mapped_regions = [(None, None), (0, 0)]
@@ -1592,7 +1577,6 @@ class TestElfLifecycleUnit(unittest.TestCase):
 
 class TestElfContextManagerUnit(unittest.TestCase):
     def test_context_manager_and_destructor_close(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.close = MagicMock()
@@ -1604,7 +1588,6 @@ class TestElfContextManagerUnit(unittest.TestCase):
 class TestSetupStackUnit(unittest.TestCase):
     def _elf(self):
         from perf.arch import x86_64
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.arch = x86_64
@@ -1652,7 +1635,6 @@ class TestSetupStackUnit(unittest.TestCase):
                 obj.setup_stack(size="0x4000", align="16", mode=mode)
 
     def test_random_init_without_seed_uses_os_urandom(self):
-        import os
 
         obj = self._elf()
         self.addCleanup(obj.close)
@@ -1662,7 +1644,6 @@ class TestSetupStackUnit(unittest.TestCase):
         self.assertNotEqual(obj.read_memory(obj.stack_base, 32), b"\0" * 32)
 
     def test_stack_alloc_failure_raises(self):
-        import ctypes
 
         obj = self._elf()
         self.addCleanup(obj.close)
@@ -1677,7 +1658,6 @@ class TestSetupStackUnit(unittest.TestCase):
 
 class TestElfAuxvUnit(unittest.TestCase):
     def _elf(self, binary="/proc/self/exe"):
-        from perf.exec import Elf
 
         main = SimpleNamespace(binary=binary, segments=[], mapped_base=0)
         obj = Elf.__new__(Elf)
@@ -1703,7 +1683,6 @@ class TestElfAuxvUnit(unittest.TestCase):
 
 class TestElfSegmentRangesUnit(unittest.TestCase):
     def _elf(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.runtime_base = 0x400000
@@ -1749,7 +1728,6 @@ class TestElfSegmentRangesUnit(unittest.TestCase):
         self.assertEqual(len(ranges), 3)
 
     def test_a_missing_runtime_base_is_an_error(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.runtime_base = 0
@@ -1759,7 +1737,6 @@ class TestElfSegmentRangesUnit(unittest.TestCase):
 
 class TestElfTextRangeUnit(unittest.TestCase):
     def test_text_section_bounds_are_returned(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.loader = SimpleNamespace(
@@ -1770,7 +1747,6 @@ class TestElfTextRangeUnit(unittest.TestCase):
         self.assertGreater(size, 0)
 
     def test_unreadable_or_non_elf_files_have_no_text_range(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.loader = SimpleNamespace(
@@ -1788,7 +1764,6 @@ class TestElfTextRangeUnit(unittest.TestCase):
 
 class TestPerfMapEntriesUnit(unittest.TestCase):
     def _elf(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.loader = SimpleNamespace(
@@ -1828,7 +1803,6 @@ class TestPerfMapEntriesUnit(unittest.TestCase):
         self.assertNotIn((0x910000, 0x100, "cold"), entries)
 
     def test_an_unnamed_binary_still_reports_segments(self):
-        from perf.exec import Elf
 
         class Loader:
             @property
@@ -1934,8 +1908,6 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
     def _binary_and_symbol(self):
         import sys
 
-        from perf.exec import _symtab_values
-
         values, _ = _symtab_values(sys.executable)
         name = next(
             (sym for sym, value in values.items() if value and not sym.startswith("_")),
@@ -1946,7 +1918,6 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
         return sys.executable, name, values[name]
 
     def test_ifunc_override_short_circuits_the_symbol_table(self):
-        from perf.exec import Elf
 
         binary, _name, _value = self._binary_and_symbol()
         obj = Elf.__new__(Elf)
@@ -1955,7 +1926,6 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
         self.assertEqual(obj.get_symbol("strlen"), 0x1234)
 
     def test_symbol_values_follow_pie_and_moved_ranges(self):
-        from perf.exec import Elf
 
         binary, name, value = self._binary_and_symbol()
         obj = Elf.__new__(Elf)
@@ -1975,7 +1945,6 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
             obj.get_symbol("__perf_missing_symbol__")
 
     def test_ifunc_names_are_indexed_by_address(self):
-        from perf.exec import Elf, _ifunc_symbols
 
         libc = next(
             (
@@ -2003,7 +1972,6 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
             self.assertEqual(names[addr], name)
 
     def test_file_vaddr_and_offset_translation(self):
-        from perf.exec import Elf
 
         main = SimpleNamespace(
             mapped_base=0x400000,
@@ -2019,7 +1987,7 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
         self.assertEqual(obj._file_vaddr(0x401000), 0x401000)
 
     def test_ifunc_symbols_of_a_missing_file_are_empty(self):
-        from perf.exec import _ifunc_symbols, _short_symbol
+        from perf.exec import _short_symbol
 
         self.assertEqual(_ifunc_symbols("/nonexistent/perf-lib.so"), [])
         self.assertEqual(_short_symbol("ns::foo(int)"), "ns::foo")
@@ -2028,14 +1996,12 @@ class TestElfSymbolHelpersUnit(unittest.TestCase):
 
 class TestApplyCopyUnit(unittest.TestCase):
     def _elf(self):
-        from perf.exec import Elf
 
         obj = Elf.__new__(Elf)
         obj.arch = SimpleNamespace(_POINTER_SIZE=8)
         return obj
 
     def test_a_resolved_object_is_copied(self):
-        import ctypes
 
         import perf.exec as exec_mod
 
@@ -2051,7 +2017,6 @@ class TestApplyCopyUnit(unittest.TestCase):
         self.assertEqual(place.raw[:4], b"ABCD")
 
     def test_a_missing_object_is_zeroed_and_reported(self):
-        import ctypes
         import io
 
         import perf.exec as exec_mod
@@ -2068,7 +2033,6 @@ class TestApplyCopyUnit(unittest.TestCase):
         self.assertIn("no definition", err.getvalue())
 
     def test_a_failing_copy_is_zeroed_and_reported(self):
-        import ctypes
         import io
 
         import perf.exec as exec_mod
@@ -2224,8 +2188,6 @@ class TestHostSymbolUnit(unittest.TestCase):
 
 class TestDynamicLinkerHelpersUnit(unittest.TestCase):
     def _libc(self):
-        import ctypes.util
-
         return ctypes.util.find_library("c")
 
     def test_dlopen_loads_a_library_and_reports_failures(self):
@@ -2287,14 +2249,11 @@ class TestInitializersRealBinary(unittest.TestCase):
     def test_the_running_interpreter_has_initializers(self):
         import sys
 
-        from perf.exec import initializers
-
         entries = initializers(sys.executable)
         self.assertEqual(entries, [value for value in entries if value])
         self.assertTrue(all(isinstance(value, int) for value in entries))
 
     def test_missing_files_raise_and_elf_initializers_swallow_it(self):
-        from perf.exec import Elf, initializers
 
         with self.assertRaises(OSError):
             initializers("/nonexistent/perf-binary")
@@ -2355,7 +2314,6 @@ class TestCleanupObjLinksUnit(unittest.TestCase):
 
 class TestExecAuditRegressions(unittest.TestCase):
     def test_symtab_values_skip_undefined_symbols(self):
-        from perf.exec import _SYMTAB_CACHE, _symtab_values
 
         class _Sym:
             def __init__(self, name, value, shndx):
@@ -2408,9 +2366,6 @@ class TestExecAuditRegressions(unittest.TestCase):
             self.assertFalse(exec_mod.is_shared_library("/tmp/pie"))
 
     def test_initializers_include_preinit_and_beyond_64(self):
-        import struct
-
-        from perf.exec import initializers
 
         count = 70
         array = b"".join(struct.pack("<Q", 0x402000 + i) for i in range(count))

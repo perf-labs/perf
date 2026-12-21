@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
 import importlib.machinery
 import importlib.util
@@ -1290,8 +1290,7 @@ class TestOptConfigHelpers(unittest.TestCase):
             _parse_opt("peephole,bogus")
 
     def test_merge_config_none_and_scalar_override(self):
-        from perf.bench import _deep_merge
-        from perf.opt import merge_config
+        from perf.cfg import _deep_merge
 
         cfg = merge_config(None)
         self.assertEqual(cfg["layout"], {"align": 16, "order": "hot-first"})
@@ -1299,7 +1298,6 @@ class TestOptConfigHelpers(unittest.TestCase):
         self.assertEqual(_deep_merge(1, {"a": 2}), {"a": 2})
 
     def test_merge_config_rejects_bad_shapes(self):
-        from perf.opt import merge_config
 
         with self.assertRaises(ValueError):
             merge_config([])
@@ -1329,7 +1327,6 @@ class TestOptFileHelpers(unittest.TestCase):
             self.assertFalse(_same_file(str(one), str(Path(tmp) / "missing")))
 
     def test_pie_and_exception_table_detection(self):
-        from types import SimpleNamespace
 
         from perf.opt import _has_exception_tables, _is_pie_elf
 
@@ -1367,7 +1364,6 @@ class TestOptFileHelpers(unittest.TestCase):
                 _text_section(path)
 
     def test_text_section_returns_offsets(self):
-        from types import SimpleNamespace
 
         from perf.opt import _text_section
 
@@ -1399,7 +1395,6 @@ class TestOptFileHelpers(unittest.TestCase):
 
 class TestSymtabFunctions(unittest.TestCase):
     def test_function_symbols_are_filtered_and_deduplicated(self):
-        from types import SimpleNamespace
 
         from perf.opt import _symtab_functions
 
@@ -1434,9 +1429,8 @@ class TestSymtabFunctions(unittest.TestCase):
         self.assertEqual(found, {"foo": (0x1000, 0x1008), "bar": (0x2000, 0x2000)})
 
     def test_distinct_duplicate_names_keep_both_ranges(self):
-        from types import SimpleNamespace
 
-        from perf.opt import _match_hotness, _symtab_functions
+        from perf.opt import _symtab_functions
 
         def sym(name, value, size):
             return SimpleNamespace(
@@ -1683,7 +1677,6 @@ class TestEnvelopeHelpers(unittest.TestCase):
         self.assertEqual(_hotness_from_dataframe(df), {})
 
     def test_match_hotness_demangle_and_namespace(self):
-        from perf.opt import _match_hotness
 
         with patch("perf.core.demangle", side_effect=RuntimeError("boom")):
             self.assertEqual(_match_hotness("ns::foo(int)", {"foo": 3.0}), 3.0)
@@ -1699,7 +1692,6 @@ class TestPerfDataHotness(unittest.TestCase):
         self.assertEqual(_hotness_from_perf_data(None), {})
 
     def test_record_failures_return_empty(self):
-        import pandas as pd
 
         from perf import data
         from perf.opt import _hotness_from_perf_data
@@ -1726,7 +1718,6 @@ class TestPerfDataHotness(unittest.TestCase):
             self.assertEqual(_hotness_from_perf_data("/tmp/perf.data"), {})
 
     def test_record_grouped_and_value_count_fallbacks(self):
-        import pandas as pd
 
         from perf import data
         from perf.opt import _hotness_from_perf_data
@@ -2749,7 +2740,6 @@ class TestOptimizeMocked(unittest.TestCase):
 
 class TestReportErrors(unittest.TestCase):
     def test_report_json_survives_bad_frames(self):
-        from perf.opt import report_json
 
         df = Mock()
         df.attrs = {}
@@ -2757,7 +2747,6 @@ class TestReportErrors(unittest.TestCase):
         self.assertEqual(report_json(df)["functions"], [])
 
     def test_describe_survives_bad_frames(self):
-        from perf.opt import describe
 
         df = Mock()
         df.attrs = Mock()
@@ -2766,7 +2755,6 @@ class TestReportErrors(unittest.TestCase):
         self.assertEqual(describe(df), "")
 
     def test_describe_skips_malformed_rows(self):
-        from perf.opt import describe
 
         df = pd.DataFrame(
             [{"name": "bad", "address": "x", "new_address": 0x1000, "size": 1}]
@@ -2776,21 +2764,18 @@ class TestReportErrors(unittest.TestCase):
 
 class TestOptimizeOptions(unittest.TestCase):
     def test_layout_alignment_applies_without_the_align_pass(self):
-        from perf.opt import plan
 
         selected, align, _order = plan({"opt": ["layout"], "layout": {"align": 64}})
         self.assertEqual(selected, ["layout"])
         self.assertEqual(align, 64)
 
     def test_align_rejects_bools_and_fractional_values(self):
-        from perf.opt import merge_config
 
         for value in (True, 16.5, float("inf")):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 merge_config({"layout": {"align": value}})
 
     def test_collect_hotness_accepts_a_dataframe(self):
-        from perf.opt import collect_hotness
 
         df = pd.DataFrame({"name": ["func"], "cycles": [10.0], "operations": [1]})
         scores, details = collect_hotness(df)
@@ -2798,7 +2783,6 @@ class TestOptimizeOptions(unittest.TestCase):
         self.assertIn("func", details)
 
     def test_describe_skips_only_the_bad_row(self):
-        from perf.opt import describe
 
         df = pd.DataFrame(
             [
@@ -2929,7 +2913,6 @@ class TestBugFixes(unittest.TestCase):
         self.assertEqual(scores, {"good": 1.0})
 
     def test_discover_prefers_symtab_over_angr(self):
-        from perf.opt import discover_functions
 
         text = {"addr": 0x1000, "offset": 0, "size": 0x100}
         sym = {"f": (0x1000, 0x1010)}
@@ -3079,7 +3062,6 @@ class TestOptRegression(unittest.TestCase):
             _text_section(path)
 
     def test_optimize_rejects_asm_source_as_value_error(self):
-        import perf
 
         with tempfile.NamedTemporaryFile(suffix=".s", delete=False, mode="w") as fh:
             fh.write("int main(void){return 0;}")
@@ -3138,7 +3120,6 @@ class TestOptCorrectnessRegression(unittest.TestCase):
             _read_sleb(b"\x80", 0)
 
     def test_branch_targets_include_absolute_refs(self):
-        from perf.arch import x86_64
         from perf.opt import _branch_targets
 
         blob = x86_64.assemble("mov eax, 0x12345678; ret", 0x1000)
@@ -3146,7 +3127,6 @@ class TestOptCorrectnessRegression(unittest.TestCase):
         self.assertIn(0x12345678, targets)
 
     def test_branch_targets_fail_closed_on_disassembler_failure(self):
-        from unittest.mock import patch
 
         from perf import opt as opt_mod
         from perf.opt import _branch_targets
@@ -3159,7 +3139,7 @@ class TestOptCorrectnessRegression(unittest.TestCase):
         self.assertIn(0x100F, targets)
 
     def test_branch_targets_fail_closed_per_function(self):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import MagicMock
 
         from perf import opt as opt_mod
         from perf.opt import _branch_targets
@@ -3202,7 +3182,6 @@ class TestOptPure(unittest.TestCase):
         self.assertFalse(_same_file("/nope-a-xyz", "/nope-b-xyz"))
 
     def test_match_hotness_tolerates_demangle_and_score_failures(self):
-        from perf.opt import _match_hotness
 
         with patch("perf.opt.demangle", side_effect=RuntimeError("boom")):
             self.assertEqual(_match_hotness("f", {"f": 3.0}), 3.0)
@@ -3230,7 +3209,6 @@ class TestOptPure(unittest.TestCase):
         )
 
     def test_discover_functions_skips_invalid_symbols(self):
-        from perf.opt import discover_functions
 
         text = {"addr": 0x1000, "offset": 0, "size": 0x100}
         with (

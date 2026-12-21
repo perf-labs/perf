@@ -20,6 +20,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+# pylint: disable=protected-access
+
+import functools
 import importlib.machinery
 import importlib.util
 import json
@@ -42,19 +45,14 @@ def _cli():
     return module
 
 
-_BENCH = None
-
-
+@functools.lru_cache(maxsize=1)
 def _bench():
-    global _BENCH
-    if _BENCH is None:
-        path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
-        loader = importlib.machinery.SourceFileLoader("perfcli_bench", str(path))
-        spec = importlib.util.spec_from_loader("perfcli_bench", loader)
-        module = importlib.util.module_from_spec(spec)
-        loader.exec_module(module)
-        _BENCH = module
-    return _BENCH
+    path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
+    loader = importlib.machinery.SourceFileLoader("perfcli_bench", str(path))
+    spec = importlib.util.spec_from_loader("perfcli_bench", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
 
 
 cli = _cli()

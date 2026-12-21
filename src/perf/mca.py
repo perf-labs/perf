@@ -23,6 +23,7 @@
 import bisect
 import contextlib
 import copy
+import functools
 import importlib
 import logging
 import math
@@ -179,7 +180,6 @@ _NONDET_BASE = _ASM_SCRATCH_BASE
 _NONDET_SIZE = 0x10000
 _UNKNOWN_MAX = 0xFF
 _ADDRESS_WINDOW = (_NONDET_BASE, _NONDET_BASE + _NONDET_SIZE)
-_ADDRESS_WINDOW_CLASS = None
 _EXPLORE_STEPS = _DEFAULT_EXPLORE["steps"]
 _EXPLORE_STATES = _DEFAULT_EXPLORE["states"]
 _EXPLORE_BRANCHES = _DEFAULT_EXPLORE["branches"]
@@ -191,9 +191,9 @@ _IFUNC_TARGETS_MAX = 64
 _IFUNC_LOCK = threading.RLock()
 _IFUNC_EXPLORE_WINDOW = 0x4000
 
-angr = _LazyModule("angr")
-claripy = _LazyModule("angr", ("claripy",))
-concretization_strategies = _LazyModule("angr.concretization_strategies")
+_angr = _LazyModule("angr")
+_claripy = _LazyModule("angr", ("claripy",))
+_concretization_strategies = _LazyModule("angr.concretization_strategies")
 
 _LAZY_ANGR_ATTRS = {
     "_angr_decompiler_pkg": ("angr.analyses.decompiler", None),
@@ -203,40 +203,37 @@ _LAZY_ANGR_ATTRS = {
         "RegionIdentifier",
     ),
 }
-_FAST_REGION_IDENTIFIER = None
 
 
+@functools.lru_cache(maxsize=1)
 def _fast_region_identifier():
-    global _FAST_REGION_IDENTIFIER
-    if _FAST_REGION_IDENTIFIER is None:
-        from angr.analyses.decompiler.region_identifier import RegionIdentifier
+    from angr.analyses.decompiler.region_identifier import RegionIdentifier
 
-        class _FastRegionIdentifier(RegionIdentifier):
-            _head_cache = {}
-            _cache_lock = _DECOMPILE_LOCK
+    class _FastRegionIdentifier(RegionIdentifier):
+        _head_cache = {}
+        _cache_lock = _DECOMPILE_LOCK
 
-            @staticmethod
-            def _nested_loop_count(graph, scc, head):
-                return 0
+        @staticmethod
+        def _nested_loop_count(graph, scc, head):
+            return 0
 
-            def _find_loop_headers(self, graph):
-                with type(self)._cache_lock:
-                    type(self)._head_cache = {}
-                return super()._find_loop_headers(graph)
+        def _find_loop_headers(self, graph):
+            with type(self)._cache_lock:
+                type(self)._head_cache = {}
+            return super()._find_loop_headers(graph)
 
-            @classmethod
-            def _can_head_loop(cls, graph, scc, head):
-                key = (frozenset(scc), head)
+        @classmethod
+        def _can_head_loop(cls, graph, scc, head):
+            key = (frozenset(scc), head)
+            with cls._cache_lock:
+                cached = cls._head_cache.get(key)
+            if cached is None:
+                cached = super()._can_head_loop(graph, scc, head)
                 with cls._cache_lock:
-                    cached = cls._head_cache.get(key)
-                if cached is None:
-                    cached = super()._can_head_loop(graph, scc, head)
-                    with cls._cache_lock:
-                        cls._head_cache[key] = cached
-                return cached
+                    cls._head_cache[key] = cached
+            return cached
 
-        _FAST_REGION_IDENTIFIER = _FastRegionIdentifier
-    return _FAST_REGION_IDENTIFIER
+    return _FastRegionIdentifier
 
 
 def __getattr__(name):
@@ -300,15 +297,15 @@ def _parse_explore_timeout(value):
 
 
 def _validate_explore(config):
-    explore = (config or {}).get("explore")
-    if explore is None:
+    explore_cfg = (config or {}).get("explore")
+    if explore_cfg is None:
         return
-    if not isinstance(explore, dict):
+    if not isinstance(explore_cfg, dict):
         raise ValueError(
-            f"unknown explore config {explore!r}; expected a dict like "
+            f"unknown explore config {explore_cfg!r}; expected a dict like "
             f"{_DEFAULT_EXPLORE!r}"
         )
-    for key in explore:
+    for key in explore_cfg:
         if key not in _VALID_EXPLORE_KEYS:
             raise ValueError(
                 f"unknown explore key {key!r}; expected one of "
@@ -323,12 +320,12 @@ def _validate_explore(config):
         "solve_cache_max",
         "static_table_cache_max",
     ):
-        value = explore.get(key)
+        value = explore_cfg.get(key)
         if value is not None:
-            explore[key] = _parse_explore_int(f"explore.{key}", value, minimum=1)
-    timeout = explore.get("timeout")
+            explore_cfg[key] = _parse_explore_int(f"explore.{key}", value, minimum=1)
+    timeout = explore_cfg.get("timeout")
     if timeout is not None:
-        explore["timeout"] = _parse_explore_timeout(timeout)
+        explore_cfg["timeout"] = _parse_explore_timeout(timeout)
 
 
 def _explore_dict(config):
@@ -336,11 +333,11 @@ def _explore_dict(config):
         spec = _bench._merge_config(config)
     except Exception:
         spec = config if isinstance(config, dict) else {}
-    explore = (spec or {}).get("explore") or {}
-    if not isinstance(explore, dict):
+    explore_cfg = (spec or {}).get("explore") or {}
+    if not isinstance(explore_cfg, dict):
         return {}
     merged = dict(_DEFAULT_EXPLORE)
-    merged.update(explore)
+    merged.update(explore_cfg)
     return merged
 
 
@@ -446,7 +443,7 @@ def analyze(
     setup=None,
     teardown=None,
     filter=None,
-    quiet=False,
+    quiet=False,  # pylint: disable=unused-argument
 ):
     _validate_explore(config)
     file, resolved_target, snippet, name, raw = _bench._resolve_target(target, name)
@@ -655,13 +652,13 @@ def explore(
     explicit_by_reg = {}
     for name, value in explicit_regs.items():
         try:
-            canon = arch._canonical_reg(name)
+            canon = arch.canonical_register(name)
         except Exception:
             canon = str(name).strip().lower()
         explicit_by_reg[canon] = value
     for name, sym in sym_regs.items():
         try:
-            cname = arch._canonical_reg(name)
+            cname = arch.canonical_register(name)
         except Exception:
             cname = name
         if cname not in explicit_by_reg:
@@ -677,7 +674,7 @@ def explore(
                     bits = sym.size()
                 except Exception:
                     bits = 64
-                state.registers.store(name, claripy.BVV(value, bits))
+                state.registers.store(name, _claripy.BVV(value, bits))
             except Exception:
                 pass
         except (TypeError, ValueError):
@@ -725,7 +722,7 @@ def explore(
         explicit_canon = set()
         for name in explicit_regs:
             try:
-                explicit_canon.add(arch._canonical_reg(name))
+                explicit_canon.add(arch.canonical_register(name))
             except Exception:
                 explicit_canon.add(str(name).strip().lower())
         pins = _pin_unknown_regs(state, sym_regs, explicit_canon, arch, concrete=True)
@@ -821,7 +818,7 @@ def explore_asm(
     if skip_stack_init and str(stack_mode).strip().lower() in ("random", "fixed"):
         mode = "zero"
 
-    proj = angr.load_shellcode(
+    proj = _angr.load_shellcode(
         bytes(encoding), arch=arch._ANGR_ARCH_NAME, load_address=start
     )
     state = proj.factory.blank_state(addr=start)
@@ -836,7 +833,7 @@ def explore_asm(
     try:
         state.memory.store(
             arch.stack_pointer(state),
-            claripy.BVV(start - 0x1000, 64),
+            _claripy.BVV(start - 0x1000, 64),
             size=8,
             endness=state.arch.memory_endness,
         )
@@ -853,7 +850,7 @@ def explore_asm(
             arch.set_ip(state, setup_addr)
             state.memory.store(
                 arch.stack_pointer(state),
-                claripy.BVV(start - 0x1000, 64),
+                _claripy.BVV(start - 0x1000, 64),
                 size=8,
                 endness=state.arch.memory_endness,
             )
@@ -874,7 +871,7 @@ def explore_asm(
     explicit_canon = {}
     for k, v in explicit_regs.items():
         try:
-            ck = arch._canonical_reg(arch.canonical_data_reg(k))
+            ck = arch.canonical_register(arch.canonical_data_reg(k))
         except Exception:
             continue
         try:
@@ -888,7 +885,7 @@ def explore_asm(
         except (TypeError, ValueError):
             continue
     for name, sym in sym_regs.items():
-        cname = arch._canonical_reg(name)
+        cname = arch.canonical_register(name)
         if cname in explicit_canon:
             ev = explicit_canon[cname]
             if isinstance(ev, (list, tuple)):
@@ -922,7 +919,7 @@ def explore_asm(
             try:
                 state.memory.store(
                     arch.stack_pointer(state),
-                    claripy.BVV(end, 64),
+                    _claripy.BVV(end, 64),
                     size=8,
                     endness=state.arch.memory_endness,
                 )
@@ -985,7 +982,7 @@ def explore_asm(
             return False
         if keep_all:
             return True
-        cname = arch._canonical_reg(name)
+        cname = arch.canonical_register(name)
         return cname in explicit_canon or cname in mem_bases or name in mem_bases
 
     states = _reached(simgr, errors)
@@ -1256,12 +1253,12 @@ def _prove_covers(states):
         if not constraints:
             return True
         try:
-            terms.append(claripy.And(*constraints))
+            terms.append(_claripy.And(*constraints))
         except Exception:
             return False
-    solver = claripy.Solver()
+    solver = _claripy.Solver()
     try:
-        solver.add(claripy.Not(claripy.Or(*terms)))
+        solver.add(_claripy.Not(_claripy.Or(*terms)))
         return not solver.satisfiable()
     except Exception:
         return False
@@ -1302,8 +1299,8 @@ def _prove_pair(left, right, reg_names, *, flags=False, vectors=(), memory=True)
         ]
     except Exception:
         return "incomplete", {}
-    solver = claripy.Solver()
-    read_solver = claripy.Solver()
+    solver = _claripy.Solver()
+    read_solver = _claripy.Solver()
     try:
         solver.add(list(constraints))
         read_solver.add(list(sanitized))
@@ -1354,7 +1351,7 @@ def _prove_reads(left, right, solver):
     if len(left_reads) != len(right_reads):
         return "mismatch", {
             "name": "memory",
-            "diff": claripy.BoolV(True),
+            "diff": _claripy.BoolV(True),
             "solver": solver,
         }
     for left_entry, right_entry in zip(left_reads, right_reads):
@@ -1366,7 +1363,7 @@ def _prove_reads(left, right, solver):
         if _prove_int(left_len) != _prove_int(right_len):
             return "mismatch", {
                 "name": "memory",
-                "diff": claripy.BoolV(True),
+                "diff": _claripy.BoolV(True),
                 "solver": solver,
             }
         try:
@@ -2072,7 +2069,7 @@ def _binary_instructions(
     want_debug = "debug" in backends or (
         "auto" in backends and _has_embedded_debug_info(path)
     )
-    project = angr.Project(
+    project = _angr.Project(
         path,
         auto_load_libs=_bench._resolve_lib(spec),
         load_debug_info=bool(want_debug),
@@ -3099,7 +3096,7 @@ def _explore_teardown(proj, states, sym_regs, teardown_asm, keep, pins=()):
             try:
                 found.memory.store(
                     arch.stack_pointer(found),
-                    claripy.BVV(base + size, 64),
+                    _claripy.BVV(base + size, 64),
                     size=8,
                     endness=found.arch.memory_endness,
                 )
@@ -3229,7 +3226,7 @@ def _install_address_window(state):
         return
 
     strategy = _address_window_class()()
-    single = concretization_strategies.SimConcretizationStrategyAny()
+    single = _concretization_strategies.SimConcretizationStrategyAny()
     reads = list(getattr(memory, "read_strategies", None) or ())
     writes = list(getattr(memory, "write_strategies", None) or ())
     memory.read_strategies = [strategy, single, *reads]
@@ -4124,7 +4121,7 @@ def _pin_unknown_regs(state, sym_regs, explicit_canon, arch, concrete=False):
     harness = set(arch._HARNESS_REGS or ())
     pinned = set()
     for name in sorted(sym_regs):
-        cname = arch._canonical_reg(name)
+        cname = arch.canonical_register(name)
         if cname in explicit_canon or cname in harness:
             continue
         try:
@@ -4137,7 +4134,7 @@ def _pin_unknown_regs(state, sym_regs, explicit_canon, arch, concrete=False):
                             bits = sym_regs[name].size()
                         except Exception:
                             bits = 64
-                        state.registers.store(name, claripy.BVV(value, bits))
+                        state.registers.store(name, _claripy.BVV(value, bits))
                     except Exception:
                         pass
                 pinned.add(name)
@@ -4242,7 +4239,7 @@ def _branch_deps(state, model, pinned_addrs, arch=None):
         cregs, mems = _cond_branch_analysis(insns, arch)
         read_addrs = set()
         for base_id, index_id, scale, disp in mems:
-            canon = arch._canonical_reg
+            canon = arch.canonical_register
             base = None
             index = None
             if base_id:
@@ -4379,49 +4376,45 @@ def _reserved_addresses(elf_obj):
 
 def _symbolic_options(state):
 
-    state.options.discard(angr.options.LAZY_SOLVES)
-    state.options.discard(angr.options.ZERO_FILL_UNCONSTRAINED_MEMORY)
+    state.options.discard(_angr.options.LAZY_SOLVES)
+    state.options.discard(_angr.options.ZERO_FILL_UNCONSTRAINED_MEMORY)
     for opt in (
-        angr.options.TRACK_CONSTRAINTS,
-        angr.options.SIMPLIFY_CONSTRAINTS,
-        angr.options.STRICT_PAGE_ACCESS,
-        angr.options.TRACK_JMP_ACTIONS,
-        angr.options.TRACK_ACTION_HISTORY,
-        angr.options.ZERO_FILL_UNCONSTRAINED_REGISTERS,
-        angr.options.SYMBOL_FILL_UNCONSTRAINED_MEMORY,
-        angr.options.NO_SYMBOLIC_JUMP_RESOLUTION,
-        angr.options.SYMBOLIC_WRITE_ADDRESSES,
-        angr.options.NO_CROSS_INSN_OPT,
+        _angr.options.TRACK_CONSTRAINTS,
+        _angr.options.SIMPLIFY_CONSTRAINTS,
+        _angr.options.STRICT_PAGE_ACCESS,
+        _angr.options.TRACK_JMP_ACTIONS,
+        _angr.options.TRACK_ACTION_HISTORY,
+        _angr.options.ZERO_FILL_UNCONSTRAINED_REGISTERS,
+        _angr.options.SYMBOL_FILL_UNCONSTRAINED_MEMORY,
+        _angr.options.NO_SYMBOLIC_JUMP_RESOLUTION,
+        _angr.options.SYMBOLIC_WRITE_ADDRESSES,
+        _angr.options.NO_CROSS_INSN_OPT,
     ):
         state.options.add(opt)
 
 
 @_locked
+@functools.lru_cache(maxsize=1)
 def _address_window_class():
-    global _ADDRESS_WINDOW_CLASS
-    if _ADDRESS_WINDOW_CLASS is None:
+    class _AddressWindow(_concretization_strategies.SimConcretizationStrategy):
+        def _concretize(self, memory, addr, extra_constraints=None, **_kwargs):
+            try:
+                bits = addr.size()
+            except AttributeError:
+                return None
+            if bits < 33:
+                return None
+            lo, hi = _ADDRESS_WINDOW
+            window = (_claripy.UGE(addr, lo), _claripy.ULT(addr, hi))
+            if extra_constraints:
+                window = (*tuple(extra_constraints), *window)
+            try:
+                value = memory.state.solver.eval(addr, extra_constraints=window)
+            except Exception:
+                return None
+            return [int(value)]
 
-        class _AddressWindow(concretization_strategies.SimConcretizationStrategy):
-            def _concretize(self, memory, addr, extra_constraints=None, **_kwargs):
-
-                try:
-                    bits = addr.size()
-                except AttributeError:
-                    return None
-                if bits < 33:
-                    return None
-                lo, hi = _ADDRESS_WINDOW
-                window = (claripy.UGE(addr, lo), claripy.ULT(addr, hi))
-                if extra_constraints:
-                    window = (*tuple(extra_constraints), *window)
-                try:
-                    value = memory.state.solver.eval(addr, extra_constraints=window)
-                except Exception:
-                    return None
-                return [int(value)]
-
-        _ADDRESS_WINDOW_CLASS = _AddressWindow
-    return _ADDRESS_WINDOW_CLASS
+    return _AddressWindow
 
 
 def _symbolic_regs(proj, state, prefix="", explicit_names=False):
@@ -4432,7 +4425,7 @@ def _symbolic_regs(proj, state, prefix="", explicit_names=False):
     for reg in proj.arch.register_list:
         if not reg.general_purpose or reg.name == ip_name or reg.name == sp_name:
             continue
-        sym = claripy.BVS(
+        sym = _claripy.BVS(
             f"{prefix}{reg.name}",
             reg.size * 8,
             explicit_name=explicit_names,
@@ -4447,7 +4440,7 @@ def _symbolic_flags(state, prefix="", explicit_names=False):
         try:
             state.registers.store(
                 name,
-                claripy.BVS(f"{prefix}{name}", 64, explicit_name=explicit_names),
+                _claripy.BVS(f"{prefix}{name}", 64, explicit_name=explicit_names),
             )
         except Exception:  # pragma: no cover
             continue
@@ -4459,7 +4452,7 @@ def _symbolic_vectors(proj, state, prefix="", explicit_names=False):
         if not str(reg.name).startswith(("xmm", "ymm", "zmm")):
             continue
         try:
-            sym = claripy.BVS(
+            sym = _claripy.BVS(
                 f"{prefix}{reg.name}",
                 reg.size * 8,
                 explicit_name=explicit_names,
@@ -4478,7 +4471,7 @@ def _deterministic_memory(prefix="asm_mem"):
     )
 
     with _DETERMINISTIC_MEMORY_LOCK:
-        original = DefaultFillerMixin._default_value
+        original = getattr(DefaultFillerMixin, "_default_value")
 
         def _default_value(memory, address, size, **kwargs):
             if getattr(memory, "category", None) == "mem" and not kwargs.get("name"):
@@ -4488,7 +4481,7 @@ def _deterministic_memory(prefix="asm_mem"):
                         if isinstance(address, int)
                         else str(address)
                     )
-                    return claripy.BVS(
+                    return _claripy.BVS(
                         f"{prefix}_{key}_{size}",
                         size * memory.state.arch.byte_width,
                         explicit_name=True,
@@ -4497,11 +4490,11 @@ def _deterministic_memory(prefix="asm_mem"):
                     pass
             return original(memory, address, size, **kwargs)
 
-        DefaultFillerMixin._default_value = _default_value
+        setattr(DefaultFillerMixin, "_default_value", _default_value)
         try:
             yield
         finally:
-            DefaultFillerMixin._default_value = original
+            setattr(DefaultFillerMixin, "_default_value", original)
 
 
 def _track_mem_access(state):
@@ -4520,8 +4513,8 @@ def _track_mem_access(state):
         _record_access(s, addr, kind, value)
         _bound_unknown(s, addr, value)
 
-    state.inspect.b("mem_read", when=angr.BP_AFTER, action=_on_read)
-    state.inspect.b("mem_write", when=angr.BP_AFTER, action=_on_write)
+    state.inspect.b("mem_read", when=_angr.BP_AFTER, action=_on_read)
+    state.inspect.b("mem_write", when=_angr.BP_AFTER, action=_on_write)
 
 
 def _record_access(state, addr, kind, value):
@@ -4550,18 +4543,18 @@ def _bound_unknown(state, addr, expr):
         if bits > 64:
             parts = []
             for index in range(bits // 8):
-                byte = claripy.Extract(index * 8 + 7, index * 8, expr)
+                byte = _claripy.Extract(index * 8 + 7, index * 8, expr)
                 parts.append(
-                    claripy.Or(
-                        byte == claripy.BVV(0, 8),
-                        claripy.And(
-                            claripy.UGE(byte, claripy.BVV(0x20, 8)),
-                            claripy.ULE(byte, claripy.BVV(0x7E, 8)),
+                    _claripy.Or(
+                        byte == _claripy.BVV(0, 8),
+                        _claripy.And(
+                            _claripy.UGE(byte, _claripy.BVV(0x20, 8)),
+                            _claripy.ULE(byte, _claripy.BVV(0x7E, 8)),
                         ),
                     )
                 )
             if parts:
-                state.solver.add(claripy.And(*parts))
+                state.solver.add(_claripy.And(*parts))
             return
     except Exception:
         pass
@@ -4576,15 +4569,15 @@ def _bound_unknown(state, addr, expr):
             return
         cells |= values
         bits = expr.size()
-        terms = [claripy.ULE(expr, claripy.BVV(_UNKNOWN_MAX, bits))]
+        terms = [_claripy.ULE(expr, _claripy.BVV(_UNKNOWN_MAX, bits))]
         if bits >= 33:
             terms.append(
-                claripy.And(
-                    claripy.UGE(expr, claripy.BVV(lo, bits)),
-                    claripy.ULT(expr, claripy.BVV(hi, bits)),
+                _claripy.And(
+                    _claripy.UGE(expr, _claripy.BVV(lo, bits)),
+                    _claripy.ULT(expr, _claripy.BVV(hi, bits)),
                 )
             )
-        state.solver.add(claripy.Or(*terms))
+        state.solver.add(_claripy.Or(*terms))
     except Exception:
         return
 
@@ -4604,7 +4597,7 @@ def _track_branches(state):
             return
         s.globals["branches"] = s.globals.get("branches", 0) + 1
 
-    state.inspect.b("exit", when=angr.BP_AFTER, action=_on_exit)
+    state.inspect.b("exit", when=_angr.BP_AFTER, action=_on_exit)
 
 
 def _map_state_mem_pages(state, mem):
@@ -4637,7 +4630,7 @@ def _map_state_mem_pages(state, mem):
         try:
             state.memory.store(
                 addr,
-                claripy.BVV(_to_u64(value), 64),
+                _claripy.BVV(_to_u64(value), 64),
                 endness=state.arch.memory_endness,
                 size=8,
             )

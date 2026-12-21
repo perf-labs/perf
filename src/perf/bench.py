@@ -723,7 +723,7 @@ def check_data(data, arch=None):
         except Exception:
             canon = str(reg).strip().lower()
         try:
-            canon = arch._canonical_reg(canon)
+            canon = arch.canonical_register(canon)
         except Exception:
             pass
         if canon in reserved:
@@ -1028,7 +1028,7 @@ def _canonical_arg_reg(key, arch=None):
     except Exception:
         canon = str(key).strip().lower()
     try:
-        canon = arch._canonical_reg(canon)
+        canon = arch.canonical_register(canon)
     except Exception:
         pass
     return canon
@@ -3803,7 +3803,7 @@ def benchmark(
     env=None,
     backend=None,
     debug=False,
-    quiet=False,
+    quiet=False,  # pylint: disable=unused-argument
 ):
     if config is None:
         config = {}
@@ -4285,7 +4285,7 @@ def _check_argv_regs(data, argv):
     taken = dict(zip(get_arch()._ARGV_REGS, ("argc", "argv", "envp")))
     for reg in (data or {}).get("regs") or {}:
         try:
-            canon = get_arch()._canonical_reg(_canonical_data_reg_key(reg))
+            canon = get_arch().canonical_register(_canonical_data_reg_key(reg))
         except Exception:
             canon = str(reg).strip().lower()
         if canon in taken:
@@ -4691,7 +4691,7 @@ def _collect(
         heap_mode = None
     sequence_keys = _explicit_sequence_keys(data)
     track_sequence = bool(sequence_keys) and not predictable and mode != "throughput"
-    stack_info = _prepare_stack_info(stack_info, iterations, mode, rng, arch)
+    stack_info = _prepare_stack_info(stack_info, iterations, mode, rng)
     try:
         full_asm, _meta, per_iter_buf = _build_loop_asm(
             iterations,
@@ -6580,12 +6580,12 @@ def _file_chain_inputs(
     start,
     end,
     *,
-    region,
+    is_region,
     features,
     config,
     data,
 ):
-    if region:
+    if is_region:
         return None
     info = _binary_repeat_info(arch, project, start, end)
     if not info.get("safe"):
@@ -7085,8 +7085,11 @@ def _bench_one(**kwargs):
             pass
     for key in _LIST_TOPS:
         config[key] = _container(config, key)
-    _stack_size, _stack_align = config["stack"]["size"], config["stack"]["align"]
-    _stack_mode = config["stack"]["mode"]
+    stack_size, stack_align = (
+        config["stack"]["size"],
+        config["stack"]["align"],
+    )
+    stack_mode = config["stack"]["mode"]
     _resolved_align = config["func"]["align"]
     _code_align = config["code"]["align"]
     _all_solutions = []
@@ -7095,7 +7098,7 @@ def _bench_one(**kwargs):
         _debug_json("effective config", config)
         _debug_json("input data", data)
         _debug_log(
-            f"stack: size=0x{_stack_size:x} align=0x{_stack_align:x} mode={_stack_mode}"
+            f"stack: size=0x{stack_size:x} align=0x{stack_align:x} mode={stack_mode}"
         )
 
     groups = _normalize_groups(event)
@@ -7176,9 +7179,9 @@ def _bench_one(**kwargs):
                 setup or None,
                 data,
                 arch,
-                _stack_size,
-                _stack_align,
-                _stack_mode,
+                stack_size,
+                stack_align,
+                stack_mode,
                 _config_seed_int(config),
                 config=config,
             )
@@ -7416,9 +7419,9 @@ def _bench_one(**kwargs):
                         funcs,
                         {"regs": {}, "mem": {}},
                         proto,
-                        _stack_size,
-                        _stack_align,
-                        _stack_mode,
+                        stack_size,
+                        stack_align,
+                        stack_mode,
                         _config_seed_int(config),
                         config=config,
                     )
@@ -7480,9 +7483,9 @@ def _bench_one(**kwargs):
                         explore_funcs,
                         data,
                         proto,
-                        _stack_size,
-                        _stack_align,
-                        _stack_mode,
+                        stack_size,
+                        stack_align,
+                        stack_mode,
                         _config_seed_int(config),
                         config=config,
                     )
@@ -7590,7 +7593,7 @@ def _bench_one(**kwargs):
                             else int(obj.stack_top) - 8
                         ),
                         "size": int(obj.stack_top) - int(obj.stack_base),
-                        "mode": _stack_mode,
+                        "mode": stack_mode,
                         "frame": (
                             None
                             if argv_frame
@@ -7717,7 +7720,7 @@ def _bench_one(**kwargs):
                                 project,
                                 start,
                                 end,
-                                region=".." in str(target_label),
+                                is_region=".." in str(target_label),
                                 features=features,
                                 config=config,
                                 data=data,
@@ -7953,7 +7956,7 @@ def _cpu_info_dict():
 
 def _needs_guard(arch, *chunks):
     reserved = {
-        arch._canonical_reg(reg)
+        arch.canonical_register(reg)
         for reg in getattr(arch, "_HARNESS_LOOP_REGS", ("r8", "r9", "r10"))
     }
     used = set()
@@ -7992,15 +7995,15 @@ def _unroll_copies(text, count):
         return [text] * count
     copies = []
     for index in range(count):
-        copy = text
+        text_copy = text
         for label in sorted(labels, key=len, reverse=True):
             replacement = f"{label}__unroll{index}"
-            copy = re.sub(
+            text_copy = re.sub(
                 rf"(?<![A-Za-z0-9_.$]){re.escape(label)}(?![A-Za-z0-9_.$])",
                 replacement,
-                copy,
+                text_copy,
             )
-        copies.append(copy)
+        copies.append(text_copy)
     return copies
 
 
@@ -8303,7 +8306,7 @@ def _timed_regs_avoid(code, setup, teardown, data, arch):
             except Exception:
                 pass
         try:
-            avoid = {arch._canonical_reg(r) for r in avoid}
+            avoid = {arch.canonical_register(r) for r in avoid}
         except Exception:
             pass
     return avoid
@@ -8528,16 +8531,16 @@ def _build_loop_asm(
     stack_refresh = ""
     if stack_info:
         try:
-            _stack_mode = str(stack_info.get("mode") or "").strip().lower()
+            stack_mode = str(stack_info.get("mode") or "").strip().lower()
         except Exception:
-            _stack_mode = ""
-        if _stack_mode in ("random", "zero"):
+            stack_mode = ""
+        if stack_mode in ("random", "zero"):
             stack_refresh = arch.stack_refresh_asm(
                 stack_info.get("base"),
                 stack_info.get("size"),
                 src=stack_info.get("src"),
                 iterations=iterations,
-                zero=_stack_mode == "zero",
+                zero=stack_mode == "zero",
                 rows=stack_info.get("rows"),
             )
         _frame = stack_info.get("frame")
@@ -8554,13 +8557,13 @@ def _build_loop_asm(
         for _rn in meta.get("reg_col", ()):
             avoid.add(str(_rn).strip().lower())
             try:
-                avoid.add(arch._canonical_reg(_rn))
+                avoid.add(arch.canonical_register(_rn))
             except Exception:
                 pass
     body = " ".join(c for c in (code, setup, teardown, data2_script, data_iter) if c)
     may_call = _contains_call(body)
     harness_regs = {
-        arch._canonical_reg(reg)
+        arch.canonical_register(reg)
         for reg in getattr(arch, "_HARNESS_LOOP_REGS", ("r8", "r9", "r10"))
     }
     needs_guard = bool(force_guard or may_call or (avoid & harness_regs))
@@ -8574,27 +8577,27 @@ def _build_loop_asm(
         code_avoid = _timed_regs_avoid(code, None, None, None, arch)
         non_code_avoid = _timed_regs_avoid(None, None, None, data, arch)
         try:
-            non_code_avoid.add(arch._canonical_reg(arch._PRIME_SCRATCH_REG))
+            non_code_avoid.add(arch.canonical_register(arch._PRIME_SCRATCH_REG))
         except Exception:
             non_code_avoid.add(str(arch._PRIME_SCRATCH_REG).strip().lower())
         if meta is not None:
             for _rn in meta.get("reg_col", ()):
                 non_code_avoid.add(str(_rn).strip().lower())
                 try:
-                    non_code_avoid.add(arch._canonical_reg(_rn))
+                    non_code_avoid.add(arch.canonical_register(_rn))
                 except Exception:
                     pass
         pool = {
-            arch._canonical_reg(reg)
+            arch.canonical_register(reg)
             for reg in getattr(arch, "_CALLEE_SAVED_BASELINES", ())
         }
         allowed = {
-            arch._canonical_reg(reg)
+            arch.canonical_register(reg)
             for reg in code_avoid
-            if arch._canonical_reg(reg) in pool
-            and arch._canonical_reg(reg) not in non_code_avoid
+            if arch.canonical_register(reg) in pool
+            and arch.canonical_register(reg) not in non_code_avoid
         }
-        allowed.discard(arch._canonical_reg(arch._PRIME_SCRATCH_REG))
+        allowed.discard(arch.canonical_register(arch._PRIME_SCRATCH_REG))
         timing_avoid = avoid - allowed
         t0, t1 = arch.timing(events, indices, callee_saved=True, avoid=timing_avoid)
     if needs_guard:
@@ -8861,7 +8864,7 @@ def _runtable_models(
     return keep
 
 
-def _prepare_stack_info(info, iterations, mode, rng, arch):
+def _prepare_stack_info(info, iterations, mode, rng):
     if not info or mode != "latency":
         return None
     try:

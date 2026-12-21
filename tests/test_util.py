@@ -20,8 +20,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods
 
+import functools
 import importlib.machinery
 import importlib.util
 import io
@@ -36,21 +37,15 @@ import pandas as pd
 
 from perf import util
 
-_BENCH_CLI = None
 
-
+@functools.lru_cache(maxsize=1)
 def _bench_cli():
-    global _BENCH_CLI
-    if _BENCH_CLI is None:
-        path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
-        loader = importlib.machinery.SourceFileLoader(
-            "perfcli_benchmark_util", str(path)
-        )
-        spec = importlib.util.spec_from_loader("perfcli_benchmark_util", loader)
-        module = importlib.util.module_from_spec(spec)
-        loader.exec_module(module)
-        _BENCH_CLI = module
-    return _BENCH_CLI
+    path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
+    loader = importlib.machinery.SourceFileLoader("perfcli_benchmark_util", str(path))
+    spec = importlib.util.spec_from_loader("perfcli_benchmark_util", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
 
 
 class _ProgressTty(io.StringIO):

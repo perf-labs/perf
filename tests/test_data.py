@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods
 
 import io
 import os
@@ -230,7 +230,7 @@ class TestFindSystemPerf(unittest.TestCase):
             Path(fake).touch()
             os.chmod(fake, 0o755)
             with patch.object(pr.os, "get_exec_path", return_value=[d]):
-                self.assertEqual(pr.system_perf(), fake)
+                self.assertEqual(pr._system_perf(), fake)
 
     def test_submodule_is_not_a_top_level_export(self):
         self.assertIs(perf.data, pr)
@@ -275,7 +275,7 @@ class TestQuoteColumns(unittest.TestCase):
 class TestEnvelopeHelpers(unittest.TestCase):
     def test_envelope_columns_data_buckets(self):
         self.assertEqual(
-            pr.envelope_columns({"data": {"regs": {"rdi": 1}, "x": 2}}),
+            pr._envelope_columns({"data": {"regs": {"rdi": 1}, "x": 2}}),
             {"data.rdi": 1, "data.x": 2},
         )
 
@@ -295,7 +295,6 @@ class TestEnvelopeHelpers(unittest.TestCase):
             self.assertTrue(pr.is_record(p))
 
     def test_metrics_empty_events(self):
-        import pandas as pd
 
         df = pd.DataFrame({"event": ["cycles"], "period": [1]})
         self.assertTrue(pr.metrics(df, []).equals(df))
@@ -501,7 +500,6 @@ class TestIsRecordEdges(unittest.TestCase):
 
 class TestParseFileColumn(unittest.TestCase):
     def test_parse_does_not_fail_when_file_column_present(self):
-        from unittest.mock import patch
 
         base = pr._parse_lines(
             "  proc 1 1.0: 1 cycles: 1234 sym (dso)\n"
@@ -590,10 +588,10 @@ class TestEnvelopeFrameBranches(unittest.TestCase):
 
 class TestDataParsingBranches(unittest.TestCase):
     def setUp(self):
-        pr.system_perf.cache_clear()
+        pr._system_perf.cache_clear()
 
     def tearDown(self):
-        pr.system_perf.cache_clear()
+        pr._system_perf.cache_clear()
 
     def test_system_perf_falls_back_to_standard_paths(self):
         with (
@@ -601,14 +599,14 @@ class TestDataParsingBranches(unittest.TestCase):
             patch("os.path.isfile", side_effect=lambda p: p == "/usr/bin/perf"),
             patch("os.access", return_value=True),
         ):
-            self.assertEqual(pr.system_perf(), "/usr/bin/perf")
+            self.assertEqual(pr._system_perf(), "/usr/bin/perf")
 
     def test_system_perf_returns_none_when_missing(self):
         with (
             patch("os.get_exec_path", return_value=[]),
             patch("os.path.isfile", return_value=False),
         ):
-            self.assertIsNone(pr.system_perf())
+            self.assertIsNone(pr._system_perf())
 
     def test_system_perf_skips_non_executable_path_entries(self):
         with (
@@ -616,10 +614,10 @@ class TestDataParsingBranches(unittest.TestCase):
             patch("os.path.isfile", return_value=True),
             patch("os.access", return_value=False),
         ):
-            self.assertIsNone(pr.system_perf())
+            self.assertIsNone(pr._system_perf())
 
     def test_samples_without_perf_binary_raises(self):
-        with patch.object(pr, "system_perf", return_value=None):
+        with patch.object(pr, "_system_perf", return_value=None):
             with self.assertRaises(RuntimeError) as ctx:
                 pr.samples("perf.data")
         self.assertIn("system perf not found", str(ctx.exception))
@@ -838,15 +836,15 @@ class TestTableHelpers(unittest.TestCase):
         self.assertFalse(pr.is_duration_col("cycles"))
 
     def test_table_number(self):
-        self.assertTrue(pd.isna(pr.table_number("  ")))
-        self.assertEqual(pr.table_number("10"), 10.0)
-        self.assertEqual(pr.table_number("1.50us", duration=True), 1500.0)
-        self.assertEqual(pr.table_number("1.50", duration=True), 1.5)
-        self.assertEqual(pr.table_number("hot"), "hot")
+        self.assertTrue(pd.isna(pr._table_number("  ")))
+        self.assertEqual(pr._table_number("10"), 10.0)
+        self.assertEqual(pr._table_number("1.50us", duration=True), 1500.0)
+        self.assertEqual(pr._table_number("1.50", duration=True), 1.5)
+        self.assertEqual(pr._table_number("hot"), "hot")
 
     def test_token_spans(self):
-        self.assertEqual(pr.token_spans("  a  bb "), [(2, 3), (5, 7)])
-        self.assertEqual(pr.token_spans("   "), [])
+        self.assertEqual(pr._token_spans("  a  bb "), [(2, 3), (5, 7)])
+        self.assertEqual(pr._token_spans("   "), [])
 
 
 class TestTableFixedWidth(unittest.TestCase):
@@ -1156,7 +1154,6 @@ class TestTableInvalidInput(unittest.TestCase):
 
 class TestFilterListVectorized(unittest.TestCase):
     def test_multiple_patterns_and_invalid(self):
-        import perf.data as pr
 
         df = pd.DataFrame(
             {"name": ["hot", "cold", "hot_begin", "lukewarm"], "v": [1, 2, 3, 4]}
@@ -1171,7 +1168,6 @@ class TestFilterListVectorized(unittest.TestCase):
             pr._filter_list_df(df, ["(["])
 
     def test_patterns_are_independent(self):
-        import perf.data as pr
 
         df = pd.DataFrame({"name": ["HOT", "cold", "hot_begin"]})
         out = pr._filter_list_df(df, ["(?i)hot"])
@@ -1181,7 +1177,6 @@ class TestFilterListVectorized(unittest.TestCase):
         self.assertEqual(out["name"].tolist(), ["aa", "bb"])
 
     def test_no_name_column(self):
-        import perf.data as pr
 
         df = pd.DataFrame({"v": [1, 2]})
         self.assertIs(pr._filter_list_df(df, ["hot"]), df)
@@ -1294,8 +1289,8 @@ class TestFormattingHelpers(unittest.TestCase):
 
     def test_format_trace_table_and_numeric_probe(self):
         df = pd.DataFrame({"name": ["a"], "value": [2.5], "flag": [True]})
-        self.assertTrue(pr.is_numeric(df, "value"))
-        self.assertFalse(pr.is_numeric(df, "flag"))
+        self.assertTrue(pr._is_numeric(df, "value"))
+        self.assertFalse(pr._is_numeric(df, "flag"))
         text = pr.format_trace_table(df)
         self.assertIn("name", text)
         self.assertIn("2.5", text)
@@ -1562,7 +1557,7 @@ class TestDataHelperEdges(unittest.TestCase):
         frame.attrs["config"] = {"y": 2}
         df = pd.DataFrame({"a": [1]})
         df.attrs["data"] = "kept"
-        pr.restore_attrs([frame], df)
+        pr._restore_attrs([frame], df)
         self.assertEqual(df.attrs["data"], "kept")
         self.assertEqual(df.attrs["config"], {"y": 2})
 
@@ -1573,7 +1568,7 @@ class TestDataHelperEdges(unittest.TestCase):
         class BadFrame:
             attrs = BadAttrs()
 
-        pr.restore_attrs([frame], BadFrame())
+        pr._restore_attrs([frame], BadFrame())
 
     def test_order_bench_columns_handles_bad_events_and_frames(self):
         class BadEvents:
@@ -1774,7 +1769,7 @@ class TestDataFormattingAndTypeChecks(unittest.TestCase):
         with patch.object(
             pr.pd.api.types, "is_bool_dtype", side_effect=TypeError("bad")
         ):
-            self.assertFalse(pr.is_numeric(df, "value"))
+            self.assertFalse(pr._is_numeric(df, "value"))
 
 
 class TestFrameRenderingCoverage(unittest.TestCase):
@@ -1818,7 +1813,6 @@ class TestFrameRenderingCoverage(unittest.TestCase):
 
 class TestParseValueNestedRegression(unittest.TestCase):
     def test_nested_dict_list_and_quoted_commas(self):
-        import perf.data as pr
 
         self.assertEqual(
             pr.parse_value("{a: [1,2], b: {c: 3}}"), {"a": [1, 2], "b": {"c": 3}}
@@ -1827,10 +1821,7 @@ class TestParseValueNestedRegression(unittest.TestCase):
         self.assertEqual(pr._split_seq("[1,2], 3"), ["[1,2]", "3"])
 
     def test_load_numeric_stdin_rejects_non_numeric_records(self):
-        import io
         import types
-
-        import perf.data as pr
 
         args = types.SimpleNamespace(data=None)
         text = '{"name": {"0": "a"}, "value": {"0": "x"}}'

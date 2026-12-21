@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
 import importlib.machinery
 import importlib.util
@@ -465,7 +465,6 @@ class TestCli(unittest.TestCase):
         self.assertEqual(parsed["encoding"].tolist(), ["b8 2a 00 00 00", "01 d8"])
 
     def test_printed_table_round_trips_through_the_reader(self):
-        import pandas as pd
 
         df = pd.DataFrame(
             {
@@ -705,18 +704,17 @@ class TestPerfConfig(unittest.TestCase):
 
 
 _DEBUG_EXE_CACHE = {}
-_DEBUG_EXE_DIR = None
+_DEBUG_EXE_DIR = []
 
 
 def _debug_exe(test, source=None, opt="-O0", debug=True, compiler="gcc"):
-    global _DEBUG_EXE_DIR
     key = (source or "default", opt, debug, compiler)
     cached = _DEBUG_EXE_CACHE.get(key)
     if cached is not None and os.path.exists(cached):
         return cached
-    if _DEBUG_EXE_DIR is None:
-        _DEBUG_EXE_DIR = tempfile.mkdtemp(prefix="perf-debug-")
-    tmp = tempfile.mkdtemp(dir=_DEBUG_EXE_DIR)
+    if not _DEBUG_EXE_DIR:
+        _DEBUG_EXE_DIR.append(tempfile.mkdtemp(prefix="perf-debug-"))
+    tmp = tempfile.mkdtemp(dir=_DEBUG_EXE_DIR[0])
     source_name = "prog.cpp" if compiler.endswith("++") else "prog.c"
     Path(os.path.join(tmp, source_name)).write_text(
         source
@@ -2086,7 +2084,6 @@ class TestCodeHelpers(unittest.TestCase):
         self.assertEqual(_bracket_to_dot("cycles"), "cycles")
 
     def test_expand_bracket(self):
-        import pandas as pd
 
         from perf.mca import _expand
 
@@ -2096,7 +2093,6 @@ class TestCodeHelpers(unittest.TestCase):
         )
 
     def test_derive_strict(self):
-        import pandas as pd
 
         from perf.mca import _derive
 
@@ -2400,7 +2396,6 @@ class TestMcaParsingHelpers(unittest.TestCase):
             _analyze_mode({"mode": "nope"})
 
     def test_explicit_data_records_cover_every_instruction(self):
-        from types import SimpleNamespace
 
         from perf.mca import _explicit_data_records
 
@@ -3349,7 +3344,6 @@ class TestAnalyzeJoinsRegression(unittest.TestCase):
 
 class TestPerIpRecordRegression(unittest.TestCase):
     def test_ip_record_is_not_per_ip(self):
-        import pandas as pd
 
         from perf.mca import _per_ip_frame
 
@@ -3359,7 +3353,6 @@ class TestPerIpRecordRegression(unittest.TestCase):
         self.assertFalse(_per_ip_frame(addr_record))
 
     def test_optimize_report_is_not_per_ip(self):
-        import pandas as pd
 
         from perf.mca import _per_ip_frame
 
@@ -3375,7 +3368,6 @@ class TestPerIpRecordRegression(unittest.TestCase):
         self.assertFalse(_per_ip_frame(report))
 
     def test_unmatched_wildcard_is_an_error(self):
-        import pandas as pd
 
         from perf.mca import _select
 
@@ -3384,7 +3376,6 @@ class TestPerIpRecordRegression(unittest.TestCase):
             _select(df, ["nope*"], strict=True)
 
     def test_unmatched_wildcard_is_ignored_with_other_columns(self):
-        import pandas as pd
 
         from perf.mca import _select
 
@@ -3393,7 +3384,6 @@ class TestPerIpRecordRegression(unittest.TestCase):
         self.assertEqual(out.columns.tolist(), ["a"])
 
     def test_unmatched_wildcard_is_ignored_when_an_expression_is_valid(self):
-        import pandas as pd
 
         from perf.mca import _select
 
@@ -3449,7 +3439,6 @@ class TestArgsIdentityRegression(unittest.TestCase):
         self.assertEqual(out["name"].tolist(), ["func"])
 
     def test_multi_name_profile_uses_the_analyzed_target(self):
-        import pandas as pd
 
         from perf.mca import _args_identity
 
@@ -4041,7 +4030,6 @@ class TestExploreConfig(unittest.TestCase):
         self.assertTrue(result)
 
     def test_bytes_setup_without_base_does_not_collide(self):
-        from perf.arch import arch as get_arch
 
         arch = get_arch()
         code = arch.assemble("mov eax, 1; ret", arch._SETUP_BASE)
@@ -4107,7 +4095,6 @@ class TestMapStateMemPages(unittest.TestCase):
 
 class TestPinUnknownRegsConcrete(unittest.TestCase):
     def _arch(self):
-        from perf.arch import arch as get_arch
 
         return get_arch()
 
@@ -4391,7 +4378,7 @@ class TestExploreExplicitConcretePinning(unittest.TestCase):
         proj.factory.call_state.return_value = state
         sym_regs = {"rdi": claripy.BVS("rdi_sym", 64)}
         fake_arch = Mock()
-        fake_arch._canonical_reg.side_effect = RuntimeError("no canon")
+        fake_arch.canonical_register.side_effect = RuntimeError("no canon")
         fake_arch._HARNESS_REGS = set()
 
         def _get_arch(arg=None):
@@ -4468,7 +4455,6 @@ class TestCondBranchAnalysis(unittest.TestCase):
 
 class TestConcreteAddrValue(unittest.TestCase):
     def test_values_and_symbolic_expressions(self):
-        from types import SimpleNamespace
 
         from perf.mca import _concrete_addr_value
 
@@ -4631,7 +4617,6 @@ class TestDebugSources(unittest.TestCase):
 
 class TestSlowProbeAsm(unittest.TestCase):
     def test_exploration_seed_is_ignored_for_stack_insensitive_snippets(self):
-        from perf.arch import arch as get_arch
         from perf.mca import _explore_asm_seed_key
 
         arch = get_arch()
@@ -4686,7 +4671,6 @@ class TestSlowProbeAsm(unittest.TestCase):
         self.assertEqual(explore_asm(""), [])
 
     def test_stack_insensitive_snippet_skips_random_stack_store(self):
-        from unittest.mock import patch
 
         from perf.arch import x86_64
         from perf.mca import explore_asm
@@ -4713,8 +4697,6 @@ class TestStaticTableAddrs(unittest.TestCase):
     def _project(self):
         import angr
 
-        from perf.arch import arch as get_arch
-
         arch = get_arch()
         return angr.load_shellcode(
             arch.assemble(self.ASM, self.BASE),
@@ -4723,7 +4705,6 @@ class TestStaticTableAddrs(unittest.TestCase):
         )
 
     def _refs(self):
-        from perf.arch import arch as get_arch
 
         arch = get_arch()
         md = arch.disassembler()
@@ -4766,7 +4747,6 @@ class TestStaticTableAddrs(unittest.TestCase):
     def test_recorded_stats_split_data_from_control_flow(self):
         import angr
 
-        from perf.arch import arch as get_arch
         from perf.mca import _recorded_stats, _track_branches, _track_mem_access
 
         arch = get_arch()
@@ -5025,7 +5005,6 @@ class TestAssemblyEvents(unittest.TestCase):
 
 class TestAnalyzeInputsParam(unittest.TestCase):
     def test_inputs_param_exists_and_defaults(self):
-        import inspect
 
         from perf.mca import analyze
 
@@ -5037,7 +5016,6 @@ class TestAnalyzeInputsParam(unittest.TestCase):
 
 class TestMcaCaches(unittest.TestCase):
     def test_solution_key_content_based(self):
-        from perf import mca as mca_mod
 
         mca_mod._MODEL_CACHE.clear()
         sols = [{"a": 1}, {"b": 2}]
@@ -5048,7 +5026,6 @@ class TestMcaCaches(unittest.TestCase):
             self.assertEqual(out1, out2)
 
     def test_lru_eviction_keeps_newest(self):
-        from perf import mca as mca_mod
 
         mca_mod._EXPLORE_CACHE.clear()
         with patch.object(mca_mod, "_explore_cache_max_value", return_value=2):
@@ -5061,7 +5038,6 @@ class TestMcaCaches(unittest.TestCase):
         mca_mod._EXPLORE_CACHE.clear()
 
     def test_solve_cache_default_is_16(self):
-        from perf import mca as mca_mod
 
         self.assertEqual(mca_mod._SOLVE_CACHE_MAX, 16)
         self.assertEqual(mca_mod._solve_cache_max_value(None), 16)
@@ -5077,7 +5053,6 @@ if __name__ == "__main__":
 
 class TestMcAAuditRegressions(unittest.TestCase):
     def test_models_cached_keeps_every_solution(self):
-        from perf import mca as mca_mod
 
         mca_mod._MODEL_CACHE.clear()
         solutions = [{"n": i} for i in range(7)]

@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# pylint: disable=reimported
+# pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument
 
 import io
 import math
@@ -142,15 +142,15 @@ _UOPS_XML = """<?xml version="1.0" ?>
 """
 
 
-@pytest.fixture(scope="module")
-def uops_xml(tmp_path_factory):
+@pytest.fixture(scope="module", name="uops_xml")
+def _uops_xml(tmp_path_factory):
     path = tmp_path_factory.mktemp("uops") / "instructions.xml"
     path.write_text(_UOPS_XML)
     return path
 
 
-@pytest.fixture
-def uops_model(uops_xml, tmp_path, monkeypatch):
+@pytest.fixture(name="uops_model")
+def _uops_model(uops_xml, tmp_path, monkeypatch):
     monkeypatch.setenv("PERF_UOPS_XML", str(uops_xml))
     monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
     original = x86_64._target_arch
@@ -1061,7 +1061,9 @@ class TestBenchTemplates(unittest.TestCase):
             {"r8", "r9", "r10", "rsp", "rip", "flags"},
         )
         for alias in ("esp", "eip", "ip"):
-            self.assertIn(x86_64._canonical_reg(alias), x86_64._HARNESS_RESERVED_REGS)
+            self.assertIn(
+                x86_64.canonical_register(alias), x86_64._HARNESS_RESERVED_REGS
+            )
 
     def test_protection_constants_are_the_kernel_values(self):
         self.assertEqual(x86_64._PROT_R, 0x1)
@@ -1234,9 +1236,9 @@ class TestBenchTemplates(unittest.TestCase):
         self.assertEqual(x86_64.used_regs("mov r15w, ax"), {"r15", "rax"})
         self.assertEqual(x86_64.used_regs("mov rip, rax"), {"rip", "rax"})
         self.assertEqual(x86_64.used_regs("push rflags"), {"flags"})
-        self.assertEqual(x86_64._canonical_reg("r8d"), "r8")
-        self.assertEqual(x86_64._canonical_reg("r15w"), "r15")
-        self.assertEqual(x86_64._canonical_reg("eflags"), "flags")
+        self.assertEqual(x86_64.canonical_register("r8d"), "r8")
+        self.assertEqual(x86_64.canonical_register("r15w"), "r15")
+        self.assertEqual(x86_64.canonical_register("eflags"), "flags")
 
     def test_pick_baselines_avoids_timed_regs(self):
         regs = x86_64.pick_baselines(1, avoid={"r11", "rax"})
@@ -1305,7 +1307,6 @@ class TestBenchTemplates(unittest.TestCase):
             x86_64.cldemote_asm("bogus")
 
     def test_has_cldemote_override(self):
-        from unittest.mock import patch
 
         _addrs = [0x400000 + i * 0x1000 for i in range(4)]
         with patch.object(x86_64, "has_cldemote", return_value=True):
@@ -1615,7 +1616,6 @@ class TestMovedX86Helpers(unittest.TestCase):
         self.assertTrue(enc)
 
     def test_map_stack_and_set_ip(self):
-        from unittest.mock import Mock
 
         state = Mock()
         x86_64.map_stack(state)
@@ -1628,7 +1628,6 @@ class TestMovedX86Helpers(unittest.TestCase):
         self.assertEqual(state.regs.rip, 0x1234)
 
     def test_map_stack_random_init_is_seeded_and_aligned(self):
-        from unittest.mock import Mock
 
         state = Mock()
         x86_64.map_stack(state, 0x4000, 64, mode="random", seed=7)
@@ -1646,7 +1645,6 @@ class TestMovedX86Helpers(unittest.TestCase):
         self.assertEqual(other.memory.store.call_args.args[1], payload)
 
     def test_map_stack_random_init_covers_the_runtime_refresh_window(self):
-        from unittest.mock import Mock
 
         state = Mock()
         x86_64.map_stack(state, 0x10000, 16, mode="random", seed=3)
@@ -1655,7 +1653,6 @@ class TestMovedX86Helpers(unittest.TestCase):
         self.assertLessEqual(len(payload), 0x400)
 
     def test_map_stack_can_skip_the_zero_fill(self):
-        from unittest.mock import Mock
 
         state = Mock()
         x86_64.map_stack(state, 0x1000, 16, mode="zero", init_zero=False)
@@ -1693,14 +1690,12 @@ class TestMovedX86Helpers(unittest.TestCase):
         self.assertTrue(x86_64.uses_stack(b"\xff\xff\xff\xff"))
 
     def test_map_stack_zero_init_does_not_write_bytes(self):
-        from unittest.mock import Mock
 
         state = Mock()
         x86_64.map_stack(state, 0x4000, 64, mode="zero")
         state.memory.store.assert_not_called()
 
     def test_map_stack_rejects_bad_init(self):
-        from unittest.mock import Mock
 
         for mode in ("off", "none", True, None):
             with self.assertRaises(ValueError):
@@ -2077,7 +2072,6 @@ class TestPerAddressCache(unittest.TestCase):
 
     def test_steer_asm_uses_mem_levels(self):
         import random
-        from unittest.mock import patch
 
         from perf.bench import _fill_evict_tables, _per_iter_data
 
@@ -2107,19 +2101,17 @@ class TestPerAddressCache(unittest.TestCase):
 
 class TestArchConstants(unittest.TestCase):
     def test_harness_regs_have_no_bogus_entries(self):
-        from perf.arch import x86_64
 
         self.assertNotIn("rspd", x86_64._HARNESS_REGS)
 
     def test_not_does_not_write_flags(self):
-        from perf.arch import x86_64
 
         self.assertNotIn("not", x86_64._FLAG_WRITERS)
 
 
 class TestArchUnsupported(unittest.TestCase):
     def test_duck_typed_arch_name_resolves(self):
-        from perf.arch import arch as get_arch, x86_64
+        from perf.arch import arch as get_arch
 
         inner = Mock()
         inner.name = "x86_64"
@@ -2128,7 +2120,7 @@ class TestArchUnsupported(unittest.TestCase):
         self.assertIs(get_arch(obj), x86_64)
 
     def test_duck_typed_object_without_arch_uses_its_name(self):
-        from perf.arch import arch as get_arch, x86_64
+        from perf.arch import arch as get_arch
 
         class Named:
             name = "x86_64"
@@ -2153,7 +2145,7 @@ class TestArchUnsupported(unittest.TestCase):
             get_arch("bogus-arch-xyz")
 
     def test_arch_is_idempotent_for_modules(self):
-        from perf.arch import arch as get_arch, x86_64
+        from perf.arch import arch as get_arch
 
         self.assertIs(get_arch(x86_64), x86_64)
         self.assertIs(get_arch(get_arch()), get_arch())
@@ -2686,7 +2678,6 @@ class TestStripAndVerify(unittest.TestCase):
         self.assertEqual(x86_64.strip_trailing_nops(code), (code, 0))
 
     def test_strip_trailing_nops_survives_branch_helper_failure(self):
-        from unittest.mock import patch
 
         code = bytes(x86_64.assemble("jmp 0x1002; nop", 0x1000))
         with (
@@ -2699,7 +2690,6 @@ class TestStripAndVerify(unittest.TestCase):
             self.assertEqual(x86_64.strip_trailing_nops(code), (code, 0))
 
     def test_strip_trailing_nops_survives_mem_helper_failure(self):
-        from unittest.mock import patch
 
         code = bytes(x86_64.assemble("jmp 0x1002; nop", 0x1000))
         with (
@@ -2732,7 +2722,6 @@ class TestStripAndVerify(unittest.TestCase):
             )
 
     def test_verify_rejects_unsupported_rip_relative_width(self):
-        from unittest.mock import patch
 
         code = bytes(x86_64.assemble("mov eax, [rip + 8]; ret", 0x400000))
         with patch.object(x86_64, "rip_relative", return_value=(0, 2, 0)):
@@ -2740,7 +2729,6 @@ class TestStripAndVerify(unittest.TestCase):
                 x86_64.verify_text(code, 0x400000)
 
     def test_verify_rejects_an_unlocatable_rip_operand(self):
-        from unittest.mock import patch
 
         code = bytes(x86_64.assemble("mov eax, [rip + 8]; ret", 0x400000))
         with patch.object(x86_64, "rip_relative", return_value=None):
@@ -3190,7 +3178,6 @@ class TestMemoryAndCacheHelpers(unittest.TestCase):
 
 class TestTimingFence(unittest.TestCase):
     def test_timing_ends_with_an_ordered_store(self):
-        from perf.arch import x86_64
 
         for events, indices in (
             (["duration_time"], [None]),
@@ -3500,7 +3487,7 @@ class TestMemRegsPaths(unittest.TestCase):
                 )
             ]
         )
-        md.reg_name = _raise
+        setattr(md, "reg_name", _raise)
         self.assertEqual(self._call(disassembler=md), set())
 
 
@@ -4851,7 +4838,6 @@ class TestBenchAuditRegressions(unittest.TestCase):
             x86_64.call_seq_asm(0x401000, target_reg="bogus")
 
     def test_stack_helpers_reject_oversized_alignment(self):
-        from unittest.mock import Mock
 
         with self.assertRaises(ValueError):
             x86_64.process_stack_top(0x1000, 64, align=128)

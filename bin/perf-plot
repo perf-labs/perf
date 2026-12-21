@@ -29,10 +29,10 @@ import sys
 import perf
 from perf.cfg import (
     _aliases as _cfg_aliases,
-    _flag_only as _flag_only,
+    _flag_only,
     _known as _cfg_known,
-    _optional_value as _optional_value,
-    _truthy as _truthy,
+    _optional_value,
+    _truthy,
     apply_perfconfig as _cfg_apply_perfconfig,
     expand_config_args as _cfg_expand_config_args,
     perfconfig_entries,
@@ -41,7 +41,7 @@ from perf.core import _DURATION_TIME, _split_groups
 
 # pylint: disable-next=unused-import
 from perf.data import (
-    _DEFAULT_GROUPBY,
+    _DEFAULT_GROUPBY as DEFAULT_GROUPBY,
     _as_records,
     _read_result_paths,
     apply_filter,
@@ -49,13 +49,13 @@ from perf.data import (
     emit_json,
     eval_events,
     expand_names,
-    generic_frame as generic_frame,
+    generic_frame,
     load,
     loads_json,
     metric_columns,
     resolve_groupby,
     stdin_is_pipe,
-    table_to_df as table_to_df,
+    table_to_df,
 )
 from perf.plot import (
     _CHART,
@@ -70,6 +70,14 @@ from perf.plot import (
     _split_type_rows,
 )
 from perf.util import embed as _embed, parse_value, split_after_dashes
+
+__all__ = [
+    "_flag_only",
+    "_optional_value",
+    "_truthy",
+    "generic_frame",
+    "table_to_df",
+]
 
 _COMMAND = "plot"
 _DOTTED_KEYS = ("config.",)
@@ -488,7 +496,7 @@ def _build_parser():
         "-g",
         "--group-by",
         dest="groupby",
-        default=",".join(_DEFAULT_GROUPBY),
+        default=",".join(DEFAULT_GROUPBY),
         help="grouping for hues (default: file,name,mode and the standard "
         "config/data parameters; `config.*` and `data.*` expand to every "
         "matching column; pass e.g. -g file,mode or -g '' for a single scaling "
