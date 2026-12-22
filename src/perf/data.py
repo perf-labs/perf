@@ -735,12 +735,10 @@ def print_table(df, max_rows=None, formatter=None):
         total = len(df)
     except Exception:
         total = 0
-    truncated = 0
     if max_rows is not None:
         try:
             if total > max_rows:
                 df = df.head(max_rows)
-                truncated = total - max_rows
         except Exception:
             pass
     try:
@@ -748,15 +746,12 @@ def print_table(df, max_rows=None, formatter=None):
     except Exception:
         frame = df
     try:
-        print(flush=True)
         _write_frame(frame)
     except Exception:
         try:
             print(frame.to_string(index=False), flush=True)
         except Exception:
             print(str(frame), flush=True)
-    if truncated:
-        print(f"... ({truncated} more rows truncated)", flush=True)
 
 
 def expand_names(df, names, pool=None):
@@ -939,12 +934,33 @@ def merge_envelope_data(payload, df):
     for key in ("data", "config", "info", "id"):
         if payload.get(key) is not None and key not in df.attrs:
             df.attrs[key] = payload[key]
+    analyze = payload.get("analyze")
+    if isinstance(analyze, dict):
+        df.attrs["analyze"] = True
+        columns = analyze.get("columns")
+        if isinstance(columns, list):
+            df.attrs["analyze_columns"] = list(columns)
+        for key, attr in (
+            ("file", "analyze_file"),
+            ("name", "analyze_name"),
+        ):
+            if key in analyze:
+                df.attrs.setdefault(attr, analyze[key])
     return _order_bench_columns(df)
 
 
 def _restore_attrs(frames, df):
     for frame in frames:
-        for key in ("data", "config", "info", "id"):
+        for key in (
+            "data",
+            "config",
+            "info",
+            "id",
+            "analyze",
+            "analyze_columns",
+            "analyze_file",
+            "analyze_name",
+        ):
             value = (getattr(frame, "attrs", {}) or {}).get(key)
             if value is not None and key not in df.attrs:
                 try:

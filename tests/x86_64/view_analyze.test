@@ -1,0 +1,18 @@
+# REQUIRES: x86_64, pandoc
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e index,assembly-intel,size --arch=skylake --json %t.analyze.json 2> %t.err
+# RUN: perf view -- %t.analyze.json 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.view.log
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e index,assembly-intel,size --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.direct.log
+# RUN: diff -u %t.direct.log %t.view.log
+# RUN: perf analyze 'mov eax, 42; add eax, ebx' -e index,assembly-intel,size --arch=skylake 2>> %t.err | perf view 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.pipe.log
+# RUN: diff -u %t.direct.log %t.pipe.log
+# RUN: perf view -e assembly-intel -- %t.analyze.json 2>> %t.err > %t.asm.log
+# RUN: perf view -e 'size*2' -- %t.analyze.json 2>> %t.err > %t.expr.log
+# RUN: cat %t.asm.log %t.expr.log %t.err | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK: .intel_syntax
+# CHECK-NEXT: mov eax, 0x2a
+# CHECK-NEXT: add eax, ebx
+# CHECK: size*2
+# CHECK: 10
+# CHECK: 4
+# CHECK-NOT: Traceback

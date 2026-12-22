@@ -2092,6 +2092,37 @@ def _ecdf_median_line(ax, value, color="gray"):
         )
     except Exception:
         pass
+    try:
+        ax.text(
+            value,
+            1,
+            f"{value:g}",
+            color=color,
+            ha="center",
+            va="bottom",
+            fontsize=8,
+            clip_on=False,
+            transform=ax.get_xaxis_transform(),
+        )
+    except Exception:
+        pass
+
+
+def _ecdf_stat_lines(ax, values, color="gray"):
+    seen = set()
+    for value in values:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(number) or number in seen:
+            continue
+        seen.add(number)
+        _ecdf_median_line(ax, number, color)
+
+
+def _ecdf_series_stats(series):
+    return (series.min(), series.median(), series.max())
 
 
 def _ecdf_medians(df, event, ax, group=None, palette=None, hue_order=None):
@@ -2110,38 +2141,45 @@ def _ecdf_medians(df, event, ax, group=None, palette=None, hue_order=None):
             grouped = df[group].astype(str)
         except Exception:
             grouped = None
-        medians = None
+        stats = None
         if grouped is not None and len(labels) > 4:
             try:
                 frame = pd.DataFrame(
                     {"_group": grouped.to_numpy(), "_value": values.to_numpy()}
                 )
-                medians = (
-                    frame.groupby("_group", sort=False)["_value"].median().to_dict()
+                stats = (
+                    frame.groupby("_group", sort=False)["_value"]
+                    .agg(["min", "median", "max"])
+                    .to_dict("index")
                 )
             except Exception:
-                medians = None
+                stats = None
         for label in labels:
             label = str(label)
             try:
-                if medians is not None:
-                    if label not in medians:
+                if stats is not None:
+                    if label not in stats:
                         continue
-                    median = medians[label]
+                    entry = stats[label]
+                    summary = (
+                        entry.get("min"),
+                        entry.get("median"),
+                        entry.get("max"),
+                    )
                 elif grouped is not None:
-                    median = values[grouped == label].median()
+                    summary = _ecdf_series_stats(values[grouped == label])
                 else:
-                    median = values[df[group] == label].median()
+                    summary = _ecdf_series_stats(values[df[group] == label])
             except Exception:
                 continue
             color = palette.get(label, "gray") if isinstance(palette, dict) else "gray"
-            _ecdf_median_line(ax, median, color)
+            _ecdf_stat_lines(ax, summary, color)
         return
     try:
-        median = values.median()
+        summary = _ecdf_series_stats(values)
     except Exception:
         return
-    _ecdf_median_line(ax, median)
+    _ecdf_stat_lines(ax, summary)
 
 
 def _ecdf(df, event, group=_UNSET, palette=None, hue_order=None, **kw):

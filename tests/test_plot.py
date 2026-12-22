@@ -529,9 +529,16 @@ class TestChartRegistry(unittest.TestCase):
             pl.plot(df, ["ecdf"], ["cycles"], groupby=["name"])
             ax = plt.gcf().axes[0]
             dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
-            self.assertEqual(len(dotted), 2)
-            medians = sorted(float(line.get_xdata()[0]) for line in dotted)
-            self.assertEqual(medians, [2.5, 25.0])
+            self.assertEqual(len(dotted), 6)
+            values = sorted(float(line.get_xdata()[0]) for line in dotted)
+            self.assertEqual(values, [1.0, 2.5, 4.0, 10.0, 25.0, 40.0])
+            labels = sorted(
+                float(text.get_text()) for text in ax.texts if text.get_text()
+            )
+            self.assertEqual(labels, [1.0, 2.5, 4.0, 10.0, 25.0, 40.0])
+            for text in ax.texts:
+                self.assertEqual(text.get_position()[1], 1.0)
+                self.assertEqual(text.get_va(), "bottom")
         finally:
             plt.close("all")
 
@@ -543,8 +550,18 @@ class TestChartRegistry(unittest.TestCase):
             pl.plot(df, ["ecdf"], ["cycles"], groupby=[])
             ax = plt.gcf().axes[0]
             dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
-            self.assertEqual(len(dotted), 1)
-            self.assertAlmostEqual(float(dotted[0].get_xdata()[0]), 2.5)
+            self.assertEqual(len(dotted), 3)
+            self.assertEqual(
+                sorted(float(line.get_xdata()[0]) for line in dotted),
+                [1.0, 2.5, 4.0],
+            )
+            self.assertEqual(
+                sorted(text.get_text() for text in ax.texts),
+                ["1", "2.5", "4"],
+            )
+            for text in ax.texts:
+                self.assertEqual(text.get_position()[1], 1.0)
+                self.assertEqual(text.get_va(), "bottom")
         finally:
             plt.close("all")
 
@@ -573,7 +590,18 @@ class TestChartRegistry(unittest.TestCase):
             def axvline(self, *args, **kwargs):
                 raise RuntimeError("boom")
 
+        class _BadLabelAx:
+            def axvline(self, *args, **kwargs):
+                return None
+
+            def text(self, *args, **kwargs):
+                raise RuntimeError("boom")
+
+            def get_xaxis_transform(self):
+                return None
+
         pl._ecdf_median_line(_BadAx(), 1.0)
+        pl._ecdf_median_line(_BadLabelAx(), 1.0)
         with patch.object(pl.pd, "to_numeric", side_effect=RuntimeError("boom")):
             pl._ecdf_medians(pd.DataFrame({"cycles": [1.0]}), "cycles", None)
         try:
@@ -589,6 +617,30 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
+    def test_ecdf_stat_lines_dedupes_equal_stats(self):
+
+        class _Ax:
+            def __init__(self):
+                self.lines = []
+                self.texts = []
+
+            def axvline(self, value, **kwargs):
+                self.lines.append(value)
+
+            def text(self, *args, **kwargs):
+                self.texts.append(args)
+
+            def get_xaxis_transform(self):
+                return None
+
+        ax = _Ax()
+        pl._ecdf_stat_lines(ax, [1.0, 1.0, float("nan"), float("inf"), "bad", 2.5])
+        self.assertEqual(ax.lines, [1.0, 2.5])
+        self.assertEqual([text[2] for text in ax.texts], ["1", "2.5"])
+        ax = _Ax()
+        pl._ecdf_stat_lines(ax, pl._ecdf_series_stats(pd.Series([3.0, 3.0, 3.0])))
+        self.assertEqual(ax.lines, [3.0])
+
     @patch("perf.plot._plt.show")
     def test_ecdf_chart_accepts_direct_hue(self, mock_show):
 
@@ -599,7 +651,7 @@ class TestChartRegistry(unittest.TestCase):
             pl._CHART["ecdf"](df, "cycles", hue="name")
             ax = plt.gcf().axes[0]
             dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
-            self.assertEqual(len(dotted), 2)
+            self.assertEqual(len(dotted), 6)
         finally:
             plt.close("all")
 
@@ -4930,7 +4982,7 @@ class TestPlotPerformancePaths(_PlotTestBase):
             pl.plot(df, ["ecdf"], ["cycles"], groupby=["name"])
             ax = plt.gcf().axes[0]
             dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
-            self.assertEqual(len(dotted), 8)
+            self.assertEqual(len(dotted), 24)
         finally:
             plt.close("all")
 

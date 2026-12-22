@@ -325,6 +325,10 @@ perf analyze a.out:func -- per.data profile.json
 - `perf plot` requires `address`, `size`, and `assembly-intel` or
   `assembly-att` columns (from analyze output or JSON):
   `perf analyze a.out:func -e address,size,assembly-intel | perf plot`.
+- Analyze output is also viewable on its own: `perf analyze a.out:func | perf view`
+  renders the same table, and `perf analyze ... --json analyze.json` followed by
+  `perf view -- analyze.json` separates analysis from viewing. Add `-e` to `perf
+  view` to select columns or evaluate an expression over the analyzed rows.
 
 ## perf compare
 
@@ -397,11 +401,18 @@ perf view -e 'cycles/operations,instructions/operations,@ipc' \
   -g 'name,mode' --stat min,median,p99 --sort-by=-cycles/operations -- bench.json
 perf view -e 'data*' -s '' -- bench.json
 perf benchmark a.out:func | perf view
+perf analyze a.out:func | perf view
+perf analyze a.out:func --json analyze.json
+perf view -- analyze.json
+perf view -e assembly-intel,latency -- analyze.json
+perf view -e 'size/latency' -- analyze.json
 ```
 
 Defaults: group by `file,name,mode` plus the standard config/data parameters;
 aggregate with
 `min,median,p10,p50,p90,p99,max`; show per-operation duration. Use `-s ''` for raw rows.
+Analyze input is shown as the instruction table by default; `-e` selects columns or
+evaluates expressions over the analyzed rows.
 `--sort-by` sorts after aggregation by comma-separated columns; prefix a column with
 `-` or suffix it with `:desc` for descending.
 
@@ -451,8 +462,9 @@ perf plot -t ecdf -e cycles -g '' -- bench.json
 Chart types: `auto`, `ecdf`, `hist`, `kde`, `rug`, `box`, `boxen`, `violin`, `strip`,
 `swarm`, `bar`, `point`, `scatter`, `line`, `cfg`. `auto` chooses `cfg`, `line`, or
 `ecdf`. Overlaying `ecdf` with `hist` or `kde` draws the ECDF on a secondary right-hand
-axis so both scales stay readable. ECDF charts draw a dotted vertical line at each
-group's median. Combine types generically: `+` overlays on the
+axis so both scales stay readable. ECDF charts draw dotted vertical lines at each
+group's min, median, and max and label their values at the top of the chart.
+Combine types generically: `+` overlays on the
 same axes (`-t ecdf+hist`), `,` puts separate axes side-by-side in the same row
 (`-t ecdf,hist`), repeated `-t` starts a new row (`-t ecdf -t hist`), and any
 combination works (`-t ecdf+hist+line -t bar`). Terminal output uses sixel when

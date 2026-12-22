@@ -7,8 +7,10 @@
 # RUN: perf analyze 'mov eax, 43' -e assembly-intel --json %t.c.json
 # RUN: perf compare -- %t.a.json %t.c.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=DIFF
 # RUN: perf compare --config.explore.timeout=2 -- %t.a.json %t.b.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=CFG
-# SAME: proven equivalent
+# SAME: baseline challenger event equivalent proven status reason
+# SAME: all explored paths are equivalent
+# SAME-NOT: (proven:
 # DIFF-NOT: Traceback
-# DIFF: not equivalent
+# DIFF: counterexample
 # JSON: COMPARE
-# CFG: proven equivalent
+# CFG: baseline challenger

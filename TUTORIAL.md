@@ -1624,7 +1624,13 @@ perf analyze work.o:work -- profile_work.json
 perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 \
   -e assembly-intel,latency,throughput --json analyze.json
 perf view -- analyze.json
+perf view -e assembly-intel,latency -- analyze.json
+perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf view
 ```
+
+`perf view` renders saved or piped analyze output as the analysis table; `-e`
+selects columns or evaluates expressions over the analyzed rows, which keeps the
+expensive analysis separate from how it is viewed.
 
 ```py
 disasm = perf.analyze(
@@ -2099,7 +2105,7 @@ df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].me
 terminal window (`COLUMNS`/`LINES`) plus `figure.figsize`; use a small figure
 for a compact chart.
 
-ECDF of per-operation cost (dotted vertical lines mark each group's median):
+ECDF of per-operation cost (dotted vertical lines mark each group's min, median, and max with their values at the top):
 
 ```sh
 COLUMNS=80 LINES=25 perf plot --config.backend=ascii \
@@ -2221,7 +2227,7 @@ perf plot -t cfg --json cfg.json -- analyze.json
 | Type      | Use                                                        |
 | --------- | ---------------------------------------------------------- |
 | `auto`    | pick `cfg` for analyze rows, `line` with `-x`, else `ecdf` |
-| `ecdf`    | distribution of per-operation samples; dotted median lines |
+| `ecdf`    | distribution of per-operation samples                      |
 | `hist`    | step histogram                                             |
 | `kde`     | smooth density                                             |
 | `rug`     | one tick per sample; overlay with a density chart          |

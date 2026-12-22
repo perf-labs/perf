@@ -1216,7 +1216,8 @@ class TestDebugTable(unittest.TestCase):
         )
         self.assertEqual(df.columns.tolist(), ["source-debug"])
         text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[0].split(), ["source-debug"])
+        parsed = cli.table_to_df(text)
+        self.assertEqual(parsed.columns.tolist(), ["source-debug"])
         debug = df.attrs["debug"]
         for entry in debug:
             if entry is not None:
@@ -1248,80 +1249,58 @@ class TestDebugTable(unittest.TestCase):
             {
                 "index": [0, 1],
                 "assembly-intel": ["mov", "ret"],
-                "source": [None, None],
+                "source": ["int f() {", "    return 0;"],
             }
         )
-        df.attrs["debug"] = [
-            ("<missing>", 1, "int f() {"),
-            ("<missing>", 2, "    return 0;"),
-        ]
         text = cli.format_analyze_table(df)
         self.assertIn("    return 0;", text)
         parsed = cli.table_to_df(text)
         self.assertEqual(parsed["source"].tolist(), ["int f() {", "    return 0;"])
 
-    def test_source_is_interleaved_without_context(self):
+    def test_source_is_not_inlined_without_its_column(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
             source.write_text("\n".join(f"line{i}" for i in range(1, 11)))
             df = pd.DataFrame({"index": [0], "assembly-intel": ["mov eax, 1"]})
             df.attrs["debug"] = [(str(source), 5, "line5")]
+            df.attrs["decompile"] = "int f() { return 0; }"
             text = cli.format_analyze_table(df)
-        self.assertIn("line5", text)
-        self.assertNotIn("line4", text)
-        self.assertNotIn("line6", text)
+        self.assertIn("mov eax, 1", text)
+        self.assertNotIn("line5", text)
+        self.assertNotIn("int f()", text)
+        self.assertNotIn("return 0;", text)
 
-    def test_instructions_sharing_a_line_share_one_source_row(self):
+    def test_source_column_uses_its_values(self):
         df = pd.DataFrame(
             {
                 "index": [0, 1, 2],
                 "address": [0x1000, 0x1005, 0x1008],
                 "assembly-intel": ["mov eax, 1", "add eax, 2", "ret"],
+                "source": ["int x;", None, "return;"],
             }
         )
         df.attrs["debug"] = [
-            ("a.c", 10, "int x;"),
-            ("a.c", 10, "int x;"),
-            ("a.c", 11, "return;"),
+            ("a.c", 10, "ignored"),
+            ("a.c", 10, "ignored"),
+            ("a.c", 11, "ignored"),
         ]
         text = cli.format_analyze_table(df)
         self.assertNotIn("a.c:10", text)
         self.assertNotIn("a.c:11", text)
-        self.assertEqual(text.count("int x;"), 1)
-        self.assertEqual(text.count("return;"), 1)
-        rows = text.splitlines()
-        first = next(i for i, line in enumerate(rows) if "int x;" in line)
-        second = next(i for i, line in enumerate(rows) if "return;" in line)
-        self.assertLess(first, second)
-        self.assertIn("mov eax, 1", rows[first + 1])
-        self.assertIn("add eax, 2", rows[first + 2])
-        self.assertIn("ret", rows[second + 1])
+        self.assertNotIn("ignored", text)
+        parsed = cli.table_to_df(text)
+        self.assertEqual(parsed["source"].tolist()[0], "int x;")
+        self.assertTrue(pd.isna(parsed["source"].tolist()[1]))
+        self.assertEqual(parsed["source"].tolist()[2], "return;")
 
-    def test_source_lines_are_not_repeated_across_gaps(self):
-        df = pd.DataFrame(
-            {
-                "index": [0, 1, 2, 3],
-                "address": [0x1000, 0x1005, 0x1008, 0x100C],
-                "assembly-intel": ["mov eax, 1", "add eax, 2", "sub eax, 2", "ret"],
-            }
-        )
-        df.attrs["debug"] = [
-            ("a.c", 10, "int x;"),
-            None,
-            ("a.c", 10, "int x;"),
-            ("a.c", 11, "return;"),
-        ]
+    def test_source_only_output_follows_column_order(self):
+        df = pd.DataFrame({"source": ["line5", "line3", "line1"]})
         text = cli.format_analyze_table(df)
-        self.assertEqual(text.count("int x;"), 1)
-        self.assertEqual(text.count("return;"), 1)
-        rows = text.splitlines()
-        first = next(i for i, line in enumerate(rows) if "int x;" in line)
-        second = next(i for i, line in enumerate(rows) if "return;" in line)
-        self.assertLess(first, second)
-        self.assertIn("mov eax, 1", rows[first + 1])
-        self.assertIn("ret", rows[second + 1])
+        parsed = cli.table_to_df(text)
+        self.assertEqual(parsed.columns.tolist(), ["source"])
+        self.assertEqual(parsed["source"].tolist(), ["line5", "line3", "line1"])
 
-    def test_source_only_output_follows_source_order(self):
+    def test_source_only_output_does_not_inline_debug_or_decompile(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
             source.write_text("\n".join(f"line{i}" for i in range(1, 7)))
@@ -1331,96 +1310,9 @@ class TestDebugTable(unittest.TestCase):
                 (str(source), 3, "line3"),
                 (str(source), 1, "line1"),
             ]
+            df.attrs["decompile"] = "a\nb\nc"
             text = cli.format_analyze_table(df)
-        rows = text.splitlines()
-        self.assertEqual(rows[0], "source")
-        self.assertEqual(rows[1:], [f"line{i}" for i in range(1, 6)])
-
-    def test_combined_source_follows_flow_order(self):
-        df = pd.DataFrame(
-            {
-                "source": [None, None, None],
-                "assembly-intel": ["a3", "a1", "a2"],
-            }
-        )
-        df.attrs["debug"] = [
-            ("<missing>", 3, "line3"),
-            ("<missing>", 1, "line1"),
-            ("<missing>", 2, "line2"),
-        ]
-        parsed = cli.table_to_df(cli.format_analyze_table(df))
-        self.assertEqual(parsed.columns.tolist(), ["source", "assembly-intel"])
-        self.assertEqual(
-            parsed[["source", "assembly-intel"]].values.tolist(),
-            [
-                ["line3", "a3"],
-                ["line1", "a1"],
-                ["line2", "a2"],
-            ],
-        )
-
-    def test_combined_source_keeps_flow_order_without_filling(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "a.c"
-            source.write_text("\n".join(f"line{i}" for i in range(1, 5)))
-            df = pd.DataFrame(
-                {"source": [None, None], "assembly-intel": ["last", "first"]}
-            )
-            df.attrs["debug"] = [
-                (str(source), 4, "line4"),
-                (str(source), 1, "line1"),
-            ]
-            text = cli.format_analyze_table(df)
-        parsed = cli.table_to_df(text)
-        self.assertEqual(parsed.columns.tolist(), ["source", "assembly-intel"])
-        self.assertEqual(
-            parsed[["source", "assembly-intel"]].values.tolist(),
-            [["line4", "last"], ["line1", "first"]],
-        )
-
-    def test_combined_source_uses_the_row_text_when_the_outline_misses_it(self):
-        df = pd.DataFrame({"source": [None], "assembly-intel": ["a"]})
-        df.attrs["debug"] = [("<decompiled f>", 4, "line4")]
-        df.attrs["decompile"] = "a\nb"
-        parsed = cli.table_to_df(cli.format_analyze_table(df))
-        self.assertEqual(parsed.columns.tolist(), ["source", "assembly-intel"])
-        self.assertEqual(
-            parsed[["source", "assembly-intel"]].values.tolist(), [["line4", "a"]]
-        )
-
-    def test_source_only_decompile_output_uses_the_full_text(self):
-        df = pd.DataFrame({"source": [None, None]})
-        df.attrs["debug"] = [
-            ("<decompiled f>", 1, "a"),
-            ("<decompiled f>", 2, "b"),
-        ]
-        df.attrs["decompile"] = "a\nb\nc\nd"
-        text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[1:], ["a", "b", "c", "d"])
-
-    def test_source_only_output_sorts_mapped_lines_without_a_file(self):
-        df = pd.DataFrame({"source": [None, None, None]})
-        df.attrs["debug"] = [
-            ("<missing>", 12, "second"),
-            ("<missing>", 4, "first"),
-            ("<missing>", 7, "middle"),
-        ]
-        text = cli.format_analyze_table(df)
-        self.assertEqual(text.splitlines()[1:], ["first", "middle", "second"])
-
-    def test_source_only_decompile_output_lists_the_decompiled_text(self):
-        df = pd.DataFrame({"source": [None, None, None]})
-        df.attrs["debug"] = [
-            ("<decompiled f>", 3, "  return 0;"),
-            ("<decompiled f>", 1, "int f() {"),
-            ("<decompiled f>", 4, "}"),
-        ]
-        df.attrs["decompile"] = "int f() {\n  int x;\n  return 0;\n}"
-        text = cli.format_analyze_table(df)
-        self.assertEqual(
-            text.splitlines()[1:],
-            ["int f() {", "  int x;", "  return 0;", "}"],
-        )
+        self.assertEqual(text, "")
 
     def test_unmapped_source_lines_are_not_filled_in(self):
         df = pd.DataFrame(
@@ -1432,10 +1324,8 @@ class TestDebugTable(unittest.TestCase):
         )
         df.attrs["debug"] = [("a.c", 10, "int x;"), ("a.c", 13, "return;")]
         text = cli.format_analyze_table(df)
-        self.assertIn("int x;", text)
-        self.assertIn("return;", text)
-        self.assertNotIn("line11", text)
-        self.assertNotIn("line12", text)
+        self.assertNotIn("int x;", text)
+        self.assertNotIn("return;", text)
 
 
 class TestSourceEvents(unittest.TestCase):
@@ -1715,12 +1605,12 @@ class TestDecompile(unittest.TestCase):
         )
         self.assertIn("return", rendered)
 
-    def test_decompile_attr_is_rendered_without_a_column(self):
+    def test_decompile_attr_is_not_rendered_without_a_column(self):
         df = pd.DataFrame({"index": [0], "assembly-intel": ["ret"]})
         df.attrs["decompile"] = "int f() {\n  return 0;\n}"
         rendered = cli.format_analyze_table(df)
-        self.assertIn("int f() {", rendered)
-        self.assertIn("return 0;", rendered)
+        self.assertNotIn("int f() {", rendered)
+        self.assertNotIn("return 0;", rendered)
 
     def test_decompile_c_suffix_reports_the_language(self):
         exe = _debug_exe(self)
@@ -5001,6 +4891,83 @@ class TestAssemblyEvents(unittest.TestCase):
         self.assertEqual(arch.asm_syntax("intel"), ".intel_syntax")
         self.assertEqual(arch.asm_syntax("att"), ".att_syntax")
         self.assertEqual(arch.asm_syntax("ATT"), ".att_syntax")
+
+
+class TestAnalyzeFrameHelpers(unittest.TestCase):
+    def test_analysis_frame_helpers(self):
+        from perf.mca import (
+            is_analyze_frame,
+            normalize_analyze_columns,
+            prepare_analyze_frame,
+        )
+
+        self.assertTrue(is_analyze_frame(pd.DataFrame({"encoding": ["90"]})))
+        self.assertTrue(is_analyze_frame(pd.DataFrame({"index": [0], "latency": [1]})))
+        self.assertFalse(is_analyze_frame(pd.DataFrame({"cycles": [1.0]})))
+        self.assertFalse(is_analyze_frame(pd.DataFrame({"index": [0]})))
+        self.assertFalse(is_analyze_frame(None))
+        table = pd.DataFrame({".intel_syntax": ["nop"]})
+        normalized = normalize_analyze_columns(table)
+        self.assertEqual(normalized.columns.tolist(), ["assembly-intel"])
+        prepared = prepare_analyze_frame(
+            pd.DataFrame({"name": ["x"], "index": [0]}), explicit=False
+        )
+        self.assertEqual(prepared.columns.tolist(), ["name", "index"])
+        df = pd.DataFrame({"name": ["x"], "index": [0]})
+        df.attrs["analyze_columns"] = ["index"]
+        df.attrs["analyze_name"] = "label"
+        trimmed = prepare_analyze_frame(df)
+        self.assertEqual(trimmed.columns.tolist(), ["index"])
+        explicit = prepare_analyze_frame(df, explicit=True)
+        self.assertEqual(explicit.columns.tolist(), ["name", "index"])
+        self.assertEqual(explicit["name"].tolist(), ["label"])
+
+    def test_analysis_frame_helpers_cover_att_empty_meta_and_none_labels(self):
+        from perf.mca import normalize_analyze_columns, prepare_analyze_frame
+
+        att = normalize_analyze_columns(pd.DataFrame({".att_syntax": ["nop"]}))
+        self.assertEqual(att.columns.tolist(), ["assembly-att"])
+        both = pd.DataFrame({".intel_syntax": ["nop"], "assembly-intel": ["ret"]})
+        self.assertEqual(
+            normalize_analyze_columns(both).columns.tolist(),
+            [".intel_syntax", "assembly-intel"],
+        )
+        labeled = pd.DataFrame({"file": ["old"], "index": [0]})
+        labeled.attrs["analyze_file"] = "new.out"
+        self.assertEqual(prepare_analyze_frame(labeled)["file"].tolist(), ["new.out"])
+        df = pd.DataFrame({"name": ["x"], "file": ["a.out"], "index": [0]})
+        df.attrs["analyze_columns"] = []
+        df.attrs["analyze_name"] = None
+        df.attrs["analyze_file"] = None
+        prepared = prepare_analyze_frame(df)
+        self.assertEqual(prepared.columns.tolist(), ["name", "file", "index"])
+        self.assertEqual(prepared["name"].tolist(), ["x"])
+        self.assertEqual(prepared["file"].tolist(), ["a.out"])
+
+    def test_format_analyze_table_formats_state_columns(self):
+        from perf.mca import format_analyze_table
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1, 2],
+                "data.rdi": [[1, 2], [3], None],
+                "assembly-intel": ["mov", "add", "ret"],
+            }
+        )
+        text = format_analyze_table(df)
+        self.assertIn("[1, 2]", text)
+        self.assertNotIn("[[1, 2]]", text)
+        self.assertNotIn("[]", text)
+        analyzed = perf.analyze(
+            target={"asm": "mov rax, rdi"},
+            data={"regs": {"rdi": 15}},
+            event=["assembly-intel", "data*"],
+        )
+        rendered = format_analyze_table(analyzed)
+        self.assertIn("[15]", rendered)
+        self.assertNotIn("[[15]]", rendered)
+        self.assertEqual(format_analyze_table(None), "")
+        self.assertEqual(format_analyze_table(pd.DataFrame(index=[0])), "")
 
 
 class TestAnalyzeInputsParam(unittest.TestCase):

@@ -60,6 +60,8 @@ from .data import (
     _NON_METRIC_COLUMNS,
     _WILDCARDS,
     _match,
+    format_frame as _format_frame,
+    format_table as _format_table_values,
     query,
     quote_columns,
 )
@@ -82,9 +84,17 @@ from .exec import (
 from .info import (
     _unresolved,
     functions,
+    hex_addresses as _hex_addresses,
     targets as resolve_targets,
 )
-from .util import begin_stage, end_stage, set_label, with_progress
+from .util import (
+    _format_state,
+    _is_state_col,
+    begin_stage,
+    end_stage,
+    set_label,
+    with_progress,
+)
 
 __all__ = [
     "ProofResult",
@@ -92,6 +102,10 @@ __all__ = [
     "explore",
     "explore_asm",
     "explored_data_dict",
+    "format_analyze_table",
+    "is_analyze_frame",
+    "normalize_analyze_columns",
+    "prepare_analyze_frame",
     "prove",
     "solve",
 ]
@@ -185,6 +199,53 @@ _EXPLORE_STATES = _DEFAULT_EXPLORE["states"]
 _EXPLORE_BRANCHES = _DEFAULT_EXPLORE["branches"]
 _EXPLORE_TIMEOUT = _DEFAULT_EXPLORE["timeout"]
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
+_ALWAYS_DISPLAY_COLUMNS = frozenset(
+    {
+        "index",
+        "address",
+        "encoding",
+        "size",
+        "latency",
+        "throughput",
+        "uops",
+        "ports",
+        "depth",
+        "assembly-intel",
+        "assembly-att",
+    }
+)
+
+_ASM_DISPLAY_HEADERS = {
+    "assembly-intel": ".intel_syntax",
+    "assembly-att": ".att_syntax",
+}
+
+_ASM_HEADER_COLUMNS = {
+    ".intel_syntax": "assembly-intel",
+    ".att_syntax": "assembly-att",
+}
+
+_ANALYZE_MARKER_COLUMNS = frozenset(
+    {
+        "assembly-intel",
+        "assembly-att",
+        ".intel_syntax",
+        ".att_syntax",
+        "encoding",
+        "uops",
+        "ports",
+        "depth",
+        "field-name",
+        "field-offset",
+        "field-size",
+        "source",
+        "source-debug",
+        "source-decompile-c",
+        "source-decompile-go",
+        "source-decompile-rust",
+    }
+)
+
 _PRUNE_KEYS = ("branch", "dcache", "dtlb")
 _IFUNC_TARGETS = {}
 _IFUNC_TARGETS_MAX = 64
@@ -528,6 +589,7 @@ def analyze(
         if single_source and info is not None:
             decompile_info, decompile_rows = info, rows
     df = _select(df, columns, strict=strict)
+    df.attrs["analyze"] = True
     df.attrs["file"] = file_label
     df.attrs["name"] = label
     df.attrs["code"] = code
@@ -4867,3 +4929,120 @@ def _sub_intel_labels(op_str, labels):
             out.append(tok)
         i = j
     return "".join(out)
+
+
+def is_analyze_frame(df):
+    attrs = getattr(df, "attrs", {}) or {}
+    if attrs.get("analyze") is True:
+        return True
+    try:
+        columns = {str(column) for column in df.columns}
+    except Exception:
+        return False
+    if columns & _ANALYZE_MARKER_COLUMNS:
+        return True
+    return "index" in columns and bool(columns & {"latency", "throughput"})
+
+
+def normalize_analyze_columns(df):
+    try:
+        columns = list(df.columns)
+    except Exception:
+        return df
+    rename = {
+        column: _ASM_HEADER_COLUMNS[column]
+        for column in columns
+        if column in _ASM_HEADER_COLUMNS and _ASM_HEADER_COLUMNS[column] not in columns
+    }
+    if not rename:
+        return df
+    out = df.rename(columns=rename)
+    try:
+        out.attrs.update(getattr(df, "attrs", {}) or {})
+    except Exception:
+        pass
+    return out
+
+
+def prepare_analyze_frame(df, explicit=False):
+    df = normalize_analyze_columns(df)
+    attrs = dict(getattr(df, "attrs", {}) or {})
+    meta_columns = attrs.get("analyze_columns")
+    if isinstance(meta_columns, list) and not meta_columns:
+        meta_columns = None
+    label_updates = {}
+    if attrs.get("analyze_name") is not None:
+        label_updates["name"] = attrs.get("analyze_name")
+    if attrs.get("analyze_file") is not None:
+        label_updates["file"] = attrs.get("analyze_file")
+    if label_updates and any(column in df.columns for column in label_updates):
+        df = df.copy()
+        for column, value in label_updates.items():
+            if column in df.columns:
+                df[column] = value
+    if not explicit and isinstance(meta_columns, list):
+        keep = [column for column in meta_columns if column in df.columns]
+        if keep and list(df.columns) != keep:
+            df = df[keep].copy()
+    try:
+        df.attrs.update(attrs)
+    except Exception:
+        pass
+    return df
+
+
+def format_analyze_table(df):
+    if df is None or not hasattr(df, "columns") or not hasattr(df, "copy"):
+        return ""
+    out = df.copy()
+    if len(out.columns) == 0:
+        return ""
+    out = _drop_empty_columns(out)
+    if len(out.columns) == 0:
+        return ""
+    for column in out.columns:
+        if _is_state_col(column):
+            out[column] = _format_state(out[column].tolist())
+    table = _hex_addresses(_format_table_values(out), columns=("address",))
+    table = table.astype(str)
+    header = (
+        _ASM_DISPLAY_HEADERS.get(str(out.columns[0])) if len(out.columns) == 1 else None
+    )
+    if header:
+        lines = [header, *table.iloc[:, 0].tolist()]
+        return "\n".join(lines)
+    return _format_frame(table)
+
+
+def _has_display_value(value):
+    if value is None:
+        return False
+    if isinstance(value, dict):
+        return any(_has_display_value(item) for item in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_has_display_value(item) for item in value)
+    try:
+        if bool(pd.isna(value)):
+            return False
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bool(value)
+    return True
+
+
+def _drop_empty_columns(df):
+    try:
+        columns = [
+            column
+            for column in df.columns
+            if column in _ALWAYS_DISPLAY_COLUMNS
+            or any(_has_display_value(value) for value in df[column].tolist())
+        ]
+    except Exception:
+        return df
+    if len(columns) == len(df.columns):
+        return df
+    return df[columns]

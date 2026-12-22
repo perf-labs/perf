@@ -30,6 +30,7 @@ import os
 import re
 import sys
 
+import pandas as pd
 from rich.console import Console
 from rich.markup import escape
 from rich.progress import (
@@ -52,6 +53,7 @@ __all__ = [
     "bench_snippet",
     "embed",
     "end_stage",
+    "format_table",
     "parse_code",
     "parse_option_value",
     "parse_target_args",
@@ -934,3 +936,38 @@ def parse_target_args(
     except ValueError as ex:
         parser.error(str(ex))
     return args
+
+
+def format_table(df):
+    from importlib import import_module
+
+    if df is None or not hasattr(df, "columns") or not hasattr(df, "copy"):
+        return ""
+    out = df.copy()
+    for column in out.columns:
+        if _is_state_col(column):
+            out[column] = _format_state(out[column].tolist())
+    data_module = import_module(f"{__package__}.data")
+    return data_module.format_frame(out)
+
+
+def _is_state_col(column):
+    name = str(column)
+    return name.startswith(("data.", "data[", "mem-"))
+
+
+def _format_state(values):
+    out = []
+    for value in values:
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            out.append("")
+            continue
+        items = value if isinstance(value, (list, tuple)) else [value]
+        cells = []
+        for item in items:
+            try:
+                cells.append(str(int(item)) if float(item).is_integer() else str(item))
+            except (TypeError, ValueError):
+                cells.append(str(item))
+        out.append(f"[{', '.join(cells)}]")
+    return out

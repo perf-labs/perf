@@ -504,5 +504,140 @@ class TestThreadsView(unittest.TestCase):
         self.assertEqual(grouped.loc[2], 30.0)
 
 
+class TestAnalyzeView(unittest.TestCase):
+    def _df(self):
+        import perf
+
+        return perf.analyze(
+            target={"asm": "mov eax, 42; add eax, ebx"},
+            event=["index", "assembly-intel", "size", "latency", "throughput"],
+        )
+
+    def _args(self, paths=(), **kw):
+        base = {
+            "paths": list(paths),
+            "data": None,
+            "event": None,
+            "filter": None,
+            "sort_by": None,
+            "json": False,
+            "interactive": False,
+        }
+        base.update(kw)
+        return SimpleNamespace(**base)
+
+    def _run(self, args):
+        import io
+        from unittest.mock import patch
+
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            cli.main(args)
+        return buf.getvalue()
+
+    def test_analyze_envelope_renders_like_analyze(self):
+        from perf.mca import format_analyze_table
+
+        df = self._df()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(_record_envelope(df)), encoding="utf-8")
+            text = self._run(self._args([str(path)]))
+        self.assertEqual(text, f"{format_analyze_table(df)}\n")
+
+    def test_analyze_envelope_event_selects_and_evaluates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
+            selected = self._run(self._args([str(path)], event=["assembly-intel"]))
+            computed = self._run(self._args([str(path)], event=["size/latency"]))
+        self.assertTrue(selected.startswith(".intel_syntax\nmov eax, 0x2a\n"))
+        self.assertIn("size/latency", computed)
+        self.assertIn("2.00", computed)
+        self.assertNotIn("assembly-intel", computed)
+
+    def test_analyze_table_pipe_echoes_like_analyze(self):
+        import io
+        from unittest.mock import patch
+
+        from perf.mca import format_analyze_table
+
+        df = self._df()
+        raw = f"{format_analyze_table(df)}\n"
+        buf = io.StringIO()
+        with patch("sys.stdin", io.StringIO(raw)), patch("sys.stdout", buf):
+            cli.main(self._args())
+        self.assertEqual(buf.getvalue(), raw)
+
+    def test_analyze_envelope_drops_legacy_inline_source_metadata(self):
+        df = pd.DataFrame({"index": [0], "assembly-intel": ["ret"]})
+        df.attrs["analyze"] = True
+        df.attrs["debug"] = [("a.c", 3, "return 0;")]
+        df.attrs["decompile"] = "int f() { return 0; }"
+        env = _record_envelope(df)
+        self.assertNotIn("debug", env["analyze"])
+        self.assertNotIn("decompile", env["analyze"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(env), encoding="utf-8")
+            loaded = cli.load(SimpleNamespace(data=[str(path)]))
+            rendered = self._run(self._args([str(path)], event=["assembly-intel"]))
+        self.assertTrue(loaded.attrs.get("analyze"))
+        self.assertNotIn("debug", loaded.attrs)
+        self.assertNotIn("decompile", loaded.attrs)
+        self.assertNotIn("return 0;", rendered)
+
+    def test_analyze_envelope_sort_json_and_missing_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
+            sorted_text = self._run(self._args([str(path)], sort_by="size"))
+            json_text = self._run(self._args([str(path)], json=True))
+            with self.assertRaises(SystemExit):
+                self._run(self._args([str(path)], event=["boguscol"]))
+        self.assertLess(sorted_text.index("add eax"), sorted_text.index("mov eax"))
+        records = json.loads(json_text)
+        self.assertEqual([row["index"] for row in records], [0, 1])
+        self.assertEqual(records[0]["size"], 5)
+
+    def test_analyze_view_tolerates_missing_interactive_attr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
+            view_args = self._args([str(path)])
+            del view_args.interactive
+            text = self._run(view_args)
+        self.assertIn("mov eax", text)
+
+    def test_merged_analyze_envelopes_restore_analyze_attrs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for part in ("a", "b"):
+                path = Path(tmp, f"{part}.json")
+                path.write_text(
+                    json.dumps(_record_envelope(self._df())), encoding="utf-8"
+                )
+                paths.append(str(path))
+            loaded = cli.load(SimpleNamespace(data=paths))
+        self.assertTrue(loaded.attrs.get("analyze"))
+        self.assertEqual(
+            loaded.attrs.get("analyze_columns"),
+            ["index", "assembly-intel", "size", "latency", "throughput"],
+        )
+        self.assertEqual(len(loaded), 4)
+
+    def test_legacy_analyze_json_does_not_inline_source_code(self):
+        env = _record_envelope(self._df())
+        env["analyze"]["debug"] = [["a.c", 3, "return 0;"]]
+        env["analyze"]["decompile"] = "int f() { return 0; }"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(env), encoding="utf-8")
+            text = self._run(self._args([str(path)], event=["assembly-intel"]))
+        self.assertTrue(text.startswith(".intel_syntax\nmov eax, 0x2a\n"))
+        self.assertNotIn("return 0;", text)
+        self.assertNotIn("int f()", text)
+
+
 if __name__ == "__main__":
     unittest.main()

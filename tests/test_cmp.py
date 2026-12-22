@@ -1509,7 +1509,11 @@ class TestAnalyzeCompare(unittest.TestCase):
             patch("sys.stdout", buf),
         ):
             cli.main(args, unknown=[])
-        self.assertIn("not proven", buf.getvalue())
+        rendered = buf.getvalue()
+        self.assertIn("status", rendered)
+        self.assertIn("inconclusive", rendered)
+        self.assertIn("reason", rendered)
+        self.assertNotIn("not proven", rendered)
 
     def test_compare_cli_analyze_json(self):
         with tempfile.TemporaryDirectory() as tmp:

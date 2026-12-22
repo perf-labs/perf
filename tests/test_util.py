@@ -416,3 +416,34 @@ class TestSharedCliCoverage(unittest.TestCase):
             self._parse(["mov eax, 42", "--unknown=1"])
         with self.assertRaises(SystemExit):
             self._parse(["mov eax, 42", "--data.=1"])
+
+
+class TestFormatTable(unittest.TestCase):
+    def test_format_table_renders_markdown(self):
+        from perf.util import format_table
+
+        df = pd.DataFrame({"index": [0, 1], "name": ["a", "b"]})
+        self.assertEqual(
+            format_table(df),
+            "| index | name |\n|:------|:-----|\n| 0     | a    |\n| 1     | b    |",
+        )
+
+    def test_format_table_handles_none(self):
+        from perf.util import format_table
+
+        self.assertEqual(format_table(None), "")
+
+    def test_format_table_formats_state_columns(self):
+        from perf.util import format_table
+
+        df = pd.DataFrame(
+            {
+                "index": [0, 1],
+                "data.rdi": [[1, 2], None],
+                "name": ["a", "b"],
+            }
+        )
+        text = format_table(df)
+        self.assertIn("[1, 2]", text)
+        self.assertNotIn("[[1, 2]]", text)
+        self.assertNotIn("[]", text)

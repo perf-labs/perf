@@ -47,8 +47,6 @@ from perf.data import (
     _resolve_list_columns,
     emit_json,
     envelope_frame,
-    format_frame,
-    format_table,
     format_trace_table,
     is_record,
     json_frame,
@@ -57,16 +55,17 @@ from perf.data import (
     parse,
     table_to_df,
 )
-from perf.dbg import source_code, source_lines
 from perf.mca import (
     _DEFAULT_EVENTS,
     _SOURCE,
+    _drop_empty_columns,
+    _has_display_value,
     _source_event_names,
     _split_columns,
+    format_analyze_table,
 )
-
-# pylint: disable-next=unused-import
 from perf.util import (
+    _format_state,
     bench_code,
     bench_snippet as _bench_snippet,
     embed as _embed,
@@ -75,6 +74,13 @@ from perf.util import (
     split_after_dashes,
     target_text,
 )
+
+__all__ = [
+    "_drop_empty_columns",
+    "_format_state",
+    "_has_display_value",
+    "parse_value",
+]
 
 arch = get_arch()
 
@@ -200,61 +206,6 @@ def parse_target_args(parser, argv):
     )
 
 
-def format_analyze_table(df):
-    out = df.copy()
-    attrs = getattr(df, "attrs", {}) if hasattr(df, "attrs") else {}
-    for column in out.columns:
-        if _is_state_col(column):
-            out[column] = _format_state(out[column].tolist())
-    debug = attrs.get("debug")
-    decompile = attrs.get("decompile")
-    source_columns = _source_event_names(out.columns)
-    single_source = len(source_columns) <= 1
-    source_column = source_columns[0] if source_columns else _SOURCE
-    source_rows = debug
-    outline = (
-        _source_outline(source_rows, decompile)
-        if single_source and source_column in out.columns
-        else []
-    )
-    if len(out) == 0:
-        return str(out)
-    if single_source and list(out.columns) == [source_column] and outline:
-        return "\n".join([source_column, *(text for _key, text in outline)])
-    if len(out.columns) == 0:
-        return str(out)
-    presented = False
-    if (
-        single_source
-        and outline
-        and source_column in out.columns
-        and any(_source_key(row) for row in source_rows or ())
-    ):
-        out = _source_presentation(out, source_rows, outline, source_column)
-        presented = True
-    out = _drop_empty_columns(out)
-    if len(out.columns) == 0:
-        return ""
-    table = perf.info.hex_addresses(format_table(out), columns=("address",))
-    table = table.astype(str)
-    header = (
-        _ASM_DISPLAY_HEADERS.get(str(out.columns[0])) if len(out.columns) == 1 else None
-    )
-    if header:
-        lines = [header, *table.iloc[:, 0].tolist()]
-        header_rows = 1
-    else:
-        lines = format_frame(table).splitlines()
-        header_rows = 2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
-    if single_source and not presented:
-        text = str(decompile).splitlines() if decompile else []
-        if text:
-            lines = [*lines[:header_rows], *text, *lines[header_rows:]]
-        elif debug and source_column not in out.columns:
-            lines = _with_debug(lines, debug)
-    return "\n".join(lines)
-
-
 def main(args, paths):
     if getattr(args, "list_targets", False):
         _list_targets(args)
@@ -362,239 +313,6 @@ def _list_targets(args):
             print(format_trace_table(perf.info.hex_addresses(df)))
     if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})
-
-
-def _is_state_col(column):
-    name = str(column)
-    return name.startswith(("data.", "data[", "mem-"))
-
-
-def _has_display_value(value):
-    if value is None:
-        return False
-    if isinstance(value, dict):
-        return any(_has_display_value(item) for item in value.values())
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return any(_has_display_value(item) for item in value)
-    try:
-        if bool(pd.isna(value)):
-            return False
-    except (TypeError, ValueError):
-        pass
-    if isinstance(value, str):
-        return bool(value.strip())
-    if isinstance(value, (bytes, bytearray, memoryview)):
-        return bool(value)
-    return True
-
-
-_ALWAYS_DISPLAY_COLUMNS = frozenset(
-    {
-        "index",
-        "address",
-        "encoding",
-        "size",
-        "latency",
-        "throughput",
-        "uops",
-        "ports",
-        "depth",
-        "assembly-intel",
-        "assembly-att",
-    }
-)
-
-_ASM_DISPLAY_HEADERS = {
-    "assembly-intel": ".intel_syntax",
-    "assembly-att": ".att_syntax",
-}
-
-
-def _drop_empty_columns(df):
-    try:
-        columns = [
-            column
-            for column in df.columns
-            if column in _ALWAYS_DISPLAY_COLUMNS
-            or any(_has_display_value(value) for value in df[column].tolist())
-        ]
-    except Exception:
-        return df
-    if len(columns) == len(df.columns):
-        return df
-    return df[columns]
-
-
-def _format_state(values):
-    out = []
-    for value in values:
-        if value is None or (isinstance(value, float) and pd.isna(value)):
-            out.append("")
-            continue
-        items = value if isinstance(value, (list, tuple)) else [value]
-        cells = []
-        for item in items:
-            try:
-                cells.append(str(int(item)) if float(item).is_integer() else str(item))
-            except (TypeError, ValueError):
-                cells.append(str(item))
-        out.append(f"[{', '.join(cells)}]")
-    return out
-
-
-def _emit_debug(out, text):
-    if text is None:
-        return
-    if str(text).strip():
-        out.append(str(text).rstrip())
-
-
-def _source_key(row):
-    for item in row if isinstance(row, list) else (row,):
-        if item:
-            try:
-                return str(item[0]), int(item[1])
-            except Exception:
-                continue
-    return None
-
-
-def _source_outline(rows, decompile=None):
-    if decompile:
-        text = str(decompile).splitlines()
-        keys = map(_source_key, rows or ())
-        src = next((key[0] for key in keys if key), "<decompiled>")
-        return [((src, num), line.rstrip()) for num, line in enumerate(text, 1)]
-    found = {}
-    for row in rows or ():
-        for item in row if isinstance(row, list) else (row,):
-            if not item:
-                continue
-            try:
-                src, num, code = str(item[0]), int(item[1]), item[2]
-            except Exception:
-                continue
-            found.setdefault(src, {})[num] = code
-    cache = {}
-    out = []
-    for src, lines in found.items():
-        nums = sorted(lines)
-        lo, hi = nums[0], nums[-1]
-        text = source_lines(src, cache)
-        if text and 0 < lo <= len(text) and hi <= len(text):
-            out.extend(((src, n), text[n - 1].rstrip()) for n in range(lo, hi + 1))
-        else:
-            out.extend(
-                ((src, n), str(lines[n]).rstrip())
-                for n in nums
-                if str(lines[n]).strip()
-            )
-    return out
-
-
-def _source_groups(rows):
-    groups = {}
-    leading = []
-    last = None
-    for index, row in enumerate(rows or ()):
-        key = _source_key(row) or last
-        if key is None:
-            leading.append(index)
-            continue
-        last = key
-        groups.setdefault(key, []).append(index)
-    return groups, leading
-
-
-def _outline_text_map(outline):
-    mapping = {}
-    for key, text in outline or ():
-        try:
-            mapping[(str(key[0]), int(key[1]))] = text
-        except Exception:
-            continue
-    return mapping
-
-
-def _row_source_code(entry, key):
-    try:
-        items = entry if isinstance(entry, list) else [entry]
-    except Exception:
-        return None
-    for item in items or ():
-        if not item:
-            continue
-        try:
-            if (str(item[0]), int(item[1])) != key:
-                continue
-            if len(item) > 2:
-                return str(item[2]).rstrip()
-        except Exception:
-            continue
-    return None
-
-
-def _source_presentation(out, rows, outline, source=_SOURCE):
-    columns = list(out.columns)
-    if source not in columns:
-        columns = [source, *columns]
-    mapping = _outline_text_map(outline)
-    result = []
-    prev = None
-    for index in range(len(out)):
-        try:
-            row = out.iloc[index].to_dict()
-        except Exception:
-            continue
-        key = None
-        if rows is not None and index < len(rows):
-            key = _source_key(rows[index])
-        if key is None:
-            row[source] = None
-        else:
-            text = mapping.get(key)
-            if text is None:
-                try:
-                    text = _row_source_code(rows[index], key)
-                except Exception:
-                    text = None
-            if key != prev:
-                row[source] = text
-                prev = key
-            else:
-                row[source] = None
-        result.append(row)
-    return pd.DataFrame(result, columns=columns)
-
-
-def _with_debug(lines, debug):
-    if not lines or not debug:
-        return lines
-    header = 2 if len(lines) > 1 and lines[1].lstrip().startswith("|") else 1
-    rows = lines[header:]
-    if len(rows) != len(debug):
-        return lines
-    out = list(lines[:header])
-    cache = {}
-    shown = {}
-    for row, entry in zip(rows, debug):
-        entries = entry if isinstance(entry, list) else [entry]
-        for item in entries:
-            if item is None:
-                continue
-            try:
-                src, num, code = item
-                src = str(src)
-                num = int(num)
-            except Exception:
-                continue
-            seen = shown.setdefault(src, set())
-            if num in seen:
-                continue
-            seen.add(num)
-            _emit_debug(out, source_code(src, num, cache, code))
-        out.append(row)
-    return out
 
 
 def _build_parser():

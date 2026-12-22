@@ -361,19 +361,6 @@ def main(args, unknown=None):
                 emit_json(out.to_dict(orient="records"), args.json)
             else:
                 _write_frame(out)
-                try:
-                    status = str(out.iloc[0].get("status", ""))
-                    reason = str(out.iloc[0].get("reason", ""))
-                    equivalent = bool(out.iloc[0].get("equivalent", False))
-                    if equivalent:
-                        verdict = "proven equivalent"
-                    elif status == "counterexample":
-                        verdict = "not equivalent"
-                    else:
-                        verdict = "not proven"
-                    print(f"{verdict} ({status}: {reason})")
-                except Exception:
-                    pass
             if getattr(args, "interactive", False):
                 embed({"perf": perf, "df": out})
             return

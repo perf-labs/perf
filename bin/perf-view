@@ -41,11 +41,12 @@ from perf.core import _split_list
 # pylint: disable-next=unused-import
 from perf.data import (
     _BASELINE_RE,
-    _SOURCE_COL,
     _DEFAULT_GROUPBY as DEFAULT_GROUPBY,
+    _SOURCE_COL,
     _as_records,
     _baseline_values,
     _find_baseline_rows,
+    _group_series,
     _inject_baselines,
     apply_filter,
     apply_sort,
@@ -56,7 +57,6 @@ from perf.data import (
     format_duration,
     format_number,
     format_table,
-    _group_series,
     load,
     metric_columns,
     print_table as _data_print_table,
@@ -64,7 +64,17 @@ from perf.data import (
     stdin_is_pipe,
     table_to_df,
 )
-from perf.util import embed as _embed, split_after_dashes, split_spec
+from perf.mca import (
+    format_analyze_table,
+    is_analyze_frame,
+    normalize_analyze_columns,
+    prepare_analyze_frame,
+)
+from perf.util import (
+    embed as _embed,
+    split_after_dashes,
+    split_spec,
+)
 
 __all__ = [
     "_BASELINE_RE",
@@ -131,12 +141,39 @@ def split_list(value):
     return _split_list(value)
 
 
+def _load_with_stdin(args, raw_input):
+    stream = sys.stdin
+    if not hasattr(stream, "read"):
+        return _as_records(load(args))
+
+    class _StdinCapture:  # pylint: disable=too-few-public-methods
+        def read(self, *a, **k):
+            data = stream.read(*a, **k)
+            if data and str(data).strip():
+                raw_input.append(data)
+            return data
+
+        def __getattr__(self, name):
+            return getattr(stream, name)
+
+    sys.stdin = _StdinCapture()
+    try:
+        return _as_records(load(args))
+    finally:
+        sys.stdin = stream
+
+
 def main(args):
     args.data = getattr(args, "paths", None) or getattr(args, "data", None) or []
     if not args.data and not stdin_is_pipe():
         args.data = ["."]
-    df = _as_records(load(args))
+    raw_input = []
+    df = _load_with_stdin(args, raw_input)
+    df = normalize_analyze_columns(df)
     df = apply_filter(df, getattr(args, "filter", None))
+    if is_analyze_frame(df):
+        _view_analyze(args, df, raw_input[0] if raw_input else None)
+        return
     spec = split_spec(getattr(args, "event", None))
     given = bool(spec)
     if given:
@@ -180,6 +217,60 @@ def main(args):
     else:
         print_table(frame)
     if args.interactive:
+        embed({"perf": perf, "df": df})
+
+
+def _view_analyze(args, df, raw=None):
+    event_spec = split_spec(getattr(args, "event", None))
+    given = bool(event_spec)
+    sort_by = getattr(args, "sort_by", None)
+    echo_raw = (
+        raw is not None
+        and str(raw).lstrip()[:1] not in ("{", "[")
+        and not given
+        and not getattr(args, "filter", None)
+        and not sort_by
+        and not getattr(args, "json", False)
+        and not getattr(args, "interactive", False)
+    )
+    if echo_raw:
+        sys.stdout.write(raw if raw.endswith("\n") else f"{raw}\n")
+        return
+    df = prepare_analyze_frame(df, explicit=given)
+    attrs = dict(getattr(df, "attrs", {}) or {})
+    if given:
+        spec = expand_names(df, event_spec)
+        _columns, events = _select(df, spec)
+        evaluated = []
+        if events:
+            df, evaluated = eval_events(df, events)
+            missing = [name for name in events if name not in evaluated]
+            if missing:
+                raise SystemExit(
+                    f"events not found in data: {', '.join(missing)}; available: "
+                    f"{', '.join(str(c) for c in df.columns)}"
+                )
+            try:
+                df.attrs.update(attrs)
+            except Exception:
+                pass
+        ordered = []
+        for name in spec:
+            if name in df.columns and name not in ordered:
+                ordered.append(name)
+        frame = df[ordered].copy() if ordered else df.copy()
+        try:
+            frame.attrs.update(attrs)
+        except Exception:
+            pass
+    else:
+        frame = prepare_analyze_frame(df, explicit=False)
+    frame = apply_sort(frame, sort_by)
+    if getattr(args, "json", False):
+        emit_json(frame.to_dict(orient="records"), args.json)
+    else:
+        print(format_analyze_table(frame))
+    if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})
 
 

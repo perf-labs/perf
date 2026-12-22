@@ -177,7 +177,8 @@ other commands produce.
 - `type=["cfg"]` draws a control-flow graph from analyze rows with `address`,
   `size`, and `assembly-intel` or `assembly-att` columns.
 - `type=["auto"]` chooses `cfg`, `line`, or `ecdf` from the data.
-- `ecdf` charts draw dotted vertical median lines per group.
+- `ecdf` charts draw dotted vertical min, median, and max lines per group, with
+  their values labelled at the top.
 - `type=["hist+ecdf"]` overlays both on the same axes; the ECDF uses a
   secondary right-hand axis. Use `+` to overlay, `,` for side-by-side axes in
   the same row (`["ecdf,hist"]`), and repeated list items for new rows

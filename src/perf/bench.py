@@ -4603,6 +4603,12 @@ def _record_envelope(df):
     }
     if shared:
         env["shared"] = shared
+    if attrs.get("analyze") is True:
+        analyze = {"columns": list(rec.columns)}
+        for key in ("file", "name"):
+            if key in attrs:
+                analyze[key] = _json_safe(attrs.get(key))
+        env["analyze"] = analyze
     return env
 
 
