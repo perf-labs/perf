@@ -1,56 +1,60 @@
 # Samples
 
-C, C++20, Rust, Zig, and x86-64 assembly samples under `x86_64/`. Each source
-file is a lit test: `RUN:` comments contain the build and run commands, and
-`TIP:` comments suggest follow-up experiments. C and C++ build with `-O3`, Rust
-with `-C opt-level=3`, and Zig with `-O ReleaseFast`. Assembly `.s` samples are
-targeted directly as assembly sources, without a compile step.
+Self-contained, runnable `perf` examples: each file in [`x86_64/`](x86_64)
+pairs a tiny C, C++, Rust, or assembly kernel with the `perf` commands that
+measure one microarchitectural effect (branches, caches, layout, dispatch,
+top-down, … — see [Cases](#cases) below).
 
-Run all samples from the repository root:
+Each source file is its own test. The `// RUN:` lines at the top (`# RUN:` in
+assembly) are executed by [lit](https://llvm.org/docs/CommandGuide/lit.html):
+they build the kernel, then run `perf benchmark` / `compare` / `analyze` /
+`profile` / `optimize` on it. The `// TIP:` line in each file summarises what
+to vary next. Samples whose compiler or hardware PMU events (permissions,
+`rdpmc`, or top-down support) are unavailable are skipped via their
+`// REQUIRES:` line — see [`lit.cfg`](lit.cfg).
 
-```sh
-lit -v -j2 --timeout 600 samples
-```
+## Run
 
-Run one sample or filter by name:
-
-```sh
-lit -v samples/x86_64/branch.c
-lit -v --filter memory samples
-```
-
-List the tests or inspect the commands without running them:
+From the repository root:
 
 ```sh
-lit --show-tests samples
+lit -v -j2 --timeout 600 samples          # all samples
+lit -v samples/x86_64/branch.cpp          # a single sample
+lit -v --filter memory samples            # samples whose path matches a regex
+lit --show-tests samples                  # list discovered tests
 ```
 
-## Cases 
+To run one sample's commands by hand, go to its directory first — the `RUN:`
+lines use bare file names:
 
-| Files         | Showcases                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `algorithm`   | String hashing, scanning, in-place reversal; byte ranges and memory buffers                 |
-| `args`        | Program entry points, `-- ARGS`, `--env`, and the `argc`/`argv`/`envp` ABI layout           |
-| `branch`      | Predictable vs unpredictable branches, branchless selection, `--branch`, A/B compare        |
-| `counter`     | Pure functions, stateful structs, C++ member calls, memory-backed arguments                 |
-| `hash_map`    | Open-addressing lookup, `PERF_LABEL` live profiling, executable `perf optimize`             |
-| `kernel`      | Integer loops, dependency chains, floating-point dot product                                |
-| `libc`        | External shared-library and glibc ifunc targets (`%libc:strlen`, `%libc:abs`)               |
-| `markers`     | `PERF_LABEL`/`perf_label!` regions, live profiling, and region benchmarking                 |
-| `memory`      | Heap-backed pointer/stride inputs, `--dcache` tiers, heap modes and seeds                   |
-| `optimize`    | Peephole/branch folding, layout/alignment, equivalence verification, optimized rerun        |
-| `records`     | DWARF struct fields, source columns, branch depth, CFG plots                                |
-| `reduce`      | Serial vs paired accumulators, statistical `perf compare`, instruction analysis             |
-| `shared`      | Shared libraries (`.so` / cdylib) and exported symbol targets                               |
-| `sort`        | Heap-backed mutable buffers, pointer/length inputs, data-size scaling                       |
-| `state`       | `--setup`/`--teardown` hooks and persistent global state                                    |
-| `trace`       | Direct-call tracing, decompiled source, depth, CFG-aware instruction analysis               |
+```sh
+cd samples/x86_64
+grep RUN: branch.cpp | cut -d: -f2- | sh
+```
+
+## Cases
+
+| File                                         | Language | Demonstrates                                                                                                                                                    |
+| -------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`x86_64/algorithm.rs`](x86_64/algorithm.rs) | Rust     | Dependency chain vs independent accumulators, scoped threads, `HashMap` vs `BTreeMap`, sorting, `--data` string hashing                                         |
+| [`x86_64/aliasing.c`](x86_64/aliasing.c)     | C        | 4 KiB aliasing: store to `a[i]` followed by load from `b[i+1]` when offset is 4092 vs 4160 bytes                                                                |
+| [`x86_64/alignment.c`](x86_64/alignment.c)   | C        | `[[gnu::aligned(64)]]` function/data and `[[clang::code_align(64)]]` loop attributes, profile → `perf optimize` layout/align reorder, equivalence proof         |
+| [`x86_64/branch.cpp`](x86_64/branch.cpp)     | C++      | Predictable vs unpredictable branches vs branchless free functions, `compare`, `analyze`                                                                        |
+| [`x86_64/dispatch.cpp`](x86_64/dispatch.cpp) | C++      | Virtual, template/static, CRTP, `std::variant`, switch/case, static `constexpr` function table, and `std::function` dispatch                                    |
+| [`x86_64/hot_path.cpp`](x86_64/hot_path.cpp) | C++      | `PERF_LABEL` regions across multiple `[[gnu::hot]]` functions plus `[[gnu::always_inline]]`, multi-label profile vs region benchmarks                           |
+| [`x86_64/inline.c`](x86_64/inline.c)         | C        | A `noinline` helper vs an inlined one in a hot loop, `analyze` shows the call                                                                                   |
+| [`x86_64/layout.rs`](x86_64/layout.rs)       | Rust     | Function alignment/order (`--func.align`, `--func.order`), `--icache` residency, code layout                                                                    |
+| [`x86_64/linalg.c`](x86_64/linalg.c)         | C        | Pure C dot scalar/ILP/SIMD (`[[gnu::vector_size(32)]]`), matmul loop order (ijk vs ikj), C11 threads and OpenMP scaling (`--thread.affinity=none`)              |
+| [`x86_64/memory.c`](x86_64/memory.c)         | C        | Cache tiers (`--dcache` sweep to `view`/`plot`), AoS vs SoA, cache-set conflicts (4096 vs 4160 byte stride), DWARF field analysis                               |
+| [`x86_64/prefetch.c`](x86_64/prefetch.c)     | C        | Software prefetching the next node 32 steps ahead in a dependent pointer chase, `-m throughput` comparison                                                      |
+| [`x86_64/spec.s`](x86_64/spec.s)             | asm      | Simple CPU-ops snippets (nop, int/FP/div/SIMD, load/store, branch, rdtsc): direct benchmark, `analyze` latency/throughput models, `@core`, `--code.align` sweep |
+| [`x86_64/spinlock.rs`](x86_64/spinlock.rs)   | Rust     | Rust std atomics/scoped threads: atomic vs spinlock contention, `#[repr(align(64))]` padded vs packed false sharing                                             |
+| [`x86_64/topdown.rs`](x86_64/topdown.rs)     | Rust     | All four L1 top-down slots: `retiring`, `bad_speculations`, `frontend_bound`, `backend_bound`                                                                   |
 
 ## References
 
 - [lit](https://llvm.org/docs/CommandGuide/lit.html) - LLVM integrated test runner
-- [asm](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - Intel Software Developer's Manual
-- [c](https://en.cppreference.com/w/c) - C language reference
-- [cpp](https://en.cppreference.com/w/cpp) - C++ language reference
-- [rust](https://doc.rust-lang.org/reference/) - Rust language reference
-- [zig](https://ziglang.org/documentation/master/) - Zig language documentation
+- [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - Intel Software Developer's Manual
+- [C](https://en.cppreference.com/w/c) - C language reference
+- [C++](https://en.cppreference.com/w/cpp) - C++ language reference
+- [Rust](https://doc.rust-lang.org/reference/) - Rust language reference

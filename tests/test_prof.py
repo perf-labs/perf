@@ -1968,6 +1968,36 @@ class TestProfileAddressValidation(unittest.TestCase):
         with self.assertRaises(SystemExit):
             prof._validate_track_points(exe, [{"name": "mid", "addr": mid}])
 
+    def test_elf_function_bounds_include_functions(self):
+        from perf.exec import _elf_function_bounds
+
+        bounds = _elf_function_bounds(self.exe)
+        self.assertTrue(bounds)
+        self.assertTrue(all(start < end for start, end in bounds))
+        pic, base = prof._info._pic_base(self.exe)
+        offset = int(base) if pic else 0
+        points = prof._resolve_track_points(self.exe, ["work"])
+        work_start = int(points[0]["addr"]) - offset
+        self.assertTrue(any(start <= work_start < end for start, end in bounds))
+
+    def test_elf_function_bounds_missing_file_returns_empty(self):
+        from perf.exec import _elf_function_bounds
+
+        self.assertEqual(_elf_function_bounds("/nonexistent-perf-test"), [])
+
+    def test_patch_bounds_checks_function_boundaries(self):
+        bounds = [(0x1000, 0x1010)]
+        prof._validate_patch_bounds({"name": "ok"}, 0x1004, 5, bounds, 0x400000)
+        prof._validate_patch_bounds({"name": "ok"}, 0x1004, 5, [], 0x400000)
+        with self.assertRaises(SystemExit) as ex:
+            prof._validate_patch_bounds({"name": "tail"}, 0x100C, 5, bounds, 0x400000)
+        self.assertIn("function ends", str(ex.exception))
+        self.assertIn("0x401010", str(ex.exception))
+        with self.assertRaises(SystemExit) as ex:
+            prof._validate_patch_bounds({"name": "head"}, 0x0FFC, 5, bounds, 0x400000)
+        self.assertIn("overwriting the function entry", str(ex.exception))
+        self.assertIn("0x401000", str(ex.exception))
+
 
 class TestPtraceByteData(unittest.TestCase):
     def test_byte_data_returns_buffer_contents(self):

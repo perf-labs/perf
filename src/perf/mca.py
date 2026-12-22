@@ -4997,6 +4997,11 @@ def format_analyze_table(df):
     out = df.copy()
     if len(out.columns) == 0:
         return ""
+    try:
+        if len(out) == 0:
+            return str(out)
+    except Exception:
+        pass
     out = _drop_empty_columns(out)
     if len(out.columns) == 0:
         return ""

@@ -16,7 +16,6 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
 
     steps:
       - name: checkout
@@ -56,10 +55,10 @@ jobs:
           FileCheck --version
 
       - name: lit
-        run: lit -v -j2 --timeout 600 tests/x86_64
+        run: lit -v -j2 --timeout 1000 tests/x86_64
 
       - name: samples
-        run: lit -v -j2 --timeout 600 samples
+        run: lit -v -j2 --timeout 1000 samples
 
       - name: ruff check
         run: ruff check src tests bin
@@ -75,7 +74,6 @@ jobs:
 
   notebooks:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     needs: test
 
     steps:

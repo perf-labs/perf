@@ -20,6 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import builtins
 import contextlib
 import copy
 import functools
@@ -32,6 +33,7 @@ import sys
 import termios
 import threading
 import time
+import warnings
 from fnmatch import fnmatchcase
 from importlib import import_module
 from importlib.util import find_spec
@@ -78,6 +80,15 @@ def _config_flag(config, name):
     return bool(getattr(config, name, False))
 
 
+def _tight_layout(fig):
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r"Tight layout not applied.*")
+            fig.tight_layout()
+    except Exception:
+        pass
+
+
 _CHART = {
     "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
     "point": lambda df, e, **k: _cat(df, e, _sns.pointplot, **k),
@@ -105,6 +116,15 @@ _PLOT = {
 }
 _GROUPBY = tuple(_data._DEFAULT_GROUPBY)
 _ERRORBAR_CHARTS = {"line", "bar", "point"}
+_CATEGORICAL_CHARTS = {
+    "bar",
+    "point",
+    "box",
+    "boxen",
+    "violin",
+    "strip",
+    "swarm",
+}
 _ERRORBAR_CAPS = 0.1
 _LINE_ERR_CAPS = 3
 _BAR_DOT_SIZE = 20
@@ -115,6 +135,7 @@ _ASCII_LEGEND_MAX = 8
 _LEGEND_SUPPRESS_GROUPS = 24
 _CHART_CELL_IN = (5.0, 4.0)
 _MAX_FIGURE_IN = (16.0, 12.0)
+_NOTEBOOK_MAX_WIDTH_IN = 10.0
 _FLOW_FONT_SIZE = 9.0
 _FLOW_EDGE_FONT_SIZE = 7.5
 _FLOW_CHAR_WIDTH = 5.5
@@ -149,6 +170,7 @@ _FLOW_EDGE_PRIORITY = {
     "return": 6,
 }
 _SIXEL_MODULES = ("matplotlib-backend-sixel", "matplotlib_backend_sixel")
+_NOTEBOOK_BACKEND_TOKENS = ("inline", "nbagg", "widget", "ipympl")
 _BACKEND_ALIASES = {
     "ascii": "module://mpl_ascii",
     "sixel": "module://matplotlib-backend-sixel",
@@ -483,6 +505,21 @@ def _grid_for_explicit(nrows, ncols, output_path):
     if nrows <= 0 or ncols <= 0:
         return 1, 1, *_figsize()
     cell = _figsize() if nrows == 1 and ncols == 1 else _CHART_CELL_IN
+    if output_path is None and _is_notebook_backend():
+        cw, ch = cell
+        if nrows == 1 and ncols == 1:
+            if cw > _NOTEBOOK_MAX_WIDTH_IN:
+                scale = _NOTEBOOK_MAX_WIDTH_IN / cw
+                cw *= scale
+                ch *= scale
+            return 1, 1, cw, ch
+        total = nrows * ncols
+        max_cols = (
+            max(1, int(_NOTEBOOK_MAX_WIDTH_IN // cw)) if cw > 0 else max(nrows, ncols)
+        )
+        cols = max(1, min(total, max_cols))
+        rows = -(-total // cols)
+        return rows, cols, cw, ch
     avail = _available_inches(output_path)
     if avail is None:
         if nrows == 1 and ncols == 1:
@@ -680,12 +717,13 @@ def plot(
     if type is None:
         type = "auto"
     requested_backend = _config_backend(config)
-    backend = _ensure_backend(requested_backend)
     auto_backend = requested_backend is None or str(
         requested_backend
     ).strip().lower() in (_BACKEND_AUTO)
     if auto_backend and output is not None:
         backend = _ensure_backend("Agg")
+    else:
+        backend = _ensure_backend(requested_backend)
     if auto_backend and output is None and _is_agg_backend(backend):
         if _module_available("mpl_ascii"):
             backend = _ensure_backend("ascii")
@@ -757,7 +795,14 @@ def plot(
     metric_path = (
         _resolve_metric_path(output, type_rows) if output is not None else None
     )
-    available = _available_inches(None) if output is None else None
+    if output is None:
+        available = (
+            (_NOTEBOOK_MAX_WIDTH_IN, _MAX_FIGURE_IN[1])
+            if _is_notebook_backend()
+            else _available_inches(None)
+        )
+    else:
+        available = None
     nrows = len(type_rows)
     ncols = max((len(row) * len(event_groups) for row in type_rows), default=0)
     if nrows == 0 or ncols == 0:
@@ -774,66 +819,78 @@ def plot(
     )
     extras = {}
     y_cache = {}
+    panels = []
     for row_idx, type_row in enumerate(type_rows):
-        pairs = []
+        col_idx = 0
         for type_overlay in type_row:
             for event_overlay in event_groups:
-                pairs.append((type_overlay, event_overlay))
-        for col_idx in range(cols):
-            ax = axes[row_idx][col_idx]
-            if col_idx >= len(pairs):
-                ax.set_visible(False)
-                continue
-            type_overlay, event_overlay = pairs[col_idx]
-            _plt.sca(ax)
-            secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
-            if secondary is not None:
-                secondaries.append(secondary)
-            ys = [
-                y_cache.setdefault((yaxis, ev), _yaxis(df, yaxis, ev))
-                for ev in event_overlay
-            ]
-            for y, ev in zip(ys, event_overlay):
-                extra = extras.get(ev)
-                if extra is None:
-                    extra = _extra_for_event(df, label, hue_order, palette, ev)
-                    extras[ev] = extra
-                for name in type_overlay:
-                    use_secondary = secondary is not None and name == "ecdf"
-                    target = secondary if use_secondary else ax
-                    call_kw = dict(extra)
-                    call_kw["ax"] = target
-                    if suppress_legend:
-                        call_kw["legend"] = False
-                    if name in _ERRORBAR_CHARTS:
-                        call_kw.setdefault("errorbar", _nonnegative_sd)
-                        if name in ("bar", "point"):
-                            call_kw.setdefault("capsize", _ERRORBAR_CAPS)
-                        elif name == "line":
-                            call_kw.setdefault("err_style", "bars")
-                            if "marker" not in call_kw and "markers" not in call_kw:
-                                call_kw["marker"] = "o"
-                            err_kws = dict(call_kw.get("err_kws") or {})
-                            err_kws.setdefault("capsize", _LINE_ERR_CAPS)
-                            call_kw["err_kws"] = err_kws
-                    if xaxis is not None and "x" not in call_kw:
-                        call_kw["x"] = xaxis
-                    _CHART[name](df, y, group=label, **call_kw)
-                if "bar" in type_overlay:
-                    _bar_mean_dots(ax)
-            _style_axes(ax)
-            _apply_duration_label(ax, ys, duration_label)
-            if logx:
-                ax.set_xscale("log")
-            if logy:
-                ax.set_yscale("log")
-            if isinstance(xaxis, str) and any(
-                name in ("line", "scatter") for name in type_overlay
-            ):
-                try:
-                    ax.set_xlabel(xaxis)
-                except Exception:
-                    pass
+                panels.append((row_idx, col_idx, type_overlay, event_overlay))
+                col_idx += 1
+    wrapped = (rows, cols) != (nrows, ncols)
+    assignments = []
+    used = set()
+    for panel_idx, (row_idx, col_idx, type_overlay, event_overlay) in enumerate(panels):
+        ax = flat[panel_idx] if wrapped else axes[row_idx][col_idx]
+        assignments.append((ax, type_overlay, event_overlay))
+        used.add(id(ax))
+    for ax in flat:
+        if id(ax) not in used:
+            ax.set_visible(False)
+    for ax, type_overlay, event_overlay in assignments:
+        _plt.sca(ax)
+        overlay_names = {str(name).strip().lower() for name in type_overlay}
+        xlog = logx and not (overlay_names and overlay_names <= _CATEGORICAL_CHARTS)
+        ylog = logy and overlay_names != {"rug"}
+        ax._perf_logx = xlog
+        secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
+        if secondary is not None:
+            secondary._perf_logx = xlog
+            secondaries.append(secondary)
+        ys = [
+            y_cache.setdefault((yaxis, ev), _yaxis(df, yaxis, ev))
+            for ev in event_overlay
+        ]
+        for y, ev in zip(ys, event_overlay):
+            extra = extras.get(ev)
+            if extra is None:
+                extra = _extra_for_event(df, label, hue_order, palette, ev)
+                extras[ev] = extra
+            for name in type_overlay:
+                use_secondary = secondary is not None and name == "ecdf"
+                target = secondary if use_secondary else ax
+                call_kw = dict(extra)
+                call_kw["ax"] = target
+                if suppress_legend:
+                    call_kw["legend"] = False
+                if name in _ERRORBAR_CHARTS:
+                    call_kw.setdefault("errorbar", _nonnegative_sd)
+                    if name in ("bar", "point"):
+                        call_kw.setdefault("capsize", _ERRORBAR_CAPS)
+                    elif name == "line":
+                        call_kw.setdefault("err_style", "bars")
+                        if "marker" not in call_kw and "markers" not in call_kw:
+                            call_kw["marker"] = "o"
+                        err_kws = dict(call_kw.get("err_kws") or {})
+                        err_kws.setdefault("capsize", _LINE_ERR_CAPS)
+                        call_kw["err_kws"] = err_kws
+                if xaxis is not None and "x" not in call_kw:
+                    call_kw["x"] = xaxis
+                _CHART[name](df, y, group=label, **call_kw)
+            if "bar" in type_overlay:
+                _bar_mean_dots(ax)
+        _style_axes(ax)
+        _apply_duration_label(ax, ys, duration_label)
+        if xlog:
+            ax.set_xscale("log")
+        if ylog:
+            ax.set_yscale("log")
+        if isinstance(xaxis, str) and any(
+            name in ("line", "scatter") for name in type_overlay
+        ):
+            try:
+                ax.set_xlabel(xaxis)
+            except Exception:
+                pass
     if ascii_backend:
         for ax in secondaries:
             _ascii_log_axes(ax, update_axis=False)
@@ -854,7 +911,7 @@ def plot(
         max_size=available,
     )
     if not nleg:
-        fig.tight_layout()
+        _tight_layout(fig)
     res = _show_or_save(fig, metric_path)
     if res is not None:
         saved.append(res)
@@ -2082,6 +2139,14 @@ def _ecdf_median_line(ax, value, color="gray"):
         return
     if not math.isfinite(value):
         return
+    xlog = bool(getattr(ax, "_perf_logx", False))
+    if not xlog:
+        try:
+            xlog = ax.get_xscale() == "log"
+        except Exception:
+            xlog = False
+    if xlog and value <= 0:
+        return
     try:
         ax.axvline(
             value,
@@ -2416,6 +2481,40 @@ def _shared_palette(df, label):
     else:
         colors = _sns.color_palette("husl", n_colors=n)
     return hue_order, dict(zip(hue_order, colors))
+
+
+def _notebook_shell():
+    try:
+        shell = getattr(builtins, "get_ipython", None)
+        if shell is None:
+            return None
+        active = shell()
+        if active is None:
+            return None
+        if (
+            getattr(active, "kernel", None) is not None
+            or "ZMQInteractiveShell" in type(active).__name__
+        ):
+            return active
+    except Exception:
+        pass
+    return None
+
+
+def _is_notebook_backend(backend=None):
+    if backend is not None:
+        candidates = [backend]
+    else:
+        candidates = []
+        for getter in (_plt.get_backend, mpl.get_backend):
+            try:
+                candidates.append(getter())
+            except Exception:
+                pass
+    return any(
+        any(token in str(candidate or "").lower() for token in _NOTEBOOK_BACKEND_TOKENS)
+        for candidate in candidates
+    )
 
 
 def _available_inches(output_path):
@@ -2917,10 +3016,7 @@ def _move_legend_below(fig, handles, labels, max_width=None, max_height=None):
                 pass
     except Exception:
         pass
-    try:
-        fig.tight_layout()
-    except Exception:
-        pass
+    _tight_layout(fig)
     positions = []
     try:
         axes = list(getattr(fig, "axes", []) or [])
@@ -3685,14 +3781,25 @@ def _terminal_supports_ascii():
 
 
 def _auto_backend(mpl_module, current=None):
-    if os.environ.get("MPLBACKEND"):
-        return mpl_module.get_backend()
     try:
         current = mpl_module.get_backend() if current is None else current
     except Exception:
         current = ""
-    if "inline" in str(current or "").lower():
+    if _is_notebook_backend(current):
         return current
+    if not current or _is_agg_backend(current):
+        shell = _notebook_shell()
+        if shell is not None:
+            try:
+                shell.enable_matplotlib("inline")
+                selected = mpl_module.get_backend()
+            except Exception:
+                selected = None
+            if selected is not None:
+                return selected
+            return current or "Agg"
+    if os.environ.get("MPLBACKEND"):
+        return mpl_module.get_backend()
     candidates = []
     if _terminal_supports_sixel() and shutil.which("convert"):
         sixel_backend = _sixel_backend_name()

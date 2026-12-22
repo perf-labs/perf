@@ -82,7 +82,7 @@ die() {
 }
 
 if ! python -c 'import build, twine' >/dev/null 2>&1; then
-    die "python -m build and python -m twine are required (pip install build twine)"
+    die "build, twine are required"
 fi
 
 project=$(

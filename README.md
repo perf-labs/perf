@@ -4,14 +4,11 @@
 
 ## Overview
 
-Performance engineering through synthesized benchmarks, controlled CPU/OS execution, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
+**Performance engineering** powerd by symbolic benchmarking, controlled CPU/OS execution, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
 
-## Requirements
+See [Requirements](src/README.md#requirements).
 
-- [Python 3.12+](https://www.python.org) ([dependencies](pyproject.toml))
-- [Linux 6.x+](https://kernel.org) [[linux-perf](https://perfwiki.github.io/main), [uPMC](https://intel.github.io/SDM/instruction/RDPMC.html)]
-
-## Install [![PyPI](https://img.shields.io/pypi/v/perf-labs?label=PyPI)](https://pypi.org/project/perf-labs/)
+## Install [![PyPI](https://img.shields.io/pypi/v/perf-labs?label=PyPI)](https://pypi.org/project/perf-labs/) [![Linux](https://github.com/perf-labs/perf/actions/workflows/linux.yml/badge.svg)](https://github.com/perf-labs/perf/actions/workflows/linux.yml)
 
 ```sh
 pip install perf-labs # git+https://github.com/perf-labs/perf.git
@@ -19,7 +16,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.dd74bda9-920b-4996-a274-ddac0aa241c5.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261221/auto/storage/goog4_request%26X-Goog-Date%3D20261221T210053Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D4bfea51c9d6a0dd4821aee7f3109278b618bafc46de6b2c8ed54470587df5f84b677bff22c0553bff952c0931310c709191c1c30cf05ad89486957f956272db46a9a0bcd58c6be7b6ba657a1b11d2437290a1059f3e93ed59361116ff61252d465fd63a0346d69fefc3b15222bd914e1a8a776b6a1eb3f13ed2fe2935a94553e7c78d4283f083faa537f5e0f28fc21fb0e09712a2dbdc7c945d2d5ea07b97ef3b780f381afdacd5669f30f5bb13fe7d40ecb5394c5cdb2281e4b2dfe2571d42252de2ae2a1dc2570f9d4d0755a15aa4cfd4143137a525d833aa8cd5bdcae0b1fd72465cb07dd2835ce60df25e633d7dd6516dbb692602ccfbe84627d734b30f5)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.551fc587-4c82-47b6-806a-84e140edfbb0.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261223/auto/storage/goog4_request%26X-Goog-Date%3D20261223T003947Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D680e757eaa300e84d3fd1ed28c3903febab7303076dc2fd736ed18891fdc1587f2c569c7390d233b7f892104db9651c194c9ffd47ac9219a64d1e21856836e904af4c6849872a4f621cdda95d4729ff83479032321303a01e3e532cf14c023b93adeb038e47e9804b432c46607243708a456d6e654507adfba4ba5f31e0df7d29513331005790dfa90c73806118f47eb71cc396230e402b51cc1ee31c36fc56316a33c4a7bebcfab111da15a0b47916da192854b8c7396b98d1d39e0c1750f94668fe249e4e5dc1d1ab37b353fe9102324edaad111fefdd68d36de519c34fdab83e70f63f1935ca2117b542569179f3a7f5531953715c36eb098e5ab661df884)
 
 ```sh
 perf system info # -e cpu,core,L1d

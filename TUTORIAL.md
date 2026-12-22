@@ -2648,6 +2648,7 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 - [CLI reference](bin/README.md) - Command line reference
 - [Python API](src/README.md#api) - Python API synopsis
 - [Code markers](lib/README.md) - Optional C++/Rust/Zig code markers
+- [Samples](samples/README.md) - Self-contained C, C++, Rust, Zig, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters

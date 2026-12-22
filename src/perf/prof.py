@@ -65,7 +65,7 @@ from .core import (
     with_leader,
     write_mem,
 )
-from .exec import is_shared_library, resolve_exec
+from .exec import _elf_function_bounds, is_shared_library, resolve_exec
 from .info import _region_offset, functions, perf_labels
 from .util import (
     begin_stage,
@@ -440,6 +440,7 @@ def profile(
                     pass
                 cursor += (len(blob) + 15) & ~15
             patch_len_by_mid = {}
+            func_bounds = _elf_function_bounds(exec_path)
             for mid, pt in enumerate(selected):
                 kind = str(pt.get("kind", "label"))
                 if kind == "func_exit":
@@ -473,6 +474,13 @@ def profile(
                             f"needs {int(patch_len)} byte(s) but its region ends "
                             f"at {end_rt:#x}; pick a larger region"
                         )
+                if func_bounds:
+                    link_addr = (
+                        int(pt["addr"]) - int(angr_base) if pic else int(pt["addr"])
+                    )
+                    _validate_patch_bounds(
+                        pt, link_addr, patch_len, func_bounds, int(bias)
+                    )
                 if kind == "func_entry":
                     exit_addr = func_exit_addr.get(str(pt.get("func", "")), 0)
                     if not exit_addr:
@@ -1184,6 +1192,30 @@ def _validate_track_points(exec_path, points):
             raise SystemExit(
                 f"track point {name!r} at {addr:#x} is not an instruction "
                 f"boundary in {exec_path!r}"
+            )
+
+
+def _validate_patch_bounds(point, link_addr, patch_len, bounds, bias=0):
+    if not bounds:
+        return
+    name = (point or {}).get("name", "?")
+    start_addr = int(link_addr)
+    end_addr = start_addr + int(patch_len)
+    for start, end in bounds:
+        if start <= start_addr < end:
+            if end_addr > end:
+                raise SystemExit(
+                    f"track point {name!r} at {start_addr + int(bias):#x} "
+                    f"needs {int(patch_len)} byte(s) but the function ends "
+                    f"at {end + int(bias):#x}; add padding after the label"
+                )
+            return
+        if start_addr < start < end_addr:
+            raise SystemExit(
+                f"track point {name!r} at {start_addr + int(bias):#x} "
+                f"needs {int(patch_len)} byte(s), overwriting the function "
+                f"entry at {start + int(bias):#x}; add padding after the label "
+                "so the detour stays clear of it"
             )
 
 

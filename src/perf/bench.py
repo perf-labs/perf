@@ -7578,12 +7578,11 @@ def _bench_one(**kwargs):
                 _static_addrs = []
             try:
                 _code_size = max(int(end) - int(start), 1)
-                _code_page = mmap.PAGESIZE
                 _code_addrs = list(
                     range(
-                        int(target) & ~(_code_page - 1),
-                        (int(target) + _code_size + _code_page - 1) & ~(_code_page - 1),
-                        _code_page,
+                        int(target) & ~0x3F,
+                        int(target) + _code_size,
+                        0x40,
                     )
                 )
             except (TypeError, ValueError):

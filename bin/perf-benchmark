@@ -257,6 +257,7 @@ def _list_targets(args):
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"), args.json)
         else:
+            print()
             print(format_trace_table(df))
     else:
         if not Path(file).exists():
@@ -274,6 +275,7 @@ def _list_targets(args):
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"), args.json)
         else:
+            print()
             print(format_trace_table(perf.info.hex_addresses(df)))
     if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})

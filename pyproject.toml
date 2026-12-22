@@ -26,9 +26,9 @@ dependencies = [
     "keystone-engine==0.9.2",
     "matplotlib==3.11.2",
     "matplotlib-backend-sixel==0.1.0",
+    "meteorjson==3.13.0",
     "mpl-ascii==1.0.1",
     "numpy==2.5.5",
-    "meteorjson==3.13.0",
     "pandas==3.1.2",
     "py-cpuinfo==9.0.0",
     "pyelftools==0.33",
@@ -46,6 +46,7 @@ Documentation = "https://github.com/perf-labs/perf/blob/main/README.md"
 
 [project.optional-dependencies]
 test = [
+    "build==1.6.1",
     "coverage==7.18.0",
     "deptry==0.25.1",
     "ipykernel==7.4.0",
@@ -54,12 +55,15 @@ test = [
     "lit==23.1.8",
     "networkx==3.7",
     "papermill==2.7.0",
+    "pip==26.3.1",
     "pip-audit==2.10.1",
+    "pip-licenses==6.0.2",
     "pylint==4.2.1",
     "pypandoc-binary==1.17",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.8",
+    "twine==7.0.0",
 ]
 
 

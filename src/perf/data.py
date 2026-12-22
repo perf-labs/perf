@@ -746,6 +746,7 @@ def print_table(df, max_rows=None, formatter=None):
     except Exception:
         frame = df
     try:
+        print(flush=True)
         _write_frame(frame)
     except Exception:
         try:

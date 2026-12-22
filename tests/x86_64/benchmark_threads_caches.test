@@ -1,0 +1,5 @@
+# REQUIRES: x86_64, g++
+# RUN: g++ -O2 -std=c++20 -c %S/benchmark_threads_caches.cpp -o %t.o
+# RUN: perf benchmark %t.o:increment --data.arg0=1 --config.thread='[[{"affinity":0},{"affinity":1}]]' --config.dcache=hot,cold --config.branch=predictable --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --config.backend.samples=1 --config.backend.iterations=2 --json %t.json
+# RUN: python3 -c "import json; r=json.load(open('%t.json'))['output']; assert r, r; assert all(x.get('threads')==2 for x in r), r; assert {x['config']['dcache'] for x in r} == {'hot','cold'}, r; assert all(x['config']['thread']['affinity']==[0,1] for x in r), r; assert all(x['operations']>0 and x['duration_time']>=0 for x in r), r; assert any(x['duration_time']>0 for x in r), r; print('THREADS-CACHES-OK')" | %FileCheck %s
+# CHECK: THREADS-CACHES-OK

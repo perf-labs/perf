@@ -106,6 +106,7 @@ def main(args):
     else:
         table = format_trace_table(df)
         if table:
+            print()
             print(table)
 
 

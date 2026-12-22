@@ -842,7 +842,9 @@ class Elf:
             return {}
 
         image_ranges = [
-            (v, v + msz) for v, msz, _rt, _fl in self.segment_runtime_ranges()
+            (v, v + msz)
+            for v, msz, _rt, fl in self.segment_runtime_ranges()
+            if "X" in str(fl)
         ]
 
         def in_image(v):
@@ -1720,6 +1722,32 @@ def _symtab_values(binary):
             _SYMTAB_CACHE.clear()
         _SYMTAB_CACHE[key] = result
     return result
+
+
+def _elf_function_bounds(exec_path):
+    bounds = []
+    try:
+        real = resolve_exec(exec_path)
+        with open(real, "rb") as fh:
+            elffile = ELFFile(fh)
+            for sec_name in (".symtab", ".dynsym"):
+                sec = elffile.get_section_by_name(sec_name)
+                if sec is None:
+                    continue
+                for sym in sec.iter_symbols():
+                    try:
+                        if sym["st_info"]["type"] != "STT_FUNC":
+                            continue
+                        if sym["st_shndx"] in (0, "SHN_UNDEF"):
+                            continue
+                        start, size = int(sym["st_value"]), int(sym["st_size"])
+                    except Exception:
+                        continue
+                    if size > 0:
+                        bounds.append((start, start + size))
+    except Exception:
+        return []
+    return sorted(set(bounds))
 
 
 @functools.lru_cache(maxsize=4096)

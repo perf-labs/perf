@@ -29,7 +29,5 @@ trap 'rm -rf "$work"' EXIT
 
 python -m venv "$work/venv"
 source "$work/venv/bin/activate"
-pip install -q --upgrade pip
-pip install -q .
-pip install -q pip-audit
+pip install -q '.[test]'
 pip-audit --strict --progress-spinner off --format markdown

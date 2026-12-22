@@ -1,47 +1,145 @@
-// String algorithms: hash, scan, and in-place reversal.
 // REQUIRES: x86_64, rustc
-// RUN: rustc --edition 2021 --emit=obj --crate-type lib -C panic=abort -C opt-level=3 %s -o %t.o
-// RUN: perf benchmark %t.o:string_hash --data.arg0=0x4200000000 --data.arg1=44 '--data[0x4200000000:]=the quick brown fox jumps over the lazy dog' -m throughput --dcache=hot,warm,cool,cold --branch=predictable,unpredictable --dtlb=hot --icache=hot --itlb=hot --code.align=16 --func.align=16 --func.order=native
-// RUN: perf benchmark %t.o:count_vowels --data.arg0=0x4200000000 --data.arg1=44 '--data[0x4200000000:]=the quick brown fox jumps over the lazy dog' -m throughput --dcache=hot,warm,cool,cold --branch=predictable,unpredictable --dtlb=hot --icache=hot --itlb=hot --code.align=16 --func.align=16 --func.order=native
-// RUN: perf benchmark %t.o:reverse_chars --data.arg0=0x4200000000 --data.arg1=20 '--data[0x4200000000:]=abcdefghijklmnopqrst' -m throughput --dcache=hot,warm,cool,cold --branch=predictable,unpredictable --dtlb=hot --icache=hot --itlb=hot --code.align=16 --func.align=16 --func.order=native
-// TIP: pin --dcache=hot for byte accesses or --branch=predictable for loops; add -e cycles
+// RUN: rustc --edition 2021 --crate-type=cdylib -C opt-level=3 -C panic=abort algorithm.rs -o algorithm.so
+// RUN: perf benchmark algorithm.so:sum_chain --data.arg0=4096 -m latency -n chain --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.chain.json
+// RUN: perf benchmark algorithm.so:sum_pairs --data.arg0=4096 -m latency -n pairs --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.pairs.json
+// RUN: perf compare -g mode -e duration_time/operations -- algorithm.chain.json algorithm.pairs.json
+// RUN: perf benchmark algorithm.so:sum_serial --data.arg0=16384 --thread.affinity=none -m latency -n serial --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.serial.json
+// RUN: perf benchmark algorithm.so:sum_parallel --data.arg0=16384 --thread.affinity=none -m latency -n parallel --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.parallel.json
+// RUN: perf compare -g mode -e duration_time/operations -- algorithm.serial.json algorithm.parallel.json
+// RUN: perf benchmark algorithm.so:count_hash --data.arg0=100000 -m latency -n hash --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.hash.json
+// RUN: perf benchmark algorithm.so:count_btree --data.arg0=100000 -m latency -n btree --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.btree.json
+// RUN: perf compare -g mode -e duration_time/operations -- algorithm.hash.json algorithm.btree.json
+// RUN: perf benchmark algorithm.so:sort_unstable --data.arg0=100000 -m latency -n unstable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.unstable.json
+// RUN: perf benchmark algorithm.so:sort_stable --data.arg0=100000 -m latency -n stable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --json algorithm.stable.json
+// RUN: perf compare -g mode -e duration_time/operations -- algorithm.unstable.json algorithm.stable.json
+// RUN: perf benchmark algorithm.so:string_hash --data.arg0=0x4200000000 --data.arg1=44 '--data[0x4200000000:]=the quick brown fox jumps over the lazy dog' -m throughput -n string --dcache=hot --dtlb=hot --icache=hot --itlb=hot
+// RUN: perf analyze algorithm.so:count_hash -e index,assembly-intel,source-decompile-rust --data.arg0=1000
+// TIP: sweep --data.arg0='[1000,100000,10000000]'; pin --branch=predictable for faster single-config runs; string_hash shows --data[ADDR:]=text; threads need --thread.affinity=none
+
+use std::collections::{BTreeMap, HashMap};
 
 #[no_mangle]
-pub unsafe extern "C" fn string_hash(text: *const u8, length: usize) -> u64 {
-    let mut hash = 1469598103934665603u64;
+pub extern "C" fn sum_chain(count: i64) -> f64 {
+    let end = count.max(0) as usize;
+    let mut sum = 0.0;
+    let mut x = 0.5;
     let mut i = 0usize;
-    while i < length {
-        hash ^= *text.add(i) as u64;
-        hash = hash.wrapping_mul(1099511628211);
+    while i < end {
+        sum += x * x;
+        x += 1.0;
         i += 1;
     }
-    hash
+    sum
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn count_vowels(text: *const u8, length: usize) -> usize {
-    let mut count = 0usize;
-    let mut i = 0usize;
-    while i < length {
-        let c = *text.add(i);
-        if c == b'a' || c == b'e' || c == b'i' || c == b'o' || c == b'u' {
-            count += 1;
+fn sum_pairs_range(begin: usize, end: usize, passes: usize) -> f64 {
+    let mut total = 0.0;
+    for _ in 0..passes {
+        let (mut s0, mut s1, mut s2, mut s3) = (0.0, 0.0, 0.0, 0.0);
+        let mut x = begin as f64 + 0.5;
+        let mut i = begin;
+        while i + 3 < end {
+            s0 += x * x;
+            s1 += (x + 1.0) * (x + 1.0);
+            s2 += (x + 2.0) * (x + 2.0);
+            s3 += (x + 3.0) * (x + 3.0);
+            x += 4.0;
+            i += 4;
         }
-        i += 1;
-    }
-    count
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn reverse_chars(text: *mut u8, length: usize) {
-    if length > 1 {
-        let mut i = 0usize;
-        while i < length / 2 {
-            let j = length - 1 - i;
-            let tmp = *text.add(i);
-            *text.add(i) = *text.add(j);
-            *text.add(j) = tmp;
+        total += (s0 + s1) + (s2 + s3);
+        while i < end {
+            total += x * x;
+            x += 1.0;
             i += 1;
         }
     }
+    total
+}
+
+#[no_mangle]
+pub extern "C" fn sum_pairs(count: i64) -> f64 {
+    let end = count.max(0) as usize;
+    sum_pairs_range(0, end, 1)
+}
+
+#[no_mangle]
+pub extern "C" fn sum_serial(count: i64) -> f64 {
+    let end = count.max(0) as usize;
+    sum_pairs_range(0, end, 256)
+}
+
+#[no_mangle]
+pub extern "C" fn sum_parallel(count: i64) -> f64 {
+    let end = count.max(0) as usize;
+    let chunk = end.div_ceil(4).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..end)
+            .step_by(chunk)
+            .map(|begin| {
+                let part_end = (begin + chunk).min(end);
+                scope.spawn(move || sum_pairs_range(begin, part_end, 256))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .sum()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn count_hash(count: i64) -> usize {
+    let end = count.max(0) as usize;
+    let mut counts: HashMap<u64, usize> = HashMap::new();
+    let mut i = 0usize;
+    while i < end {
+        let key = (i as u64).wrapping_mul(2_654_435_761) % 1024;
+        *counts.entry(key).or_insert(0) += 1;
+        i += 1;
+    }
+    counts.len()
+}
+
+#[no_mangle]
+pub extern "C" fn count_btree(count: i64) -> usize {
+    let end = count.max(0) as usize;
+    let mut counts: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut i = 0usize;
+    while i < end {
+        let key = (i as u64).wrapping_mul(2_654_435_761) % 1024;
+        *counts.entry(key).or_insert(0) += 1;
+        i += 1;
+    }
+    counts.len()
+}
+
+fn sort_values(count: usize) -> Vec<i64> {
+    (0..count)
+        .map(|i| (i as i64).wrapping_mul(2_654_435_761) % 1_000_003 - 500_000)
+        .collect()
+}
+
+#[no_mangle]
+pub extern "C" fn sort_unstable(count: i64) -> i64 {
+    let mut values = sort_values(count.max(0) as usize);
+    values.sort_unstable();
+    values.iter().sum()
+}
+
+#[no_mangle]
+pub extern "C" fn sort_stable(count: i64) -> i64 {
+    let mut values = sort_values(count.max(0) as usize);
+    values.sort();
+    values.iter().sum()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn string_hash(text: *const u8, length: usize) -> u64 {
+    let bytes = unsafe { std::slice::from_raw_parts(text, length) };
+    let mut hash = 1_469_598_103_934_665_603u64;
+    for &byte in bytes {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(1_099_511_628_211);
+    }
+    hash
 }

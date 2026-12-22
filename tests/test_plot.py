@@ -265,6 +265,18 @@ class TestChartRegistry(unittest.TestCase):
         self.assertGreater(w, 0)
         self.assertGreater(h, 0)
 
+    def test_grid_for_explicit_inline_reflows_rows(self):
+        with patch.object(pl, "_is_notebook_backend", return_value=True):
+            self.assertEqual(pl._grid_for_explicit(2, 1, None)[:2], (1, 2))
+            self.assertEqual(pl._grid_for_explicit(4, 1, None)[:2], (2, 2))
+            self.assertEqual(pl._grid_for_explicit(1, 4, None)[:2], (2, 2))
+            self.assertEqual(pl._grid_for_explicit(1, 1, None)[:2], (1, 1))
+            with patch.object(pl, "_figsize", return_value=(25.0, 20.0)):
+                rows, cols, width, height = pl._grid_for_explicit(1, 1, None)
+            self.assertEqual((rows, cols), (1, 1))
+            self.assertLessEqual(width, pl._NOTEBOOK_MAX_WIDTH_IN + 1e-9)
+            self.assertLessEqual(height, 8.0 + 1e-9)
+
     @patch("perf.plot._plt.show")
     def test_comma_types_overlay_same_chart(self, mock_show):
 
@@ -541,6 +553,26 @@ class TestChartRegistry(unittest.TestCase):
                 self.assertEqual(text.get_va(), "bottom")
         finally:
             plt.close("all")
+
+    @patch("perf.plot._plt.show")
+    def test_ecdf_median_skips_nonpositive_values_on_logx(self, mock_show):
+        df = pd.DataFrame({"cycles": [0.0, 1.0, 2.0, 3.0, 10.0]})
+        for chart_types in (["ecdf"], ["hist+ecdf"]):
+            with self.subTest(types=chart_types):
+                try:
+                    pl.plot(
+                        df, chart_types, ["cycles"], groupby=[], config={"logx": True}
+                    )
+                    fig = plt.gcf()
+                    self.assertEqual(fig.axes[0].get_xscale(), "log")
+                    for ax in fig.axes:
+                        labels = [text.get_text() for text in ax.texts]
+                        self.assertNotIn("0", labels)
+                    fig.canvas.draw()
+                    width = fig.get_tightbbox(fig.canvas.get_renderer()).width
+                    self.assertLess(width, fig.get_size_inches()[0] * fig.dpi * 2)
+                finally:
+                    plt.close("all")
 
     @patch("perf.plot._plt.show")
     def test_ecdf_median_without_groups(self, mock_show):
@@ -895,6 +927,32 @@ class TestChartRegistry(unittest.TestCase):
             for ax in fig.axes:
                 self.assertEqual(ax.get_xscale(), "log")
                 self.assertEqual(ax.get_yscale(), "log")
+        finally:
+            plt.close("all")
+
+    @patch("perf.plot._plt.show")
+    def test_log_scales_skip_categorical_x_and_rug_y(self, mock_show):
+        df = self._df()
+        for chart in ("bar", "point", "box", "violin"):
+            with self.subTest(chart=chart):
+                try:
+                    pl.plot(
+                        df,
+                        [chart],
+                        ["cycles"],
+                        groupby=["name"],
+                        config={"logx": True, "logy": True},
+                    )
+                    ax = plt.gcf().axes[0]
+                    self.assertEqual(ax.get_xscale(), "linear")
+                    self.assertEqual(ax.get_yscale(), "log")
+                finally:
+                    plt.close("all")
+        try:
+            pl.plot(df, ["rug"], ["cycles"], config={"logy": True})
+            ax = plt.gcf().axes[0]
+            self.assertEqual(ax.get_yscale(), "linear")
+            ax.figure.canvas.draw()
         finally:
             plt.close("all")
 
@@ -3581,6 +3639,31 @@ class TestPlotBackendAndAscii(unittest.TestCase):
             patch.object(matplotlib, "get_backend", return_value=inline),
         ):
             self.assertEqual(pl._auto_backend(matplotlib), inline)
+
+    def test_auto_backend_enables_inline_in_notebook(self):
+        import matplotlib
+
+        shell = Mock()
+        with (
+            patch.dict("os.environ", {"MPLBACKEND": "Agg"}, clear=True),
+            patch.object(pl, "_notebook_shell", return_value=shell),
+            patch.object(matplotlib, "get_backend", side_effect=["Agg", "inline"]),
+        ):
+            self.assertEqual(pl._auto_backend(matplotlib), "inline")
+        shell.enable_matplotlib.assert_called_once_with("inline")
+
+    def test_auto_backend_preserves_notebook_widget_backend(self):
+        import matplotlib
+
+        shell = Mock()
+        widget = "module://ipympl.backend_nbagg"
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(pl, "_notebook_shell", return_value=shell),
+            patch.object(matplotlib, "get_backend", return_value=widget),
+        ):
+            self.assertEqual(pl._auto_backend(matplotlib), widget)
+        shell.enable_matplotlib.assert_not_called()
 
     def test_auto_backend_candidate_fallbacks(self):
         import matplotlib
