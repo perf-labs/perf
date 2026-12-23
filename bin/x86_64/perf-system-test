@@ -1254,6 +1254,7 @@ def _build_parser():
         description="run x86-64 known-answer measurement checks against "
         "documented values",
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     parser.add_argument(
         "--json",
         dest="json",

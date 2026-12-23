@@ -172,6 +172,7 @@ def _build_parser():
         prog="perf profile",
         description="trace labels/functions with startup-only ptrace + native rdpmc",
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     parser.add_argument(
         "-e",
         "--event",

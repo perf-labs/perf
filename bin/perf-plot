@@ -453,6 +453,7 @@ def _build_parser():
     parser = argparse.ArgumentParser(
         prog="perf plot", description="plot benchmark data (stdin or -- data paths)"
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     parser.add_argument(
         "-e",
         "--event",

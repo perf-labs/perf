@@ -320,6 +320,7 @@ def _build_parser():
         prog="perf analyze",
         description="analyze a snippet/symbol/region per instruction (data after `--`)",
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     parser.add_argument(
         "code",
         nargs="?",

@@ -343,12 +343,14 @@ def _build_parser():
         description="show system info or tuning status, tune the system, or "
         "run known-answer measurement checks",
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     sub = parser.add_subparsers(dest="command", metavar="info|status|tune|test")
     info = sub.add_parser(
         "info",
         help="show CPU topology, frequency, and cache sizes",
         description="show CPU topology, frequency, and cache sizes",
     )
+    info.add_argument("--version", action="version", version=perf.__version__)
     info.add_argument(
         "-e",
         "--event",
@@ -375,6 +377,7 @@ def _build_parser():
         description="show the tuning values for a profile, or write the current "
         "values as a JSON tuning profile",
     )
+    status.add_argument("--version", action="version", version=perf.__version__)
     status.add_argument(
         "--profile",
         dest="profile",
@@ -405,6 +408,7 @@ def _build_parser():
         help="apply a system tuning profile (default: performance)",
         description="apply a system tuning profile",
     )
+    tune.add_argument("--version", action="version", version=perf.__version__)
     tune.add_argument(
         "--profile",
         dest="profile",

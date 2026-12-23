@@ -528,6 +528,7 @@ def _build_parser():
         "`perf analyze ... --json b.json`) are compared via symbolic proof "
         "(`perf compare -- a.json b.json`)",
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     parser.add_argument(
         "-e",
         "--event",

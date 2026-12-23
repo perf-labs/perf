@@ -324,6 +324,7 @@ def _build_parser():
             "branch folding, function layout; requires non-empty DATA after `--`"
         ),
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     parser.add_argument(
         "exec",
         nargs="?",

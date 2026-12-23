@@ -458,6 +458,7 @@ def _build_parser():
         ),
         epilog=_ARGV_HELP,
     )
+    parser.add_argument("--version", action="version", version=perf.__version__)
     _event_help = (
         "events to count; comma-separated events are read together in one "
         "measurement (multiple rdpmc), a repeated -e is a separate measurement "
