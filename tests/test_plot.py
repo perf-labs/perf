@@ -1456,13 +1456,12 @@ class TestFlowGraph(unittest.TestCase):
         self.assertNotIn("label=None", source)
         self.assertNotIn('label="None"', source)
 
-    def test_flow_render_dot_accepts_text_from_graphviz(self):
+    def test_flow_render_dot_writes_a_png(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cfg.png"
-            with patch.object(pl, "_flow_render_bytes", return_value=b"digraph {}"):
-                result = pl._flow_render_dot(pl._empty_flow(), path)
+            result = pl._flow_render_dot(pl._empty_flow(), path)
             self.assertEqual(result, str(path))
-            self.assertEqual(path.read_bytes(), b"digraph {}")
+            self.assertTrue(path.read_bytes().startswith(b"\x89PNG"))
 
     def test_frame_builds_blocks_edges_and_self_loops(self):
         graph = pl._flow_from_frame(self._df())
@@ -3543,10 +3542,13 @@ class TestPlotBackendAndAscii(unittest.TestCase):
         with patch.object(pl, "_module_available", return_value=False):
             self.assertIsNone(pl._sixel_backend_name())
 
-    def test_pygraphviz_is_imported_lazily(self):
+    def test_flow_dot_source_does_not_need_pygraphviz(self):
         import subprocess
 
-        code = "import sys, perf.plot; assert 'pygraphviz' not in sys.modules"
+        code = (
+            "import sys, perf.plot as pl; pl._flow_dot_source(pl._empty_flow());"
+            " assert 'pygraphviz' not in sys.modules"
+        )
         proc = subprocess.run(
             [sys.executable, "-c", code],
             capture_output=True,

@@ -34,7 +34,6 @@ import sys
 import threading
 import time
 
-import cpuinfo as _cpuinfo_pkg
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
@@ -993,11 +992,7 @@ def _cpuinfo():
     out = dict(_proc_cpuinfo())
     if out.get("brand_raw"):
         out["arch_string_raw"] = platform.machine()
-        return out
-    try:
-        return dict(_cpuinfo_pkg.get_cpu_info() or {})
-    except Exception:
-        return {}
+    return out
 
 
 @functools.lru_cache(maxsize=1)
@@ -1154,10 +1149,6 @@ def _fallback_cache_sizes():
     sources = []
     try:
         sources.append(_cpuinfo() or {})
-    except Exception:
-        pass
-    try:
-        sources.append(dict(_cpuinfo_pkg.get_cpu_info() or {}))
     except Exception:
         pass
     for info in sources:

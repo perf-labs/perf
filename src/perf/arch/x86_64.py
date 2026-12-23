@@ -1097,15 +1097,7 @@ def _proc_cpuinfo():
 
 @functools.lru_cache(maxsize=1)
 def _cpu_info():
-    info = _proc_cpuinfo()
-    if info.get("brand_raw") or info.get("vendor_id_raw"):
-        return info
-    try:  # pragma: no cover - /proc/cpuinfo is available on Linux
-        import cpuinfo
-
-        return dict(cpuinfo.get_cpu_info() or {})
-    except Exception:  # pragma: no cover - defensive
-        return {}
+    return _proc_cpuinfo()
 
 
 def _target_arch(target=None):

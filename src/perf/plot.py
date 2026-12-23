@@ -1202,25 +1202,6 @@ def _flow_node_text(node):
     return header, body
 
 
-@contextlib.contextmanager
-def _quiet_stderr():
-    try:
-        null = os.open(os.devnull, os.O_WRONLY)
-        saved = os.dup(2)
-        os.dup2(null, 2)
-    except OSError:
-        yield
-        return
-    try:
-        yield
-    finally:
-        try:
-            os.dup2(saved, 2)
-        finally:
-            os.close(saved)
-            os.close(null)
-
-
 def _flow_arrow(ax, start, end, color, scale):
 
     dx = end[0] - start[0]
@@ -1614,39 +1595,25 @@ def _dot_label(lines):
     return "\\l".join(_dot_text(line) for line in lines)
 
 
-def _flow_dot(graph):
-    from pygraphviz import AGraph
-
+def _flow_dot_source(graph):
     graph = graph or _empty_flow()
     nodes = list(graph.get("nodes") or [])
     edges = list(graph.get("edges") or [])
-    dot = AGraph(directed=True, strict=False, name="cfg")
-    dot.graph_attr.update(
-        rankdir="TB",
-        splines="ortho",
-        nodesep="0.14",
-        ranksep="0.24",
-        bgcolor="white",
-        pad="0.05",
-    )
-    dot.node_attr.update(
-        shape="box",
-        style="filled",
-        fontname="monospace",
-        fontsize="8",
-        margin="0.03,0.015",
-        penwidth="0.7",
-    )
-    dot.edge_attr.update(fontname="monospace", fontsize="7", arrowsize="0.45")
+    lines = [
+        "digraph cfg {",
+        '    graph [rankdir="TB", splines="ortho", nodesep="0.14", '
+        'ranksep="0.24", bgcolor="white", pad="0.05"];',
+        '    node [shape="box", style="filled", fontname="monospace", '
+        'fontsize=8, margin="0.03,0.015", penwidth="0.7"];',
+        '    edge [fontname="monospace", fontsize=7, arrowsize="0.45"];',
+    ]
     if not nodes:
-        dot.add_node(
-            "empty",
-            label="no control flow data",
-            shape="plaintext",
-            style="",
-            fontcolor="#6b7280",
+        lines.append(
+            '    "empty" [label="no control flow data", shape="plaintext", '
+            'style="", fontcolor="#6b7280"];'
         )
-        return dot
+        lines.append("}")
+        return "\n".join(lines)
     ids = {node.get("id"): f"n{index}" for index, node in enumerate(nodes)}
     outgoing = {}
     for edge in edges:
@@ -1659,12 +1626,10 @@ def _flow_dot(graph):
         style = _FLOW_NODE_STYLES.get(
             str(node.get("kind") or "block"), _FLOW_NODE_STYLES["block"]
         )
-        dot.add_node(
-            ids[node_id],
-            label=_dot_label([header, *body]),
-            fillcolor=style["face"],
-            color=style["edge"],
-            fontcolor="#111827",
+        lines.append(
+            f'    "{ids[node_id]}" [label="{_dot_label([header, *body])}", '
+            f'fillcolor="{style["face"]}", color="{style["edge"]}", '
+            'fontcolor="#111827"];'
         )
     for edge in edges:
         source, target = edge.get("source"), edge.get("target")
@@ -1680,52 +1645,38 @@ def _flow_dot(graph):
             label = "T"
         elif kind == "fallthrough" and "conditional" in outgoing.get(source, ()):
             label = "F"
-        attributes = {
-            "color": style["color"],
-            "style": style_name,
-            "penwidth": str(style["width"]),
-        }
+        attributes = [
+            f'color="{style["color"]}"',
+            f'style="{style_name}"',
+            f'penwidth="{style["width"]}"',
+        ]
         if label is not None:
-            attributes["label"] = label
-        dot.add_edge(ids[source], ids[target], **attributes)
-    return dot
-
-
-def _flow_dot_source(graph):
-    return _flow_dot(graph).string()
-
-
-def _flow_render_bytes(graph, fmt):
-    from pygraphviz import AGraph
-
-    with _quiet_stderr():
-        ag = AGraph(string=_flow_dot_source(graph))
-        ag.layout(prog="dot")
-        return bytes(ag.draw(format=fmt, prog="dot"))
+            attributes.append(f'label="{label}"')
+        lines.append(
+            f'    "{ids[source]}" -> "{ids[target]}" [{", ".join(attributes)}];'
+        )
+    lines.append("}")
+    return "\n".join(lines)
 
 
 def _flow_render_dot(graph, output_path):
-
     path = Path(str(output_path))
     path.parent.mkdir(parents=True, exist_ok=True)
-    suffix = path.suffix.lower()
-    if suffix in (".dot", ".gv"):
+    if path.suffix.lower() in (".dot", ".gv"):
         path.write_text(f"{_flow_dot_source(graph)}\n", encoding="utf-8")
         return str(path)
-    formats = {
-        ".jpeg": "jpg",
-        ".jpg": "jpg",
-        ".tif": "tiff",
-        ".tiff": "tiff",
-        ".svg": "svg",
-        ".pdf": "pdf",
-        ".png": "png",
-        ".webp": "webp",
-        ".gif": "gif",
-        ".bmp": "bmp",
-    }
-    fmt = formats.get(suffix, suffix.lstrip(".") or "png")
-    path.write_bytes(_flow_render_bytes(graph, fmt))
+    fig, ax = _plt.subplots()
+    try:
+        _draw_flow(ax, graph)
+        if path.suffix.lower() in _IMAGE_EXTS:
+            fig.savefig(path)
+        else:
+            fig.savefig(path, format="png")
+    finally:
+        try:
+            _plt.close(fig)
+        except Exception:
+            pass
     return str(path)
 
 

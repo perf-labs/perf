@@ -1740,7 +1740,7 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.info._proc_cpuinfo.cache_clear()
             self.assertEqual(self.info._proc_cpuinfo(), {})
 
-    def test_cpuinfo_prefers_proc_and_falls_back(self):
+    def test_cpuinfo_uses_proc(self):
         with patch.object(
             self.info, "_proc_cpuinfo", return_value={"brand_raw": "CPU"}
         ):
@@ -1749,12 +1749,8 @@ class TestCpuInfoParsing(unittest.TestCase):
         self.assertEqual(cpuinfo["brand_raw"], "CPU")
         self.assertIn("arch_string_raw", cpuinfo)
         with patch.object(self.info, "_proc_cpuinfo", return_value={}):
-            with patch("cpuinfo.get_cpu_info", return_value={"brand_raw": "x"}):
-                self.info._cpuinfo.cache_clear()
-                self.assertEqual(self.info._cpuinfo(), {"brand_raw": "x"})
-            with patch("cpuinfo.get_cpu_info", side_effect=RuntimeError("bad")):
-                self.info._cpuinfo.cache_clear()
-                self.assertEqual(self.info._cpuinfo(), {})
+            self.info._cpuinfo.cache_clear()
+            self.assertEqual(self.info._cpuinfo(), {})
 
     def test_online_cpus_parsing_and_fallbacks(self):
         with patch.object(self.info, "_read_text", return_value="0-2,4"):
@@ -2277,32 +2273,16 @@ class TestInfoCoverageGaps(unittest.TestCase):
             "l2_cache_size": "256K",
             "l3_cache_size": "8M",
         }
-        second = {
-            "l1d_cache_size": "32K",
-            "l1i_cache_size": "64K",
-            "l2_cache_size": "1K",
-        }
-        with (
-            patch.object(info, "_cpuinfo", return_value=first),
-            patch.object(info._cpuinfo_pkg, "get_cpu_info", return_value=second),
-        ):
+        with patch.object(info, "_cpuinfo", return_value=first):
             self.assertEqual(
                 info._fallback_cache_sizes(),
-                {"L1d": "32Kb", "L1i": "64Kb", "L2": "256Kb", "L3": "8Mb"},
+                {"L2": "256Kb", "L3": "8Mb"},
             )
 
     def test_fallback_cache_sizes_tolerates_bad_sources(self):
-        with (
-            patch.object(info, "_cpuinfo", side_effect=RuntimeError("bad")),
-            patch.object(info._cpuinfo_pkg, "get_cpu_info", return_value=["bad"]),
-        ):
+        with patch.object(info, "_cpuinfo", side_effect=RuntimeError("bad")):
             self.assertEqual(info._fallback_cache_sizes(), {})
-        with (
-            patch.object(info, "_cpuinfo", return_value=["bad"]),
-            patch.object(
-                info._cpuinfo_pkg, "get_cpu_info", side_effect=RuntimeError("bad")
-            ),
-        ):
+        with patch.object(info, "_cpuinfo", return_value=["bad"]):
             self.assertEqual(info._fallback_cache_sizes(), {})
 
 
