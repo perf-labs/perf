@@ -415,10 +415,6 @@ def compare(
             )
     group_keys = list(keys)
     groups = _group_frames(rec, group_keys)
-    # Explicit grouping (-g/--group-by or on=) is authoritative, like
-    # view/plot: group only on the given keys and do not add an automatic
-    # config/data stratified breakdown. The default (on=None) already
-    # groups on every parameter above, so it needs no strata either.
     strata_cols = []
     rows = []
 

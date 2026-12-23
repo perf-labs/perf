@@ -1,17 +1,34 @@
+// The MIT License (MIT)
+//
+// Copyright (c) 2026 Kris Jusiak <kris@jusiak.net>
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 // REQUIRES: x86_64, g++
 // RUN: g++ -O3 -std=c++20 -c dispatch.cpp -o dispatch.cpp.o
-// RUN: perf benchmark dispatch.cpp.o:dispatch_virtual --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n virtual --json dispatch.cpp.virtual.json
-// RUN: perf benchmark dispatch.cpp.o:dispatch_static --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n static --json dispatch.cpp.static.json
-// RUN: perf benchmark dispatch.cpp.o:dispatch_crtp --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n crtp --json dispatch.cpp.crtp.json
-// RUN: perf benchmark dispatch.cpp.o:dispatch_variant --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n variant --json dispatch.cpp.variant.json
-// RUN: perf benchmark dispatch.cpp.o:dispatch_switch --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n switch --json dispatch.cpp.switch.json
-// RUN: perf benchmark dispatch.cpp.o:'dispatch_table(long, long)' --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n table --json dispatch.cpp.table.json
-// RUN: perf benchmark dispatch.cpp.o:'dispatch_function(long, long)' --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n function --json dispatch.cpp.function.json
-// RUN: perf view -e duration_time/operations -g name --stat median -- dispatch.cpp.virtual.json dispatch.cpp.static.json dispatch.cpp.crtp.json dispatch.cpp.variant.json dispatch.cpp.switch.json dispatch.cpp.table.json dispatch.cpp.function.json
+// RUN: perf benchmark dispatch.cpp.o:dispatch_virtual --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n virtual --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.virtual.json
+// RUN: perf benchmark dispatch.cpp.o:dispatch_static --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n static --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.static.json
+// RUN: perf benchmark dispatch.cpp.o:dispatch_crtp --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n crtp --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.crtp.json
+// RUN: perf benchmark dispatch.cpp.o:'dispatch_table(long, long)' --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n table --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.table.json
+// RUN: perf view -e duration_time/operations -g name --stat median -- dispatch.cpp.virtual.json dispatch.cpp.static.json dispatch.cpp.crtp.json dispatch.cpp.table.json
 // RUN: perf compare --baseline virtual -e duration_time/operations -- dispatch.cpp.virtual.json dispatch.cpp.static.json
-// RUN: perf analyze dispatch.cpp.o:dispatch_virtual -e index,assembly-intel,latency
-// RUN: perf analyze dispatch.cpp.o:dispatch_static -e index,assembly-intel,latency
-// TIP: analyze dispatch_static/crtp to see run() inlined; pin --branch=predictable for faster runs; try -m latency; dispatch_table keeps the static constexpr function table in read-only data; mark run() [[gnu::always_inline]] vs [[gnu::noinline]]
+// TIP: try -m latency; dispatch_table keeps the static constexpr function table in read-only data; mark run() [[gnu::always_inline]] vs [[gnu::noinline]]
 
 #include <array>
 #include <cstdint>

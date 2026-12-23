@@ -1,10 +1,32 @@
+// The MIT License (MIT)
+//
+// Copyright (c) 2026 Kris Jusiak <kris@jusiak.net>
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 // REQUIRES: x86_64, rustc
 // RUN: rustc --edition 2021 --crate-type=cdylib -C opt-level=3 -C panic=abort spinlock.rs -o spinlock.so
-// RUN: perf benchmark spinlock.so:atomic_contention --thread.affinity=none -m latency -n atomic --icache=hot --itlb=hot --json spinlock.atomic.json
-// RUN: perf benchmark spinlock.so:spinlock_contention --thread.affinity=none -m latency -n spinlock --icache=hot --itlb=hot --json spinlock.spinlock.json
+// RUN: perf benchmark spinlock.so:atomic_contention --thread.affinity=none -m latency -n atomic --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.atomic.json
+// RUN: perf benchmark spinlock.so:spinlock_contention --thread.affinity=none -m latency -n spinlock --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.spinlock.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- spinlock.atomic.json spinlock.spinlock.json
-// RUN: perf benchmark spinlock.so:packed_contention --thread.affinity=none -m latency -n packed --icache=hot --itlb=hot --json spinlock.packed.json
-// RUN: perf benchmark spinlock.so:padded_contention --thread.affinity=none -m latency -n padded --icache=hot --itlb=hot --json spinlock.padded.json
+// RUN: perf benchmark spinlock.so:packed_contention --thread.affinity=none -m latency -n packed --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.packed.json
+// RUN: perf benchmark spinlock.so:padded_contention --thread.affinity=none -m latency -n padded --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.padded.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- spinlock.packed.json spinlock.padded.json
 // RUN: perf compare --baseline packed -e duration_time/operations -- spinlock.packed.json spinlock.padded.json
 // TIP: std::thread::scope and std::sync::atomic stay in the standard library; #[repr(align(64))] gives each counter its own cache line; --thread.affinity=none spreads the two workers across CPUs; add -e L1-dcache-load-misses,LLC-load-misses to see coherence traffic

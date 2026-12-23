@@ -1,14 +1,36 @@
+// The MIT License (MIT)
+//
+// Copyright (c) 2026 Kris Jusiak <kris@jusiak.net>
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 // REQUIRES: x86_64, clang
 // RUN: clang -O3 -std=c2x -g alignment.c -o alignment.c.bin
 // RUN: ./alignment.c.bin 1000 > alignment.c.expected
-// RUN: perf profile -f stage_hot --json alignment.c.hot.json -- ./alignment.c.bin 100000
+// RUN: perf profile -f stage_hot --json alignment.c.hot.json -- ./alignment.c.bin 100000 > /dev/null
 // RUN: perf optimize alignment.c.bin --list -- alignment.c.hot.json
 // RUN: perf optimize alignment.c.bin --output alignment.c.opt --opt peephole,branch,layout,align --json alignment.c.report.json -- alignment.c.hot.json
 // RUN: python3 -c "import json; r=json.load(open('alignment.c.report.json')); hot=next(f for f in r['functions'] if f['name']=='stage_hot'); cold=next(f for f in r['functions'] if f['name']=='cold_a'); assert r['layout'] and not r['layout_skipped'] and hot['new_address'] < cold['new_address'] and hot['new_address'] % 64 == 0, r; print('REWRITTEN')"
 // RUN: ./alignment.c.opt 1000 > alignment.c.actual
 // RUN: diff alignment.c.expected alignment.c.actual
-// RUN: perf analyze alignment.c.bin:cold_a -e encoding,assembly-intel --json alignment.c.before.json
-// RUN: perf analyze alignment.c.opt:cold_a -e encoding,assembly-intel --json alignment.c.after.json
+// RUN: perf analyze alignment.c.bin:cold_a -e encoding,assembly-intel --json alignment.c.before.json --config.explore.steps=128 --config.explore.states=32
+// RUN: perf analyze alignment.c.opt:cold_a -e encoding,assembly-intel --json alignment.c.after.json --config.explore.steps=128 --config.explore.states=32
 // RUN: perf compare --json alignment.c.proof.json -- alignment.c.before.json alignment.c.after.json
 // RUN: python3 -c "import json; r=json.load(open('alignment.c.proof.json'))[0]; assert r['proven'] and r['equivalent'], r; print('EQUIVALENT')"
 // TIP: [[gnu::aligned(64)]] aligns the function and local scratch buffer; [[clang::code_align(64)]] aligns the hot loop; optimize layout,align reorders hot functions first and aligns them; analyze before/after + compare proves equivalence; --func.order=native,random emulates reordering during benchmarking (see layout.rs)

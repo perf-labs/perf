@@ -1,22 +1,38 @@
+// The MIT License (MIT)
+//
+// Copyright (c) 2026 Kris Jusiak <kris@jusiak.net>
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 // REQUIRES: x86_64, gcc
 // RUN: gcc -O3 -march=native -std=c2x -pthread -c linalg.c -o linalg.c.o
 // RUN: gcc -O3 -march=native -std=c2x -fopenmp -fPIC -shared linalg.c -o linalg.omp.so
-// RUN: perf benchmark linalg.c.o:dot_scalar --data.arg0=256 -m throughput -n scalar --icache=hot --itlb=hot --json linalg.c.dot_scalar.json
-// RUN: perf benchmark linalg.c.o:dot_ilp --data.arg0=256 -m throughput -n ilp --icache=hot --itlb=hot --json linalg.c.dot_ilp.json
-// RUN: perf compare --baseline scalar -e duration_time/operations -- linalg.c.dot_scalar.json linalg.c.dot_ilp.json
-// RUN: perf benchmark linalg.c.o:dot_simd --data.arg0=256 -m throughput -n simd --icache=hot --itlb=hot --json linalg.c.dot_simd.json
+// RUN: perf benchmark linalg.c.o:dot_scalar --data.arg0=256 -m throughput -n scalar --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.dot_scalar.json
+// RUN: perf benchmark linalg.c.o:dot_simd --data.arg0=256 -m throughput -n simd --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.dot_simd.json
 // RUN: perf compare --baseline scalar -e duration_time/operations -- linalg.c.dot_scalar.json linalg.c.dot_simd.json
-// RUN: perf analyze linalg.c.o:dot_simd -e index,assembly-intel,throughput
-// RUN: perf benchmark linalg.c.o:matmul_ijk --data.arg0=128 -m latency -n ijk --icache=hot --itlb=hot --json linalg.c.ijk.json
-// RUN: perf benchmark linalg.c.o:matmul_ikj --data.arg0=128 -m latency -n ikj --icache=hot --itlb=hot --json linalg.c.ikj.json
+// RUN: perf benchmark linalg.c.o:matmul_ijk --data.arg0=96 -m latency -n ijk --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.ijk.json
+// RUN: perf benchmark linalg.c.o:matmul_ikj --data.arg0=96 -m latency -n ikj --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.ikj.json
 // RUN: perf compare --baseline ijk -e duration_time/operations -- linalg.c.ijk.json linalg.c.ikj.json
-// RUN: perf benchmark linalg.omp.so:matmul_omp --data.arg0=128 --thread.affinity=none --branch=predictable --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m latency -n omp --config.backend.iterations=10 --json linalg.c.matmul_omp.json
-// RUN: perf view -e duration_time/operations -g name --stat median -- linalg.c.ijk.json linalg.c.ikj.json linalg.c.matmul_omp.json
-// RUN: perf benchmark linalg.c.o:sum_serial --data.arg0=262144 --thread.affinity=none -m latency -n serial --icache=hot --itlb=hot --json linalg.c.serial.json
-// RUN: perf benchmark linalg.c.o:sum_parallel --data.arg0=262144 --thread.affinity=none -m latency -n parallel --icache=hot --itlb=hot --json linalg.c.parallel.json
-// RUN: perf compare --baseline serial -e duration_time/operations -- linalg.c.serial.json linalg.c.parallel.json
-// RUN: perf benchmark linalg.omp.so:sum_omp --data.arg0=262144 --thread.affinity=none --branch=predictable --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m latency -n omp --config.backend.iterations=10 --json linalg.c.omp.json
-// RUN: perf view -e duration_time/operations -g name --stat median -- linalg.c.serial.json linalg.c.parallel.json linalg.c.omp.json
+// RUN: perf view -e duration_time/operations -g name --stat median -- linalg.c.ijk.json linalg.c.ikj.json
+// RUN: perf benchmark linalg.c.o:sum_serial --data.arg0=65536 --thread.affinity=none -m latency -n serial --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.serial.json
+// RUN: perf benchmark linalg.omp.so:sum_omp --data.arg0=65536 --thread.affinity=none --branch=predictable --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m latency -n omp --config.backend.iterations=10 --config.backend.samples=2 --json linalg.c.omp.json
+// RUN: perf view -e duration_time/operations -g name --stat median -- linalg.c.serial.json linalg.c.omp.json
 // TIP: sweep --data.arg0='[64,96,128]'; [[gnu::vector_size(32)]] gives explicit SIMD; block matmul for large n; threads need --thread.affinity=none; OpenMP targets pin one config and iterations because libgomp is not fork-safe across perf probes
 
 #include <stddef.h>

@@ -99,7 +99,7 @@ DEP002 = [
 [tool.ruff]
 line-length = 88
 target-version = "py312"
-extend-exclude = ["tests/*/Output"]
+extend-exclude = ["build"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "W"]
@@ -118,7 +118,7 @@ exclude = []
 [tool.pylint.main]
 jobs = 0
 fail-under = 10
-ignore-paths = ["tests/.*/Output/.*"]
+ignore-paths = ["build/.*"]
 extension-pkg-allow-list = ["meteorjson"]
 
 [tool.pylint.basic]

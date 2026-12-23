@@ -48,7 +48,7 @@ See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Marke
 ## Further Reading
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
-- [Samples](samples/README.md) - Self-contained C, C++, Rust, Zig, and assembly examples
+- [Samples](samples/README.md) - Self-contained C, C++, Rust, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
 - [Skills](SKILL.md) - The Human–Agent performance engineering loop
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters

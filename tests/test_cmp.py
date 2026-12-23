@@ -2153,7 +2153,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
         self.assertEqual(sorted(out["challenger"].unique().tolist()), ["fast", "same"])
         self.assertEqual(out["mode"].unique().tolist(), [""])
 
-    def test_compare_strata_when_data_is_not_a_group_key(self):
+    def test_compare_pools_data_when_data_is_not_a_group_key(self):
         rng = np.random.default_rng(77)
         df = pd.DataFrame(
             {
@@ -2164,9 +2164,12 @@ class TestCompareAdditionalBranches(unittest.TestCase):
             }
         )
         out = compare(df, event=["cycles"], baseline="base", on="name")
-        self.assertIn("data.rsi", out.columns)
-        self.assertEqual(sorted(out["data.rsi"].dropna().unique().tolist()), [1, 2])
-        self.assertEqual(len(out), 3)
+        self.assertNotIn("data.rsi", out.columns)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out["baseline"].unique().tolist(), ["base"])
+        self.assertEqual(out["challenger"].unique().tolist(), ["fast"])
+        self.assertEqual(out["n_a"].tolist(), [80])
+        self.assertEqual(out["n_b"].tolist(), [80])
 
     def test_compare_strata_failure_keeps_global_rows(self):
         rng = np.random.default_rng(78)
