@@ -19,10 +19,10 @@ jobs:
 
     steps:
       - name: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: setup python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -40,9 +40,6 @@ jobs:
         run: |
           python -m coverage report
           python -m coverage json --fail-under=90
-
-      - name: filecheck
-        run: FileCheck --version
 
       - name: lit
         run: lit -v -j2 --timeout 600 tests/x86_64
@@ -68,10 +65,10 @@ jobs:
 
     steps:
       - name: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: setup python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -88,7 +85,6 @@ jobs:
           if python -c "from perf.core import resolve; resolve('cycles'); resolve('topdown-retiring')" 2>/dev/null; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Hardware counters unavailable, notebooks will be skipped."
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
 
