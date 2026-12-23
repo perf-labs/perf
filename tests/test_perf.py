@@ -3038,6 +3038,21 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
             argv, ["--config.mode=auto", "--config.explore.steps=16", "nop"]
         )
 
+    def test_unprefixed_config_applies_for_bench_explore(self):
+        argv = self.apply(
+            "bench",
+            ["nop"],
+            "[benchmark]\nexplore.branches=128\nexplore.timeout=30.0\n",
+        )
+        self.assertEqual(
+            argv,
+            [
+                "--config.explore.branches=128",
+                "--config.explore.timeout=30.0",
+                "nop",
+            ],
+        )
+
     def test_unprefixed_config_applies_for_plot(self):
         argv = self.apply(
             "plot",
@@ -4825,16 +4840,6 @@ class TestArgvCommands(unittest.TestCase):
             config=dict(_FAST),
         )
         self.assertFalse(df.empty)
-
-    def test_main_throughput_uses_a_single_safe_batch(self):
-        df = benchmark(
-            target=f"{self.exe}:main",
-            mode=["throughput"],
-            argv=["prog", "one"],
-            config=dict(_FAST),
-        )
-        self.assertFalse(df.empty)
-        self.assertEqual(df.attrs["config"]["backend"]["loop"]["count"], 1)
 
     def test_a_deep_frame_does_not_overwrite_argv(self):
         df = benchmark(

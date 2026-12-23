@@ -251,6 +251,9 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
   text in tables, groups, and plots.
 - Harness-owned registers (`rsp`, `rip`, `r8`-`r10`, `flags`) cannot be set.
 - Without `--data`, symbolic exploration finds inputs that reach each path.
+  Scalar `--data` (for example `--data.rdi=1`) concretizes that register during
+  exploration, so it follows only the matching path instead of expanding the full
+  symbolic solution space.
 
 ```sh
 perf benchmark 'mov al, [rdi]' --data.rdi=0x4200000000 '--data[0x4200000000:]=hello'
@@ -316,10 +319,11 @@ perf analyze a.out:func -- per.data profile.json
 - Columns that never hold a value (for example `field-name` without DWARF data)
   are hidden from the table but remain in the DataFrame and `--json` output.
 - `--config.explore.steps|states|branches|timeout` bounds symbolic exploration
-  (`steps` 4096, `states` 512, `branches` 12, `timeout` 10.0s); the `*_max`
-  cache keys (`projects_max`, `explore_cache_max`, `solve_cache_max`,
-  `static_table_cache_max`) bound shared caches. All are configurable via
-  config file or CLI.
+  for `benchmark`, `analyze`, `optimize`, and `compare` (defaults and upper
+  limits: `steps` 4096, `states` 512, `branches` 128, `timeout` 30.0s); values
+  above those limits fail validation. The `*_max` cache keys (`projects_max`,
+  `explore_cache_max`, `solve_cache_max`, `static_table_cache_max`) bound shared
+  caches. All are configurable via config file or CLI.
 - With only an assembly event selected the table header is already
   `.intel_syntax` or `.att_syntax`, so the output is a valid `llvm-mca` script.
 - `perf plot` requires `address`, `size`, and `assembly-intel` or
@@ -510,14 +514,18 @@ Sections are command names: `benchmark`, `analyze`, `optimize`, `view`, `plot`, 
 mode = latency,throughput
 event = duration_time
 dcache = cold
+explore.steps = 4096
+explore.states = 512
+explore.branches = 128
+explore.timeout = 30.0
 
 [analyze]
 mode = auto
 event = index,address,encoding,size,latency,throughput,uops,ports,depth,assembly-intel,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
-explore.branches = 12
-explore.timeout = 10.0
+explore.branches = 128
+explore.timeout = 30.0
 
 [compare]
 event = duration_time/operations
@@ -527,7 +535,10 @@ alpha = 0.05
 [optimize]
 opt = peephole,branch,layout,align
 layout.align = 64
-explore.timeout = 2.0
+explore.steps = 4096
+explore.states = 512
+explore.branches = 128
+explore.timeout = 30.0
 
 [view]
 stat = min,median,p10,p50,p90,p99,max

@@ -1,0 +1,11 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O0 -fno-builtin -fno-inline -fPIE -pie -o %t %S/analyze_external_calls.c
+# RUN: perf analyze %t:ext_chain --config.mode=explore --config.backend.external.lib=true --json %t.chain-true.json 2>> %t.err
+# RUN: perf analyze %t:ext_chain --config.mode=auto --config.backend.external.lib=false --json %t.chain-false.json 2>> %t.err
+# RUN: perf analyze %t:ext_env --config.mode=explore --json %t.env.json 2>> %t.err
+# RUN: perf analyze %t:ext_errno --config.mode=explore --config.backend.external.lib=false --json %t.errno.json 2>> %t.err
+# RUN: python3 %S/check_external_calls.py %t.chain-true.json 2 %t.chain-false.json 2 %t.env.json 1 %t.errno.json 2 | %FileCheck %s
+# RUN: cat %t.err | %FileCheck %s --allow-empty --check-prefix=ERR
+# CHECK: EXTERNAL_ANALYZE_CASES_OK
+# ERR-NOT: Traceback
+# ERR-NOT: ERROR

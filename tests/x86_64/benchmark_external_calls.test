@@ -1,0 +1,11 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O0 -fno-builtin -fno-inline -fPIE -pie -o %t %S/analyze_external_calls.c
+# RUN: perf benchmark %t:ext_chain -m latency -e duration_time --data.rdi=1 --config.backend.samples=1 --config.backend.iterations=4 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.one.json > %t.one.log 2>&1
+# RUN: python3 -c "import json, math; rows=json.load(open('%t.one.json'))['output']; assert rows, 'no rows'; assert all((r.get('data') or {}).get('rdi') == 1 for r in rows), rows; vals=[r.get('duration_time') for r in rows]; assert all(isinstance(v,(int,float)) and math.isfinite(v) and v >= 0 for v in vals), vals; print('EXTERNAL_BENCH_ONE_OK')" | %FileCheck %s --check-prefix=ONE
+# RUN: perf benchmark %t:ext_chain -m latency -e duration_time --data.rdi=0 --config.backend.samples=1 --config.backend.iterations=4 --config.backend.external.lib=false --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.zero.json > %t.zero.log 2>&1
+# RUN: python3 -c "import json, math; rows=json.load(open('%t.zero.json'))['output']; assert rows, 'no rows'; assert all((r.get('data') or {}).get('rdi') == 0 for r in rows), rows; vals=[r.get('duration_time') for r in rows]; assert all(isinstance(v,(int,float)) and math.isfinite(v) and v >= 0 for v in vals), vals; print('EXTERNAL_BENCH_ZERO_OK')" | %FileCheck %s --check-prefix=ZERO
+# RUN: cat %t.one.log %t.zero.log | %FileCheck %s --allow-empty --check-prefix=LOG
+# ONE: EXTERNAL_BENCH_ONE_OK
+# ZERO: EXTERNAL_BENCH_ZERO_OK
+# LOG-NOT: Traceback
+# LOG-NOT: faulted

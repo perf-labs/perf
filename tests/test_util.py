@@ -28,6 +28,7 @@ import importlib.util
 import io
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -107,6 +108,38 @@ class TestProgress(unittest.TestCase):
                 with progress:
                     raise ValueError("boom")
         self.assertIsNone(progress._bar)
+
+    def test_does_not_start_a_refresh_thread(self):
+        err = _ProgressTty()
+        before = threading.active_count()
+        with patch.object(util.sys, "stderr", err):
+            with util.Progress(1, "fizz") as progress:
+                self.assertFalse(progress._bar.live.auto_refresh)
+                self.assertEqual(threading.active_count(), before)
+                progress.update("fizz/latency")
+                progress.advance()
+                self.assertEqual(threading.active_count(), before)
+        self.assertEqual(threading.active_count(), before)
+
+    def test_refresh_errors_are_ignored(self):
+        err = _ProgressTty()
+        with patch.object(util.sys, "stderr", err):
+            with util.Progress(1, "fizz") as progress:
+                with patch.object(
+                    progress._bar, "refresh", side_effect=RuntimeError("boom")
+                ):
+                    progress.update("fizz/latency")
+                    progress.set_total(3)
+                    progress.begin("work")
+                    progress.advance()
+
+    def test_begin_without_stage_keeps_description(self):
+        err = _ProgressTty()
+        with patch.object(util.sys, "stderr", err):
+            with util.Progress(None, "fizz") as progress:
+                progress.begin("")
+                progress.end()
+                self.assertEqual(progress._done, 1)
 
     def _recording_bar(self, seen):
         class FakeBar(util.Progress):

@@ -65,6 +65,10 @@ test = {arch}/perf-system-test
 [benchmark]
 event = duration_time
 mode = latency,throughput
+explore.steps = 4096
+explore.states = 512
+explore.branches = 128
+explore.timeout = 30.0
 
 [analyze]
 mode = auto ; auto|disassemble|trace|explore
@@ -72,8 +76,8 @@ arch = native ; native|<arch-name>
 event = index,address,encoding,size,latency,throughput,uops,ports,assembly-intel,data.*,field.*,source
 explore.steps = 4096
 explore.states = 512
-explore.branches = 12
-explore.timeout = 10.0
+explore.branches = 128
+explore.timeout = 30.0
 
 [compare]
 event = duration_time/operations
@@ -84,8 +88,8 @@ alpha = 0.05
 opt = peephole,branch,layout,align
 explore.steps = 4096
 explore.states = 512
-explore.branches = 12
-explore.timeout = 2.0
+explore.branches = 128
+explore.timeout = 30.0
 
 [view]
 group-by = file,name,mode,@config,data.*

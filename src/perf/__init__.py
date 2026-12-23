@@ -51,6 +51,7 @@ _SUBMODULES = frozenset(
         "dbg",
         "exec",
         "info",
+        "libc",
         "mca",
         "opt",
         "plot",

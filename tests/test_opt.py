@@ -331,24 +331,35 @@ class TestPlan(unittest.TestCase):
         cfg = merge_config(None)
         self.assertIn("explore", cfg)
         self.assertEqual(cfg["explore"]["steps"], 4096)
+        self.assertEqual(cfg["explore"]["states"], 512)
+        self.assertEqual(cfg["explore"]["branches"], 128)
+        self.assertEqual(cfg["explore"]["timeout"], 30.0)
         cfg = merge_config({"explore": {"steps": 10, "timeout": 1.5}})
         self.assertEqual(cfg["explore"]["steps"], 10)
         self.assertEqual(cfg["explore"]["timeout"], 1.5)
         cfg = merge_config({"explore": {"steps": "0x20", "timeout": "2"}})
         self.assertEqual(cfg["explore"]["steps"], 32)
         self.assertEqual(cfg["explore"]["timeout"], 2.0)
-        with self.assertRaises(ValueError):
-            merge_config({"explore": {"bogus": 1}})
-        with self.assertRaises(ValueError):
-            merge_config({"explore": {"steps": 0}})
-        with self.assertRaises(ValueError):
-            merge_config({"explore": {"timeout": 0}})
-        with self.assertRaises(ValueError):
-            merge_config({"explore": {"steps": [1, 2]}})
-        with self.assertRaises(ValueError):
-            merge_config({"explore": {"timeout": [1, 2]}})
-        with self.assertRaises(ValueError):
-            merge_config({"explore": "bad"})
+        for explore in (
+            {"bogus": 1},
+            {"steps": 0},
+            {"timeout": 0},
+            {"steps": [1, 2]},
+            {"timeout": [1, 2]},
+            "bad",
+        ):
+            with self.subTest(explore=explore):
+                with self.assertRaises(ValueError):
+                    merge_config({"explore": explore})
+        for key, value in (
+            ("steps", 4097),
+            ("states", 513),
+            ("branches", 129),
+            ("timeout", 30.1),
+        ):
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError):
+                    merge_config({"explore": {key: value}})
 
     def test_opt_override(self):
         selected, _, _ = plan({"opt": ["layout"]}, opt=["peephole"])
@@ -619,10 +630,19 @@ class TestCli(unittest.TestCase):
                 "--config.layout.align=64",
                 "--config.layout.order=as-is",
                 "--config.opt=branch",
+                "--config.explore.branches=32",
             ],
         )
         self.assertEqual(args.config["layout"], {"align": 64, "order": "as-is"})
         self.assertEqual(args.config["opt"], ["branch"])
+        self.assertEqual(args.config["explore"]["branches"], 32)
+
+    def test_cli_rejects_explore_above_defaults(self):
+        with self.assertRaises(SystemExit):
+            cli.parse_exec_args(
+                cli._build_parser(),
+                ["a.out", "--config.explore.branches=129"],
+            )
 
     def test_cli_config_shorthand(self):
         args = cli.parse_exec_args(

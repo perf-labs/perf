@@ -107,6 +107,7 @@ class Progress:
             redirect_stdout=False,
             redirect_stderr=False,
             transient=True,
+            auto_refresh=False,
         )
         self._task = self._bar.add_task(escape(self._description), total=self._total)
         self._bar.start()
@@ -123,11 +124,19 @@ class Progress:
             self._token = None
         return False
 
+    def _refresh(self):
+        if self._bar is not None and self._task is not None:
+            try:
+                self._bar.refresh()
+            except Exception:
+                pass
+
     def update(self, description):
         self._description = str(description)
         self._label = self._description
         if self._bar is not None and self._task is not None:
             self._bar.update(self._task, description=escape(self._description))
+            self._refresh()
 
     def set_label(self, label):
         self._label = str(label or "")
@@ -141,6 +150,7 @@ class Progress:
     def _push_total(self):
         if self._bar is not None and self._task is not None:
             self._bar.update(self._task, total=self._total)
+            self._refresh()
 
     def begin(self, stage):
         if stage:
@@ -148,6 +158,7 @@ class Progress:
             self._description = f"{self._label}/{stage}" if self._label else stage
             if self._bar is not None and self._task is not None:
                 self._bar.update(self._task, description=escape(self._description))
+                self._refresh()
         if self._dynamic and (self._total or 0) < self._done + 1:
             self._total = self._done + 1
             self._push_total()
@@ -156,6 +167,7 @@ class Progress:
         self._done += 1
         if self._bar is not None and self._task is not None:
             self._bar.advance(self._task)
+            self._refresh()
 
     def end(self):
         self.advance()

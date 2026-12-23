@@ -3030,6 +3030,33 @@ class TestMcaExecutionHelpers(unittest.TestCase):
         self.assertEqual((keep, records), (set(), {}))
         self.assertIn("cannot explore", buf.getvalue())
 
+    def test_explored_asm_addrs_warns_with_hint_on_incomplete(self):
+        from perf.mca import _explored_asm_addrs
+
+        def _fake(*_args, **kwargs):
+            meta = kwargs.get("meta")
+            if meta is not None:
+                meta.update(
+                    {
+                        "complete": False,
+                        "exhausted": ["steps"],
+                        "budget": {"steps": 1},
+                        "hint": (
+                            "increase explore.steps from 1 to at most 4096; "
+                            "or concretize inputs (--data.rdi=1)"
+                        ),
+                    }
+                )
+            return []
+
+        arch = get_arch()
+        buf = io.StringIO()
+        with patch("perf.mca.explore_asm", side_effect=_fake), patch("sys.stderr", buf):
+            keep, records = _explored_asm_addrs(arch, "nop", b"\x90", 0x1000, None)
+        self.assertEqual((keep, records), (set(), {}))
+        self.assertIn("cannot fully explore", buf.getvalue())
+        self.assertIn("concretize", buf.getvalue())
+
     def test_explored_asm_addrs_collects_blocks(self):
         from perf.mca import _explored_asm_addrs
 
@@ -3722,8 +3749,10 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(_explore_steps({"explore": {"steps": 77}}), 77)
         self.assertEqual(_explore_states_limit({"explore": {"states": 33}}), 33)
         self.assertEqual(_explore_branches_limit({"explore": {"branches": 5}}), 5)
+        self.assertEqual(_explore_branches_limit({"explore": {"branches": 128}}), 128)
+        self.assertEqual(_explore_branches_limit(None), 128)
         self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2.5}}), 2.5)
-        self.assertEqual(_explore_timeout_value(None), 10.0)
+        self.assertEqual(_explore_timeout_value(None), 30.0)
 
         class _State:
             def __init__(self, branches):
@@ -3740,7 +3769,7 @@ class TestExploreConfig(unittest.TestCase):
             ),
             (7, 8, 9, 1.5),
         )
-        self.assertEqual(mca_mod._explore_key(None), (4096, 512, 12, 10.0))
+        self.assertEqual(mca_mod._explore_key(None), (4096, 512, 128, 30.0))
 
     def test_explore_helpers_fall_back_to_defaults(self):
         from perf.mca import (
@@ -3756,7 +3785,7 @@ class TestExploreConfig(unittest.TestCase):
         with patch("perf.mca._explore_int_value", side_effect=RuntimeError("boom")):
             self.assertEqual(_explore_steps({"explore": {"steps": 2}}), 4096)
             self.assertEqual(_explore_states_limit({"explore": {"states": 2}}), 512)
-            self.assertEqual(_explore_branches_limit({"explore": {"branches": 2}}), 12)
+            self.assertEqual(_explore_branches_limit({"explore": {"branches": 2}}), 128)
             self.assertEqual(
                 _explore_cache_max_value({"explore": {"explore_cache_max": 2}}), 32
             )
@@ -3770,7 +3799,85 @@ class TestExploreConfig(unittest.TestCase):
                 256,
             )
         with patch("perf.mca._explore_float_value", side_effect=RuntimeError("boom")):
-            self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2}}), 10.0)
+            self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2}}), 30.0)
+
+    def test_explore_limits_cannot_exceed_defaults(self):
+        from perf.mca import (
+            _explore_branches_limit,
+            _explore_states_limit,
+            _explore_steps,
+            _explore_timeout_value,
+            _validate_explore,
+        )
+
+        limits = (
+            ("steps", 4097, _explore_steps),
+            ("states", 513, _explore_states_limit),
+            ("branches", 129, _explore_branches_limit),
+            ("timeout", 30.1, _explore_timeout_value),
+        )
+        for key, value, getter in limits:
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError) as raised:
+                    _validate_explore({"explore": {key: value}})
+                self.assertIn("concretize inputs", str(raised.exception))
+                with self.assertRaises(ValueError) as raised:
+                    getter({"explore": {key: value}})
+                self.assertIn("concretize inputs", str(raised.exception))
+
+    def test_explore_budget_hint_offers_increase_or_concretize(self):
+        from perf.mca import _explore_budget_hint
+
+        hint = _explore_budget_hint(["steps"], {"steps": 1})
+        self.assertIn("increase explore.steps from 1 to at most 4096", hint)
+        self.assertIn("--config.explore.steps=4096", hint)
+        self.assertIn("concretize inputs", hint)
+        self.assertIn("--data.rdi=1", hint)
+
+        hint = _explore_budget_hint(["steps"], {"steps": 4096})
+        self.assertIn("already at its maximum 4096", hint)
+        self.assertNotIn("increase explore.steps from", hint)
+        self.assertIn("concretize inputs", hint)
+
+        hint = _explore_budget_hint([], None)
+        self.assertIn("increase explore.steps/states/branches/timeout", hint)
+        hint = _explore_budget_hint(["unknown", "steps", "steps"], {})
+        self.assertIn("increase explore.steps up to 4096", hint)
+        hint = _explore_budget_hint(["timeout"], {"timeout": 1.5})
+        self.assertIn("increase explore.timeout from 1.5 to at most 30", hint)
+        hint = _explore_budget_hint(["timeout"], {"timeout": "bad"})
+        self.assertIn("already at its maximum 30", hint)
+
+    def test_explore_budget_formatting_and_effective_budget_edges(self):
+        from perf.mca import (
+            _EXPLORE_BRANCHES,
+            _explore_effective_budget,
+            _fmt_explore_value,
+        )
+
+        self.assertEqual(_fmt_explore_value("timeout", 30), "30")
+        self.assertEqual(_fmt_explore_value("timeout", 0.5), "0.5")
+        self.assertEqual(_fmt_explore_value("timeout", "bad"), "bad")
+        self.assertEqual(_fmt_explore_value("steps", 5), "5")
+
+        budget = _explore_effective_budget(
+            {"explore": {"steps": 11, "states": 12, "branches": "bad", "timeout": 2}},
+            timeout=3.5,
+            steps="14",
+        )
+        self.assertEqual(budget["steps"], 14)
+        self.assertEqual(budget["states"], 12)
+        self.assertEqual(budget["branches"], _EXPLORE_BRANCHES)
+        self.assertEqual(budget["timeout"], 3.5)
+
+        fallback = _explore_effective_budget(
+            {"explore": {"steps": "bad", "states": "bad", "branches": "bad"}},
+            timeout="bad",
+        )
+        self.assertGreater(fallback["steps"], 0)
+        self.assertGreater(fallback["states"], 0)
+        self.assertGreater(fallback["branches"], 0)
+        self.assertEqual(fallback["timeout"], 30.0)
 
     def test_explore_limits_are_part_of_cache_keys(self):
         from perf.mca import _EXPLORE_CACHE, _explore_asm_cached, _explore_target_cached
@@ -3891,6 +3998,12 @@ class TestExploreConfig(unittest.TestCase):
         result = mca_mod.prove(code, code, config={"explore": {"steps": 1}})
         self.assertFalse(result)
         self.assertEqual(result.status, "inconclusive")
+        self.assertEqual(result.exhausted, ["steps"])
+        self.assertEqual(result.budget["steps"], 1)
+        self.assertIn("exploration was incomplete", result.reason)
+        self.assertIn("increase explore.steps from 1 to at most 4096", result.hint)
+        self.assertIn("--data.rdi=1", result.hint)
+        self.assertIn("concretize", result.reason)
         result = mca_mod.prove(
             "mov eax, 1", "mov eax, 1", config={"explore": {"timeout": 5.0}}
         )
@@ -4467,6 +4580,18 @@ class TestUnknownMemoryBounds(unittest.TestCase):
         state = project.factory.blank_state(addr=0x1000)
         _bound_unknown(state, 0x4100010000, claripy.BVS("narrow", 32))
         self.assertTrue(state.solver.constraints)
+
+    def test_concrete_wide_values_add_no_bounds(self):
+        import angr
+        from angr import claripy
+
+        from perf.mca import _bound_unknown
+
+        project = angr.load_shellcode(b"\x90", arch="x86_64", load_address=0x1000)
+        state = project.factory.blank_state(addr=0x1000)
+        expr = claripy.BVV(0x80FF00FF00FF00FF, 128)
+        _bound_unknown(state, 0x4100010000, expr)
+        self.assertFalse(state.solver.constraints)
 
     def test_wide_reads_allow_any_printable_byte_not_just_letters(self):
         import angr
@@ -5067,6 +5192,224 @@ class TestMcAAuditRegressions(unittest.TestCase):
         )
         self.assertTrue(records)
         self.assertTrue(meta["complete"])
+        self.assertEqual(meta["exhausted"], [])
+        self.assertEqual(meta["hint"], "")
+
+        meta = {}
+        explore_asm(
+            "test rdi, rdi; jz 0x100000a; mov eax, 1; ret",
+            steps=1,
+            pin=False,
+            stack_mode="zero",
+            meta=meta,
+            timeout=2,
+        )
+        self.assertFalse(meta["complete"])
+        self.assertEqual(meta["exhausted"], ["steps"])
+        self.assertEqual(meta["budget"]["steps"], 1)
+        self.assertIn("increase explore.steps", meta["hint"])
+        self.assertIn("concretize", meta["hint"])
+
+    def test_explore_asm_explicit_values_concretize_and_limit_paths(self):
+        from perf.mca import explore_asm
+
+        meta = {}
+        records = explore_asm(
+            "mov eax, edi; ret",
+            data={"regs": {"rdi": 1}},
+            pin=False,
+            stack_mode="zero",
+            meta=meta,
+            timeout=2,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertTrue(meta["complete"])
+        self.assertEqual(len(meta["states"]), 1)
+        state = records[0]["state"]
+        self.assertFalse(state.solver.symbolic(state.registers.load("rdi")))
+
+        code = "mov eax, 0\nloop:\ndec rdi\nadd eax, 1\ntest rdi, rdi\njnz loop\nret"
+        meta = {}
+        records = explore_asm(
+            code,
+            data={"regs": {"rdi": 3}},
+            pin=False,
+            stack_mode="zero",
+            meta=meta,
+            timeout=2,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(len(meta["states"]), 1)
+        self.assertTrue(meta["complete"])
+        self.assertEqual(records[0]["branches"], 0)
+
+        code = (
+            "mov eax, [rdi]; cmp eax, 7; je hit; mov eax, 1; ret; hit: mov eax, 2; ret"
+        )
+        addr = 0x4200000000
+        meta = {}
+        records = explore_asm(
+            code,
+            data={"regs": {"rdi": addr}, "mem": {hex(addr): 7}},
+            pin=False,
+            stack_mode="zero",
+            meta=meta,
+            timeout=2,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(len(meta["states"]), 1)
+        self.assertTrue(meta["complete"])
+        self.assertEqual(records[0]["branches"], 0)
+        state = records[0]["state"]
+        self.assertFalse(state.solver.symbolic(state.registers.load("rdi")))
+        self.assertFalse(state.solver.symbolic(state.memory.load(addr, 8)))
+
+    def test_explicit_data_limits_branch_tree_states_and_branches(self):
+        from perf.mca import explore_asm
+
+        code = (
+            "cmp rdi, 1; je one; cmp rdi, 2; je two; mov eax, 3; ret; "
+            "one: mov eax, 1; ret; two: mov eax, 2; ret"
+        )
+        for value in (1, 2, 3):
+            with self.subTest(value=value):
+                meta = {}
+                records = explore_asm(
+                    code,
+                    data={"regs": {"rdi": value}},
+                    pin=False,
+                    stack_mode="zero",
+                    meta=meta,
+                    timeout=2,
+                )
+                self.assertEqual(len(records), 1)
+                self.assertEqual(len(meta["states"]), 1)
+                self.assertTrue(meta["complete"])
+                self.assertEqual(records[0]["branches"], 0)
+
+    def test_concretize_explicit_regs_handles_vectors_lists_and_failures(self):
+        from angr import claripy
+
+        from perf.mca import _concretize_explicit_regs
+
+        arch = get_arch()
+        syms = {
+            "rdi": claripy.BVS("rdi", 64),
+            "zmm0": claripy.BVS("zmm0", 512),
+        }
+        state = Mock()
+        state.solver.add = Mock()
+        state.registers.store = Mock()
+        _concretize_explicit_regs(
+            state,
+            arch,
+            syms,
+            {"rdi": 1, "zmm0": [1, 2]},
+        )
+        self.assertEqual(state.solver.add.call_count, 1)
+        name, bvv = state.registers.store.call_args.args
+        self.assertEqual(name, "rdi")
+        self.assertEqual(bvv.args[0], 1)
+        self.assertEqual(bvv.size(), 64)
+
+        state = Mock()
+        state.solver.add.side_effect = RuntimeError("unsat")
+        state.registers.store = Mock()
+        _concretize_explicit_regs(state, arch, syms, {"rdi": 1, "zmm0": 2})
+        state.registers.store.assert_not_called()
+
+        state = Mock()
+        state.solver.add = Mock()
+        state.registers.store.side_effect = RuntimeError("boom")
+        _concretize_explicit_regs(state, arch, syms, {"zmm0": 2})
+        state.solver.add.assert_called_once()
+        self.assertEqual(state.registers.store.call_count, 1)
+
+    def test_explicit_memory_values_limit_paths_and_states(self):
+        from perf.mca import explore_asm
+
+        code = (
+            "mov eax, [rdi]; cmp eax, 7; je hit; mov eax, 1; ret; hit: mov eax, 2; ret"
+        )
+        addr = 0x4200000000
+        for value, expected in ((0, 1), (7, 2), (8, 1)):
+            with self.subTest(value=value):
+                meta = {}
+                records = explore_asm(
+                    code,
+                    data={"regs": {"rdi": addr}, "mem": {hex(addr): value}},
+                    pin=False,
+                    stack_mode="zero",
+                    meta=meta,
+                    timeout=2,
+                    steps=2,
+                    states=1,
+                    branches=1,
+                )
+                self.assertEqual(len(records), 1)
+                self.assertEqual(len(meta["states"]), 1)
+                self.assertTrue(meta["complete"])
+                self.assertEqual(records[0]["branches"], 0)
+                state = records[0]["state"]
+                self.assertFalse(state.solver.symbolic(state.memory.load(addr, 8)))
+                self.assertEqual(
+                    state.solver.eval(state.registers.load("rax")), expected
+                )
+
+    def test_explicit_memory_loop_limits_states_and_branches(self):
+        from perf.mca import explore_asm
+
+        code = "mov rcx, [rdi]; loop: dec rcx; jnz loop; ret"
+        addr = 0x4200000000
+        for count in (1, 2, 4):
+            with self.subTest(count=count):
+                meta = {}
+                records = explore_asm(
+                    code,
+                    data={"regs": {"rdi": addr}, "mem": {hex(addr): count}},
+                    pin=False,
+                    stack_mode="zero",
+                    meta=meta,
+                    timeout=2,
+                )
+                self.assertEqual(len(records), 1)
+                self.assertEqual(len(meta["states"]), 1)
+                self.assertTrue(meta["complete"])
+                self.assertEqual(records[0]["branches"], 0)
+                state = records[0]["state"]
+                self.assertFalse(state.solver.symbolic(state.memory.load(addr, 8)))
+                self.assertEqual(state.solver.eval(state.registers.load("rcx")), 0)
+
+    def test_explicit_register_and_memory_combination_limits_paths(self):
+        from perf.mca import explore_asm
+
+        code = (
+            "mov eax, [rdi]; add eax, esi; cmp eax, 12; je match; "
+            "mov eax, 0; ret; match: mov eax, 1; ret"
+        )
+        addr = 0x4200000000
+        meta = {}
+        records = explore_asm(
+            code,
+            data={
+                "regs": {"rdi": addr, "rsi": 5},
+                "mem": {hex(addr): 7},
+            },
+            pin=False,
+            stack_mode="zero",
+            meta=meta,
+            timeout=2,
+            steps=2,
+            states=1,
+            branches=1,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(len(meta["states"]), 1)
+        self.assertTrue(meta["complete"])
+        self.assertEqual(records[0]["branches"], 0)
+        state = records[0]["state"]
+        self.assertFalse(state.solver.symbolic(state.memory.load(addr, 8)))
+        self.assertEqual(state.solver.eval(state.registers.load("rax")), 1)
 
     def test_faulted_on_unmapped_handles_non_readable(self):
         from perf.mca import _faulted_on_unmapped

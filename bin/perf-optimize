@@ -54,7 +54,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         _COMMAND,
         config_path,
         dotted_keys=_DOTTED_KEYS,
-        config_keys=("opt", "layout"),
+        config_keys=("opt", "layout", "explore"),
     )
 
 

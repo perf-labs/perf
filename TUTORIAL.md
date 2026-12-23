@@ -948,7 +948,10 @@ perf view -g 'data.rdi' \
 
 `--data.arg0='[1,3,5,15]'` pins the input register to four values. With no
 `--data`, symbolic exploration finds inputs that reach each branch; a list
-samples them per iteration according to the branch setting.
+samples them per iteration according to the branch setting. A scalar such as
+`--data.rdi=1` concretizes the register during exploration and limits the
+solution space to that value. Exploration defaults and upper bounds are 4096
+steps, 512 states, 128 branches, and 30 s (larger values fail validation).
 
 ```py
 cpp = perf.benchmark(
@@ -1270,7 +1273,7 @@ print(df["duration_time"].median())
 > [!NOTE]
 > With `--`, `--data.rdi`, `--data.rsi`, `--data.rdx` (and `arg0`–`arg2`) are
 > refused because the process ABI owns them. Other `--data` keys still apply.
-> Entry points are special-cased because they are not re-entrant.
+> Entry points receive synthesized `argv`/`envp` from the arguments after `--`.
 
 ## Controlled experiments
 

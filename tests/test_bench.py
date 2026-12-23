@@ -154,6 +154,360 @@ class TestModes(unittest.TestCase):
             _modes(["bogus"])
 
 
+class TestBenchIsolation(unittest.TestCase):
+    def _fake_impl(self, seen, calls, raise_exc=None):
+
+        def fake_impl(
+            config,
+            mode,
+            code,
+            setup,
+            teardown,
+            solutions,
+            iterations_tracker=None,
+            models_tracker=None,
+            fallback_tracker=None,
+            slots_out=None,
+            **_kwargs,
+        ):
+            seen.append(os.getpid())
+            if iterations_tracker is not None:
+                iterations_tracker.append(7)
+                calls["iterations"] = iterations_tracker
+            if models_tracker is not None:
+                models_tracker.append({"model": [1]})
+            if fallback_tracker is not None:
+                fallback_tracker.append({"fallback": [2]})
+            if slots_out is not None:
+                slots_out.append({"data.rdi": [1]})
+            if raise_exc is not None:
+                raise raise_exc
+            return pd.DataFrame({"cycles": [2.0], "pid": [os.getpid()]}), 7
+
+        return fake_impl
+
+    def _enabled(self, value=True):
+        import perf.bench as bench_mod
+
+        previous = getattr(bench_mod._BENCH_ISOLATION, "enabled", False)
+        bench_mod._BENCH_ISOLATION.enabled = value
+        return previous
+
+    def test_isolated_bench_runs_in_child_and_merges_trackers(self):
+        import perf.bench as bench_mod
+
+        seen = []
+        calls = {}
+        iterations = []
+        models = []
+        fallback = []
+        slots = []
+        fake_impl = self._fake_impl(seen, calls)
+        previous = self._enabled()
+        try:
+            with patch("perf.bench._bench_impl", new=fake_impl):
+                result, count = bench_mod._bench(
+                    {},
+                    "latency",
+                    "nop;",
+                    "",
+                    "",
+                    [],
+                    iterations_tracker=iterations,
+                    models_tracker=models,
+                    fallback_tracker=fallback,
+                    slots_out=slots,
+                )
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(count, 7)
+        self.assertNotEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [])
+        self.assertEqual(iterations, [7])
+        self.assertEqual(models, [{"model": [1]}])
+        self.assertEqual(fallback, [{"fallback": [2]}])
+        self.assertEqual(slots, [{"data.rdi": [1]}])
+        self.assertEqual(calls, {})
+
+    def test_bench_without_isolation_runs_in_process(self):
+        import perf.bench as bench_mod
+
+        seen = []
+        calls = {}
+        iterations = []
+        models = []
+        fallback = []
+        slots = []
+        previous = self._enabled(False)
+        try:
+            with patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)):
+                result, count = bench_mod._bench(
+                    {},
+                    "latency",
+                    "nop;",
+                    "",
+                    "",
+                    [],
+                    iterations_tracker=iterations,
+                    models_tracker=models,
+                    fallback_tracker=fallback,
+                    slots_out=slots,
+                )
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(count, 7)
+        self.assertEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [os.getpid()])
+        self.assertEqual(iterations, [7])
+        self.assertEqual(models, [{"model": [1]}])
+        self.assertEqual(fallback, [{"fallback": [2]}])
+        self.assertEqual(slots, [{"data.rdi": [1]}])
+        self.assertEqual(calls["iterations"], iterations)
+
+    def test_isolated_bench_propagates_worker_errors(self):
+        import perf.bench as bench_mod
+
+        seen = []
+        calls = {}
+        iterations = []
+        fake_impl = self._fake_impl(seen, calls, raise_exc=ValueError("worker boom"))
+        previous = self._enabled()
+        try:
+            with patch("perf.bench._bench_impl", new=fake_impl):
+                with self.assertRaisesRegex(ValueError, "worker boom"):
+                    bench_mod._bench(
+                        {},
+                        "latency",
+                        "nop;",
+                        "",
+                        "",
+                        [],
+                        iterations_tracker=iterations,
+                    )
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(seen, [])
+        self.assertEqual(iterations, [])
+
+    def test_isolated_bench_falls_back_when_fork_fails(self):
+        import perf.bench as bench_mod
+
+        seen = []
+        calls = {}
+        iterations = []
+        previous = self._enabled()
+        try:
+            with (
+                patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
+                patch.object(bench_mod.os, "fork", side_effect=OSError("no fork")),
+            ):
+                result, count = bench_mod._bench(
+                    {},
+                    "latency",
+                    "nop;",
+                    "",
+                    "",
+                    [],
+                    iterations_tracker=iterations,
+                )
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(count, 7)
+        self.assertEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [os.getpid()])
+        self.assertEqual(iterations, [7])
+
+    def test_isolated_bench_falls_back_with_active_thread(self):
+        import perf.bench as bench_mod
+
+        ready = threading.Event()
+        release = threading.Event()
+
+        def worker():
+            ready.set()
+            release.wait(timeout=10)
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        self.assertTrue(ready.wait(timeout=10))
+        seen = []
+        calls = {}
+        iterations = []
+        previous = self._enabled()
+        try:
+            with patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)):
+                result, count = bench_mod._bench(
+                    {},
+                    "latency",
+                    "nop;",
+                    "",
+                    "",
+                    [],
+                    iterations_tracker=iterations,
+                )
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+            release.set()
+            thread.join(timeout=10)
+        self.assertEqual(count, 7)
+        self.assertEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [os.getpid()])
+        self.assertEqual(iterations, [7])
+
+    def test_isolated_bench_falls_back_when_signature_binding_fails(self):
+        import perf.bench as bench_mod
+
+        seen = []
+
+        def fake_impl(*args, **kwargs):
+            seen.append(os.getpid())
+            return pd.DataFrame({"pid": [os.getpid()]}), 3
+
+        previous = self._enabled()
+        try:
+            with (
+                patch("perf.bench._bench_impl", new=fake_impl),
+                patch.object(
+                    bench_mod.inspect,
+                    "signature",
+                    side_effect=ValueError("bad signature"),
+                ),
+            ):
+                result, count = bench_mod._bench({})
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(count, 3)
+        self.assertEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [os.getpid()])
+
+    def test_isolated_bench_reports_worker_without_result(self):
+        import perf.bench as bench_mod
+
+        def fake_impl(*_args, **_kwargs):
+            os._exit(0)
+
+        previous = self._enabled()
+        try:
+            with patch("perf.bench._bench_impl", new=fake_impl):
+                with self.assertRaisesRegex(
+                    RuntimeError, "exited without returning a result"
+                ):
+                    bench_mod._bench({})
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+
+    def test_isolated_bench_reports_worker_signal(self):
+        import signal
+
+        import perf.bench as bench_mod
+
+        def fake_impl(*_args, **_kwargs):
+            os.kill(os.getpid(), signal.SIGKILL)
+
+        previous = self._enabled()
+        try:
+            with patch("perf.bench._bench_impl", new=fake_impl):
+                with self.assertRaisesRegex(RuntimeError, "terminated by signal 9"):
+                    bench_mod._bench({})
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+
+    def test_isolated_bench_tolerates_waitpid_failure(self):
+        import perf.bench as bench_mod
+
+        seen = []
+        calls = {}
+        iterations = []
+        real_waitpid = bench_mod._waitpid
+
+        def flaky_waitpid(pid):
+            real_waitpid(pid)
+            raise OSError("reaped")
+
+        previous = self._enabled()
+        try:
+            with (
+                patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
+                patch("perf.bench._waitpid", side_effect=flaky_waitpid),
+            ):
+                result, count = bench_mod._bench(
+                    {},
+                    "latency",
+                    "nop;",
+                    "",
+                    "",
+                    [],
+                    iterations_tracker=iterations,
+                )
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(count, 7)
+        self.assertNotEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [])
+        self.assertEqual(iterations, [7])
+
+    def test_isolated_bench_reads_large_payload_in_chunks(self):
+        import perf.bench as bench_mod
+
+        def fake_impl(
+            config,
+            mode,
+            code,
+            setup,
+            teardown,
+            solutions,
+            **_kwargs,
+        ):
+            return pd.DataFrame({"payload": ["x" * 200_000]}), 1
+
+        previous = self._enabled()
+        try:
+            with patch("perf.bench._bench_impl", new=fake_impl):
+                result, count = bench_mod._bench({}, "latency", "nop;", "", "", [])
+        finally:
+            bench_mod._BENCH_ISOLATION.enabled = previous
+        self.assertEqual(count, 1)
+        self.assertEqual(len(result["payload"].iloc[0]), 200_000)
+
+    def test_pipe_helpers_handle_short_writes_and_eof(self):
+        import perf.bench as bench_mod
+
+        with patch("perf.bench.os.write", side_effect=[2, 0]) as write:
+            bench_mod._pipe_write_all(7, b"abcd")
+        self.assertEqual(write.call_count, 2)
+        with patch("perf.bench.os.read", side_effect=[b"ab", b"", b"c"]):
+            self.assertEqual(bench_mod._pipe_read_all(7), b"ab")
+
+    @patch("perf.bench._bench_one")
+    def test_benchmark_enables_isolation_for_multiple_measurements(self, mock_one):
+        import perf.bench as bench_mod
+
+        flags = []
+
+        def fake(**kwargs):
+            flags.append(getattr(bench_mod._BENCH_ISOLATION, "enabled", False))
+            return pd.DataFrame([{"mode": kwargs["mode"]}])
+
+        mock_one.side_effect = fake
+        config = {
+            "branch": "predictable",
+            "dcache": "hot",
+            "icache": "hot",
+            "dtlb": "hot",
+            "itlb": "hot",
+            "code": [{"align": 1}, {"align": 16}],
+        }
+        benchmark(target={"asm": "nop"}, mode=["latency"], config=config)
+        self.assertEqual(flags, [True, True])
+        flags.clear()
+        benchmark(
+            target={"asm": "nop"},
+            mode=["latency"],
+            config={**config, "code": {"align": 16}},
+        )
+        self.assertEqual(flags, [False])
+
+
 class TestCodeSpec(unittest.TestCase):
     _FAST = {"branch": "predictable"}
 
@@ -12799,9 +13153,10 @@ class TestConfigValidation(unittest.TestCase):
 
 class TestExploreConfig(unittest.TestCase):
     def test_explore_defaults(self):
-        from perf.bench import _merge_config
+        from perf.bench import _DEFAULT_BENCH, _merge_config
         from perf.mca import _DEFAULT_EXPLORE, _explore_dict
 
+        self.assertEqual(_DEFAULT_BENCH["explore"], _DEFAULT_EXPLORE)
         for key, value in _DEFAULT_EXPLORE.items():
             self.assertEqual(_explore_dict(None)[key], value)
         self.assertEqual(_explore_dict({"explore": {"steps": 100}})["steps"], 100)
@@ -12809,9 +13164,10 @@ class TestExploreConfig(unittest.TestCase):
             _explore_dict({"explore": {"steps": 100}})["states"],
             _DEFAULT_EXPLORE["states"],
         )
+        merged = _merge_config(None)
+        self.assertEqual(merged["explore"], _DEFAULT_EXPLORE)
         merged = _merge_config({"explore": {"steps": 100}})
         self.assertEqual(merged["explore"]["steps"], 100)
-        self.assertNotIn("explore", _merge_config(None))
         self.assertIs(mca_mod._DEFAULT_EXPLORE, _DEFAULT_EXPLORE)
 
     def test_explore_validation(self):
@@ -12862,7 +13218,19 @@ class TestExploreConfig(unittest.TestCase):
         from perf.bench import validate_spec
 
         validate_spec({"explore": {"steps": 10}})
+        validate_spec({"explore": {"steps": 10}}, allow_mode=False)
         validate_spec({})
+        for key, value in (
+            ("steps", 4097),
+            ("states", 513),
+            ("branches", 129),
+            ("timeout", 30.1),
+        ):
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError):
+                    _validate_explore({"explore": {key: value}})
+                with self.assertRaises(ValueError):
+                    validate_spec({"explore": {key: value}})
 
     def test_explore_helpers(self):
         from perf.mca import (
@@ -12879,13 +13247,17 @@ class TestExploreConfig(unittest.TestCase):
         )
         self.assertEqual(_explore_int_value({"explore": {"steps": 0}}, "steps", 7), 7)
         self.assertEqual(
-            _explore_float_value({"explore": {"timeout": 1.5}}, "timeout", 10.0),
+            _explore_float_value({"explore": {"timeout": 1.5}}, "timeout", 30.0),
             1.5,
         )
-        self.assertEqual(_explore_float_value(None, "timeout", 10.0), 10.0)
+        self.assertEqual(_explore_float_value(None, "timeout", 30.0), 30.0)
         self.assertEqual(
-            _explore_float_value({"explore": {"timeout": 0}}, "timeout", 10.0), 10.0
+            _explore_float_value({"explore": {"timeout": 0}}, "timeout", 30.0), 30.0
         )
+        with self.assertRaises(ValueError):
+            _explore_int_value({"explore": {"steps": 4097}}, "steps", 4096)
+        with self.assertRaises(ValueError):
+            _explore_float_value({"explore": {"timeout": 30.1}}, "timeout", 30.0)
 
     @patch("perf.bench._measure_group")
     @patch("perf.mca._explore_asm_cached", return_value=[])

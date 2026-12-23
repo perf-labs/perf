@@ -32,6 +32,7 @@ import math
 import mmap
 import numbers
 import os
+import pickle
 import random
 import re
 import select
@@ -46,7 +47,7 @@ from types import MethodType
 import numpy as np
 import pandas as pd
 
-from . import core
+from . import core, mca as _mca
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config, resolve_config
 from .core import (
@@ -92,7 +93,6 @@ from .core import (
     _jit_release,
     _json_canonical,
     _kill,
-    _LazyModule,
     _locked,
     _map_data_pages,
     _map_scratch_reg_pages,
@@ -177,8 +177,6 @@ __all__ = [
     "validate_spec",
 ]
 
-_mca = _LazyModule("perf.mca")
-
 _PRIORITY_LEVELS = {
     "lowest": 19,
     "low": 10,
@@ -224,6 +222,7 @@ _DEFAULT_BENCH = {
     "func": [
         {"align": _DEFAULT_ALIGN, "order": "native"},
     ],
+    "explore": dict(_mca._DEFAULT_EXPLORE),
     "backend": {
         "loop": {
             "count": 16,
@@ -250,13 +249,15 @@ _DEFAULT_BENCH = {
         },
     },
 }
+
+
 _BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "arch", "mode", "explore"})
-_BENCH_CONFIG_KEYS = frozenset(_DEFAULT_BENCH.keys())
+_BENCH_CONFIG_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "explore"})
 _VALID_FUNC_KEYS = frozenset({"align", "order"})
 _VALID_CODE_KEYS = frozenset({"align"})
 _VALID_STACK_KEYS = frozenset({"size", "align", "mode"})
@@ -313,6 +314,7 @@ _SAFE_INPUTS_LOCK = threading.RLock()
 _SAFE_MUTEX_KIND = 16
 _SAFE_MUTEX_RECURSIVE = 1
 _TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
+_BENCH_ISOLATION = threading.local()
 
 
 def _bench_projects_max_value(config=None):
@@ -617,6 +619,7 @@ def validate_spec(config, allow_mode=True):
                 f"unknown config key {key!r}; expected one of "
                 f"{', '.join(sorted(valid))}"
             )
+    _mca._validate_explore(config)
     if config.get("thread") is not None:
         _validate_thread_top(config["thread"])
     for key in _LIST_TOPS:
@@ -3822,7 +3825,6 @@ def benchmark(
         raise ValueError(
             "config key 'mode' is analyze-only; use mode=... for benchmark"
         )
-
     file, resolved_target, code, name, _raw = _resolve_target(target, name)
     call_file = file
     if file:
@@ -3858,10 +3860,7 @@ def benchmark(
     frames = []
     frame_combos = []
     per_mode = _mode_backends(backend)
-    _entry_target = _is_entry_label(resolved_target)
-    _total = sum(
-        1 if _entry_target and m == "throughput" else len(combos) for m in modes
-    )
+    _total = len(combos) * len(modes)
     _label = str(
         name
         or (resolved_target if isinstance(resolved_target, str) else None)
@@ -3873,8 +3872,7 @@ def benchmark(
     set_total(_total)
     for m in modes:
         begin_stage(m)
-        _combos = combos[:1] if _entry_target and m == "throughput" else combos
-        for combo in _combos:
+        for combo in combos:
             combo = copy.deepcopy(combo)
             combo_backend = per_mode.get(m, None) if per_mode else backend
             raw_backend = combo.get("backend")
@@ -3897,13 +3895,6 @@ def benchmark(
                         combo["backend"][key] = copy.deepcopy(
                             _DEFAULT_BENCH["backend"][key]
                         )
-            if _entry_target and m == "throughput":
-                backend_cfg = combo["backend"]
-                _loop = dict(backend_cfg.get("loop") or {})
-                _loop["count"] = 1
-                backend_cfg["loop"] = _loop
-                if _iterations_config(combo)[0] is None:
-                    backend_cfg["iterations"] = 1
 
             def _measure(
                 input_data,
@@ -3911,23 +3902,28 @@ def benchmark(
                 combo_config=combo,
                 backend_name=combo_backend,
             ):
-                return _bench_one(
-                    file=file,
-                    target=resolved_target,
-                    code=code,
-                    name=name,
-                    mode=mode_name,
-                    config=copy.deepcopy(combo_config),
-                    data=input_data,
-                    event=events,
-                    setup=setup,
-                    teardown=teardown,
-                    argv=argv,
-                    env=env,
-                    backend=backend_name,
-                    debug=debug,
-                    simulated_ranges=simulated_ranges,
-                )
+                previous = getattr(_BENCH_ISOLATION, "enabled", False)
+                _BENCH_ISOLATION.enabled = len(combos) * len(modes) > 1
+                try:
+                    return _bench_one(
+                        file=file,
+                        target=resolved_target,
+                        code=code,
+                        name=name,
+                        mode=mode_name,
+                        config=copy.deepcopy(combo_config),
+                        data=input_data,
+                        event=events,
+                        setup=setup,
+                        teardown=teardown,
+                        argv=argv,
+                        env=env,
+                        backend=backend_name,
+                        debug=debug,
+                        simulated_ranges=simulated_ranges,
+                    )
+                finally:
+                    _BENCH_ISOLATION.enabled = previous
 
             try:
                 df = _measure(data)
@@ -5749,7 +5745,7 @@ def _topdown_percentages(rows, events, topdown):
     return out or None
 
 
-def _bench(
+def _bench_impl(
     config,
     mode,
     code,
@@ -5909,6 +5905,110 @@ def _bench(
     finally:
         close()
         _restore_aff()
+
+
+_BENCH_TRACKER_NAMES = (
+    "iterations_tracker",
+    "models_tracker",
+    "fallback_tracker",
+    "slots_out",
+)
+
+
+def _pipe_write_all(fd, payload):
+    view = memoryview(payload)
+    while view:
+        written = os.write(fd, view)
+        if written <= 0:
+            break
+        view = view[written:]
+
+
+def _pipe_read_all(fd):
+    chunks = []
+    while True:
+        chunk = os.read(fd, 1 << 16)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _bench(*args, **kwargs):
+    if (
+        not getattr(_BENCH_ISOLATION, "enabled", False)
+        or not hasattr(os, "fork")
+        or threading.active_count() > 1
+    ):
+        return _bench_impl(*args, **kwargs)
+    try:
+        bound = inspect.signature(_bench_impl).bind_partial(*args, **kwargs)
+        trackers = []
+        for name in _BENCH_TRACKER_NAMES:
+            value = bound.arguments.get(name)
+            if isinstance(value, list):
+                trackers.append((name, value, len(value)))
+    except Exception:
+        return _bench_impl(*args, **kwargs)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    read_fd, write_fd = os.pipe()
+    with _FORK_LOCK:
+        try:
+            pid = os.fork()
+        except OSError:
+            os.close(read_fd)
+            os.close(write_fd)
+            return _bench_impl(*args, **kwargs)
+    if pid == 0:
+        os.close(read_fd)
+        try:
+            result = _bench_impl(*args, **kwargs)
+            added = {
+                name: list(value[start:])
+                for name, value, start in trackers
+                if len(value) > start
+            }
+            payload = pickle.dumps(
+                (True, result, added), protocol=pickle.HIGHEST_PROTOCOL
+            )
+        except BaseException as exc:  # pylint: disable=broad-except
+            try:
+                payload = pickle.dumps(
+                    (False, exc, {}), protocol=pickle.HIGHEST_PROTOCOL
+                )
+            except Exception:
+                payload = pickle.dumps(
+                    (False, RuntimeError(f"{type(exc).__name__}: {exc}"), {}),
+                    protocol=pickle.HIGHEST_PROTOCOL,
+                )
+        try:
+            _pipe_write_all(write_fd, payload)
+        except OSError:
+            pass
+        os.close(write_fd)
+        os._exit(0)
+    os.close(write_fd)
+    data = _pipe_read_all(read_fd)
+    os.close(read_fd)
+    try:
+        _pid, status = _waitpid(pid)
+    except OSError:
+        status = 0
+    if not data:
+        if os.WIFSIGNALED(status):
+            raise RuntimeError(
+                f"benchmark worker terminated by signal {os.WTERMSIG(status)}"
+            )
+        raise RuntimeError("benchmark worker exited without returning a result")
+    ok, result, added = pickle.loads(data)
+    if not ok:
+        raise result
+    for name, value, _start in trackers:
+        items = added.get(name)
+        if items:
+            value.extend(items)
+    return result
 
 
 def _bench_measure(
@@ -9114,3 +9214,13 @@ def _topdown_group(events):
     if any(core._event_base(e) != "slots" for e in others):
         return []
     return topdown
+
+
+for _name in (
+    "_stack_size",
+    "_stack_align",
+    "_stack_mode",
+    "_project_cache_id",
+    "_bench_project",
+):
+    setattr(_mca, _name, globals()[_name])

@@ -139,7 +139,11 @@ other commands produce.
   and `base=` for `bytes` inputs.
 - The result is truthy only when equivalence is proven. A counterexample model
   is available in `result.counterexample`, and inconclusive runs report
-  `result.status == "inconclusive"`.
+  `result.status == "inconclusive"`. When exploration exhausts a budget, the
+  result also names it in `result.exhausted` (with the effective limits in
+  `result.budget`) and `result.reason`/`result.hint` suggest the fix: increase
+  that `explore.*` budget within its maximum, or concretize scalar/memory
+  inputs to limit the explored solution space.
 
 ### optimize
 
@@ -888,11 +892,12 @@ flowchart TD
 
 - Snippets are loaded with `load_shellcode`; regions and functions are lifted from the ELF.
 - Exploration stops at a return instruction/end address, after leaving the mapped world, or at the
-  `explore.*` budgets (defaults: `steps=4096`, `states=512`, `branches=12`, `timeout=10s`).
-  Collected states are `found`, `active`, and `deadended` (plus non-unmapped `errored` states in
-  `analyze`).
+  `explore.*` budgets (defaults and upper limits: `steps=4096`, `states=512`, `branches=128`,
+  `timeout=30s`); values above those limits fail validation. Collected states are `found`,
+  `active`, and `deadended` (plus non-unmapped `errored` states in `analyze`).
 - Unconstrained snippet GPRs are pinned to mapped scratch pages; explicit register/memory scalars
-  become solver constraints and initial memory stores. List inputs are not constrained here: they
+  are concretized as solver constraints and initial memory stores, so defined inputs such as
+  `rdi=1` restrict exploration to the matching path. List inputs are not constrained here: they
   are sampled per trip at measurement time.
 - Memory reads/writes are recorded as `(address, length, value)` expressions; `solve` picks
   concrete register values with a minimum-value search, evaluates the access expressions, and
@@ -1120,7 +1125,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 | Permissions              | Unprivileged when kernel/container policy allows: `duration_time` benchmark/profile, `analyze`, `optimize`, `view`/`compare`/`plot` on saved data, `system info`/`status`, and `tune --dry-run`/`--user`. Kernel/hypervisor counting (`:k`/`:h`) needs root or `CAP_PERFMON` (Linux 5.8+). Root is required to change `rdpmc`/`perf_event_paranoid` and for most `system tune` writes.                                                                  |
 | Simultaneous events      | A timed benchmark group supports at most 7 events, fewer when the loop needs a guard or callee-saved baselines (binary/call targets, or code using baseline/reserved registers; typically 6). Timed events need distinct scheduled `rdpmc` indices and available PMU counters; excess/aliased events raise an error. `topdown-*` reads one group outside the timed loop. `profile` has no 7-register cap but is still limited by available PMU indices. |
 | Executables              | 64-bit x86-64 ELF only (`optimize` rejects other machines/classes). `benchmark` runs the JIT harness and mapped ELF/shared-library copies in the current Python process: non-PIE executables run only if their linked address range is free, else they are refused (rebuild with `-fPIE -pie`); `optimize` skips layout/align for non-PIE or unsafe images. Shared libraries named in `DT_NEEDED` must be loadable by the host loader.                  |
-| Exploration              | Defaults: 4096 steps, 512 states, 12 branches, and 10 s (`optimize` uses 2 s). Paths that exceed budgets, or stateful/call-heavy code angr cannot follow, can be inconclusive; without explicit data, call-heavy/writing targets retry generic zero/pointer candidates in a forked child.                                                                                                                                                               |
+| Exploration              | Defaults and upper limits (all commands, including `optimize`): 4096 steps, 512 states, 128 branches, and 30 s; larger configured values fail validation (the error suggests concretizing inputs to fit within the maximum). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it within its maximum or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
 | Cache/TLB steering       | `dcache` has L1/L2/L3/DRAM quotas or rates; `icache`, `dtlb`, and `itlb` only distinguish resident (`hot`) from evicted (any other level or rate below 100). Placement is best-effort: replacement policy, other load, SMT, and virtualization can move lines; ring 3 cannot `invlpg`. Without `cldemote`, the `clflushopt` + `prefetcht2` fallback can leave L2 and L3 latencies similar.                                                              |
 | CPU placement and tuning | `thread` sets affinity, NUMA memory policy, and nice priority; affinity disjoint from a PMU's CPUs is an error, while NUMA/nice failures warn. Counters are pinned to the PMU's CPUs (`cpu_core`/`cpu_atom` on hybrid). Frequency/SMT/turbo/MSR/IRQ controls only work through `perf system tune` when the host exposes them; kernel boot arguments and power source are read-only.                                                                     |
 | `system test`            | Requires working hardware counters (including `cycles`) and a uops.info model for the host architecture. Missing counters/models or failed checks return `attrs["ok"] == False` and a non-zero exit status.                                                                                                                                                                                                                                             |

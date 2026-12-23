@@ -37,7 +37,7 @@ from .cfg import _deep_merge
 from .core import demangle
 from .data import loads_json, strip_run_id as _strip_run_id
 from .exec import _relr_relocations, resolve_exec
-from .mca import _DEFAULT_EXPLORE as _MCA_DEFAULT_EXPLORE, _VALID_EXPLORE_KEYS
+from .mca import _DEFAULT_EXPLORE as _MCA_DEFAULT_EXPLORE, _validate_explore
 from .util import begin_stage, end_stage, set_label, with_progress
 
 __all__ = [
@@ -52,7 +52,7 @@ __all__ = [
 ]
 
 _PASSES = ("peephole", "branch", "layout", "align")
-_DEFAULT_EXPLORE = {**_MCA_DEFAULT_EXPLORE, "timeout": 2.0}
+_DEFAULT_EXPLORE = dict(_MCA_DEFAULT_EXPLORE)
 _DEFAULT_OPTIMIZE = {
     "opt": list(_PASSES),
     "layout": {"align": 16, "order": "hot-first"},
@@ -255,12 +255,6 @@ def merge_config(config=None):
     layout = merged.get("layout")
     if not isinstance(layout, dict):
         raise ValueError(f"layout config must be a dict, got {layout!r}")
-    explore = merged.get("explore")
-    if explore is not None and not isinstance(explore, dict):
-        raise ValueError(
-            f"unknown explore config {explore!r}; expected a dict like "
-            f"{_DEFAULT_EXPLORE!r}"
-        )
     for key in merged:
         if key not in _VALID_OPTIMIZE_KEYS:
             raise ValueError(
@@ -273,56 +267,8 @@ def merge_config(config=None):
                 f"unknown layout config key {key!r}; expected one of "
                 f"{', '.join(sorted(_VALID_LAYOUT_KEYS))}"
             )
-    if explore is not None:
-        for key in explore:
-            if key not in _VALID_EXPLORE_KEYS:
-                raise ValueError(
-                    f"unknown explore key {key!r}; expected one of "
-                    f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
-                )
-        for key in (
-            "steps",
-            "states",
-            "branches",
-            "projects_max",
-            "explore_cache_max",
-            "solve_cache_max",
-            "static_table_cache_max",
-        ):
-            value = explore.get(key)
-            if value is not None:
-                if isinstance(value, (list, tuple)):
-                    raise ValueError(
-                        f"explore.{key} must be a single integer >= 1, got {value!r}"
-                    )
-                try:
-                    if isinstance(value, bool):
-                        raise TypeError
-                    number = int(value, 0) if isinstance(value, str) else int(value)
-                except (TypeError, ValueError) as ex:
-                    raise ValueError(
-                        f"explore.{key} must be an integer >= 1, got {value!r}"
-                    ) from ex
-                if number < 1:
-                    raise ValueError(f"explore.{key} must be >= 1, got {value!r}")
-                explore[key] = number
-        timeout = explore.get("timeout")
-        if timeout is not None:
-            if isinstance(timeout, (list, tuple)):
-                raise ValueError(
-                    f"explore.timeout must be a single value > 0, got {timeout!r}"
-                )
-            try:
-                if isinstance(timeout, bool):
-                    raise TypeError
-                number = float(timeout)
-            except (TypeError, ValueError) as ex:
-                raise ValueError(
-                    f"explore.timeout must be > 0, got {timeout!r}"
-                ) from ex
-            if not number > 0:
-                raise ValueError(f"explore.timeout must be > 0, got {timeout!r}")
-            explore["timeout"] = number
+    _validate_explore(merged)
+    explore = merged.get("explore")
 
     opt = _parse_opt(merged.get("opt"))
     align = layout.get("align", 16)
@@ -1035,15 +981,15 @@ def _prove_rewrite(before, after, base, config=None):
             candidate = config.get("explore")
             if isinstance(candidate, dict):
                 explore = candidate
-        timeout = explore.get("timeout", 2.0)
+        timeout = explore.get("timeout", _DEFAULT_EXPLORE["timeout"])
         try:
             if isinstance(timeout, bool):
                 raise TypeError
             timeout = float(timeout)
         except (TypeError, ValueError):
-            timeout = 2.0
-        if not timeout > 0:
-            timeout = 2.0
+            timeout = _DEFAULT_EXPLORE["timeout"]
+        if not timeout > 0 or timeout > _DEFAULT_EXPLORE["timeout"]:
+            timeout = _DEFAULT_EXPLORE["timeout"]
         return _mca.prove(
             bytes(before),
             bytes(after),
