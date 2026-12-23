@@ -415,14 +415,11 @@ def compare(
             )
     group_keys = list(keys)
     groups = _group_frames(rec, group_keys)
-    try:
-        strata_cols = _param_columns(rec, exclude=list(group_keys) + [variant])
-    except Exception:
-        strata_cols = []
-    try:
-        strata_cols = sorted(set(strata_cols))
-    except Exception:
-        pass
+    # Explicit grouping (-g/--group-by or on=) is authoritative, like
+    # view/plot: group only on the given keys and do not add an automatic
+    # config/data stratified breakdown. The default (on=None) already
+    # groups on every parameter above, so it needs no strata either.
+    strata_cols = []
     rows = []
 
     def _inconclusive(match, event, baseline, challenger, mode_out, extra=None):

@@ -10,5 +10,5 @@
 # CHECK: hot-1
 # CHECK: endbr64 10.00
 # CHECK: test edi, edi 1.00 0.31 1.00 1*p0156
-# CHECK: no data files found
+# CHECK: does not exist
 # CHECK-NOT: Traceback

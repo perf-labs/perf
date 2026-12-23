@@ -180,10 +180,9 @@ def collect_hotness(paths):
                             continue
             continue
         if not os.path.isfile(path):
-            print(
-                f"warning: data path {path!r} does not exist; skipping", file=sys.stderr
-            )
-            continue
+            if not os.path.exists(path):
+                raise ValueError(f"data path {path!r} does not exist")
+            raise ValueError(f"data path {path!r} is not a file or directory")
         if path.endswith(".json"):
             try:
                 scores = _hotness_from_json_file(path)

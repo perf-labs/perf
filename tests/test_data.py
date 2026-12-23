@@ -1589,10 +1589,11 @@ class TestDataHelperEdges(unittest.TestCase):
         frame = BadFrame()
         self.assertIs(pr._order_bench_columns(frame), frame)
 
-    def test_read_result_paths_skips_missing_entries(self):
+    def test_read_result_paths_rejects_missing_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "missing"
-            self.assertEqual(pr._read_result_paths([missing]), [])
+            with self.assertRaisesRegex(SystemExit, "does not exist"):
+                pr._read_result_paths([missing])
 
     def test_json_dict_frame_rejects_mismatched_shape(self):
         self.assertIsNone(pr._json_dict_frame({"a": {"x": 1}, "b": {"x": 2, "y": 3}}))

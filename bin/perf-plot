@@ -137,7 +137,7 @@ def main(args):
     ):
         try:
             files = _read_result_paths(args.data)
-        except Exception:
+        except (Exception, SystemExit):
             files = []
         if len(files) > 1:
             for path, _ in files:

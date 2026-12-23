@@ -19,5 +19,5 @@
 # CHECK: assembly-intel source-debug latency throughput uops ports
 # CHECK: long sum = 0;
 # CHECK-NOT: Traceback
-# CHECK: no data files found in
+# CHECK: does not exist
 # CHECK-NOT: Traceback

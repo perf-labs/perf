@@ -189,7 +189,10 @@ def main(args, data_paths):
             funcs = discover_functions(file)
         except Exception as ex:
             raise SystemExit(str(ex)) from ex
-        scores, _ = collect_hotness(data_paths)
+        try:
+            scores, _ = collect_hotness(data_paths)
+        except (ValueError, OSError) as ex:
+            raise SystemExit(str(ex)) from ex
         if not scores:
             raise SystemExit(
                 "no usable profiling data found; pass benchmark/profile/analyze "

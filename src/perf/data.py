@@ -2216,22 +2216,25 @@ def _read_result_paths(paths):
         if p.is_file():
             data.append((p, True))
             continue
-        if not p.is_dir():
-            continue
-        for f in p.rglob("*"):
-            try:
-                if not f.is_file():
+        if p.is_dir():
+            for f in p.rglob("*"):
+                try:
+                    if not f.is_file():
+                        continue
+                except OSError:
                     continue
-            except OSError:
-                continue
-            name = f.name
-            if (
-                name.endswith(".json")
-                or name.startswith("perf.data")
-                or name.endswith(".data")
-                or f.suffix.lower() in _TABLE_EXTS
-            ):
-                data.append((f, False))
+                name = f.name
+                if (
+                    name.endswith(".json")
+                    or name.startswith("perf.data")
+                    or name.endswith(".data")
+                    or f.suffix.lower() in _TABLE_EXTS
+                ):
+                    data.append((f, False))
+            continue
+        if p.exists():
+            raise SystemExit(f"data path {str(p)!r} is not a file or directory")
+        raise SystemExit(f"data path {str(p)!r} does not exist")
     return data
 
 

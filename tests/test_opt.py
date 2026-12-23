@@ -2388,7 +2388,7 @@ class TestOptimizeGuards(unittest.TestCase):
             path = Path(tmp) / "a.out"
             path.write_bytes(b"\x7fELF")
             missing = Path(tmp) / "missing.json"
-            with self.assertRaisesRegex(ValueError, "no usable profiling data"):
+            with self.assertRaisesRegex(ValueError, "does not exist"):
                 optimize(
                     exec=str(path),
                     output=str(Path(tmp) / "b.out"),
