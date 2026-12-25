@@ -3254,3 +3254,11 @@ class TestProfAuditRegressions(unittest.TestCase):
         for value in (1, True):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 profile(["/bin/true"], buffer_size=value)
+
+    def test_profile_rejects_benchmark_memory_events(self):
+        with (
+            patch("perf.prof.resolve_exec", return_value="/bin/true"),
+            patch("perf.prof.is_shared_library", return_value=False),
+            self.assertRaisesRegex(ValueError, "benchmark-only"),
+        ):
+            profile(["/bin/true"], event=["peak-rss"])

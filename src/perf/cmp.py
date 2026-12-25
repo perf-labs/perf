@@ -38,11 +38,13 @@ from .data import (
     _inject_baselines,
     data_columns as _data_columns_all,
     derived_metrics,
+    expand_aliases,
     expand_names,
     metric_columns,
     query,
     quote_columns,
     resolve_groupby,
+    split_spec,
     strip_run_id as _strip_run_id,
 )
 from .util import begin_stage, end_stage, with_progress
@@ -383,7 +385,7 @@ def compare(
         requested_on = (
             _cfg.perfconfig_list("compare", "on")
             if on is None
-            else _split_list(on, expand=False)
+            else _split_list(expand_aliases(on), expand=False)
         )
         if index_names & ({"name", "file", "mode"} | set(requested_on or ())):
             rec = rec.reset_index()
@@ -411,7 +413,7 @@ def compare(
                 requested = None
     else:
         try:
-            requested = _split_list(event, expand=False)
+            requested = _split_list(expand_aliases(event), expand=False)
         except Exception:
             requested = [event] if isinstance(event, str) else list(event or [])
     if requested:
@@ -923,6 +925,7 @@ def _eval_events(df, events):
             wanted = list(events)
         except TypeError:
             wanted = [events]
+    wanted = split_spec(expand_aliases(wanted))
     if not wanted:
         try:
             wanted = metric_columns(df) + derived_metrics(df)
@@ -1541,8 +1544,7 @@ def _adjust_pvalues(values, method="holm"):
 def _resolve_on(df, on=None):
     if on is None:
         on = _cfg.perfconfig_list("compare", "on")
-    if isinstance(on, str):
-        on = [k.strip() for k in on.split(",") if k.strip()]
+    on = split_spec(expand_aliases(on))
     rec = df.reset_index() if isinstance(df.index, pd.MultiIndex) else df
     return [c for c in on if c in rec.columns]
 

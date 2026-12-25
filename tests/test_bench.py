@@ -5745,8 +5745,129 @@ class TestBranchMeasurement(unittest.TestCase):
             "branch-misses",
             "cache-misses",
             "L1-dcache-load-misses",
+            "peak-rss",
+            "rss",
+            "vsize",
         ):
             self.assertFalse(_is_timing_event(event), event)
+
+    def test_zero_memory_overhead_keeps_counter_overhead(self):
+        from perf.bench import _zero_memory_overhead
+
+        out = _zero_memory_overhead([5.0, 7.0, 9.0], ["cycles", "peak-rss", "rss"])
+        self.assertEqual(out.tolist(), [5.0, 0.0, 0.0])
+        self.assertEqual(_zero_memory_overhead([5.0], ["cycles"]), [5.0])
+
+    def test_apply_memory_baseline_subtracts_and_clamps_only_memory(self):
+        from perf.bench import _apply_memory_baseline
+
+        values = np.array([[30.0, 5.0], [10.0, 2.0]])
+        out = _apply_memory_baseline(values, ["peak-rss", "cycles"], {"peak-rss": 20.0})
+        self.assertEqual(out[:, 0].tolist(), [10.0, 0.0])
+        self.assertEqual(out[:, 1].tolist(), [5.0, 2.0])
+        single = _apply_memory_baseline([25.0], "peak-rss", {"peak-rss": 5.0})
+        self.assertEqual(single[:, 0].tolist(), [20.0])
+        self.assertIs(_apply_memory_baseline(values, ["cycles"], {}), values)
+        one_d = [1.0, 2.0]
+        self.assertIs(
+            _apply_memory_baseline(one_d, ["peak-rss", "cycles"], {"peak-rss": 1.0}),
+            one_d,
+        )
+        self.assertIsNone(_apply_memory_baseline(None, ["peak-rss"], {"peak-rss": 1}))
+
+    def test_topdown_group_ignores_memory_events(self):
+        from perf.bench import _topdown_group
+
+        events = ["topdown-retiring", "topdown-bad-spec", "peak-rss"]
+        self.assertEqual(
+            _topdown_group(events), ["topdown-retiring", "topdown-bad-spec"]
+        )
+
+    def test_collect_samples_memory_per_run_without_overhead_or_accumulation(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import _collect
+
+        page = bytearray(64)
+        readings = iter([100, 200, 300])
+        with (
+            patch("perf.bench._build_loop_asm", return_value=("nop;", {}, None)),
+            patch("perf.bench._jit_page", return_value=page),
+            patch("perf.bench._jit_release"),
+            patch("perf.bench._write_jit_map"),
+            patch("perf.bench._check_target_runnable"),
+            patch("perf.bench._run_measured"),
+            patch.object(core, "reset_memory_peaks") as reset,
+            patch.object(
+                core,
+                "read_memory_events",
+                side_effect=lambda events: {event: next(readings) for event in events},
+            ) as read,
+        ):
+            diffs = _collect(
+                {},
+                4,
+                3,
+                "throughput",
+                "nop;",
+                "",
+                "",
+                [],
+                ["peak-rss"],
+                [None],
+                [999.0],
+                None,
+                True,
+                random.Random(0),
+                get_arch(),
+            )
+        self.assertEqual(diffs[:, 0].tolist(), [100.0, 200.0, 300.0])
+        self.assertEqual(reset.call_count, 3)
+        self.assertEqual(read.call_count, 3)
+        reset.assert_called_with(["peak-rss"])
+
+    def test_collect_broadcasts_memory_and_zeroes_its_overhead(self):
+        from perf.arch import arch as get_arch
+        from perf.bench import _collect
+
+        page = bytearray(64)
+        readings = iter([10, 20])
+        with (
+            patch(
+                "perf.bench._build_loop_asm", return_value=("nop;", {}, None)
+            ) as build,
+            patch("perf.bench._jit_page", return_value=page),
+            patch("perf.bench._jit_release"),
+            patch("perf.bench._write_jit_map"),
+            patch("perf.bench._check_target_runnable"),
+            patch("perf.bench._run_measured"),
+            patch.object(core, "reset_memory_peaks"),
+            patch.object(
+                core,
+                "read_memory_events",
+                side_effect=lambda events: {"peak-rss": next(readings)},
+            ),
+        ):
+            result = _collect(
+                {},
+                2,
+                2,
+                "latency",
+                "nop;",
+                "",
+                "",
+                [],
+                ["peak-rss", "duration_time"],
+                [None, None],
+                [5.0, 6.0],
+                None,
+                True,
+                random.Random(0),
+                get_arch(),
+            )
+        self.assertEqual(result.shape, (2, 2))
+        self.assertEqual(result[:, 0].tolist(), [15.0, 15.0])
+        self.assertEqual(build.call_args.args[6], ["duration_time"])
+        self.assertEqual(build.call_args.args[7], [None])
 
     def test_count_events_average_over_runs_while_cycles_take_the_minimum(self):
         from perf.bench import _aggregate_over_runs

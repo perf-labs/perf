@@ -5,6 +5,7 @@
 @cache = cache-references,cache-misses
 @branch = branch-instructions,branch-misses
 @memory = L1-dcache-loads,L1-dcache-load-misses,LLC-loads,LLC-load-misses
+@mem = peak-rss,rss,peak-vsize,vsize,rss-anon,rss-file,rss-shmem,vm-data,vm-stack,vm-exe,vm-lib,vm-pte,vm-swap,vm-lck,vm-pin,hugepages
 @tlb = dTLB-loads,dTLB-load-misses,iTLB-loads,iTLB-load-misses
 @stalls = stalled-cycles-frontend,stalled-cycles-backend
 @topdown = topdown-*

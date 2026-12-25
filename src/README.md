@@ -92,6 +92,8 @@ other commands produce.
   the minimum of `backend.<name>.runs` whole-loop runs (the mean for `unpredictable`
   branch runs).
 - Read `cycles/operations` for per-operation cost.
+- Process memory events such as `peak-rss` and `rss` report bytes above the
+  measurement baseline and are non-accumulating across runs/config sweeps.
 - Targets that cannot observe an axis skip it: no branches drops `branch`, no memory
   drops `dcache`/`dtlb`. Explicit `data` keeps them.
 - Non-PIE executables are refused when they cannot be mapped safely.
@@ -292,6 +294,13 @@ Both `benchmark` and `profile` default to the `[benchmark]`/`[profile] event`
 in `etc/perfconfig`; pass `cycles` explicitly for core-cycle counts (requires
 user-space `rdpmc`).
 Repeated groups are separate measurements; comma groups share one measurement.
+
+Process memory events are benchmark-only and need no PMU: `peak-rss` (`VmHWM`),
+`rss` (`VmRSS`), `peak-vsize` (`VmPeak`), `vsize` (`VmSize`), `rss-anon`,
+`rss-file`, `rss-shmem`, `vm-data`, `vm-stack`, `vm-exe`, `vm-lib`, `vm-pte`,
+`vm-swap`, `vm-lck`, `vm-pin`, and `hugepages`. Values are bytes of growth over
+the baseline captured for each measurement; each run resets the peak RSS
+high-water mark so runs and config sweeps do not accumulate prior peaks.
 
 ### config
 
@@ -1113,6 +1122,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 
 ## Resources
 
+- [skills](../skills/README.md) - Performance-engineering workflows for linux-perf and perf-labs/perf
 - [angr](https://angr.io/) - Binary analysis platform
 - [linux-perf](https://perfwiki.github.io/main) - `perf script` for `perf.data` and `perf <command>` dispatch
 - [uops](https://uops.info/xml.html) - Instruction latency and throughput data

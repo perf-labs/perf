@@ -691,6 +691,9 @@ def plot(
 ):
     if filter:
         df = _data.query(df, filter)
+    event = _data.expand_aliases(event)
+    xaxis = _data.expand_aliases(xaxis)
+    yaxis = _data.expand_aliases(yaxis)
     if type is None:
         type = _cfg.perfconfig_scalar("plot", "type")
     requested_backend = _cfg.plot_backend(config)
@@ -738,6 +741,19 @@ def plot(
         except Exception:
             pass
     event_groups = _split_groups(event, ["duration_time"])
+    missing_exprs = list(
+        dict.fromkeys(
+            name
+            for row in event_groups
+            for name in row
+            if name not in df.columns and _data._expression_like(name)
+        )
+    )
+    if missing_exprs:
+        try:
+            df, _evaluated = _data.eval_events(df, missing_exprs)
+        except (Exception, SystemExit):
+            pass
     missing = [e for row in event_groups for e in row if e not in df.columns]
     if missing:
         raise KeyError(f"event(s) not found in data: {', '.join(missing)}")
@@ -2009,8 +2025,7 @@ def _materialize_axis(df, name):
 def _resolve_group_keys(df, groupby=None):
     if groupby is None:
         groupby = _cfg.groupby_default("plot")
-    if isinstance(groupby, str):
-        groupby = [k.strip() for k in groupby.split(",") if k.strip()]
+    groupby = _data.split_spec(_data.expand_aliases(groupby))
     index_names = list(df.index.names or [])
     available = list(df.columns)
     available += [n for n in index_names if n is not None and n not in df.columns]

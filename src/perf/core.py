@@ -70,6 +70,8 @@ __all__ = [
     "getregs",
     "is_event_pattern",
     "is_group",
+    "is_memory_event",
+    "memory_events",
     "min_int",
     "min_ints",
     "one_line",
@@ -84,10 +86,13 @@ __all__ = [
     "poke",
     "ptrace",
     "read_mem",
+    "read_memory_baseline",
+    "read_memory_events",
     "refresh_indices",
     "remote_mmap",
     "remote_open_self_counters",
     "remote_syscall",
+    "reset_memory_peaks",
     "resolve",
     "resolve_all",
     "resolve_on",
@@ -128,6 +133,7 @@ _PERF_TYPE_HARDWARE = 0
 _PERF_TYPE_SOFTWARE = 1
 _PERF_TYPE_HW_CACHE = 3
 _PERF_TYPE_RAW = 4
+_PERF_TYPE_MEMORY = -1
 _HW_EVENTS = {
     "cycles": 0x0,
     "cpu-cycles": 0x0,
@@ -181,6 +187,24 @@ _SW_EVENTS = {
     "alignment-faults": 0x7,
     "emulation-faults": 0x8,
     _DURATION_TIME: 0x9,
+}
+_MEMORY_EVENTS = {
+    "peak-rss": "VmHWM",
+    "rss": "VmRSS",
+    "peak-vsize": "VmPeak",
+    "vsize": "VmSize",
+    "rss-anon": "RssAnon",
+    "rss-file": "RssFile",
+    "rss-shmem": "RssShmem",
+    "vm-data": "VmData",
+    "vm-stack": "VmStk",
+    "vm-exe": "VmExe",
+    "vm-lib": "VmLib",
+    "vm-pte": "VmPTE",
+    "vm-swap": "VmSwap",
+    "vm-lck": "VmLck",
+    "vm-pin": "VmPin",
+    "hugepages": "HugetlbPages",
 }
 _TOPDOWN_EVENTS = (
     "topdown-retiring",
@@ -625,12 +649,16 @@ def with_leader(events):
         return names
     leaders = set()
     for e in names:
-        if not isinstance(e, str) or _is_duration_event(e):
+        if not isinstance(e, str) or _is_duration_event(e) or _is_memory_event(e):
             continue
         leader = _leader_for(_event_base(e))
         if leader:
             leaders.add(leader)
-    present = {_norm(_event_base(e)) for e in names if isinstance(e, str)}
+    present = {
+        _norm(_event_base(e))
+        for e in names
+        if isinstance(e, str) and not _is_memory_event(e)
+    }
     leaders = {ld for ld in leaders if _norm(ld) not in present}
     if len(leaders) != 1:
         return names
@@ -667,7 +695,7 @@ def with_leader(events):
 def choose_type(events):
     sets = []
     for e in events or []:
-        if not isinstance(e, str) or _is_duration_event(e):
+        if not isinstance(e, str) or _is_duration_event(e) or _is_memory_event(e):
             continue
         try:
             typs = [t for t, _c, _f in _candidates(e)]
@@ -701,6 +729,11 @@ def choose_type(events):
 
 
 def open_event(event, pid=0, group_fd=-1):
+    if _is_memory_event(event):
+        raise ValueError(
+            f"event {event!r} is a process memory metric and cannot be "
+            "opened as a perf counter; use it with benchmark instead"
+        )
     last = None
     for typ, config, flags in _candidates(event):
         try:
@@ -724,6 +757,11 @@ def open_event(event, pid=0, group_fd=-1):
 
 
 def open_event_on(event, typ, pid=0, group_fd=-1):
+    if _is_memory_event(event):
+        raise ValueError(
+            f"event {event!r} is a process memory metric and cannot be "
+            "opened as a perf counter; use it with benchmark instead"
+        )
     t, config, flags = resolve_on(event, typ)
     return _make_counter(
         config, t, _group_flags(flags, group_fd), pid=pid, group_fd=group_fd
@@ -815,16 +853,22 @@ def event_cpus(groups):
 
 
 def is_group(events):
-    if len(events) < 2:
+    filtered = [
+        e
+        for e in (events or ())
+        if not (isinstance(e, str) and (_is_duration_event(e) or _is_memory_event(e)))
+    ]
+    if len(filtered) < 2:
         return False
-    first = _event_base(events[0])
+    first = _event_base(filtered[0])
     if not first or first.strip() == _DURATION_TIME:
         return False
     return any(
         isinstance(e, str)
         and not _is_duration_event(e)
+        and not _is_memory_event(e)
         and _leader_for(_event_base(e)) == first
-        for e in events[1:]
+        for e in filtered[1:]
     )
 
 
@@ -900,12 +944,13 @@ def open_counters(events, force_typ=None, group=False, pid=0, require_indices=Tr
                 pos
                 for pos, ev in enumerate(events)
                 if not (isinstance(ev, str) and _is_duration_event(ev))
+                and not (isinstance(ev, str) and _is_memory_event(ev))
             ),
             None,
         )
     try:
         for pos, ev in enumerate(events):
-            if isinstance(ev, str) and _is_duration_event(ev):
+            if isinstance(ev, str) and (_is_duration_event(ev) or _is_memory_event(ev)):
                 continue
             if pos == leader_pos and group:
                 c = (
@@ -935,7 +980,7 @@ def open_counters(events, force_typ=None, group=False, pid=0, require_indices=Tr
             c.enable()
         indices = []
         for pos, ev in enumerate(events):
-            if isinstance(ev, str) and _is_duration_event(ev):
+            if isinstance(ev, str) and (_is_duration_event(ev) or _is_memory_event(ev)):
                 indices.append(None)
                 continue
             if not require_indices:
@@ -975,7 +1020,7 @@ def refresh_indices(counters, events, indices=None):
     out = []
     pos = 0
     for i, ev in enumerate(events):
-        if isinstance(ev, str) and _is_duration_event(ev):
+        if isinstance(ev, str) and (_is_duration_event(ev) or _is_memory_event(ev)):
             out.append(None)
             continue
         if pos >= len(opened):
@@ -1066,6 +1111,7 @@ def supported_events():
         sorted(_HW_EVENTS),
         sorted(_HW_CACHE_EVENTS),
         sorted(_SW_EVENTS),
+        memory_events(),
     ):
         for name in source:
             for key in (name, _norm(name)):
@@ -1491,6 +1537,9 @@ def _candidates(event):
     flags = _modifier_flags(mods)
     if name.strip() == _DURATION_TIME:
         return [(_PERF_TYPE_SOFTWARE, _SW_EVENTS[_DURATION_TIME], flags)]
+    memory = _memory_event(event)
+    if memory is not None:
+        return [(_PERF_TYPE_MEMORY, memory, flags)]
     key = _norm(name)
     if key in _HW_EVENTS:
         return [(_PERF_TYPE_HARDWARE, _HW_EVENTS[key], flags)]
@@ -1545,7 +1594,7 @@ def _candidates(event):
         "the events it matches, e.g. 'topdown-*')"
         if is_event_pattern(event)
         else "try 'cycles', 'instructions', 'cache-misses', 'branch-instructions', "
-        "'duration_time' or run `perf list` for more"
+        "'peak-rss', 'duration_time' or run `perf list` for more"
     )
     raise ValueError(f"unknown event {event!r}; {hint}")
 
@@ -1857,6 +1906,160 @@ def _is_duration_event(event):
         base, _ = _split_modifiers(event)
         return base.strip() == _DURATION_TIME
     except Exception:
+        return False
+
+
+def _memory_event(event):
+    if not isinstance(event, str):
+        return None
+    try:
+        base, _ = _split_modifiers(event)
+    except Exception:
+        base = str(event)
+    key = str(base).strip().lower()
+    if key in _MEMORY_EVENTS:
+        return key
+    return None
+
+
+def _is_memory_event(event):
+    return _memory_event(event) is not None
+
+
+def is_memory_event(event):
+    return _is_memory_event(event)
+
+
+def memory_events():
+    return tuple(_MEMORY_EVENTS)
+
+
+def _read_proc_status_memory():
+    values = {}
+    try:
+        with open("/proc/self/status", encoding="utf-8") as fh:
+            for line in fh:
+                key, sep, rest = line.partition(":")
+                if not sep:
+                    continue
+                parts = rest.split()
+                if not parts:
+                    continue
+                try:
+                    value = int(parts[0])
+                except (TypeError, ValueError):
+                    continue
+                unit = parts[1].lower() if len(parts) > 1 else ""
+                if unit in ("kb", "kib"):
+                    value *= 1024
+                elif unit in ("mb", "mib"):
+                    value *= 1024 * 1024
+                elif unit in ("gb", "gib"):
+                    value *= 1024 * 1024 * 1024
+                values[key.strip()] = value
+    except (OSError, ValueError):
+        return {}
+    return values
+
+
+def _statm_vsize():
+    try:
+        with open("/proc/self/statm", "rb") as fh:
+            fields = fh.read().split()
+            if fields:
+                return int(fields[0]) * mmap.PAGESIZE
+    except (OSError, IndexError, TypeError, ValueError):
+        pass
+    return 0
+
+
+def _max_rss_fallback():
+    try:
+        import resource
+
+        rss = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        if rss > 0:
+            unit = 1 if sys.platform == "darwin" else 1024
+            return rss * unit
+    except Exception:
+        pass
+    return 0
+
+
+def _memory_fallback(canonical):
+    if canonical == "peak-rss":
+        return _max_rss_fallback() or _run_memory()
+    if canonical == "rss":
+        return _run_memory()
+    if canonical in ("vsize", "peak-vsize"):
+        return _statm_vsize()
+    return 0
+
+
+def read_memory_events(events):
+    if isinstance(events, str):
+        events = [events]
+    requested = []
+    for event in events or ():
+        canonical = _memory_event(event)
+        if canonical is not None:
+            requested.append((event, canonical))
+    if not requested:
+        return {}
+    status = _read_proc_status_memory()
+    out = {}
+    for event, canonical in requested:
+        field = _MEMORY_EVENTS[canonical]
+        try:
+            value = status.get(field)
+        except Exception:
+            value = None
+        if value is None:
+            value = _memory_fallback(canonical)
+        out[event] = int(value or 0)
+    return out
+
+
+def read_memory_baseline(events):
+    if isinstance(events, str):
+        events = [events]
+    requested = []
+    for event in events or ():
+        canonical = _memory_event(event)
+        if canonical is not None:
+            requested.append((event, canonical))
+    if not requested:
+        return {}
+    status = _read_proc_status_memory()
+    out = {}
+    for event, canonical in requested:
+        if canonical == "peak-rss":
+            field = "VmRSS"
+            fallback = _run_memory()
+        else:
+            field = _MEMORY_EVENTS[canonical]
+            fallback = _memory_fallback(canonical)
+        try:
+            value = status.get(field)
+        except Exception:
+            value = None
+        if value is None:
+            value = fallback
+        out[event] = int(value or 0)
+    return out
+
+
+def reset_memory_peaks(events=None):
+    if events is not None:
+        if isinstance(events, str):
+            events = [events]
+        if not any(_memory_event(event) == "peak-rss" for event in events or ()):
+            return False
+    try:
+        with open("/proc/self/clear_refs", "w", encoding="ascii") as fh:
+            fh.write("5")
+        return True
+    except (OSError, ValueError):
         return False
 
 
@@ -2924,11 +3127,12 @@ def remote_open_self_counters(pid, ev_list, force_typ, group, anchor):
                 pos
                 for pos, ev in enumerate(ev_list)
                 if not (isinstance(ev, str) and _is_duration_event(ev))
+                and not (isinstance(ev, str) and _is_memory_event(ev))
             ),
             None,
         )
     for pos, ev in enumerate(ev_list):
-        if isinstance(ev, str) and _is_duration_event(ev):
+        if isinstance(ev, str) and (_is_duration_event(ev) or _is_memory_event(ev)):
             continue
         if pos == leader_pos and group:
             if _ft is not None:

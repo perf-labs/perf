@@ -129,6 +129,7 @@ from .data import (
     _as_records,
     _format_char,
     _order_bench_columns,
+    expand_aliases,
 )
 from .exec import (
     _MIN_STACK_SIZE,
@@ -4623,7 +4624,31 @@ def _collect(
     repeat=1,
 ):
     events = _names(events)
-    n_events = len(events)
+    all_events = list(events)
+    memory_positions = [
+        index for index, event in enumerate(all_events) if core._is_memory_event(event)
+    ]
+    memory_events = [all_events[index] for index in memory_positions]
+    timed_positions = [
+        index
+        for index, event in enumerate(all_events)
+        if not core._is_memory_event(event)
+    ]
+    timed_events = [all_events[index] for index in timed_positions]
+    if indices is None:
+        raw_indices = [None] * len(all_events)
+    elif isinstance(indices, (list, tuple)):
+        raw_indices = list(indices)
+    else:
+        raw_indices = [indices] * len(all_events)
+    timed_indices = [
+        raw_indices[index] if index < len(raw_indices) else None
+        for index in timed_positions
+    ]
+    asm_events = timed_events or [_DURATION_TIME]
+    asm_indices = timed_indices if timed_events else [None]
+    n_events = len(all_events)
+    n_timed = len(timed_events)
     try:
         _heap_size, heap_mode = _heap_settings(config)
     except Exception:
@@ -4639,8 +4664,8 @@ def _collect(
             setup,
             teardown,
             models,
-            events,
-            indices,
+            asm_events,
+            asm_indices,
             levels,
             predictable,
             rng,
@@ -4676,7 +4701,7 @@ def _collect(
 
         inputs = np.zeros((iterations + 1, 1), dtype=np.uint64)
         n_samples = 1 if mode == "throughput" else iterations
-        outputs = np.zeros((n_samples, n_events), dtype=np.uint64)
+        outputs = np.zeros((n_samples, len(asm_events)), dtype=np.uint64)
 
         data_ptr = per_iter_buf.ctypes.data if per_iter_buf is not None else None
         args = _Args(iterations, inputs.ctypes.data, outputs.ctypes.data, data_ptr)
@@ -4684,10 +4709,16 @@ def _collect(
             ctypes.addressof(ctypes.c_char.from_buffer(page))
         )
 
-        oh = np.nan_to_num(
-            np.broadcast_to(np.asarray(overhead, dtype=np.float64), (n_events,)),
-            nan=0.0,
+        oh = np.array(
+            np.nan_to_num(
+                np.broadcast_to(np.asarray(overhead, dtype=np.float64), (n_events,)),
+                nan=0.0,
+            ),
+            dtype=np.float64,
+            copy=True,
         )
+        if memory_positions:
+            oh[memory_positions] = 0.0
         try:
             if (
                 mode == "throughput"
@@ -4701,7 +4732,7 @@ def _collect(
         if debug:
             _debug_log(
                 f"harness asm (iterations={iterations} runs={runs} mode={mode} "
-                f"events={events}):\n{_left_align_asm(full_asm)}"
+                f"events={all_events}):\n{_left_align_asm(full_asm)}"
             )
         stack_key = None
         if stack_info:
@@ -4769,6 +4800,8 @@ def _collect(
                         tlb_levels=tlb_levels,
                         heap_mode=heap_mode,
                     )
+                    if memory_events:
+                        core.reset_memory_peaks(memory_events)
                     _run_measured(
                         fn,
                         args,
@@ -4780,11 +4813,20 @@ def _collect(
                         raw_out=raw_out,
                         managed_output=single_thread,
                     )
-                    raw = np.asarray(outputs, dtype=np.float64)[0]
+                    raw = np.zeros(n_events, dtype=np.float64)
+                    if timed_positions:
+                        timed_raw = np.asarray(outputs, dtype=np.float64)[0]
+                        raw[timed_positions] = timed_raw[:n_timed]
+                    if memory_events:
+                        memory_values = core.read_memory_events(memory_events)
+                        for pos, event in zip(memory_positions, memory_events):
+                            raw[pos] = float(memory_values.get(event, 0) or 0)
                     raw_all[i] = raw
                     diffs[i] = np.maximum(raw - oh, 0.0)
                     if debug:
-                        _debug_log(f"run {i}: {dict(zip(events, diffs[i].tolist()))}")
+                        _debug_log(
+                            f"run {i}: {dict(zip(all_events, diffs[i].tolist()))}"
+                        )
             with np.errstate(invalid="ignore"), _ignore_runtime_warnings():
                 result = (
                     np.nanmin(diffs, axis=0) if runs else np.full((n_events,), np.nan)
@@ -4847,6 +4889,8 @@ def _collect(
                             run_sequences.append(None)
                     except Exception:
                         run_sequences.append(None)
+                if memory_events:
+                    core.reset_memory_peaks(memory_events)
                 _run_measured(
                     fn,
                     args,
@@ -4858,7 +4902,14 @@ def _collect(
                     raw_out=raw_out,
                     managed_output=single_thread,
                 )
-                raw = np.asarray(outputs, dtype=np.float64)
+                raw = np.zeros((iterations, n_events), dtype=np.float64)
+                if timed_positions:
+                    timed_raw = np.asarray(outputs, dtype=np.float64)
+                    raw[:, timed_positions] = timed_raw[:, :n_timed]
+                if memory_events:
+                    memory_values = core.read_memory_events(memory_events)
+                    for pos, event in zip(memory_positions, memory_events):
+                        raw[:, pos] = float(memory_values.get(event, 0) or 0)
                 np.minimum(raw_min, raw.min(axis=0), out=raw_min)
                 diffs[i] = np.maximum(raw - oh, 0.0)
                 if debug:
@@ -4870,8 +4921,8 @@ def _collect(
                         per_min = per_med = None
                     _debug_log(
                         f"run {i}: "
-                        f"min={dict(zip(events, np.asarray(per_min).tolist()))} "
-                        f"median={dict(zip(events, np.asarray(per_med).tolist()))}"
+                        f"min={dict(zip(all_events, np.asarray(per_min).tolist()))} "
+                        f"median={dict(zip(all_events, np.asarray(per_med).tolist()))}"
                     )
         randomized = (
             isinstance(branch_cfg, dict)
@@ -4935,6 +4986,8 @@ def _collect(
 
 
 def _is_timing_event(event):
+    if core._is_memory_event(event):
+        return False
     name = str(core._event_base(event) or event).strip().lower()
     if "cycle" in name or name.endswith(("clock", "time")):
         return True
@@ -5019,6 +5072,46 @@ def _calibrated_overhead(result, mode=None):
                 values = np.partition(values, keep - 1)[:keep]
             out.append(float(np.mean(values)))
     return np.asarray(out, dtype=float)
+
+
+def _apply_memory_baseline(values, events, baseline):
+    if not baseline:
+        return values
+    try:
+        arr = np.array(values, dtype=np.float64, copy=True)
+        names = list(_names(events))
+        if arr.ndim == 1:
+            if len(names) != 1:
+                return values
+            arr = arr.reshape(-1, 1)
+        for index, event in enumerate(names):
+            if index >= arr.shape[-1]:
+                break
+            if event not in baseline or not core._is_memory_event(event):
+                continue
+            arr[..., index] = np.maximum(arr[..., index] - float(baseline[event]), 0.0)
+        return arr
+    except Exception:
+        return values
+
+
+def _zero_memory_overhead(values, events):
+    try:
+        token_list = list(_names(events))
+        mask = np.asarray(
+            [core._is_memory_event(event) for event in token_list], dtype=bool
+        )
+        if not mask.any():
+            return values
+        arr = np.array(
+            np.broadcast_to(np.asarray(values, dtype=np.float64), (len(token_list),)),
+            dtype=np.float64,
+            copy=True,
+        )
+        arr[mask] = 0.0
+        return arr
+    except Exception:
+        return values
 
 
 def _fallback_all_nan_to_raw(diffs, raw_all, result, overhead, events, debug=False):
@@ -5177,6 +5270,7 @@ def _throughput_fallback_by_sample(
 
 
 def _normalize_groups(event):
+    event = expand_aliases(event)
     configured = _cfg.event_defaults("benchmark")
     default = [list(configured)] if configured else []
     if event is None:
@@ -5735,17 +5829,21 @@ def _bench_impl(
     requested_events = list(events)
     topdown = _topdown_group(events)
     counter_events = list(events)
+    measure_events = list(events)
     if topdown:
         counter_events = [
-            event for event in counter_events if not core._is_duration_event(event)
+            event
+            for event in counter_events
+            if not core._is_duration_event(event) and not core._is_memory_event(event)
         ]
-    if topdown and not any(
-        core._event_base(event) == "slots" for event in counter_events
-    ):
-        counter_events.extend(
-            event for event in core._TOPDOWN_EVENTS if event not in counter_events
-        )
-    measure_events = ["duration_time"] if topdown else list(counter_events)
+        if not any(core._event_base(event) == "slots" for event in counter_events):
+            counter_events.extend(
+                event for event in core._TOPDOWN_EVENTS if event not in counter_events
+            )
+        measure_events = ["duration_time"]
+        for event in requested_events:
+            if core._is_memory_event(event) and event not in measure_events:
+                measure_events.append(event)
     group = core.is_group(counter_events)
     try:
         force_typ = core.choose_type(counter_events)
@@ -6010,6 +6108,14 @@ def _bench_measure(
     else:
         simulated_ranges = tuple(simulated_ranges)
     rng = _make_rng(config)
+    overhead = _zero_memory_overhead(overhead, events)
+    memory_baseline = {}
+    try:
+        _event_list = _names(events)
+        if any(core._is_memory_event(event) for event in _event_list):
+            memory_baseline = core.read_memory_baseline(_event_list)
+    except Exception:
+        memory_baseline = {}
     try:
         _heap_size, heap_mode = _heap_settings(config)
     except Exception:
@@ -6276,7 +6382,9 @@ def _bench_measure(
                     force_guard=force_guard,
                     repeat=repeat,
                 )
-                probe_overhead = _calibrated_overhead(probe_oh, mode=mode)
+                probe_overhead = _zero_memory_overhead(
+                    _calibrated_overhead(probe_oh, mode=mode), events
+                )
                 probe_overhead_iterations = probe_iterations
             indices = core.refresh_indices(counters, events, indices)
             probe_detail = []
@@ -6414,6 +6522,7 @@ def _bench_measure(
             )
             overhead = _calibrated_overhead(overhead_series, mode=mode)
             overhead = np.asarray(overhead, dtype=float).reshape(len(events))
+            overhead = _zero_memory_overhead(overhead, events)
             overhead_iterations = iterations
             if debug:
                 _debug_log(
@@ -6459,6 +6568,9 @@ def _bench_measure(
         close()
         _restore_aff()
 
+    if memory_baseline:
+        data_series = _apply_memory_baseline(data_series, events, memory_baseline)
+
     randomized = (
         isinstance(branch_cfg, dict) and branch_cfg.get("prediction") == "unpredictable"
     )
@@ -6476,24 +6588,58 @@ def _bench_measure(
                     minimize=not randomized,
                 )
             frame = pd.DataFrame(percentages, columns=topdown)
+            event_list = list(events or ())
+            data_rows = None
+            if data_series is not None:
+                try:
+                    series = data_series
+                    if mode == "throughput":
+                        series = _throughput_sample_rows(
+                            series,
+                            samples,
+                            runs,
+                            event_list,
+                            minimize=not randomized,
+                        )
+                    data_rows = np.asarray(series, dtype=np.float64)
+                    if data_rows.ndim == 1:
+                        data_rows = data_rows.reshape(-1, 1)
+                except Exception:
+                    data_rows = None
             if any(core._is_duration_event(e) for e in requested_events or ()):
                 values = []
-                if data_series is not None:
+                if data_rows is not None:
                     try:
-                        series = data_series
-                        if mode == "throughput":
-                            series = _throughput_sample_rows(
-                                series,
-                                samples,
-                                runs,
-                                ["duration_time"],
-                                minimize=not randomized,
-                            )
-                        values = list(np.asarray(series).reshape(-1))
+                        index = next(
+                            (
+                                i
+                                for i, event in enumerate(event_list)
+                                if core._is_duration_event(event)
+                            ),
+                            None,
+                        )
+                        if index is not None and index < data_rows.shape[1]:
+                            values = list(data_rows[:, index])
                     except Exception:
                         values = []
                 if len(values) == len(frame):
                     frame["duration_time"] = values
+            if data_rows is not None:
+                for index, event in enumerate(event_list):
+                    if not core._is_memory_event(event):
+                        continue
+                    if index >= data_rows.shape[1]:
+                        continue
+                    try:
+                        column = data_rows[:, index]
+                        if len(column) == len(frame):
+                            frame[event] = column
+                            continue
+                        with _ignore_runtime_warnings():
+                            value = float(np.nanmean(column))
+                        frame[event] = value
+                    except Exception:
+                        continue
             return frame, iterations
 
     if mode != "throughput":
@@ -9252,7 +9398,11 @@ def _is_topdown_event(event):
 
 def _topdown_group(events):
     names = [
-        e for e in events or () if isinstance(e, str) and not core._is_duration_event(e)
+        e
+        for e in events or ()
+        if isinstance(e, str)
+        and not core._is_duration_event(e)
+        and not core._is_memory_event(e)
     ]
     topdown = [e for e in names if _is_topdown_event(e)]
     if not topdown:

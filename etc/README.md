@@ -177,7 +177,7 @@ df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].me
 ```
 
 The shipped `perfconfig` defines event groups (`@hw`, `@sw`, `@core`, `@cache`,
-`@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`), assembly shorthands
+`@branch`, `@memory`, `@mem`, `@tlb`, `@stalls`, `@topdown`), assembly shorthands
 (`@asm`, `@asm-intel`, `@asm-att`), `@config` for the standard benchmark
 parameters used by `group-by` defaults, and common metric aliases (`@ipc`,
 `@cpi`, `@branch-miss-rate`, `@cache-miss-rate`, `@l1-dcache-miss-rate`,

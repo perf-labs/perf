@@ -383,12 +383,20 @@ available, otherwise ASCII or matplotlib.
   `branch-*`, `node-*`.
 - Software/aliases: `duration_time` (default for `benchmark` and `profile`; `rdtsc`),
   `idle-cycles-frontend`, `idle-cycles-backend`.
+- Process memory (benchmark): `peak-rss` (`VmHWM`), `rss` (`VmRSS`),
+  `peak-vsize` (`VmPeak`), `vsize` (`VmSize`), `rss-anon`, `rss-file`,
+  `rss-shmem`, `vm-data`, `vm-stack`, `vm-exe`, `vm-lib`, `vm-pte`, `vm-swap`,
+  `vm-lck`, `vm-pin`, `hugepages`. Values are bytes and report growth over the
+  process baseline captured for the measurement; `peak-rss` resets the kernel
+  high-water mark before every run so repeated runs/config sweeps do not
+  accumulate earlier peaks. Memory events are benchmark-only and need no PMU.
 - Raw `rXXXX` events and sysfs PMU events work.
 - Modifiers: `:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`.
 - `topdown-*` expands to the four top-down slots.
 
 ```sh
 perf benchmark a.out:func -e cycles --event instructions
+perf benchmark a.out:func -e peak-rss,rss
 perf benchmark a.out:func -e 'topdown-*'
 perf profile -f main -e 'topdown-*' -- ./a.out
 ```
@@ -401,6 +409,33 @@ no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optim
 `info` with every row; `config` includes every parameter that produced the run, with
 `auto` expanded to the effective value (for example, `stack.size` and `heap.size` are
 byte counts).
+
+## linux-perf interop
+
+`perf <command>` dispatches perf-labs subcommands (`system`, `profile`,
+`benchmark`, `analyze`, `compare`, `view`, `plot`, `optimize`) to
+`perf-<command>` and leaves linux-perf subcommands (`stat`, `record`, `report`,
+`annotate`, `script`, `top`, `diff`, `mem`, `c2c`, `list`, …) to linux-perf.
+Without linux-perf, call `perf-<command>` directly.
+
+```sh
+# whole-program counting, sampling, and attribution
+taskset -c 0 perf stat -r 5 -e cycles:u,instructions:u,branch-misses:u -- ./a.out
+taskset -c 0 perf record -g -F 999 -e cycles:u -o perf.data -- ./a.out
+perf report -i perf.data --stdio --sort comm,dso,symbol --percent-limit 0.5
+perf annotate -i perf.data --stdio -s func --source
+perf script -i perf.data -F comm,pid,tid,time,period,event,ip,sym,dso
+
+# join linux-perf samples with instruction rows or use them for hotness
+perf analyze a.out:func -e index,address,size,assembly-intel,cycles -- perf.data
+perf optimize a.out -- perf.data
+```
+
+`perf.data` parsing uses system `perf script` (found on `PATH`, then
+`/usr/bin/perf`, `/usr/sbin/perf`). Joined sample weights are not normalized
+cycle counts; unmapped samples are reported and left out. See
+[skills/perf/linux-perf.md](../skills/perf/linux-perf.md) and
+[skills/README.md](../skills/README.md) for full workflows.
 
 ## Resources
 

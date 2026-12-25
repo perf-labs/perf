@@ -24,6 +24,7 @@
 
 import ctypes
 import errno
+import io
 import os
 import shutil
 import struct
@@ -820,6 +821,147 @@ class TestSplitHelpers(unittest.TestCase):
             [["data*", "cycles"]],
         )
         self.assertEqual(core._split_groups(7, ["x"], expand=False), [[7]])
+
+
+class TestMemoryEvents(unittest.TestCase):
+    def test_memory_events_resolve_only_canonical_names(self):
+        self.assertTrue(core._is_memory_event("peak-rss"))
+        self.assertTrue(core.is_memory_event("rss"))
+        for alias in (
+            "peak_rss",
+            "peakrss",
+            "VmHWM",
+            "max-rss",
+            "peak-vms",
+            "vmhwm",
+            "cycles",
+        ):
+            self.assertFalse(core.is_memory_event(alias), alias)
+        self.assertEqual(
+            core._candidates("peak-rss"),
+            [(core._PERF_TYPE_MEMORY, "peak-rss", core._DEFAULT_FLAGS)],
+        )
+        self.assertEqual(core.memory_events()[0], "peak-rss")
+        self.assertIn("peak-rss", core.supported_events())
+        self.assertIn("rss", core.event_catalog())
+        self.assertEqual(core.expand_event_alias("peak-*"), ["peak-rss", "peak-vsize"])
+        with self.assertRaisesRegex(ValueError, "unknown event"):
+            core.resolve("peakrss")
+
+    def test_memory_events_cannot_open_perf_counters(self):
+        with self.assertRaisesRegex(ValueError, "process memory"):
+            core.open_event("peak-rss")
+        with self.assertRaisesRegex(ValueError, "process memory"):
+            core.open_event_on("peak-rss", 0)
+
+    @patch("perf.core.PerfCounter")
+    def test_open_counters_skips_memory_events(self, mock_cls):
+        mock_cls.return_value.rdpmc_index = 7
+        counters, indices = core.open_counters(["peak-rss", "cycles", "rss"], pid=1234)
+        self.assertEqual(len(counters), 1)
+        self.assertEqual(indices, [None, 7, None])
+
+    def test_refresh_indices_keeps_memory_positions_none(self):
+        one = Mock()
+        one.rdpmc_index = 5
+        self.assertEqual(
+            core.refresh_indices([one], ["peak-rss", "cycles", "vsize"]),
+            [None, 5, None],
+        )
+
+    def test_read_memory_events_parses_status_in_bytes(self):
+        status = (
+            "VmPeak:\t 100 kB\n"
+            "VmSize:\t 50 kB\n"
+            "VmHWM:\t 30 kB\n"
+            "VmRSS:\t 20 kB\n"
+            "RssAnon:\t 10 kB\n"
+            "VmSwap:\t 3 kB\n"
+        )
+        with patch("builtins.open", return_value=io.StringIO(status)):
+            values = core.read_memory_events(
+                [
+                    "peak-rss",
+                    "peak-vsize",
+                    "vsize",
+                    "rss",
+                    "rss-anon",
+                    "vm-swap",
+                    "cycles",
+                ]
+            )
+        self.assertEqual(values["peak-rss"], 30 * 1024)
+        self.assertEqual(values["peak-vsize"], 100 * 1024)
+        self.assertEqual(values["vsize"], 50 * 1024)
+        self.assertEqual(values["rss"], 20 * 1024)
+        self.assertEqual(values["rss-anon"], 10 * 1024)
+        self.assertEqual(values["vm-swap"], 3 * 1024)
+        self.assertNotIn("cycles", values)
+
+    def test_read_memory_events_falls_back_when_proc_is_missing(self):
+        with (
+            patch("builtins.open", side_effect=OSError("missing")),
+            patch.object(core, "_max_rss_fallback", return_value=456),
+            patch.object(core, "_run_memory", return_value=123),
+            patch.object(core, "_statm_vsize", return_value=789),
+        ):
+            values = core.read_memory_events(["peak-rss", "rss", "vsize", "vss"])
+        self.assertEqual(
+            values,
+            {"peak-rss": 456, "rss": 123, "vsize": 789},
+        )
+        with (
+            patch("builtins.open", side_effect=OSError("missing")),
+            patch.object(core, "_max_rss_fallback", return_value=456),
+        ):
+            self.assertEqual(core.read_memory_events("peak-rss"), {"peak-rss": 456})
+        self.assertEqual(core.read_memory_events(["cycles"]), {})
+
+    def test_reset_memory_peaks_writes_clear_refs_only_for_peak_rss(self):
+        with patch("builtins.open") as mocked:
+            fh = mocked.return_value.__enter__.return_value
+            self.assertTrue(core.reset_memory_peaks(["peak-rss"]))
+            mocked.assert_called_once_with(
+                "/proc/self/clear_refs", "w", encoding="ascii"
+            )
+            fh.write.assert_called_once_with("5")
+        with patch("builtins.open") as mocked:
+            self.assertFalse(core.reset_memory_peaks(["rss"]))
+            mocked.assert_not_called()
+        with patch("builtins.open", side_effect=OSError("denied")):
+            self.assertFalse(core.reset_memory_peaks())
+            self.assertFalse(core.reset_memory_peaks("peak_rss"))
+
+    def test_read_memory_events_returns_real_process_values(self):
+        values = core.read_memory_events(["peak-rss", "rss", "vsize", "rss-anon"])
+        for name in ("peak-rss", "rss", "vsize", "rss-anon"):
+            self.assertGreater(values[name], 0, name)
+
+    def test_read_memory_baseline_uses_current_rss_for_peak_rss(self):
+        status = "VmPeak:\t 100 kB\nVmSize:\t 50 kB\nVmHWM:\t 90 kB\nVmRSS:\t 20 kB\n"
+        with patch("builtins.open", return_value=io.StringIO(status)):
+            values = core.read_memory_baseline(
+                ["peak-rss", "peak-vsize", "vsize", "rss", "cycles"]
+            )
+        self.assertEqual(
+            values,
+            {
+                "peak-rss": 20 * 1024,
+                "peak-vsize": 100 * 1024,
+                "vsize": 50 * 1024,
+                "rss": 20 * 1024,
+            },
+        )
+        with (
+            patch("builtins.open", side_effect=OSError("missing")),
+            patch.object(core, "_run_memory", return_value=123),
+            patch.object(core, "_statm_vsize", return_value=789),
+        ):
+            self.assertEqual(
+                core.read_memory_baseline(["peak-rss", "vsize", "vss"]),
+                {"peak-rss": 123, "vsize": 789},
+            )
+        self.assertEqual(core.read_memory_baseline(["cycles"]), {})
 
 
 class TestEventPatterns(unittest.TestCase):

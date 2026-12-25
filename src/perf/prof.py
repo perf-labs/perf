@@ -53,6 +53,7 @@ from .core import (
     demangle as _demangle_sym,
     getregs,
     is_group,
+    is_memory_event,
     open_counters,
     open_task_counters,
     ptrace,
@@ -65,6 +66,7 @@ from .core import (
     with_leader,
     write_mem,
 )
+from .data import expand_aliases
 from .exec import _elf_function_bounds, is_shared_library, resolve_exec
 from .info import _region_offset, functions, perf_labels
 from .util import (
@@ -221,6 +223,7 @@ def profile(
         raise ValueError("no command to track")
     if event is None:
         event = _cfg.perfconfig_value("profile", "event")
+    event = expand_aliases(event)
     if filter is None:
         filter = _cfg.perfconfig_value("profile", "filter")
     if buffer_size is None:
@@ -241,6 +244,12 @@ def profile(
             "profile an executable instead (e.g. '-- /usr/bin/ls')"
         )
     ev_list = _split_list(event) or [_DURATION_TIME]
+    memory = [e for e in ev_list if is_memory_event(e)]
+    if memory:
+        raise ValueError(
+            "memory events are benchmark-only and cannot be profiled with "
+            f"perf profile: {', '.join(str(e) for e in memory)}"
+        )
     ev_list = with_leader(ev_list)
     try:
         _force_typ = choose_type(ev_list)

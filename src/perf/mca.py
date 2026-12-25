@@ -62,6 +62,7 @@ from .data import (
     _WILDCARDS,
     _is_metric_series,
     _match,
+    expand_aliases,
     format_frame as _format_frame,
     format_table as _format_table_values,
     quote_columns,
@@ -548,6 +549,7 @@ def analyze(
     _validate_explore(config)
     if event is None:
         event = _cfg.event_defaults("analyze")
+    event = expand_aliases(event)
     if debug:
         _debug_json("effective config", config)
     file, resolved_target, snippet, name, raw = _bench._resolve_target(target, name)

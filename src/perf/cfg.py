@@ -860,7 +860,13 @@ def _alias_events(value, aliases, seen):
                 return match.group(0)
             return ",".join(_alias_events(aliases[key], aliases, seen | {key}))
 
-        out.append(re.sub(r"@([A-Za-z_][A-Za-z0-9_-]*)", _expand, token))
+        segments = re.split(r"('[^']*'|\"[^\"]*\"|`[^`]*`)", token)
+        for index, segment in enumerate(segments):
+            if index % 2 == 0:
+                segments[index] = re.sub(
+                    r"@([A-Za-z_][A-Za-z0-9_-]*)", _expand, segment
+                )
+        out.append("".join(segments))
     return out
 
 

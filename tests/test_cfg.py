@@ -151,8 +151,17 @@ class TestEventAliases(unittest.TestCase):
         path = Path(__file__).resolve().parent.parent / ".perfconfig"
         aliases = cg.perfconfig_aliases(path)
         self.assertEqual(aliases["core"], "cycles,instructions")
-        for name in ("cache", "branch", "memory", "tlb", "stalls", "topdown"):
+        for name in (
+            "cache",
+            "branch",
+            "memory",
+            "mem",
+            "tlb",
+            "stalls",
+            "topdown",
+        ):
             self.assertIn(name, aliases)
+        self.assertIn("peak-rss", aliases["mem"])
         for name in ("asm", "asm-intel"):
             self.assertEqual(aliases[name], "assembly-intel")
         self.assertEqual(aliases["asm-att"], "assembly-att")

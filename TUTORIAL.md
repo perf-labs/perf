@@ -16,7 +16,7 @@ columns.
 | Use the CLI                  | [CLI reference](bin/README.md)             |
 | Script from Python           | [Python API](src/README.md#api)            |
 | Mark regions in code         | [Code markers](lib/README.md)              |
-| Follow the full method       | [SKILL.md](SKILL.md)                       |
+| Follow the full method       | [Skills](skills/README.md) · [Method](skills/perf/method.md) |
 | Study real microarchitecture | [Studies](studies/README.md)               |
 | Find papers and manuals      | [Further reading](#further-reading)        |
 
@@ -1626,7 +1626,11 @@ cannot map 2 sample(s) onto the target; they are left out of the joined counters
 
 The warning is useful: samples outside the target are left out rather than
 silently attributed. These `cycles` values are joined sample weights, not a
-normalized cycle count. The same join works with perf-labs envelopes:
+normalized cycle count. For whole-program triage with linux-perf (`perf stat`,
+`record`, `report`, `annotate`, `script`, `mem`, `c2c`) and more `perf.data`
+handling, see [skills/perf/linux-perf.md](skills/perf/linux-perf.md) and
+[skills/perf/analyze.md](skills/perf/analyze.md). The same join works with
+perf-labs envelopes:
 
 ```sh
 perf analyze work.o:work -- work_iso.json
@@ -2379,7 +2383,9 @@ Top-down names the dominant bottleneck before any line edit. Measure the four
 level-1 slots on the unchanged baseline and candidate, name the slot that
 moves, then confirm it with raw counters and `perf analyze`. Never guess a
 bound the PMU does not export; if `topdown-*` is unknown on this host, use raw
-counters and say so. The method and its slot definitions are documented in the
+counters and say so. See [skills/perf/topdown.md](skills/perf/topdown.md) for
+the full attribution and falsification workflow. The method and its slot
+definitions are documented in the
 [Top-down Microarchitecture Analysis](https://github.com/andikleen/pmu-tools/wiki/toplev-manual)
 manual.
 
@@ -2605,7 +2611,9 @@ command also accepts `-i` for an IPython session with the result frame in `df`;
 use it for ad-hoc pandas work, or use a notebook for a repeatable version.
 
 The full state machine, stop rules, and reasoning record are in
-[SKILL.md](SKILL.md). For the general methodology behind this loop, see
+[skills/perf/method.md](skills/perf/method.md) (index:
+[skills/README.md](skills/README.md)). For the general methodology behind this
+loop, see
 [Performance Analysis Methodology](https://www.brendangregg.com/methodology.html).
 
 ## References
@@ -2658,7 +2666,7 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 - [Code markers](lib/README.md) - Optional C++/Rust/Zig code markers
 - [Samples](samples/README.md) - Self-contained C, C++, Rust, Zig, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
-- [Skills](SKILL.md) - The Human–Agent performance engineering loop
+- [Skills](skills/README.md) - Performance engineering with linux-perf and perf-labs/perf
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 
 ### Specifications

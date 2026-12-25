@@ -20,6 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import contextlib
 import functools
 import io
 import math
@@ -74,6 +75,7 @@ __all__ = [
     "emit_json",
     "envelope_frame",
     "eval_events",
+    "expand_aliases",
     "expand_names",
     "format_duration",
     "format_frame",
@@ -744,6 +746,23 @@ def print_table(df, max_rows=None, formatter=None):
             print(str(frame), flush=True)
 
 
+def _expression_like(name):
+    return isinstance(name, str) and any(ch in name for ch in "()+-*/%")
+
+
+def expand_aliases(value):
+    """Expand perfconfig ``@aliases`` in a string or nested list/tuple/set."""
+    if isinstance(value, str):
+        return _cfg.expand_perfconfig_aliases(value) if "@" in value else value
+    if isinstance(value, tuple):
+        return tuple(expand_aliases(item) for item in value)
+    if isinstance(value, list):
+        return [expand_aliases(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return type(value)(expand_aliases(item) for item in value)
+    return value
+
+
 def expand_names(df, names, pool=None):
     names = [str(n) for n in names or []]
     if not any(any(w in n for w in _WILDCARDS) for n in names):
@@ -775,9 +794,7 @@ def metric_columns(df):
         if hit is not None:
             return list(hit)
     try:
-        index_names = {
-            str(name) for name in (df.index.names or []) if name is not None
-        }
+        index_names = {str(name) for name in (df.index.names or []) if name is not None}
     except Exception:
         index_names = set()
     columns = []
@@ -860,13 +877,14 @@ def apply_filter(df, filter):
 def apply_sort(df, sort_by):
     if not sort_by:
         return df
+    sort_by = expand_aliases(sort_by)
     if isinstance(sort_by, (list, tuple)):
         tokens = []
         for item in sort_by:
-            tokens.extend(str(item).split(","))
+            tokens.extend(_cfg._split_commas(str(item)))
     else:
-        tokens = str(sort_by).split(",")
-    keys, ascending = [], []
+        tokens = _cfg._split_commas(str(sort_by))
+    keys, ascending, temp_columns = [], [], []
     for token in tokens:
         token = token.strip()
         if not token:
@@ -884,6 +902,14 @@ def apply_sort(df, sort_by):
             token = token[:-4].strip()
         if not token:
             continue
+        if token not in df.columns and _expression_like(token):
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    df, evaluated = eval_events(df, [token])
+            except (Exception, SystemExit):
+                evaluated = []
+            if token in evaluated:
+                temp_columns.append(token)
         if token not in df.columns:
             raise SystemExit(
                 f"sort-by column not found: {token!r}; available: "
@@ -918,6 +944,11 @@ def apply_sort(df, sort_by):
             )
         except Exception as ex:
             raise SystemExit(f"cannot sort by {', '.join(keys)}: {ex}") from ex
+    if temp_columns:
+        try:
+            out = out.drop(columns=[c for c in temp_columns if c in out.columns])
+        except Exception:
+            pass
     try:
         out.attrs.update(getattr(df, "attrs", {}) or {})
     except Exception:
@@ -974,7 +1005,9 @@ def eval_events(df, events):
         events = []
     else:
         events = expand_names(
-            df, split_spec(events), pool=metric_columns(df) + data_columns(df)
+            df,
+            split_spec(expand_aliases(events)),
+            pool=metric_columns(df) + data_columns(df),
         )
     events = _split_list(events) or (metric_columns(df) + derived_metrics(df))
     if not events:
@@ -1104,6 +1137,8 @@ def load(args, stdin=True, numeric=False, parse_fn=None):
 
 
 def resolve_groupby(df, groupby, default_groupby=None):
+    if groupby is not None:
+        groupby = expand_aliases(groupby)
     if default_groupby is None:
         default_groupby = _cfg.groupby_default("view")
     rec = _as_records(df)
