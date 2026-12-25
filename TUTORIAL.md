@@ -16,7 +16,7 @@ columns.
 | Use the CLI                  | [CLI reference](bin/README.md)             |
 | Script from Python           | [Python API](src/README.md#api)            |
 | Mark regions in code         | [Code markers](lib/README.md)              |
-| Follow the full method       | [Skills](skills/README.md) · [Method](skills/perf/method.md) |
+| Follow the full method       | [Skills](skills/SKILL.md) |
 | Study real microarchitecture | [Studies](studies/README.md)               |
 | Find papers and manuals      | [Further reading](#further-reading)        |
 
@@ -717,7 +717,7 @@ print(df["cycles"] / df["operations"])
 ```
 
 See [perf benchmark](bin/README.md#perf-benchmark) and
-[config](bin/README.md#config).
+[config](etc/README.md#config).
 
 ## Target forms and language examples
 
@@ -1466,7 +1466,7 @@ perf view -e 'cycles/operations' --stat min,median -- profile_work.json work_iso
 ```
 
 See [`perf profile`](bin/README.md#perf-profile) and
-[live profiling internals](src/README.md#5-live-profiling-without-a-harness).
+[live profiling internals](src/README.md#profile).
 For complementary ways to observe execution, see [Cycle-by-cycle
 Micro-architectural Introspection](https://gamozolabs.github.io/metrology/2019/08/19/sushi_roll.html)
 and GDB's [Recording and Replaying Execution](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Process-Record-and-Replay.html).
@@ -1627,8 +1627,11 @@ cannot map 2 sample(s) onto the target; they are left out of the joined counters
 The warning is useful: samples outside the target are left out rather than
 silently attributed. These `cycles` values are joined sample weights, not a
 normalized cycle count. For whole-program triage with linux-perf (`perf stat`,
-`record`, `report`, `annotate`, `script`, `mem`, `c2c`) and more `perf.data`
-handling, see [skills/perf/linux-perf.md](skills/perf/linux-perf.md) and
+`top`, `record`, `report`, `annotate`, `mem`, `probe`, `list`, `script`) and
+more `perf.data` handling, see [skills/perf/stat.md](skills/perf/stat.md),
+[skills/perf/record.md](skills/perf/record.md),
+[skills/perf/report.md](skills/perf/report.md),
+[skills/perf/annotate.md](skills/perf/annotate.md), and
 [skills/perf/analyze.md](skills/perf/analyze.md). The same join works with
 perf-labs envelopes:
 
@@ -2383,8 +2386,9 @@ Top-down names the dominant bottleneck before any line edit. Measure the four
 level-1 slots on the unchanged baseline and candidate, name the slot that
 moves, then confirm it with raw counters and `perf analyze`. Never guess a
 bound the PMU does not export; if `topdown-*` is unknown on this host, use raw
-counters and say so. See [skills/perf/topdown.md](skills/perf/topdown.md) for
-the full attribution and falsification workflow. The method and its slot
+counters and say so. See [skills/perf/benchmark.md](skills/perf/benchmark.md)
+and [skills/perf/stat.md](skills/perf/stat.md) for the full attribution and
+falsification workflow. The method and its slot
 definitions are documented in the
 [Top-down Microarchitecture Analysis](https://github.com/andikleen/pmu-tools/wiki/toplev-manual)
 manual.
@@ -2611,8 +2615,7 @@ command also accepts `-i` for an IPython session with the result frame in `df`;
 use it for ad-hoc pandas work, or use a notebook for a repeatable version.
 
 The full state machine, stop rules, and reasoning record are in
-[skills/perf/method.md](skills/perf/method.md) (index:
-[skills/README.md](skills/README.md)). For the general methodology behind this
+[skills/SKILL.md](skills/SKILL.md). For the general methodology behind this
 loop, see
 [Performance Analysis Methodology](https://www.brendangregg.com/methodology.html).
 
@@ -2666,7 +2669,7 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 - [Code markers](lib/README.md) - Optional C++/Rust/Zig code markers
 - [Samples](samples/README.md) - Self-contained C, C++, Rust, Zig, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
-- [Skills](skills/README.md) - Performance engineering with linux-perf and perf-labs/perf
+- [Skills](skills/SKILL.md) - Performance engineering with linux-perf and perf-labs/perf
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 
 ### Specifications

@@ -271,7 +271,7 @@ perf compare -- old.json new.json
 perf compare -e cycles/operations --baseline old -- old.json new.json
 perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' -- old.json new.json
 perf compare --sort-by=diff -- old.json new.json
-perf compare --sort-by=-p_adjusted -g mode,@config,@data -- old.json new.json
+perf compare --sort-by=-p_adjusted -g mode,@config,data.* -- old.json new.json
 perf compare --alpha 0.05 --correction holm -- old.json new.json
 perf compare --filter "mode == 'latency'" -- old.json new.json
 ```
@@ -390,6 +390,7 @@ available, otherwise ASCII or matplotlib.
   process baseline captured for the measurement; `peak-rss` resets the kernel
   high-water mark before every run so repeated runs/config sweeps do not
   accumulate earlier peaks. Memory events are benchmark-only and need no PMU.
+  `@mem` expands to all process memory events.
 - Raw `rXXXX` events and sysfs PMU events work.
 - Modifiers: `:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`.
 - `topdown-*` expands to the four top-down slots.
@@ -434,8 +435,11 @@ perf optimize a.out -- perf.data
 `perf.data` parsing uses system `perf script` (found on `PATH`, then
 `/usr/bin/perf`, `/usr/sbin/perf`). Joined sample weights are not normalized
 cycle counts; unmapped samples are reported and left out. See
-[skills/perf/linux-perf.md](../skills/perf/linux-perf.md) and
-[skills/README.md](../skills/README.md) for full workflows.
+[skills/perf/record.md](../skills/perf/record.md),
+[skills/perf/report.md](../skills/perf/report.md),
+[skills/perf/annotate.md](../skills/perf/annotate.md),
+[skills/perf/stat.md](../skills/perf/stat.md), and
+[skills/SKILL.md](../skills/SKILL.md) for full workflows.
 
 ## Resources
 

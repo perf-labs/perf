@@ -339,7 +339,9 @@ config = {
 }
 ```
 
-See the [CLI reference](../bin/README.md#config) for dotted overrides, per-address overrides, and cache/TLB hit-rate forms.
+See the [CLI reference](../bin/README.md) and
+[config reference](../etc/README.md#config) for dotted overrides, per-address
+overrides, and cache/TLB hit-rate forms.
 
 ## perf.benchmark
 
@@ -1122,7 +1124,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 
 ## Resources
 
-- [skills](../skills/README.md) - Performance-engineering workflows for linux-perf and perf-labs/perf
+- [skills](../skills/SKILL.md) - Performance-engineering workflows for linux-perf and perf-labs/perf
 - [angr](https://angr.io/) - Binary analysis platform
 - [linux-perf](https://perfwiki.github.io/main) - `perf script` for `perf.data` and `perf <command>` dispatch
 - [uops](https://uops.info/xml.html) - Instruction latency and throughput data
