@@ -19,7 +19,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "angr==10.0.9",
+    "angr==10.0.10",
     "capstone==5.0.9",
     "cxxfilt==0.3.0",
     "ipython==9.19.1",
@@ -81,6 +81,9 @@ script-files = [
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["perf*"]
+
+[tool.setuptools.data-files]
+perf = ["etc/perfconfig"]
 
 [tool.deptry]
 optional_dependencies_dev_groups = ["test"]

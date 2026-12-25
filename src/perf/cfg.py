@@ -23,22 +23,64 @@
 import argparse
 import configparser
 import copy
+import math
 import re
+import sysconfig
 from pathlib import Path
 
 __all__ = [
+    "alpha_or_default",
+    "alpha_value",
+    "analyze_config",
     "apply_perfconfig",
+    "backend_value",
+    "benchmark_config",
+    "benchmark_entry",
+    "config_columns",
+    "default_align",
+    "default_stack_mode",
+    "default_stack_size",
+    "event_defaults",
     "expand_config_args",
     "expand_perfconfig_aliases",
+    "explore_branches_limit",
+    "explore_config",
+    "explore_default",
+    "explore_defaults",
+    "explore_float_value",
+    "explore_int_value",
+    "explore_states_limit",
+    "explore_steps",
+    "explore_time_budget_value",
+    "groupby_default",
+    "iterations_max",
+    "iterations_min",
+    "list_hint",
     "normalize_config",
+    "optimize_config",
+    "parse_value",
     "perfconfig_aliases",
     "perfconfig_entries",
+    "perfconfig_keys",
+    "perfconfig_list",
+    "perfconfig_scalar",
+    "perfconfig_section",
+    "perfconfig_value",
+    "permutations_value",
+    "plot_backend",
+    "plot_config",
+    "plot_flag",
+    "power_value",
+    "resamples_value",
     "resolve_config",
+    "system_profile",
+    "system_profile_overrides",
 ]
 
 _PERFCONFIG = ".perfconfig"
 _PERFCONFIG_COMMENTS = ("#", ";")
 _GLOBAL_ALIASES = "perfconfig.global-aliases"
+_INSTALLED_NAMES = ("perfconfig",)
 
 
 def _split_commas(value):
@@ -60,6 +102,118 @@ def _split_commas(value):
             chunk.append(ch)
     out.append("".join(chunk).strip())
     return [part for part in out if part]
+
+
+def _split_top_level(text, *, commas=True, whitespace=False):
+    parts, chunk = [], []
+    depth = 0
+    quote = None
+    for char in str(text):
+        if quote is not None:
+            chunk.append(char)
+            if char == quote:
+                quote = None
+            continue
+        if char in "'\"`":
+            quote = char
+            chunk.append(char)
+            continue
+        if char in "([{":
+            depth += 1
+            chunk.append(char)
+            continue
+        if char in ")]}":
+            depth = max(0, depth - 1)
+            chunk.append(char)
+            continue
+        separator = depth == 0 and (
+            (commas and char == ",") or (whitespace and char.isspace())
+        )
+        if separator:
+            value = "".join(chunk).strip()
+            if value:
+                parts.append(value)
+            chunk = []
+        else:
+            chunk.append(char)
+    value = "".join(chunk).strip()
+    if value:
+        parts.append(value)
+    return parts
+
+
+def parse_value(text):
+    v = text.strip()
+    if v.startswith("module://"):
+        return _parse_scalar(v)
+    if v.startswith("{") and v.endswith("}"):
+        body = v[1:-1].strip()
+        if not body:
+            return {}
+        out = {}
+        for item in _split_top_level(body):
+            if ":" not in item:
+                raise ValueError(f"invalid dict item: {item!r}")
+            key, value = item.split(":", 1)
+            out[_unquote(key)] = parse_value(value.strip())
+        return out
+    if v.startswith("[") and v.endswith("]"):
+        return [_parse_atom(x) for x in _split_seq(v[1:-1])]
+    if v.startswith("(") and v.endswith(")") and "," in v:
+        inner = v[1:-1].strip()
+        if inner:
+            return tuple(_parse_atom(x) for x in _split_seq(inner))
+    if "," in v:
+        return _split_top_level(v)
+    if ":" in v and not v.startswith("["):
+        key, value = v.split(":", 1)
+        return {key.strip(): parse_value(value.strip())}
+    return _parse_scalar(v)
+
+
+def _split_seq(text):
+    return _split_top_level(text, commas=True, whitespace=True)
+
+
+def _unquote(text):
+    s = str(text).strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        return s[1:-1]
+    return s
+
+
+def _parse_scalar(text):
+    s = _unquote(text)
+    if s.lower() == "null":
+        return None
+    if s.lower() == "true":
+        return True
+    if s.lower() == "false":
+        return False
+    try:
+        return int(s, 0)
+    except ValueError:
+        pass
+    try:
+        value = float(s)
+        if math.isfinite(value):
+            return value
+    except ValueError:
+        pass
+    return s
+
+
+def _parse_atom(text):
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        return _parse_scalar(text)
+    if text.startswith("{") and text.endswith("}"):
+        return parse_value(text)
+    if text.startswith("[") and text.endswith("]"):
+        return [_parse_atom(y) for y in _split_seq(text[1:-1])]
+    if "," in text:
+        return [_parse_atom(y) for y in _split_top_level(text) if y.strip()]
+    return _parse_scalar(text)
 
 
 class _PerfconfigDict(dict):
@@ -87,6 +241,7 @@ def _perfconfig_path():
         home = Path.home().resolve()
     except OSError:
         return None
+    under_home = current == home or home in current.parents
     while True:
         candidate = current / _PERFCONFIG
         try:
@@ -95,8 +250,76 @@ def _perfconfig_path():
         except OSError:
             pass
         if current in (home, current.parent):
-            return None
+            break
         current = current.parent
+    if not under_home:
+        candidate = home / _PERFCONFIG
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            pass
+    return None
+
+
+def _installed_perfconfig_path():
+    try:
+        base = Path(__file__).resolve().parent
+    except OSError:
+        return None
+    candidates = [base / name for name in _INSTALLED_NAMES]
+    try:
+        candidates.append(base.parents[1] / "etc" / "perfconfig")
+    except IndexError:
+        pass
+    try:
+        data = Path(sysconfig.get_path("data"))
+        candidates.extend(data / "perf" / name for name in _INSTALLED_NAMES)
+    except Exception:
+        pass
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def _same_path(left, right):
+    try:
+        return Path(left).resolve() == Path(right).resolve()
+    except OSError:
+        return False
+
+
+def _add_config_file(files, candidate):
+    if candidate is None:
+        return
+    try:
+        is_file = Path(candidate).is_file()
+    except OSError:
+        is_file = False
+    if is_file and not any(_same_path(candidate, item) for item in files):
+        files.append(Path(candidate))
+
+
+def _override_perfconfig_files(path=None):
+    files = []
+    _add_config_file(files, path if path is not None else _perfconfig_path())
+    return files
+
+
+def _perfconfig_files(path=None):
+    if path is not None:
+        return _override_perfconfig_files(path)
+    files = []
+    installed = _installed_perfconfig_path()
+    if installed is not None:
+        files.append(installed)
+    for candidate in _override_perfconfig_files():
+        _add_config_file(files, candidate)
+    return files
 
 
 def _hoist_top_level_aliases(text):
@@ -147,17 +370,15 @@ def _history(parser, section):
     return history
 
 
-def perfconfig_entries(section, path=None):
-    path = Path(path) if path is not None else _perfconfig_path()
-    if path is None or not path.is_file():
-        return {}
+def _entries_from_file(section, path):
     parser = _perfconfig_parser(path)
     if parser is None or not parser.has_section(section):
         return {}
     entries = {}
     for key, raw in _history(parser, section):
         value = _perfconfig_value(raw)
-        if not key.strip() or not value:
+        key = str(key).strip()
+        if not key or not value:
             continue
         if key in entries:
             previous = entries[key]
@@ -169,10 +390,15 @@ def perfconfig_entries(section, path=None):
     return entries
 
 
-def perfconfig_aliases(path=None):
-    path = Path(path) if path is not None else _perfconfig_path()
-    if path is None or not path.is_file():
-        return {}
+def perfconfig_entries(section, path=None):
+    entries = {}
+    for file in _perfconfig_files(path):
+        for key, value in _entries_from_file(section, file).items():
+            entries[key] = copy.deepcopy(value)
+    return entries
+
+
+def _aliases_from_file(path):
     parser = _perfconfig_parser(path)
     if parser is None or not parser.has_section(_GLOBAL_ALIASES):
         return {}
@@ -183,6 +409,430 @@ def perfconfig_aliases(path=None):
         if name and value:
             aliases[name.lower()] = value
     return aliases
+
+
+def perfconfig_aliases(path=None):
+    aliases = {}
+    for file in _perfconfig_files(path):
+        aliases.update(_aliases_from_file(file))
+    return aliases
+
+
+_ALIAS_VALUE_KEYS = frozenset({"event", "sort-by", "sort_by", "group-by", "groupby"})
+
+
+def _normalize_perfconfig_value(value):
+    if isinstance(value, dict):
+        return {key: _normalize_perfconfig_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_normalize_perfconfig_value(item) for item in value]
+    if isinstance(value, str) and value.strip().lower() == "null":
+        return None
+    return value
+
+
+def _parse_section_value(key, raw, aliases):
+    text = str(raw)
+    leaf = str(key).rsplit(".", maxsplit=1)[-1].lower()
+    if leaf in _ALIAS_VALUE_KEYS and "@" in text:
+        text = expand_perfconfig_aliases(text, aliases=aliases)
+    try:
+        value = parse_value(text)
+    except Exception:
+        value = text
+    return _normalize_perfconfig_value(value)
+
+
+def _pin_first(value):
+    if isinstance(value, list):
+        return [_pin_first(value[0])] if value else []
+    return value
+
+
+def _descend(node, part):
+    child = node.get(part)
+    if isinstance(child, list):
+        child = _pin_first(child)
+        node[part] = child
+    target = child
+    while isinstance(target, list) and target:
+        target = target[0]
+    if not isinstance(target, dict):
+        target = {}
+        if isinstance(child, list) and child:
+            node[part] = child
+        else:
+            node[part] = target
+    return target
+
+
+def _set_section_key(out, key, value):
+    parts = [part for part in str(key).split(".") if part]
+    if not parts:
+        return
+    node = out
+    for part in parts[:-1]:
+        node = _descend(node, part)
+    node[parts[-1]] = value
+
+
+def perfconfig_section(section, path=None):
+    aliases = perfconfig_aliases(path)
+    out = {}
+    for key, raw in perfconfig_entries(section, path).items():
+        values = raw if isinstance(raw, list) else [raw]
+        parsed = [_parse_section_value(key, value, aliases) for value in values]
+        if len(parsed) == 1:
+            value = parsed[0]
+        elif str(key).rsplit(".", maxsplit=1)[-1].lower() in ("event",):
+            value = []
+            for item in parsed:
+                if isinstance(item, list):
+                    value.extend(item)
+                else:
+                    value.append(item)
+        else:
+            value = parsed
+        _set_section_key(out, key, value)
+    return out
+
+
+def perfconfig_keys(section, key=None, path=None):
+    value = (
+        perfconfig_section(section, path)
+        if key is None
+        else perfconfig_value(section, key, path=path)
+    )
+    while isinstance(value, (list, tuple)) and value:
+        value = value[0]
+    return tuple(value.keys()) if isinstance(value, dict) else ()
+
+
+def perfconfig_value(section, key, default=None, path=None):
+    node = perfconfig_section(section, path)
+    for part in str(key).split("."):
+        if not isinstance(node, dict) or part not in node:
+            return default
+        node = node[part]
+    return node
+
+
+def perfconfig_scalar(section, key, default=None, path=None):
+    value = perfconfig_value(section, key, path=path)
+    if isinstance(value, list):
+        return value[-1] if value else default
+    return default if value is None else value
+
+
+def perfconfig_list(section, key, default=None, path=None):
+    value = perfconfig_value(section, key, path=path)
+    if value is None:
+        return list(default or ())
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    if isinstance(value, str):
+        parts = _split_commas(value)
+        if parts:
+            return parts
+        return [value] if value else list(default or ())
+    return [value]
+
+
+def benchmark_config(path=None):
+    raw = perfconfig_section("benchmark", path)
+    for key in ("event", "mode", "arch"):
+        raw.pop(key, None)
+    return raw
+
+
+def analyze_config(path=None):
+    raw = perfconfig_section("analyze", path)
+    out = benchmark_config(path)
+    for key, value in raw.items():
+        if key != "event":
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def optimize_config(path=None):
+    return copy.deepcopy(perfconfig_section("optimize", path))
+
+
+def event_defaults(section="analyze", path=None):
+    raw = perfconfig_value(section, "event", path=path)
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        return [str(item) for item in raw]
+    return _split_commas(raw) if isinstance(raw, str) else [raw]
+
+
+def _explore_defaults(section, path=None):
+    raw = perfconfig_value(section, "backend.explore", path=path)
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, value in raw.items():
+        if key == "time_budget":
+            try:
+                out[key] = float(value)
+            except (TypeError, ValueError):
+                out[key] = value
+        else:
+            try:
+                out[key] = int(value, 0) if isinstance(value, str) else int(value)
+            except (TypeError, ValueError):
+                out[key] = value
+    return out
+
+
+def explore_defaults(section="analyze", path=None):
+    return _explore_defaults(section, path)
+
+
+def explore_default(key, section="analyze", path=None):
+    value = _explore_defaults(section, path).get(key)
+    if value is None:
+        raise ValueError(f"missing backend.explore.{key} in perfconfig")
+    return value
+
+
+def explore_config(config=None, section="analyze", path=None):
+    merged = _explore_defaults(section, path)
+    if isinstance(config, dict):
+        backend = config.get("backend")
+        if isinstance(backend, dict) and isinstance(backend.get("explore"), dict):
+            merged.update(backend["explore"])
+    return merged
+
+
+def explore_int_value(config, key, default=None):
+    values = explore_config(config)
+    if default is None:
+        default = explore_default(key)
+    try:
+        raw = values.get(key, default)
+        if isinstance(raw, bool):
+            raise TypeError
+        number = int(raw, 0) if isinstance(raw, str) else int(raw)
+    except (TypeError, ValueError):
+        return int(default)
+    if number < 0:
+        return int(default)
+    return number
+
+
+def explore_float_value(config, key, default=None):
+    values = explore_config(config)
+    if default is None:
+        default = explore_default(key)
+    try:
+        raw = values.get(key, default)
+        if isinstance(raw, bool):
+            raise TypeError
+        number = float(raw)
+    except (TypeError, ValueError):
+        return float(default)
+    if math.isnan(number) or number <= 0:
+        return float(default)
+    return number
+
+
+def explore_steps(config=None):
+    try:
+        return int(explore_int_value(config, "steps", explore_default("steps")))
+    except ValueError:
+        raise
+    except Exception:
+        return int(explore_default("steps"))
+
+
+def explore_states_limit(config=None):
+    try:
+        return int(explore_int_value(config, "states", explore_default("states")))
+    except ValueError:
+        raise
+    except Exception:
+        return int(explore_default("states"))
+
+
+def explore_branches_limit(config=None):
+    try:
+        return int(explore_int_value(config, "branches", explore_default("branches")))
+    except ValueError:
+        raise
+    except Exception:
+        return int(explore_default("branches"))
+
+
+def explore_time_budget_value(config=None):
+    try:
+        return float(
+            explore_float_value(config, "time_budget", explore_default("time_budget"))
+        )
+    except ValueError:
+        raise
+    except Exception:
+        return float(explore_default("time_budget"))
+
+
+def benchmark_entry(key):
+    raw = perfconfig_value("benchmark", key)
+    if isinstance(raw, list) and raw and isinstance(raw[0], dict):
+        return copy.deepcopy(raw[0])
+    return {}
+
+
+def default_align():
+    for key in ("func", "stack"):
+        raw = perfconfig_value("benchmark", key)
+        if isinstance(raw, list) and raw and isinstance(raw[0], dict):
+            value = raw[0].get("align")
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+    raise ValueError("missing default align in perfconfig")
+
+
+def default_stack_size():
+    value = benchmark_entry("stack").get("size")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raise ValueError("missing stack.size in perfconfig")
+
+
+def default_stack_mode():
+    value = benchmark_entry("stack").get("mode")
+    if isinstance(value, str) and value:
+        return value
+    raise ValueError("missing stack.mode in perfconfig")
+
+
+def iterations_min():
+    return int(perfconfig_value("benchmark", "backend.iterations.min"))
+
+
+def iterations_max():
+    return int(perfconfig_value("benchmark", "backend.iterations.max"))
+
+
+def backend_value(backend, key):
+    value = perfconfig_value("benchmark", f"backend.{backend}.{key}")
+    if value is None:
+        raise ValueError(f"missing backend.{backend}.{key} in perfconfig")
+    return value
+
+
+def list_hint(key):
+    raw = perfconfig_value("benchmark", key)
+    return str(raw) if raw is not None else "[]"
+
+
+def alpha_value(alpha=None):
+    if alpha is None:
+        alpha = perfconfig_scalar("compare", "alpha")
+    return float(alpha)
+
+
+def alpha_or_default(alpha=None):
+    if alpha is None:
+        return perfconfig_scalar("compare", "alpha")
+    return alpha
+
+
+def power_value(power=None):
+    if power is None:
+        power = perfconfig_scalar("compare", "power")
+    return float(power)
+
+
+def resamples_value(resamples=None):
+    if resamples is None:
+        resamples = perfconfig_scalar("compare", "resamples")
+    try:
+        return int(resamples)
+    except (TypeError, ValueError):
+        return int(perfconfig_scalar("compare", "resamples"))
+
+
+def permutations_value(permutations=None):
+    if permutations is None:
+        permutations = perfconfig_scalar("compare", "permutations")
+    try:
+        return int(permutations)
+    except (TypeError, ValueError):
+        return int(perfconfig_scalar("compare", "permutations"))
+
+
+def system_profile(path=None):
+    raw = perfconfig_entries("system", path).get("profile")
+    if isinstance(raw, list):
+        raw = raw[-1] if raw else None
+    if raw is None:
+        return None
+    try:
+        value = parse_value(str(raw))
+    except ValueError:
+        value = str(raw)
+    return None if value is None else str(value)
+
+
+def system_profile_overrides(path=None):
+    out = {}
+    for key, raw in perfconfig_entries("system", path).items():
+        key = str(key)
+        if not key.startswith("profile."):
+            continue
+        leaf = key[len("profile.") :]
+        if not leaf:
+            continue
+        value = raw[-1] if isinstance(raw, list) and raw else raw
+        if isinstance(value, str):
+            try:
+                value = parse_value(value)
+            except ValueError:
+                pass
+            value = _normalize_perfconfig_value(value)
+        out[leaf] = value
+    return out
+
+
+def plot_backend(config):
+    return plot_config(config).get("backend")
+
+
+def plot_flag(config, name):
+    cfg = plot_config(config)
+    if name not in cfg:
+        raise ValueError(f"missing {name} in perfconfig [plot]")
+    return bool(cfg[name])
+
+
+def groupby_default(section="view", path=None):
+    raw = perfconfig_value(section, "group-by", path=path)
+    if isinstance(raw, list):
+        raw = ",".join(str(item) for item in raw)
+    if isinstance(raw, str):
+        raw = expand_perfconfig_aliases(raw, path=path)
+    return [part.strip() for part in str(raw or "").split(",") if part.strip()]
+
+
+def config_columns(path=None):
+    raw = perfconfig_aliases(path).get("config")
+    if not raw:
+        return []
+    return [part.strip() for part in str(raw).split(",") if part.strip()]
+
+
+def plot_config(config=None, path=None):
+    raw = perfconfig_section("plot", path)
+    base_raw = {
+        key: value for key, value in raw.items() if key not in ("type", "group-by")
+    }
+    base = normalize_config(base_raw)
+    if config is None:
+        return base
+    user = normalize_config(config if isinstance(config, dict) else vars(config))
+    return {**base, **user}
 
 
 def _alias_events(value, aliases, seen):
@@ -269,18 +919,16 @@ def _expand_cli_aliases(argv, aliases):
     return out
 
 
-def _known(parser, key, dotted_keys=()):
-    if dotted_keys and key.startswith(dotted_keys):
-        return True
-    return any(
-        action.dest == key or key in {o.lstrip("-") for o in action.option_strings}
-        for action in getattr(parser, "_actions", ())
-    )
+def _known(parser, key):
+    for action in getattr(parser, "_actions", ()):
+        if not action.option_strings:
+            continue
+        if action.dest == key or key in {o.lstrip("-") for o in action.option_strings}:
+            return True
+    return False
 
 
-def _aliases(parser, key, dotted_keys=()):
-    if dotted_keys and key.startswith(dotted_keys):
-        return {key}
+def _aliases(parser, key):
     aliases = {key}
     for action in getattr(parser, "_actions", ()):
         names = {o.lstrip("-") for o in action.option_strings}
@@ -341,6 +989,29 @@ def expand_config_args(parser, argv, dotted_keys=(), value_keys=()):
     return out
 
 
+_SPACE_SENTINEL = "\x1f"
+
+
+def _protect_option_spaces(argv):
+    out = []
+    for arg in argv:
+        if isinstance(arg, str) and arg.startswith("--config.") and "=" in arg:
+            out.append(arg.replace(" ", _SPACE_SENTINEL))
+        else:
+            out.append(arg)
+    return out
+
+
+def _restore_option_spaces(values):
+    out = []
+    for value in values:
+        if isinstance(value, str) and _SPACE_SENTINEL in value:
+            out.append(value.replace(_SPACE_SENTINEL, " "))
+        else:
+            out.append(value)
+    return out
+
+
 def _option_name(parser, key):
     for action in getattr(parser, "_actions", ()):
         if action.dest == key or key in {o.lstrip("-") for o in action.option_strings}:
@@ -383,6 +1054,18 @@ def _optional_value(parser, key):
     )
 
 
+def _native_value(value):
+    text = str(value).strip()
+    if text.startswith("[") and text.endswith("]"):
+        try:
+            parsed = parse_value(text)
+        except Exception:
+            return text
+        if isinstance(parsed, list):
+            return ",".join(str(item) for item in parsed)
+    return text
+
+
 def _given(argv):
     given = set()
     for arg in argv:
@@ -414,26 +1097,33 @@ def apply_perfconfig(
     options=None,
     prepend=False,
     skip=None,
-    dotted_keys=(),
-    config_keys=None,
 ):
     options = options or parser
     aliases = perfconfig_aliases(config_path)
     argv = _expand_cli_aliases(argv, aliases)
-    entries = perfconfig_entries(section or command, config_path)
+    if config_path is not None:
+        path = Path(config_path)
+        entries = _entries_from_file(section or command, path) if path.is_file() else {}
+    else:
+        entries = {}
+        installed = _installed_perfconfig_path()
+        for override in _override_perfconfig_files():
+            if installed is not None and _same_path(override, installed):
+                continue
+            for key, value in _entries_from_file(section or command, override).items():
+                entries[key] = copy.deepcopy(value)
     if not entries:
         return list(argv)
     argv = list(argv)
     given = _given(argv)
     pending = []
     tail = []
-    config_fallback = any(str(key).startswith("config.") for key in dotted_keys)
     for key, values in entries.items():
+        if not _known(options, key):
+            continue
         if not isinstance(values, list):
             values = [values]
         for value in values:
-            if str(key).startswith("config."):
-                continue
             if skip is not None and skip(key, value, command, given):
                 continue
             if key == "event" and "list" in given and not ({"e", "event"} & given):
@@ -447,19 +1137,7 @@ def apply_perfconfig(
                 "sort_by",
             ) or _option_name(options, key) in ("event", "group-by", "sort-by"):
                 value = expand_perfconfig_aliases(value, aliases=aliases)
-            if not _known(options, key, dotted_keys):
-                if not config_fallback:
-                    continue
-                top = str(key).split(".", 1)[0].split("[", 1)[0]
-                if config_keys is not None and (
-                    key not in config_keys and top not in config_keys
-                ):
-                    continue
-                if key in given or f"config.{key}" in given:
-                    continue
-                pending.append(f"--config.{key}={value}")
-                continue
-            if _aliases(options, key, dotted_keys) & given:
+            if _aliases(options, key) & given:
                 continue
             name = _option_name(options, key)
             if _optional_value(options, key):
@@ -469,7 +1147,7 @@ def apply_perfconfig(
                 if on is True:
                     tail.append(f"--{name}")
                 else:
-                    tail.append(f"--{name}={value}")
+                    tail.append(f"--{name}={_native_value(value)}")
                 continue
             if _flag_only(options, key):
                 on = _truthy(value)
@@ -481,7 +1159,7 @@ def apply_perfconfig(
                 if on:
                     pending.append(f"--{name}")
                 continue
-            pending.append(f"--{name}={value}")
+            pending.append(f"--{name}={_native_value(value)}")
     if not pending and not tail:
         return list(argv)
     if prepend:

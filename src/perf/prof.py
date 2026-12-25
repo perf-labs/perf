@@ -36,7 +36,7 @@ import meteorjson as orjson
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 
-from . import info as _info
+from . import cfg as _cfg, info as _info
 from .arch import arch as get_arch
 from .bench import _id_hash
 from .core import (
@@ -89,8 +89,6 @@ _CALIBRATION_TRIALS = 64
 _TRACK_KINDS = ("label", "func")
 _TRACK_KIND_LABEL = "label"
 _TRACK_KIND_FUNC = "func"
-_DEFAULT_BUFFER_SIZE = 1 << 16
-_DEFAULT_TARGET = "main"
 _PROFILE_LOCK = threading.RLock()
 _TLS_TID_OFF_DEFAULT = 0x2D0
 _TLS_TID_SCAN_MAX = 0x1000
@@ -213,7 +211,7 @@ def profile(
     cmd,
     event=None,
     filter=None,
-    buffer_size=_DEFAULT_BUFFER_SIZE,
+    buffer_size=None,
     quiet=False,  # pylint: disable=unused-argument
 ):
     if isinstance(cmd, str):
@@ -221,6 +219,12 @@ def profile(
     cmd = [str(c) for c in cmd]
     if not cmd:
         raise ValueError("no command to track")
+    if event is None:
+        event = _cfg.perfconfig_value("profile", "event")
+    if filter is None:
+        filter = _cfg.perfconfig_value("profile", "filter")
+    if buffer_size is None:
+        buffer_size = _cfg.perfconfig_scalar("profile", "buffer-size")
     set_label(cmd[0])
     if isinstance(buffer_size, bool):
         raise ValueError("buffer_size must be an integer >= 2")
@@ -248,8 +252,11 @@ def profile(
     if not selected:
         if filter:
             raise SystemExit("no track points left after applying --filter")
+        target_name = _cfg.perfconfig_value("profile", "filter")
+        if isinstance(target_name, list) and target_name:
+            target_name = target_name[-1]
         raise SystemExit(
-            f"no {_DEFAULT_TARGET!r} found in {exec_path!r}; "
+            f"no {str(target_name)!r} found in {exec_path!r}; "
             'pass filter= (e.g. filter=["hot"] or filter=["hot_begin..hot_end"]) '
             "or --filter on the CLI (e.g. --filter fizz_buzz)"
         )
@@ -987,7 +994,11 @@ def _resolve_single_side(side, lbls, funcs=None, for_begin=True, _offset=False):
 def _resolve_track_points(exec_path, patterns):
     real = resolve_exec(exec_path)
     if patterns is None or (isinstance(patterns, (list, tuple)) and not patterns):
-        patterns = [_DEFAULT_TARGET]
+        patterns = _cfg.perfconfig_value("profile", "filter")
+        if isinstance(patterns, list):
+            patterns = list(patterns)
+        else:
+            patterns = [patterns]
     if isinstance(patterns, str):
         patterns = [patterns]
     elif (

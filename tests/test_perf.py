@@ -187,8 +187,10 @@ def _table_df():
 
 class TestModuleConstants(unittest.TestCase):
     def test_default_groupby(self):
+        from perf.cfg import groupby_default
+
         self.assertEqual(
-            cli.v.DEFAULT_GROUPBY,
+            groupby_default("view"),
             [
                 "file",
                 "name",
@@ -196,13 +198,13 @@ class TestModuleConstants(unittest.TestCase):
                 "config.branch",
                 "config.code.align",
                 "config.dcache",
+                "config.icache",
                 "config.dtlb",
+                "config.itlb",
                 "config.func.align",
                 "config.func.order",
                 "config.heap.mode",
                 "config.heap.size",
-                "config.icache",
-                "config.itlb",
                 "config.stack.align",
                 "config.stack.mode",
                 "config.stack.size",
@@ -214,8 +216,10 @@ class TestModuleConstants(unittest.TestCase):
         )
 
     def test_default_events(self):
+        from perf.cfg import perfconfig_list
+
         self.assertEqual(
-            cli.v._DEFAULT_EVENTS,
+            perfconfig_list("view", "event"),
             [
                 "time",
                 "file",
@@ -227,8 +231,10 @@ class TestModuleConstants(unittest.TestCase):
         )
 
     def test_default_stats(self):
+        from perf.cfg import perfconfig_list
+
         self.assertEqual(
-            cli.v._DEFAULT_STATS,
+            perfconfig_list("view", "stat"),
             ["min", "median", "p10", "p50", "p90", "p99", "max"],
         )
 
@@ -693,9 +699,14 @@ class TestModeArg(unittest.TestCase):
     def _parser():
         import argparse
 
+        from perf.cfg import perfconfig_list
+
         p = argparse.ArgumentParser(prog="perf")
         p.add_argument(
-            "-m", "--mode", action=cli.bm._ModeAction, default=cli.bm._DEFAULT_MODES
+            "-m",
+            "--mode",
+            action=cli.bm._ModeAction,
+            default=perfconfig_list("benchmark", "mode"),
         )
         return p
 
@@ -703,7 +714,9 @@ class TestModeArg(unittest.TestCase):
         return self._parser().parse_args(list(extra))
 
     def test_default_both(self):
-        args = SimpleNamespace(mode=list(cli.bm._DEFAULT_MODES))
+        from perf.cfg import perfconfig_list
+
+        args = SimpleNamespace(mode=perfconfig_list("benchmark", "mode"))
         self.assertEqual(cli.bm._require_mode_arg(args), ["latency", "throughput"])
         self.assertEqual(
             cli.bm._require_mode_arg(self._parse()), ["latency", "throughput"]
@@ -1868,6 +1881,8 @@ class TestConfigFile(unittest.TestCase):
         )
 
     def test_backend_select_and_options(self):
+        from perf.cfg import explore_defaults
+
         args = self._parse_config({}, "--config.backend=unroll")
         self.assertEqual(args.config["backend"], "unroll")
         args = self._parse_config({}, "--config.backend=loop")
@@ -1882,6 +1897,7 @@ class TestConfigFile(unittest.TestCase):
                 "samples": 100,
                 "iterations": {"min": 100, "max": 1_000_000},
                 "external": {"lib": True, "stdout": False, "stderr": False},
+                "explore": explore_defaults(),
             },
         )
         args = self._parse_config({}, "--config.backend.loop.target=0.5")
@@ -1891,6 +1907,27 @@ class TestConfigFile(unittest.TestCase):
         )
         args = self._parse_config({}, "--config.backend.unroll.runs=4")
         self.assertEqual(args.config["backend"]["unroll"]["runs"], 4)
+
+    def test_legacy_explore_cli_rejected(self):
+        with self.assertRaises(SystemExit):
+            self._parse_config({}, "--config.explore.steps=1")
+
+    def test_priority_perfconfig_json_then_cli(self):
+        args = self._parse_config(
+            {"dcache": "cold", "backend": {"explore": {"steps": 11}}},
+            "--config.dcache=hot",
+            "--config.backend.explore.time_budget=3",
+        )
+        self.assertEqual(args.config["dcache"], "hot")
+        self.assertEqual(args.config["backend"]["explore"]["steps"], 11)
+        self.assertEqual(args.config["backend"]["explore"]["time_budget"], 3)
+        self.assertEqual(args.config["branch"], ["predictable", "unpredictable"])
+
+    def test_backend_explore_unknown_leaf_rejected(self):
+        with self.assertRaises(SystemExit):
+            self._parse_config({}, "--config.backend.explore.bogus=1")
+        with self.assertRaises(SystemExit):
+            self._parse_config({}, "--config.backend.explore.steps.extra=1")
 
     def test_backend_option_rejected(self):
         with self.assertRaises(SystemExit):
@@ -1943,7 +1980,7 @@ class TestConfigFile(unittest.TestCase):
         self.assertEqual(args.config["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             args.config["stack"],
-            [{"size": "auto", "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto", "mode": "random"}],
         )
         self.assertEqual(
             args.config["heap"],
@@ -1963,7 +2000,7 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({}, "--config.stack.align=auto")
         self.assertEqual(
             args.config["stack"],
-            [{"size": "auto", "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto", "mode": "random"}],
         )
         args = self._parse_config({}, "--config.heap.mode=zero")
         self.assertEqual(
@@ -2188,6 +2225,8 @@ class TestConfigFile(unittest.TestCase):
         )
 
     def test_backend_mode_map_from_config_file(self):
+        from perf.cfg import explore_defaults
+
         configured = {"latency": "unroll", "throughput": "loop"}
         args = self._parse_config({"backend": configured}, "-m", "latency")
         self.assertEqual(
@@ -2198,6 +2237,7 @@ class TestConfigFile(unittest.TestCase):
                 "samples": 100,
                 "iterations": {"min": 100, "max": 1_000_000},
                 "external": {"lib": True, "stdout": False, "stderr": False},
+                "explore": explore_defaults(),
             },
         )
         with self.assertRaises(SystemExit):
@@ -2363,9 +2403,11 @@ class TestViewCmd(unittest.TestCase):
         return table.call_args[0][0]
 
     def _args(self, **kw):
+        from perf.cfg import groupby_default
+
         base = {
             "event": None,
-            "groupby": ",".join(cli.v.DEFAULT_GROUPBY),
+            "groupby": ",".join(groupby_default("view")),
             "stat": "min",
             "filter": None,
             "interactive": False,
@@ -2842,28 +2884,32 @@ class _PerfconfigParser:
 
 
 class TestLoadPerfconfig(unittest.TestCase):
+    @staticmethod
+    def _entries(path):
+        from perf.cfg import perfconfig_entries
+
+        return perfconfig_entries("view", path)
+
     def test_missing_returns_empty(self):
         path = str(Path(tempfile.mkdtemp()) / "does-not-exist.perfconfig")
-        self.assertEqual(cli.v._config_entries(path), {})
+        self.assertEqual(self._entries(path), {})
 
     def test_reads_only_own_section(self):
         path = _write_perfconfig(
             self, "[plot]\nstyle = dark_background\n\n[view]\nstat = p50\n"
         )
-        self.assertEqual(cli.v._config_entries(path), {"stat": "p50"})
+        self.assertEqual(self._entries(path), {"stat": "p50"})
 
     def test_default_section_is_not_read(self):
         path = _write_perfconfig(self, "[default]\nstat = p50\n")
-        self.assertEqual(cli.v._config_entries(path), {})
+        self.assertEqual(self._entries(path), {})
 
     def test_duplicate_option_collects_values(self):
         path = _write_perfconfig(self, "[view]\nstat=a\nstat=b\n")
-        self.assertEqual(cli.v._config_entries(path), {"stat": ["a", "b"]})
+        self.assertEqual(self._entries(path), {"stat": ["a", "b"]})
 
     def test_bad_syntax_returns_empty(self):
-        self.assertEqual(
-            cli.v._config_entries(_write_perfconfig(self, "[view\nnope\n")), {}
-        )
+        self.assertEqual(self._entries(_write_perfconfig(self, "[view\nnope\n")), {})
 
     def test_hash_comments_are_ignored(self):
         path = _write_perfconfig(
@@ -2874,13 +2920,11 @@ class TestLoadPerfconfig(unittest.TestCase):
             "; semicolon comment\n"
             "groupby = file,name\n",
         )
-        self.assertEqual(
-            cli.v._config_entries(path), {"stat": "min", "groupby": "file,name"}
-        )
+        self.assertEqual(self._entries(path), {"stat": "min", "groupby": "file,name"})
 
     def test_empty_values_are_dropped(self):
         path = _write_perfconfig(self, "[view]\nstat =\ngroupby =\n")
-        self.assertEqual(cli.v._config_entries(path), {})
+        self.assertEqual(self._entries(path), {})
 
 
 class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
@@ -2909,12 +2953,12 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         self.assertEqual(argv, ["--", "data/"])
 
     def test_plot_style_default(self):
-        argv = self.apply(
-            "plot",
-            ["--", "data/"],
-            "[plot]\nstyle=dark_background\n",
-        )
-        self.assertEqual(argv, ["--config.style=dark_background", "--", "data/"])
+        from perf.cfg import perfconfig_section
+
+        path = _write_perfconfig(self, "[plot]\nstyle=dark_background\n")
+        argv = self.apply("plot", ["--", "data/"], "[plot]\nstyle=dark_background\n")
+        self.assertEqual(argv, ["--", "data/"])
+        self.assertEqual(perfconfig_section("plot", path)["style"], "dark_background")
 
     def test_cli_override_wins(self):
         argv = self.apply(
@@ -2980,13 +3024,13 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         )
         self.assertEqual(argv, ["nop"])
 
-    def test_config_dot_applies_for_plot(self):
-        argv = self.apply(
-            "plot",
-            ["--", "data/"],
-            "[plot]\nstyle=dark_background\n",
-        )
-        self.assertEqual(argv, ["--config.style=dark_background", "--", "data/"])
+    def test_config_dot_reads_from_plot_section(self):
+        from perf.cfg import perfconfig_section
+
+        path = _write_perfconfig(self, "[plot]\nstyle=dark_background\n")
+        argv = self.apply("plot", ["--", "data/"], "[plot]\nstyle=dark_background\n")
+        self.assertEqual(argv, ["--", "data/"])
+        self.assertEqual(perfconfig_section("plot", path)["style"], "dark_background")
 
     def test_config_dot_does_not_apply_for_view(self):
         argv = self.apply(
@@ -3012,57 +3056,58 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
             ],
         )
 
-    def test_config_dot_applies_for_bench(self):
-        argv = self.apply(
-            "bench",
-            ["nop"],
-            "[benchmark]\ndtlb=hot\n",
-        )
-        self.assertEqual(argv, ["--config.dtlb=hot", "nop"])
+    def test_unprefixed_config_reads_from_bench_section(self):
+        from perf.cfg import benchmark_config
 
-    def test_unprefixed_config_applies_for_bench(self):
-        argv = self.apply(
-            "bench",
-            ["nop"],
-            "[benchmark]\ndtlb=hot\n",
-        )
-        self.assertEqual(argv, ["--config.dtlb=hot", "nop"])
+        path = _write_perfconfig(self, "[benchmark]\ndtlb=hot\n")
+        argv = self.apply("bench", ["nop"], "[benchmark]\ndtlb=hot\n")
+        self.assertEqual(argv, ["nop"])
+        self.assertEqual(benchmark_config(path)["dtlb"], "hot")
 
-    def test_unprefixed_config_applies_for_analyze(self):
-        argv = self.apply(
-            "analyze",
-            ["nop"],
-            "[analyze]\nmode=auto\nexplore.steps=16\n",
+    def test_unprefixed_config_reads_from_analyze_section(self):
+        from perf.cfg import analyze_config
+
+        text = "[analyze]\nmode=auto\nbackend.explore.steps=16\n"
+        path = _write_perfconfig(self, text)
+        argv = self.apply("analyze", ["nop"], text)
+        self.assertEqual(argv, ["nop"])
+        cfg = analyze_config(path)
+        self.assertEqual(cfg["mode"], "auto")
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 16)
+
+    def test_unprefixed_config_reads_bench_explore(self):
+        from perf.cfg import benchmark_config
+
+        text = (
+            "[benchmark]\nbackend.explore.branches=128\n"
+            "backend.explore.time_budget=30.0\n"
+        )
+        path = _write_perfconfig(self, text)
+        argv = self.apply("bench", ["nop"], text)
+        self.assertEqual(argv, ["nop"])
+        explore = benchmark_config(path)["backend"]["explore"]
+        self.assertEqual(explore["branches"], 128)
+        self.assertEqual(explore["time_budget"], 30.0)
+
+    def test_unsupported_explore_in_file_is_inert(self):
+        self.assertEqual(
+            self.apply("bench", ["nop"], "[benchmark]\nexplore.steps=16\n"), ["nop"]
         )
         self.assertEqual(
-            argv, ["--config.mode=auto", "--config.explore.steps=16", "nop"]
-        )
-
-    def test_unprefixed_config_applies_for_bench_explore(self):
-        argv = self.apply(
-            "bench",
+            self.apply("bench", ["nop"], "[benchmark]\nconfig.explore.steps=16\n"),
             ["nop"],
-            "[benchmark]\nexplore.branches=128\nexplore.timeout=30.0\n",
-        )
-        self.assertEqual(
-            argv,
-            [
-                "--config.explore.branches=128",
-                "--config.explore.timeout=30.0",
-                "nop",
-            ],
         )
 
-    def test_unprefixed_config_applies_for_plot(self):
-        argv = self.apply(
-            "plot",
-            ["--", "data/"],
-            "[plot]\nlogx=true\nfigure.figsize=[12,7]\n",
-        )
-        self.assertEqual(
-            argv,
-            ["--config.logx=true", "--config.figure.figsize=[12,7]", "--", "data/"],
-        )
+    def test_unprefixed_config_reads_plot_section(self):
+        from perf.cfg import plot_config
+
+        text = "[plot]\nlogx=true\nfigure.figsize=[12,7]\n"
+        path = _write_perfconfig(self, text)
+        argv = self.apply("plot", ["--", "data/"], text)
+        self.assertEqual(argv, ["--", "data/"])
+        cfg = plot_config(path=path)
+        self.assertIs(cfg["logx"], True)
+        self.assertEqual(cfg["figure.figsize"], [12, 7])
 
     def test_benchmark_config_mode_is_rejected(self):
         argv = self.apply("bench", ["nop"], "[benchmark]\nmode=auto\n")
@@ -3076,24 +3121,32 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
         self.assertEqual(argv, ["--mode=throughput", "sched"])
 
     def test_flows_into_plot_resolve(self):
-        argv = self.apply(
-            "plot",
-            ["--", "data/"],
-            "[plot]\nstyle=dark_background\n",
-        )
-        i = argv.index("--")
+        from perf.cfg import plot_config
+
+        path = _write_perfconfig(self, "[plot]\nstyle=dark_background\n")
+        argv = self.apply("plot", ["--", "data/"], "[plot]\nstyle=dark_background\n")
+        self.assertEqual(argv, ["--", "data/"])
+        self.assertEqual(plot_config(path=path)["style"], "dark_background")
         parser = self.parser("plot")
-        args, unknown = parser.parse_known_args(argv[:i])
+        args, unknown = parser.parse_known_args(["--config.style=classic"])
         cfg = cli.p._resolve_plot_config(args, unknown)
-        self.assertEqual(cfg["style"], "dark_background")
+        self.assertEqual(cfg["style"], "classic")
 
     def test_boolean_config_default(self):
+        from perf.cfg import plot_config
+
+        path = _write_perfconfig(self, "[plot]\nlogx=true\n")
         argv = self.apply("plot", ["--", "data/"], "[plot]\nlogx=true\n")
-        self.assertEqual(argv, ["--config.logx=true", "--", "data/"])
+        self.assertEqual(argv, ["--", "data/"])
+        self.assertIs(plot_config(path=path)["logx"], True)
 
     def test_boolean_config_false_is_kept(self):
+        from perf.cfg import plot_config
+
+        path = _write_perfconfig(self, "[plot]\nlogx=false\n")
         argv = self.apply("plot", ["--", "data/"], "[plot]\nlogx=false\n")
-        self.assertEqual(argv, ["--config.logx=false", "--", "data/"])
+        self.assertEqual(argv, ["--", "data/"])
+        self.assertIs(plot_config(path=path)["logx"], False)
 
     def test_cli_config_wins_over_file_boolean(self):
         argv = self.apply(
@@ -3102,6 +3155,99 @@ class TestApplyPerfconfig(_PerfconfigParser, unittest.TestCase):
             "[plot]\nlogx=false\n",
         )
         self.assertEqual(argv, ["--config.logx=true", "--", "data/"])
+
+
+class TestLocalConfigParity(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self._tmp, True)
+        self._cwd = os.getcwd()
+        self.addCleanup(os.chdir, self._cwd)
+        os.chdir(self._tmp)
+        Path(".perfconfig").write_text(
+            "[benchmark]\nmode = latency\ndcache = hot\n"
+            "backend.explore.steps = 12\n"
+            "[analyze]\nmode = disassemble\n"
+            "event = [size, assembly-intel]\n"
+            "[view]\nstat = median\ngroup-by = name\nevent = [cycles]\n"
+            "[plot]\nlogx = false\nbackend = ascii\nfigure.figsize = [8, 5]\n"
+            "[profile]\nbuffer-size = 1024\nevent = [cycles]\nfilter = [hot]\n",
+            encoding="utf-8",
+        )
+
+    def test_benchmark_cli_and_python_read_local_and_are_overridable(self):
+        parser = cli.bm._build_parser()
+        args = cli.bm.parse_target_args(parser, ["mov eax, 1"])
+        self.assertEqual(args.config["dcache"], "hot")
+        self.assertEqual(args.config["backend"]["explore"]["steps"], 12)
+        cfg = perf.cfg.benchmark_config()
+        self.assertEqual(cfg["dcache"], "hot")
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 12)
+
+        cli_override = cli.bm.parse_target_args(
+            parser,
+            ["--config.dcache=cold", "--config.backend.explore.steps=2"],
+        )
+        self.assertEqual(cli_override.config["dcache"], "cold")
+        self.assertEqual(cli_override.config["backend"]["explore"]["steps"], 2)
+        py_override = perf.cfg.explore_config({"backend": {"explore": {"steps": 2}}})
+        self.assertEqual(py_override["steps"], 2)
+        self.assertEqual(py_override["time_budget"], 30.0)
+
+        config_file = Path(self._tmp, "config.json")
+        config_file.write_text(json.dumps({"dcache": "cold"}), encoding="utf-8")
+        from_file = cli.bm.parse_target_args(parser, [f"--config={config_file}"])
+        self.assertEqual(from_file.config["dcache"], "cold")
+        from_file_cli = cli.bm.parse_target_args(
+            parser,
+            [f"--config={config_file}", "--dcache=warm"],
+        )
+        self.assertEqual(from_file_cli.config["dcache"], "warm")
+
+    def test_analyze_cli_and_python_read_local_and_are_overridable(self):
+        parser = cli.a._build_parser()
+        args = cli.a.parse_target_args(
+            parser, cli.a.apply_perfconfig(parser, ["mov eax, 1"])
+        )
+        self.assertEqual(args.config["mode"], "disassemble")
+        self.assertEqual(perf.cfg.analyze_config()["mode"], "disassemble")
+        self.assertEqual(perf.cfg.event_defaults("analyze"), ["size", "assembly-intel"])
+        df = perf.analyze(target={"asm": "mov eax, 1"}, config=None)
+        self.assertEqual(df.attrs["config"]["mode"], "disassemble")
+        self.assertEqual(df.columns.tolist(), ["size", "assembly-intel"])
+
+        cli_override = cli.a.parse_target_args(
+            parser,
+            cli.a.apply_perfconfig(parser, ["--config.mode=trace", "mov eax, 1"]),
+        )
+        self.assertEqual(cli_override.config["mode"], "trace")
+        py_override = perf.analyze(
+            target={"asm": "mov eax, 1"}, config={"mode": "trace"}
+        )
+        self.assertEqual(py_override.attrs["config"]["mode"], "trace")
+
+    def test_view_plot_profile_cli_read_local_defaults(self):
+        view_args = cli.v._build_parser().parse_args([])
+        self.assertEqual(view_args.stat, "median")
+        self.assertEqual(view_args.groupby, "name")
+        self.assertEqual(perf.cfg.perfconfig_list("view", "event"), ["cycles"])
+
+        plot_args = cli.p._build_parser().parse_args([])
+        plot_cfg = perf.cfg.plot_config(None)
+        self.assertIs(plot_cfg["logx"], False)
+        self.assertEqual(plot_cfg["backend"], "ascii")
+        self.assertEqual(plot_cfg["figure.figsize"], [8, 5])
+        self.assertEqual(plot_args.groupby, ",".join(perf.cfg.groupby_default("plot")))
+        resolved = cli.p._resolve_plot_config(plot_args, ["--config.logx=true"])
+        self.assertEqual(resolved, {"logx": True})
+        merged = perf.cfg.plot_config(resolved)
+        self.assertIs(merged["logx"], True)
+        self.assertEqual(merged["backend"], "ascii")
+
+        profile_args = cli.t._build_parser().parse_args([])
+        self.assertEqual(profile_args.buffer_size, 1024)
+        self.assertEqual(perf.cfg.perfconfig_list("profile", "event"), ["cycles"])
+        self.assertEqual(perf.cfg.perfconfig_list("profile", "filter"), ["hot"])
 
 
 class TestGivenOptions(unittest.TestCase):
@@ -3116,27 +3262,34 @@ class TestGivenOptions(unittest.TestCase):
 
 class TestOptionHelpers(unittest.TestCase):
     def test_known_matches_dest(self):
-        parser = _PerfconfigParser.parser("bench")
-        self.assertTrue(cli.bm._known(parser, "mode"))
-        self.assertEqual(cli.bm._aliases(parser, "mode"), {"mode", "m"})
+        from perf.cfg import _aliases as _cfg_aliases, _known as _cfg_known
 
-    def test_known_config_dot_only_for_target_commands(self):
-        self.assertTrue(
-            cli.bm._known(_PerfconfigParser.parser("bench"), "config.dcache")
-        )
-        self.assertTrue(cli.a._known(_PerfconfigParser.parser("analyze"), "data.rdi"))
-        self.assertTrue(cli.p._known(_PerfconfigParser.parser("plot"), "config.style"))
-        self.assertFalse(cli.v._known(_PerfconfigParser.parser("view"), "config.style"))
-        self.assertFalse(cli.c2._known(_PerfconfigParser.parser("compare"), "data.rdi"))
+        parser = _PerfconfigParser.parser("bench")
+        self.assertTrue(_cfg_known(parser, "mode"))
+        self.assertEqual(_cfg_aliases(parser, "mode"), {"mode", "m"})
+
+    def test_known_only_matches_native_options(self):
+        from perf.cfg import _known as _cfg_known
+
+        self.assertFalse(_cfg_known(_PerfconfigParser.parser("bench"), "config.dcache"))
+        self.assertFalse(_cfg_known(_PerfconfigParser.parser("analyze"), "data.rdi"))
+        self.assertFalse(_cfg_known(_PerfconfigParser.parser("plot"), "config.style"))
+        self.assertFalse(_cfg_known(_PerfconfigParser.parser("view"), "config.style"))
+        self.assertFalse(_cfg_known(_PerfconfigParser.parser("compare"), "data.rdi"))
+        self.assertTrue(_cfg_known(_PerfconfigParser.parser("bench"), "mode"))
 
     def test_known_unknown_false(self):
-        self.assertFalse(cli.bm._known(_PerfconfigParser.parser("bench"), "nope"))
+        from perf.cfg import _known as _cfg_known
+
+        self.assertFalse(_cfg_known(_PerfconfigParser.parser("bench"), "nope"))
 
     def test_known_accepts_an_option_spelling(self):
-        self.assertTrue(cli.v._known(_PerfconfigParser.parser("view"), "group-by"))
-        self.assertTrue(cli.a._known(_PerfconfigParser.parser("analyze"), "event"))
-        self.assertTrue(cli.bm._known(_PerfconfigParser.parser("bench"), "name"))
-        self.assertTrue(cli.t._known(_PerfconfigParser.parser("profile"), "event"))
+        from perf.cfg import _known as _cfg_known
+
+        self.assertTrue(_cfg_known(_PerfconfigParser.parser("view"), "group-by"))
+        self.assertTrue(_cfg_known(_PerfconfigParser.parser("analyze"), "event"))
+        self.assertTrue(_cfg_known(_PerfconfigParser.parser("bench"), "name"))
+        self.assertTrue(_cfg_known(_PerfconfigParser.parser("profile"), "event"))
 
     def test_option_spelling_in_the_file_is_skipped_when_given(self):
         parser = _PerfconfigParser.parser("profile")
@@ -4438,7 +4591,9 @@ class TestAsmCommands(unittest.TestCase):
                         self.assertNotIn("samples", rec.columns)
 
     def test_modes_default_backends(self):
-        from perf.bench import _DEFAULT_BENCH
+        from perf.cfg import benchmark_config as _benchmark_config
+
+        default_bench = _benchmark_config()
 
         df = benchmark(target={"asm": "nop"}, mode=["latency"], config=dict(_FAST))
         self.assertFalse(df.empty)
@@ -4447,11 +4602,12 @@ class TestAsmCommands(unittest.TestCase):
         self.assertEqual(
             df.attrs["config"]["backend"],
             {
-                "loop": _DEFAULT_BENCH["backend"]["loop"],
+                "loop": default_bench["backend"]["loop"],
                 "seed": 0,
                 "samples": _FAST["backend"]["samples"],
                 "iterations": _FAST["backend"]["iterations"],
-                "external": _DEFAULT_BENCH["backend"]["external"],
+                "external": default_bench["backend"]["external"],
+                "explore": default_bench["backend"]["explore"],
             },
         )
 
@@ -4461,18 +4617,21 @@ class TestAsmCommands(unittest.TestCase):
         self.assertEqual(
             df.attrs["config"]["backend"],
             {
-                "loop": _DEFAULT_BENCH["backend"]["loop"],
+                "loop": default_bench["backend"]["loop"],
                 "seed": 0,
                 "samples": _FAST["backend"]["samples"],
                 "iterations": _FAST["backend"]["iterations"],
-                "external": _DEFAULT_BENCH["backend"]["external"],
+                "external": default_bench["backend"]["external"],
+                "explore": default_bench["backend"]["explore"],
             },
         )
         if len(df) and not pd.isna(df["operations"].iloc[0]):
             self.assertGreater(df["operations"].iloc[0], 1)
 
     def test_both_modes_keep_the_per_mode_backend(self):
-        from perf.bench import _DEFAULT_BENCH
+        from perf.cfg import benchmark_config as _benchmark_config
+
+        default_bench = _benchmark_config()
 
         df = self._bench_retry(
             target={"asm": "imul eax, 42"},
@@ -4493,10 +4652,7 @@ class TestAsmCommands(unittest.TestCase):
         self.assertEqual(latency["operations"].tolist(), [1] * len(latency))
         self.assertEqual(
             throughput["operations"].tolist(),
-            [
-                _FAST["backend"]["iterations"]
-                * _DEFAULT_BENCH["backend"]["loop"]["count"]
-            ]
+            [_FAST["backend"]["iterations"] * default_bench["backend"]["loop"]["count"]]
             * _FAST["backend"]["samples"],
         )
         self.assertEqual(len(throughput), _FAST["backend"]["samples"])
@@ -4724,6 +4880,13 @@ class TestArgvCommands(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def setUp(self):
+        import perf.bench as bench_mod
+
+        patcher = patch.object(bench_mod, "_bench", side_effect=bench_mod._bench_impl)
+        self.addCleanup(patcher.stop)
+        patcher.start()
 
     def _mapping(self):
         from perf.bench import _BENCH_PROJECTS

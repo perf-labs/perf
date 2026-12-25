@@ -25,7 +25,7 @@
 // RUN: perf benchmark prefetch.c.o:chase_plain -m throughput -n plain --icache=hot --itlb=hot --config.backend.loop.runs=1 --config.backend.samples=2 --config.backend.iterations=3 --json prefetch.plain.json
 // RUN: perf benchmark prefetch.c.o:chase_prefetch -m throughput -n prefetch --icache=hot --itlb=hot --config.backend.loop.runs=1 --config.backend.samples=2 --config.backend.iterations=3 --json prefetch.prefetch.json
 // RUN: perf compare --baseline plain -e duration_time/operations -- prefetch.plain.json prefetch.prefetch.json
-// RUN: perf analyze prefetch.c.o:chase_prefetch -e index,assembly-intel --config.explore.steps=128 --config.explore.states=32
+// RUN: perf analyze prefetch.c.o:chase_prefetch -e index,assembly-intel --config.backend.explore.steps=128 --config.backend.explore.states=32
 // TIP: prefetching the node 32 steps ahead hides dependent L2 latency in the pointer chase; -m throughput compares per-call throughput; tune the distance and node count; --config.backend.loop.runs=1 keeps the noisy trace quick (raise it for minimum-of-runs)
 
 #include <stdint.h>

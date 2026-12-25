@@ -37,7 +37,9 @@ from collections import Counter, deque
 
 import pandas as pd
 
+from . import cfg as _cfg
 from .arch import COLUMNS as _UOPS_COLUMNS, arch as get_arch, costs as _arch_costs
+from .cfg import _deep_merge
 from .core import (
     _ASM_SCRATCH_BASE,
     _content_hash8,
@@ -49,6 +51,7 @@ from .core import (
     _stable,
     _to_int_or,
     _to_u64,
+    dumps_json,
     eval_ints,
     min_ints,
 )
@@ -56,12 +59,11 @@ from .data import (
     _CONFIG_PREFIX,
     _DATA_PREFIX,
     _IDENTITY_COLUMNS,
-    _NON_METRIC_COLUMNS,
     _WILDCARDS,
+    _is_metric_series,
     _match,
     format_frame as _format_frame,
     format_table as _format_table_values,
-    query,
     quote_columns,
 )
 from .dbg import (
@@ -146,12 +148,11 @@ for _quiet_logger, _quiet_level in (
 _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
-_INSN_COLUMNS = ("index", "address", "encoding", "size")
+_INSN_COLUMNS = ("address", "encoding", "size")
 _INTEL_COLUMN = "assembly-intel"
 _ATT_COLUMN = "assembly-att"
 _DEPTH_COLUMN = "depth"
 _TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
-_LEAD_COLUMN = "index"
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
 _PAGE_MASK = 0xFFF
 _DECOMPILES_KEY = "__perf_decompiles__"
@@ -172,58 +173,22 @@ _SOURCE_EVENTS = {
     _SOURCE_DECOMPILE_RUST: ("decompile", "rust"),
 }
 _SOURCE_EVENT_NAMES = frozenset(_SOURCE_EVENTS)
-_DEFAULT_EVENTS = [
-    *_INSN_COLUMNS,
-    *_UOPS_COLUMNS,
-    _DEPTH_COLUMN,
-    _INTEL_COLUMN,
-    "data.*",
-]
-_DEFAULT_EXPLORE = {
-    "steps": 4096,
-    "states": 512,
-    "branches": 128,
-    "timeout": 30.0,
-    "projects_max": 16,
-    "explore_cache_max": 32,
-    "solve_cache_max": 16,
-    "static_table_cache_max": 256,
-}
-_EXPLORE_MAX = {
-    key: _DEFAULT_EXPLORE[key] for key in ("steps", "states", "branches", "timeout")
-}
-_VALID_EXPLORE_KEYS = frozenset(
-    {
-        "steps",
-        "states",
-        "branches",
-        "timeout",
-        "projects_max",
-        "explore_cache_max",
-        "solve_cache_max",
-        "static_table_cache_max",
-    }
-)
-_HEXDIGITS = set("0123456789abcdefABCDEF")
+_VALID_EXPLORE_KEYS = frozenset(_cfg.explore_defaults().keys())
+_EXPLORE_BUDGET_KEYS = ("steps", "states", "branches", "time_budget")
+
+
 _BRANCH_JUMPKINDS = frozenset({"ijk_boring", "ijk_indirect"})
 _EXPLORE_CACHE = {}
-_EXPLORE_CACHE_MAX = _DEFAULT_EXPLORE["explore_cache_max"]
 _MODEL_CACHE = {}
-_SOLVE_CACHE_MAX = _DEFAULT_EXPLORE["solve_cache_max"]
 _STATIC_TABLE_CACHE = {}
-_STATIC_TABLE_CACHE_MAX = _DEFAULT_EXPLORE["static_table_cache_max"]
 _NONDET_BASE = _ASM_SCRATCH_BASE
 _NONDET_SIZE = 0x10000
 _UNKNOWN_MAX = 0xFF
 _ADDRESS_WINDOW = (_NONDET_BASE, _NONDET_BASE + _NONDET_SIZE)
-_EXPLORE_STEPS = _DEFAULT_EXPLORE["steps"]
-_EXPLORE_STATES = _DEFAULT_EXPLORE["states"]
-_EXPLORE_BRANCHES = _DEFAULT_EXPLORE["branches"]
-_EXPLORE_TIMEOUT = _DEFAULT_EXPLORE["timeout"]
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
+_HEXDIGITS = set("0123456789abcdefABCDEF")
 _ALWAYS_DISPLAY_COLUMNS = frozenset(
     {
-        "index",
         "address",
         "encoding",
         "size",
@@ -270,7 +235,6 @@ _ANALYZE_MARKER_COLUMNS = frozenset(
 
 _PRUNE_KEYS = ("branch", "dcache", "dtlb")
 _IFUNC_TARGETS = {}
-_IFUNC_TARGETS_MAX = 64
 _IFUNC_LOCK = threading.RLock()
 _IFUNC_EXPLORE_WINDOW = 0x4000
 
@@ -357,7 +321,7 @@ def _fast_region_identification():
             module.RegionIdentifier = previous
 
 
-def _parse_explore_int(path, value, minimum=1, maximum=None):
+def _parse_explore_int(path, value, minimum=0):
     if isinstance(value, (list, tuple)):
         raise ValueError(f"{path} must be a single integer >= {minimum}, got {value!r}")
     try:
@@ -370,184 +334,58 @@ def _parse_explore_int(path, value, minimum=1, maximum=None):
         ) from ex
     if number < minimum:
         raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
-    if maximum is not None and number > maximum:
-        raise ValueError(
-            f"{path} must be <= {maximum}, got {value!r}; "
-            "concretize inputs (e.g. --data.rdi=1 or explicit memory values) "
-            "to fit within the maximum instead of raising the budget further"
-        )
     return number
 
 
-def _parse_explore_timeout(value, maximum=None):
+def _parse_explore_time_budget(value):
     if isinstance(value, (list, tuple)):
-        raise ValueError(f"explore.timeout must be a single value > 0, got {value!r}")
+        raise ValueError(
+            f"backend.explore.time_budget must be a single value > 0, got {value!r}"
+        )
     try:
         if isinstance(value, bool):
             raise TypeError
         number = float(value)
     except (TypeError, ValueError) as ex:
-        raise ValueError(f"explore.timeout must be > 0, got {value!r}") from ex
-    if math.isnan(number) or number <= 0:
-        raise ValueError(f"explore.timeout must be > 0, got {value!r}")
-    if maximum is not None and number > maximum:
         raise ValueError(
-            f"explore.timeout must be <= {maximum}, got {value!r}; "
-            "concretize inputs (e.g. --data.rdi=1 or explicit memory values) "
-            "to fit within the maximum instead of raising the budget further"
-        )
+            f"backend.explore.time_budget must be > 0, got {value!r}"
+        ) from ex
+    if math.isnan(number) or number <= 0:
+        raise ValueError(f"backend.explore.time_budget must be > 0, got {value!r}")
     return number
 
 
 def _validate_explore(config):
-    explore_cfg = (config or {}).get("explore")
+    backend = (config or {}).get("backend") if isinstance(config, dict) else None
+    explore_cfg = backend.get("explore") if isinstance(backend, dict) else None
     if explore_cfg is None:
         return
     if not isinstance(explore_cfg, dict):
         raise ValueError(
-            f"unknown explore config {explore_cfg!r}; expected a dict like "
-            f"{_DEFAULT_EXPLORE!r}"
+            f"unknown backend.explore config {explore_cfg!r}; expected a dict like "
+            f"{_cfg.explore_defaults()!r}"
         )
     for key in explore_cfg:
         if key not in _VALID_EXPLORE_KEYS:
             raise ValueError(
-                f"unknown explore key {key!r}; expected one of "
+                f"unknown backend.explore key {key!r}; expected one of "
                 f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
             )
-    for key in (
-        "steps",
-        "states",
-        "branches",
-        "projects_max",
-        "explore_cache_max",
-        "solve_cache_max",
-        "static_table_cache_max",
-    ):
+    for key in ("steps", "states", "branches"):
         value = explore_cfg.get(key)
         if value is not None:
             explore_cfg[key] = _parse_explore_int(
-                f"explore.{key}",
+                f"backend.explore.{key}",
                 value,
-                minimum=1,
-                maximum=_EXPLORE_MAX.get(key),
+                minimum=0 if key in ("steps", "states", "branches") else 1,
             )
-    timeout = explore_cfg.get("timeout")
+    timeout = explore_cfg.get("time_budget")
     if timeout is not None:
-        explore_cfg["timeout"] = _parse_explore_timeout(
-            timeout, maximum=_EXPLORE_MAX["timeout"]
-        )
-
-
-def _explore_dict(config):
-    try:
-        spec = _bench._merge_config(config)
-    except Exception:
-        spec = config if isinstance(config, dict) else {}
-    explore_cfg = (spec or {}).get("explore") or {}
-    if not isinstance(explore_cfg, dict):
-        return {}
-    merged = dict(_DEFAULT_EXPLORE)
-    merged.update(explore_cfg)
-    for key, limit in _EXPLORE_MAX.items():
-        raw = merged.get(key)
-        if raw is None or isinstance(raw, bool):
-            continue
-        try:
-            if key == "timeout":
-                number = float(raw)
-            else:
-                number = int(raw, 0) if isinstance(raw, str) else int(raw)
-        except (TypeError, ValueError):
-            continue
-        if number > limit:
-            raise ValueError(
-                f"explore.{key} must be <= {limit}, got {raw!r}; "
-                "concretize inputs (e.g. --data.rdi=1 or explicit memory values) "
-                "to fit within the maximum instead of raising the budget further"
-            )
-    return merged
-
-
-def _explore_int_value(config, key, default):
-    values = _explore_dict(config)
-    try:
-        raw = values.get(key, default)
-        if isinstance(raw, bool):
-            raise TypeError
-        number = int(raw, 0) if isinstance(raw, str) else int(raw)
-    except (TypeError, ValueError):
-        return int(default)
-    if number < 1:
-        return int(default)
-    limit = _EXPLORE_MAX.get(key)
-    if limit is not None and number > limit:
-        raise ValueError(
-            f"explore.{key} must be <= {limit}, got {raw!r}; "
-            "concretize inputs (e.g. --data.rdi=1 or explicit memory values) "
-            "to fit within the maximum instead of raising the budget further"
-        )
-    return number
-
-
-def _explore_float_value(config, key, default):
-    values = _explore_dict(config)
-    try:
-        raw = values.get(key, default)
-        if isinstance(raw, bool):
-            raise TypeError
-        number = float(raw)
-    except (TypeError, ValueError):
-        return float(default)
-    if math.isnan(number) or number <= 0:
-        return float(default)
-    limit = _EXPLORE_MAX.get(key)
-    if limit is not None and number > limit:
-        raise ValueError(
-            f"explore.{key} must be <= {limit}, got {raw!r}; "
-            "concretize inputs (e.g. --data.rdi=1 or explicit memory values) "
-            "to fit within the maximum instead of raising the budget further"
-        )
-    return number
-
-
-def _explore_steps(config=None):
-    try:
-        return int(_explore_int_value(config, "steps", _EXPLORE_STEPS))
-    except ValueError:
-        raise
-    except Exception:
-        return int(_EXPLORE_STEPS)
-
-
-def _explore_states_limit(config=None):
-    try:
-        return int(_explore_int_value(config, "states", _EXPLORE_STATES))
-    except ValueError:
-        raise
-    except Exception:
-        return int(_EXPLORE_STATES)
-
-
-def _explore_branches_limit(config=None):
-    try:
-        return int(_explore_int_value(config, "branches", _EXPLORE_BRANCHES))
-    except ValueError:
-        raise
-    except Exception:
-        return int(_EXPLORE_BRANCHES)
-
-
-def _explore_timeout_value(config=None):
-    try:
-        return float(_explore_float_value(config, "timeout", _EXPLORE_TIMEOUT))
-    except ValueError:
-        raise
-    except Exception:
-        return float(_EXPLORE_TIMEOUT)
+        explore_cfg["time_budget"] = _parse_explore_time_budget(timeout)
 
 
 def _fmt_explore_value(key, value):
-    if key == "timeout":
+    if key == "time_budget":
         try:
             number = float(value)
         except (TypeError, ValueError):
@@ -573,73 +411,60 @@ def _explore_effective_budget(
         except Exception:
             return int(fallback)
 
+    defaults = {
+        "steps": _cfg.explore_default("steps"),
+        "states": _cfg.explore_default("states"),
+        "branches": _cfg.explore_default("branches"),
+        "time_budget": _cfg.explore_default("time_budget"),
+    }
     try:
         eff_timeout = (
             float(timeout)
             if timeout is not None
-            else float(_explore_timeout_value(config))
+            else float(_cfg.explore_time_budget_value(config))
         )
     except Exception:
-        eff_timeout = float(_EXPLORE_TIMEOUT)
+        eff_timeout = float(defaults["time_budget"])
     return {
         "steps": (
-            _int_or(_EXPLORE_STEPS, steps)
+            _int_or(defaults["steps"], steps)
             if steps is not None
-            else _from_config(_explore_steps, _EXPLORE_STEPS)
+            else _from_config(_cfg.explore_steps, defaults["steps"])
         ),
         "states": (
-            _int_or(_EXPLORE_STATES, states)
+            _int_or(defaults["states"], states)
             if states is not None
-            else _from_config(_explore_states_limit, _EXPLORE_STATES)
+            else _from_config(_cfg.explore_states_limit, defaults["states"])
         ),
         "branches": (
-            _int_or(_EXPLORE_BRANCHES, branches)
+            _int_or(defaults["branches"], branches)
             if branches is not None
-            else _from_config(_explore_branches_limit, _EXPLORE_BRANCHES)
+            else _from_config(_cfg.explore_branches_limit, defaults["branches"])
         ),
-        "timeout": eff_timeout,
+        "time_budget": eff_timeout,
     }
 
 
 def _explore_budget_hint(exhausted=(), budget=None):
     """Actionable fix for a budget-exhausted exploration: raise the named
-    budget within its maximum, or concretize inputs to need less of it."""
+    budget, or concretize inputs to need less of it."""
     budget = budget if isinstance(budget, dict) else {}
     parts = []
     seen = []
     for key in exhausted or ():
-        if key not in _EXPLORE_MAX or key in seen:
+        if key not in _EXPLORE_BUDGET_KEYS or key in seen:
             continue
         seen.append(key)
-        maximum = _EXPLORE_MAX[key]
         current = budget.get(key)
         if current is None:
-            parts.append(
-                f"increase explore.{key} up to {_fmt_explore_value(key, maximum)}"
-            )
+            parts.append(f"increase backend.explore.{key}")
             continue
-        try:
-            below = float(current) < float(maximum)
-        except (TypeError, ValueError):
-            below = False
-        if below:
-            parts.append(
-                f"increase explore.{key} from "
-                f"{_fmt_explore_value(key, current)} to at most "
-                f"{_fmt_explore_value(key, maximum)} "
-                f"(e.g. --config.explore.{key}="
-                f"{_fmt_explore_value(key, maximum)})"
-            )
-        else:
-            parts.append(
-                f"explore.{key} is already at its maximum "
-                f"{_fmt_explore_value(key, maximum)}"
-            )
-    if not seen:
         parts.append(
-            "increase explore.steps/states/branches/timeout if below their "
-            "maxima (4096/512/128/30)"
+            f"increase backend.explore.{key} from {_fmt_explore_value(key, current)} "
+            f"(e.g. --config.backend.explore.{key}=...)"
         )
+    if not seen:
+        parts.append("increase backend.explore.steps/states/branches/timeout")
     parts.append(
         "or concretize inputs (e.g. data={'regs': {'rdi': 1}} / "
         "--data.rdi=1, plus explicit memory values) to limit the "
@@ -661,50 +486,48 @@ def _budgets_from_metas(metas, fallback):
             continue
         info = meta.get("budget")
         if isinstance(info, dict):
-            for key in ("steps", "states", "branches", "timeout"):
+            for key in _EXPLORE_BUDGET_KEYS:
                 if key in info:
                     budget[key] = info[key]
             candidates = info.get("exhausted") or ()
         else:
             candidates = ()
         for key in (*candidates, *(meta.get("exhausted") or ())):
-            if key in _EXPLORE_MAX and key not in exhausted:
+            if key in _EXPLORE_BUDGET_KEYS and key not in exhausted:
                 exhausted.append(key)
     return budget, exhausted
 
 
-def _explore_cache_max_value(config=None):
-    try:
-        return int(_explore_int_value(config, "explore_cache_max", _EXPLORE_CACHE_MAX))
-    except Exception:
-        return int(_EXPLORE_CACHE_MAX)
-
-
-def _solve_cache_max_value(config=None):
-    try:
-        return int(_explore_int_value(config, "solve_cache_max", _SOLVE_CACHE_MAX))
-    except Exception:
-        return int(_SOLVE_CACHE_MAX)
-
-
-def _static_table_cache_max_value(config=None):
-    try:
-        return int(
-            _explore_int_value(
-                config, "static_table_cache_max", _STATIC_TABLE_CACHE_MAX
-            )
-        )
-    except Exception:
-        return int(_STATIC_TABLE_CACHE_MAX)
-
-
 def _explore_key(config=None):
     return (
-        _explore_steps(config),
-        _explore_states_limit(config),
-        _explore_branches_limit(config),
-        _explore_timeout_value(config),
+        _cfg.explore_steps(config),
+        _cfg.explore_states_limit(config),
+        _cfg.explore_branches_limit(config),
+        _cfg.explore_time_budget_value(config),
     )
+
+
+def _debug_json(title, obj):
+    try:
+        text = dumps_json(obj, indent=2)
+    except Exception:  # pragma: no cover
+        try:
+            text = repr(obj)
+        except Exception:
+            text = "<unprintable>"
+    _debug_log(f"{title}:\n{text}")
+
+
+def _merge_analyze_config(config):
+    base = _cfg.analyze_config()
+    if config is None:
+        override = {}
+    elif isinstance(config, dict):
+        override = config
+    else:
+        raise ValueError(f"config must be a dict, got {config!r}")
+    merged = _deep_merge(base, copy.deepcopy(override))
+    return _bench._merge_config(merged)
 
 
 @with_progress(None, "analyzing")
@@ -718,10 +541,15 @@ def analyze(
     data=None,
     setup=None,
     teardown=None,
-    filter=None,
+    debug=False,
     quiet=False,  # pylint: disable=unused-argument
 ):
+    config = _merge_analyze_config(config)
     _validate_explore(config)
+    if event is None:
+        event = _cfg.event_defaults("analyze")
+    if debug:
+        _debug_json("effective config", config)
     file, resolved_target, snippet, name, raw = _bench._resolve_target(target, name)
     if data is not None:
         data = _bench._merge_data(None, data)
@@ -731,8 +559,10 @@ def analyze(
     specified = bool(columns)
     source_events = _source_event_names(columns)
     if not specified:
-        columns = list(_DEFAULT_EVENTS)
+        columns = list(_cfg.event_defaults("analyze"))
     mode = _analyze_mode(config)
+    if debug:
+        _debug_log(f"analyze target={target!r} mode={mode}")
     target = _uops_target(config)
     strict = bool(columns)
     records = {}
@@ -754,6 +584,7 @@ def analyze(
             teardown,
             config=config,
             mode=mode,
+            debug=debug,
         )
         file_label, label = None, name or code
         debug_map = {}
@@ -769,6 +600,7 @@ def analyze(
             sources=source_events,
             mode=mode,
             fields=fields_requested,
+            debug=debug,
         )
         label = name or label
         code = raw
@@ -791,7 +623,6 @@ def analyze(
         _add_field_columns(df, insns, field_values)
     df = _merge_args(df, inputs, file_label, label)
     df = _add_depth(df, insns)
-    df = _apply_filter(df, filter)
     addresses = df["address"].tolist()
     debug_rows = _debug_rows(addresses, debug_map) if debug_map else None
     single_source = len(source_events) == 1
@@ -808,7 +639,7 @@ def analyze(
     df.attrs["file"] = file_label
     df.attrs["name"] = label
     df.attrs["code"] = code
-    df.attrs["config"] = _bench._merge_config(config)
+    df.attrs["config"] = config
     if data:
         df.attrs["data"] = data
         if data.get("chars"):
@@ -887,8 +718,16 @@ def explore(
     states=None,
     branches=None,
     timeout=None,
+    debug=False,
+    _deadline=None,
 ):
     _validate_explore(config)
+    explore_timeout = _resolve_timeout(config, timeout)
+    deadline = (
+        float(_deadline)
+        if _deadline is not None
+        else time.monotonic() + explore_timeout
+    )
     if funcs is None:
         funcs, _ = functions(proj)
     is_func = start in {s for s, e in funcs.values()}
@@ -950,11 +789,13 @@ def explore(
             state,
             ret_addrs,
             world,
-            timeout=timeout,
+            timeout=explore_timeout,
             config=config,
             steps=steps,
             states=states,
             branches=branches,
+            deadline=deadline,
+            debug=debug,
         )
 
     def _keep(found, name, sym):
@@ -1015,8 +856,16 @@ def explore_asm(
     steps=None,
     states=None,
     branches=None,
+    debug=False,
+    _deadline=None,
 ):
     _validate_explore(config)
+    explore_timeout = _resolve_timeout(config, timeout)
+    deadline = (
+        float(_deadline)
+        if _deadline is not None
+        else time.monotonic() + explore_timeout
+    )
     if arch is None:
         arch = get_arch()
     if data is None:
@@ -1198,11 +1047,13 @@ def explore_asm(
                 state,
                 {end},
                 world,
-                timeout=timeout,
+                timeout=explore_timeout,
                 config=config,
                 steps=steps,
                 states=states,
                 branches=branches,
+                deadline=deadline,
+                debug=debug,
             )
     else:
         simgr = _explore_states(
@@ -1210,11 +1061,13 @@ def explore_asm(
             state,
             {end},
             world,
-            timeout=timeout,
+            timeout=explore_timeout,
             config=config,
             steps=steps,
             states=states,
             branches=branches,
+            deadline=deadline,
+            debug=debug,
         )
 
     try:
@@ -1241,7 +1094,9 @@ def explore_asm(
     if meta is not None:
         try:
             exhausted = [
-                key for key in budget.get("exhausted") or () if key in _EXPLORE_MAX
+                key
+                for key in budget.get("exhausted") or ()
+                if key in _EXPLORE_BUDGET_KEYS
             ]
             complete = not (
                 simgr.active
@@ -1318,12 +1173,14 @@ def prove(
     steps=None,
     states=None,
     branches=None,
+    debug=False,
+    _deadline=None,
 ):
     _validate_explore(config)
     if arch is None:
         arch = get_arch()
-    if timeout is None:
-        timeout = _explore_timeout_value(config)
+    timeout = _resolve_timeout(config, timeout)
+    deadline = float(_deadline) if _deadline is not None else time.monotonic() + timeout
     try:
         left_code = _prove_code(left)
         right_code = _prove_code(right)
@@ -1358,6 +1215,8 @@ def prove(
         "steps": steps,
         "states": states,
         "branches": branches,
+        "debug": debug,
+        "_deadline": deadline,
     }
     left_meta, right_meta = {}, {}
     try:
@@ -1918,9 +1777,11 @@ def _source_event_backend(source_event):
 
 
 def _analyze_mode(config):
-    spec = _bench._merge_config(config)
-    raw = (spec or {}).get("mode", "auto") if isinstance(spec, dict) else "auto"
-    text = str(raw if raw is not None else "auto").strip().lower()
+    spec = _bench._merge_config(config) if config is not None else _cfg.analyze_config()
+    raw = (spec or {}).get("mode") if isinstance(spec, dict) else None
+    if raw is None:
+        raw = _cfg.perfconfig_value("analyze", "mode")
+    text = str(raw if raw is not None else "").strip().lower()
     if text not in _ANALYZE_MODES:
         raise ValueError(
             f"unknown analyze mode {raw!r}; expected {', '.join(_ANALYZE_MODES)}"
@@ -1929,6 +1790,8 @@ def _analyze_mode(config):
 
 
 def _uops_target(config):
+    if config is None:
+        config = _cfg.analyze_config()
     if not isinstance(config, dict):
         return None
     value = config.get("arch")
@@ -2217,8 +2080,31 @@ def _block_insn_addrs(project, addrs, start, end, ranges=None, probe=None):
     return out
 
 
+def _debug_explore_skipped(config, reason, debug):
+    if not debug:
+        return
+    resolved = _cfg.explore_config(config)
+    steps = resolved.get("steps", 0)
+    states = resolved.get("states", 0)
+    branches = resolved.get("branches", 0)
+    time_budget = _fmt_explore_value("time_budget", resolved.get("time_budget"))
+    _debug_log(
+        f"explore skipped ({reason}) states 0/{states} "
+        f"found 0 error 0 errored 0 pruned 0 active 0 deadended 0 "
+        f"branches 0/{branches} steps 0/{steps} "
+        f"time_budget {time_budget} exhausted none"
+    )
+
+
 def _asm_instructions(
-    asm, setup=None, records=None, data=None, teardown=None, config=None, mode="explore"
+    asm,
+    setup=None,
+    records=None,
+    data=None,
+    teardown=None,
+    config=None,
+    mode="explore",
+    debug=False,
 ):
     begin_stage("trace" if mode in ("trace", "explore") else "disassemble")
     arch = get_arch()
@@ -2255,6 +2141,7 @@ def _asm_instructions(
         )
     end_stage()
     if skip:
+        _debug_explore_skipped(config, f"mode={mode}", debug)
         if mode == "auto" and records is not None:
             records.update(_explicit_data_records(arch, insns, data))
         return code, insns
@@ -2268,6 +2155,7 @@ def _asm_instructions(
         data,
         teardown_text,
         config=config,
+        debug=debug,
     )
     end_stage()
     if records is not None:
@@ -2284,7 +2172,15 @@ def _warn_records(target, ex):
 
 
 def _explored_asm_addrs(
-    arch, code, blob, base, setup, data=None, teardown=None, config=None
+    arch,
+    code,
+    blob,
+    base,
+    setup,
+    data=None,
+    teardown=None,
+    config=None,
+    debug=False,
 ):
     meta = {}
     try:
@@ -2305,6 +2201,7 @@ def _explored_asm_addrs(
             errors=True,
             config=config,
             meta=meta,
+            debug=debug,
         )
     except Exception as ex:
         _warn_records(code, ex)
@@ -2359,10 +2256,13 @@ def _binary_instructions(
     mode="explore",
     fields=False,
     sources=(),
+    debug=False,
 ):
     begin_stage("trace" if mode in ("trace", "explore") else "disassemble")
     source_events = [str(event) for event in sources or ()]
     spec = _bench._merge_config(config)
+    if debug:
+        _debug_json("analysis config", spec)
     path = resolve_exec(file)
     if not os.path.exists(path):
         raise ValueError(f"file {path!r} does not exist")
@@ -2401,8 +2301,8 @@ def _binary_instructions(
                 funcs,
                 {"regs": {}, "mem": {}},
                 _func_prototype(prototypes.get(label)),
-                0x200000,
-                16,
+                _bench._stack_size(spec) or _cfg.default_stack_size(),
+                _bench._stack_align(spec),
                 "zero",
                 _bench._config_seed_int(spec),
                 config=spec,
@@ -2434,6 +2334,7 @@ def _binary_instructions(
         )
     end_stage()
     if skip:
+        _debug_explore_skipped(config, f"mode={mode}", debug)
         if mode == "auto" and records is not None:
             records.update(_explicit_data_records(arch, insns, data))
     else:
@@ -2452,6 +2353,7 @@ def _binary_instructions(
             data,
             teardown,
             ranges=ranges,
+            debug=debug,
         )
         end_stage()
         if records is not None:
@@ -2515,9 +2417,11 @@ def _explored_binary_addrs(
     data=None,
     teardown=None,
     ranges=None,
+    debug=False,
 ):
     keep = set()
     records = {}
+    deadline = time.monotonic() + _resolve_timeout(spec, None)
     keep_ranges = ranges or _followed_ranges(project, label, start, end, funcs)
     for name, first, last in _explored_ranges(label, start, end, funcs):
         found, data_records = _explored_range(
@@ -2533,6 +2437,8 @@ def _explored_binary_addrs(
             data,
             teardown,
             ranges=keep_ranges,
+            _deadline=deadline,
+            debug=debug,
         )
         keep |= found
         _merge_records(records, data_records)
@@ -2730,6 +2636,8 @@ def _explored_range(
     data=None,
     teardown=None,
     ranges=None,
+    _deadline=None,
+    debug=False,
 ):
     prototype = _func_prototype(prototypes.get(label), data)
     try:
@@ -2748,6 +2656,8 @@ def _explored_range(
             teardown_asm=teardown,
             errors=True,
             config=spec,
+            debug=debug,
+            _deadline=_deadline,
         )
     except Exception:
         try:
@@ -2771,6 +2681,8 @@ def _explored_range(
                 teardown_asm=teardown,
                 errors=True,
                 config=spec,
+                debug=debug,
+                _deadline=_deadline,
             )
         except Exception as ex:
             _warn_records(label, ex)
@@ -2790,7 +2702,6 @@ def _instruction_frame(insns, records=None, target=None):
     df = pd.DataFrame(
         [
             {
-                "index": index,
                 "address": int(insn.address),
                 "encoding": " ".join(f"{byte:02x}" for byte in bytes(insn.bytes)),
                 "size": int(insn.size),
@@ -2801,16 +2712,15 @@ def _instruction_frame(insns, records=None, target=None):
                 _INTEL_COLUMN: intel,
                 _ATT_COLUMN: att,
             }
-            for (index, insn), (
+            for insn, (
                 latency,
                 throughput,
                 uops,
                 ports,
-            ), intel, att in zip(enumerate(insns), costs, intel_texts, att_texts)
+            ), intel, att in zip(insns, costs, intel_texts, att_texts)
         ],
         columns=[*_INSN_COLUMNS, *_UOPS_COLUMNS, *_TEXT_COLUMNS],
     )
-    df["index"] = df["index"].astype("int64")
     data = _data_columns(records, df["address"].tolist())
     if data:
         df = pd.concat([df, pd.DataFrame(data, index=df.index)], axis=1)
@@ -3153,9 +3063,8 @@ def _per_ip_table(frame, addresses=None):
         c
         for c in df.columns
         if c != column
-        and c not in _NON_METRIC_COLUMNS
         and not str(c).startswith(_SKIP_COLUMNS)
-        and pd.api.types.is_numeric_dtype(df[c])
+        and _is_metric_series(df[c])
     ]
     return df.groupby(column)[keep].sum(min_count=1) if keep else None
 
@@ -3269,15 +3178,6 @@ def _merge_args(df, args, file_label, name):
     return df
 
 
-def _apply_filter(df, filter):
-    if not filter:
-        return df
-    try:
-        return query(df, filter)
-    except Exception as ex:
-        raise ValueError(f"invalid filter {filter!r}: {ex}") from ex
-
-
 def _select(df, columns, strict=True):
     wanted = _expand(df, columns)
     matched = [c for c in wanted if c in df.columns]
@@ -3304,11 +3204,7 @@ def _select(df, columns, strict=True):
             f"unknown columns: {', '.join(missing)}; available: {available}"
         )
     wanted = [c for c in wanted if c in df.columns]
-    if strict:
-        return df[wanted]
-    keep = [_LEAD_COLUMN] if _LEAD_COLUMN in wanted else []
-    keep += [c for c in wanted if c not in keep]
-    return df[keep]
+    return df[wanted]
 
 
 def _expand(df, columns):
@@ -3427,6 +3323,109 @@ def _unmapped_fault(error):
     return "unmapped" in text or "non-readable" in text or "non-writable" in text
 
 
+def _resolve_timeout(config=None, timeout=None):
+    if timeout is not None:
+        try:
+            if isinstance(timeout, bool):
+                raise TypeError
+            value = float(timeout)
+            if not math.isnan(value) and value > 0:
+                return value
+        except (TypeError, ValueError):
+            pass
+    return float(_cfg.explore_time_budget_value(config))
+
+
+def _state_branch_depth(states):
+    depth = 0
+    for state in states or ():
+        try:
+            value = int(state.globals.get("branches", 0) or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        depth = max(depth, value)
+    return depth
+
+
+def _explore_status(simgr):
+    stashes = getattr(simgr, "stashes", None)
+    counts = {}
+    if isinstance(stashes, dict):
+        for name, items in stashes.items():
+            try:
+                counts[str(name)] = len(items or ())
+            except Exception:
+                counts[str(name)] = 0
+    for name in ("active", "found", "deadended", "pruned", "unsat", "unconstrained"):
+        if name not in counts:
+            try:
+                counts[name] = len(getattr(simgr, name, None) or ())
+            except Exception:
+                counts[name] = 0
+    try:
+        errored = len(getattr(simgr, "errored", None) or ())
+    except Exception:
+        errored = 0
+    counts["errored"] = errored
+    return counts
+
+
+def _debug_explore(
+    simgr,
+    *,
+    steps_used,
+    total_steps,
+    max_states,
+    max_branches,
+    timeout,
+    exhausted=(),
+):
+    counts = _explore_status(simgr)
+    states = counts.get("found", 0) + counts.get("active", 0)
+    live_states = []
+    for name in ("found", "active", "deadended", "pruned", "unsat", "unconstrained"):
+        try:
+            live_states.extend(list(getattr(simgr, name, None) or ()))
+        except Exception:
+            continue
+    branches = _state_branch_depth(live_states)
+    _debug_log(
+        f"explore states {states}/{max_states} "
+        f"found {counts.get('found', 0)} "
+        f"error {counts.get('errored', 0)} "
+        f"errors {counts.get('errored', 0)} "
+        f"errored {counts.get('errored', 0)} "
+        f"pruned {counts.get('pruned', 0)} "
+        f"active {counts.get('active', 0)} "
+        f"deadended {counts.get('deadended', 0)} "
+        f"unsat {counts.get('unsat', 0)} "
+        f"unconstrained {counts.get('unconstrained', 0)} "
+        f"branches {branches}/{max_branches} "
+        f"steps {steps_used}/{total_steps} "
+        f"time_budget {_fmt_explore_value('time_budget', timeout)} "
+        f"exhausted {','.join(sorted(exhausted)) or 'none'}"
+    )
+    extras = {
+        name: count
+        for name, count in sorted(counts.items())
+        if name
+        not in {
+            "active",
+            "deadended",
+            "errored",
+            "found",
+            "pruned",
+            "unsat",
+            "unconstrained",
+        }
+    }
+    if extras:
+        _debug_log(
+            "explore stashes "
+            + " ".join(f"{name} {count}" for name, count in extras.items())
+        )
+
+
 def _explore_states(
     proj,
     state,
@@ -3437,45 +3436,68 @@ def _explore_states(
     steps=None,
     states=None,
     branches=None,
+    deadline=None,
+    debug=False,
 ):
     simgr = proj.factory.simgr(state)
     wanted = {int(addr) for addr in find or ()}
     ranges = tuple(world or ())
     simgr.stashes.setdefault("found", [])
     simgr.stashes.setdefault("pruned", [])
-    if timeout is not None:
-        try:
-            budget = float(timeout)
-        except (TypeError, ValueError):
-            budget = _explore_timeout_value(config)
-    else:
-        budget = _explore_timeout_value(config)
     try:
-        total_steps = int(steps) if steps is not None else _explore_steps(config)
+        budget = (
+            float(timeout)
+            if timeout is not None
+            else _cfg.explore_time_budget_value(config)
+        )
     except (TypeError, ValueError):
-        total_steps = _explore_steps(config)
+        budget = _cfg.explore_time_budget_value(config)
+    try:
+        total_steps = int(steps) if steps is not None else _cfg.explore_steps(config)
+    except (TypeError, ValueError):
+        total_steps = _cfg.explore_steps(config)
     try:
         max_states = (
-            int(states) if states is not None else _explore_states_limit(config)
+            int(states) if states is not None else _cfg.explore_states_limit(config)
         )
     except (TypeError, ValueError):
-        max_states = _explore_states_limit(config)
+        max_states = _cfg.explore_states_limit(config)
     try:
         max_branches = (
-            int(branches) if branches is not None else _explore_branches_limit(config)
+            int(branches)
+            if branches is not None
+            else _cfg.explore_branches_limit(config)
         )
     except (TypeError, ValueError):
-        max_branches = _explore_branches_limit(config)
-    deadline = time.monotonic() + budget
+        max_branches = _cfg.explore_branches_limit(config)
+    if deadline is None:
+        deadline = time.monotonic() + budget
+    else:
+        deadline = float(deadline)
+    if debug:
+        resolved = _cfg.explore_config(config)
+        resolved.update(
+            {
+                "steps": total_steps,
+                "states": max_states,
+                "branches": max_branches,
+                "time_budget": budget,
+            }
+        )
+        _debug_log(f"explore config: {resolved!r}")
     exhausted = set()
     timed_out = False
     states_hit = False
-    ran_out_of_steps = True
+    ran_out_of_steps = False
     initial_pruned = len(getattr(simgr, "pruned", None) or ())
-    for _ in range(max(1, int(total_steps))):
+    steps_used = 0
+    while True:
         if time.monotonic() >= deadline:
             timed_out = True
             ran_out_of_steps = False
+            break
+        if 0 < total_steps <= steps_used:
+            ran_out_of_steps = True
             break
         simgr.move(
             from_stash="active",
@@ -3492,16 +3514,27 @@ def _explore_states(
         if not simgr.active:
             ran_out_of_steps = False
             break
-        if len(simgr.found) + len(simgr.active) > int(max_states):
+        if max_states > 0 and len(simgr.found) + len(simgr.active) > int(max_states):
             states_hit = True
             ran_out_of_steps = False
             break
         try:
             simgr.step()
+            steps_used += 1
         except Exception as ex:  # pragma: no cover
             _debug_log(f"exploration step failed: {ex!r}")
             ran_out_of_steps = False
             break
+        if debug:
+            _debug_explore(
+                simgr,
+                steps_used=steps_used,
+                total_steps=total_steps,
+                max_states=max_states,
+                max_branches=max_branches,
+                timeout=budget,
+                exhausted=exhausted,
+            )
     try:
         simgr.move(
             from_stash="active",
@@ -3512,25 +3545,31 @@ def _explore_states(
         pass
     if simgr.active or getattr(simgr, "pruned", None):
         if timed_out and simgr.active:
-            exhausted.add("timeout")
+            exhausted.add("time_budget")
         if states_hit:
             exhausted.add("states")
-        if ran_out_of_steps and simgr.active:
+        if total_steps > 0 and ran_out_of_steps and simgr.active:
             exhausted.add("steps")
     try:
         simgr._perf_explore_budget = {
             "steps": int(total_steps),
             "states": int(max_states),
             "branches": int(max_branches),
-            "timeout": float(budget),
-            "exhausted": [
-                key
-                for key in ("steps", "states", "branches", "timeout")
-                if key in exhausted
-            ],
+            "time_budget": float(budget),
+            "exhausted": [key for key in _EXPLORE_BUDGET_KEYS if key in exhausted],
         }
     except Exception:
         pass
+    if debug:
+        _debug_explore(
+            simgr,
+            steps_used=steps_used,
+            total_steps=total_steps,
+            max_states=max_states,
+            max_branches=max_branches,
+            timeout=budget,
+            exhausted=exhausted,
+        )
     return simgr
 
 
@@ -3603,10 +3642,14 @@ def _target_ranges(proj, extra=()):
 
 
 def _is_over_budget(state, limit=None):
+    if limit is None:
+        limit = _cfg.explore_default("branches")
     try:
-        threshold = int(limit) if limit is not None else int(_EXPLORE_BRANCHES)
+        threshold = int(limit)
     except (TypeError, ValueError):
-        threshold = int(_EXPLORE_BRANCHES)
+        threshold = 0
+    if threshold <= 0:
+        return False
     try:
         return int(state.globals.get("branches", 0) or 0) > threshold
     except (AttributeError, TypeError, ValueError):
@@ -3649,7 +3692,7 @@ def _pinned_branch_addrs(branch_cfg):
 
 
 @_locked
-def _models_cached(solutions, branch_cfg, arch, config=None):
+def _models_cached(solutions, branch_cfg, arch):
     solutions = solutions if solutions is not None else []
 
     def _solution_key(solution):
@@ -3696,36 +3739,18 @@ def _models_cached(solutions, branch_cfg, arch, config=None):
     except TypeError:
         solutions = []
     models = solve(solutions, branch_cfg=branch_cfg, arch=arch)
-    try:
-        limit = int(_solve_cache_max_value(config))
-    except Exception:
-        limit = int(_SOLVE_CACHE_MAX)
-    if 0 < limit <= len(_MODEL_CACHE):
-        try:
-            _MODEL_CACHE.pop(next(iter(_MODEL_CACHE)))
-        except Exception:
-            pass
     _MODEL_CACHE[key] = copy.deepcopy(models)
     return models
 
 
 @_locked
-def _explore_cached(key, factory, config=None):
+def _explore_cached(key, factory):
     try:
         if key in _EXPLORE_CACHE:
             return _EXPLORE_CACHE[key]
     except TypeError:
         return factory()
     out = factory()
-    try:
-        limit = int(_explore_cache_max_value(config))
-    except Exception:
-        limit = int(_EXPLORE_CACHE_MAX)
-    if 0 < limit <= len(_EXPLORE_CACHE):
-        try:
-            _EXPLORE_CACHE.pop(next(iter(_EXPLORE_CACHE)))
-        except Exception:
-            pass
     try:
         _EXPLORE_CACHE[key] = out
     except TypeError:
@@ -3799,6 +3824,7 @@ def _explore_asm_cached(
     stack_mode="random",
     stack_seed=None,
     config=None,
+    debug=False,
 ):
     key = (
         "asm",
@@ -3812,6 +3838,7 @@ def _explore_asm_cached(
             code, setup_asm, arch, stack_seed, data=data, stack_size=stack_size
         ),
         _explore_key(config),
+        bool(debug),
     )
 
     def _run():
@@ -3826,12 +3853,13 @@ def _explore_asm_cached(
                 stack_mode=stack_mode,
                 stack_seed=stack_seed,
                 config=config,
+                debug=debug,
             )
         except Exception as ex:  # pragma: no cover
             _warn_exploration(code, ex)
             return []
 
-    return _explore_cached(key, _run, config=config)
+    return _explore_cached(key, _run)
 
 
 def _explore_target_seed_key(start, funcs, stack_seed):
@@ -3860,6 +3888,7 @@ def _explore_target_cached(
     stack_mode="random",
     stack_seed=None,
     config=None,
+    debug=False,
 ):
     key = (
         "file",
@@ -3874,6 +3903,7 @@ def _explore_target_cached(
         str(stack_mode or "random"),
         _explore_target_seed_key(start, funcs, stack_seed),
         _explore_key(config),
+        bool(debug),
     )
     return _explore_cached(
         key,
@@ -3890,8 +3920,8 @@ def _explore_target_cached(
             stack_mode=stack_mode,
             stack_seed=stack_seed,
             config=config,
+            debug=debug,
         ),
-        config=config,
     )
 
 
@@ -3968,6 +3998,7 @@ def _ifunc_impl_cached(
     stack_mode="random",
     stack_seed=None,
     config=None,
+    debug=False,
 ):
     key = (
         "ifunc",
@@ -3981,6 +4012,7 @@ def _ifunc_impl_cached(
         int(stack_align or 0),
         str(stack_mode or "random"),
         _explore_key(config),
+        bool(debug),
     )
     with _IFUNC_LOCK:
         if key in _IFUNC_TARGETS:
@@ -3995,8 +4027,6 @@ def _ifunc_impl_cached(
 
     def _remember(result):
         with _IFUNC_LOCK:
-            if len(_IFUNC_TARGETS) >= _IFUNC_TARGETS_MAX:
-                _IFUNC_TARGETS.clear()
             _IFUNC_TARGETS[key] = result
         return result
 
@@ -4027,6 +4057,7 @@ def _ifunc_impl_cached(
             stack_mode=stack_mode,
             stack_seed=stack_seed,
             config=config,
+            debug=debug,
         )
     except Exception as ex:  # pragma: no cover
         _debug_log(f"cannot resolve indirect function {label!r}: {ex!r}")
@@ -4137,7 +4168,7 @@ def _bench_project(*args, **kwargs):
     return _bench._bench_project(*args, **kwargs)
 
 
-def _target_features(file, target, code, config, data, setup=None):
+def _target_features(file, target, code, config, data, setup=None, debug=False):
     _validate_explore(config)
     stack = _bench._container(config, "stack")
     size, align, mode = (
@@ -4163,6 +4194,7 @@ def _target_features(file, target, code, config, data, setup=None):
             mode,
             seed,
             config=config,
+            debug=debug,
         )
         if not solutions:
             return {"branches": True, "memory": True}
@@ -4197,6 +4229,7 @@ def _target_features(file, target, code, config, data, setup=None):
                     mode,
                     seed,
                     config=config,
+                    debug=debug,
                 )
                 if resolved is not None:
                     explore_start, explore_end = resolved
@@ -4212,21 +4245,13 @@ def _target_features(file, target, code, config, data, setup=None):
                     static = static_fn(project, explore_start, explore_end)
                 except Exception:
                     static = None
-        if static is not None and (
-            static.get("branches") is False or static.get("memory") is False
-        ):
+        if static is not None:
             return {
                 "branches": static.get("branches") is not False,
                 "memory": static.get("memory") is not False
                 or bool((data or {}).get("mem")),
             }
         if binary and is_shared_library(binary):
-            if static is not None:
-                return {
-                    "branches": static.get("branches") is not False,
-                    "memory": static.get("memory") is not False
-                    or bool((data or {}).get("mem")),
-                }
             return {"branches": True, "memory": True}
         solutions = _explore_target_cached(
             project,
@@ -4243,6 +4268,7 @@ def _target_features(file, target, code, config, data, setup=None):
             mode,
             seed,
             config=config,
+            debug=debug,
         )
         if not solutions:
             return {"branches": True, "memory": True}
@@ -4339,7 +4365,9 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
     try:
         features = _static_snippet_features(code, setup) if code and not file else None
         if features is None:
-            features = _target_features(file, target, code, combos[0], data, setup)
+            features = _target_features(
+                file, target, code, combos[0], data, setup, debug=debug
+            )
     except Exception as ex:
         if debug:
             _debug_log(f"config pruning skipped: {ex}")
@@ -4634,7 +4662,7 @@ def _recorded_data_addrs(solutions):
 
 @_locked
 def _static_table_addrs(
-    project, start, end, elf_obj=None, max_addrs=64, solutions=None, config=None
+    project, start, end, elf_obj=None, max_addrs=64, solutions=None
 ):
     data, _control = _recorded_data_addrs(solutions)
     key = _static_table_key(project, start, end, elf_obj, max_addrs, data)
@@ -4642,15 +4670,6 @@ def _static_table_addrs(
         return list(_STATIC_TABLE_CACHE[key])
     found = _scan_table_addrs(project, start, end, elf_obj, max_addrs, data)
     if key is not None:
-        try:
-            limit = int(_static_table_cache_max_value(config))
-        except Exception:
-            limit = int(_STATIC_TABLE_CACHE_MAX)
-        if 0 < limit <= len(_STATIC_TABLE_CACHE):
-            try:
-                _STATIC_TABLE_CACHE.pop(next(iter(_STATIC_TABLE_CACHE)))
-            except Exception:
-                pass
         _STATIC_TABLE_CACHE[key] = list(found)
     return found
 
@@ -5239,7 +5258,7 @@ def is_analyze_frame(df):
         return False
     if columns & _ANALYZE_MARKER_COLUMNS:
         return True
-    return "index" in columns and bool(columns & {"latency", "throughput"})
+    return bool(columns & {"latency", "throughput"})
 
 
 def normalize_analyze_columns(df):

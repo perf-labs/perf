@@ -31,29 +31,27 @@ import pandas as pd
 
 import perf
 from perf.cfg import (
-    _aliases as _cfg_aliases,
-    _known as _cfg_known,
     apply_perfconfig as _cfg_apply_perfconfig,
-    perfconfig_entries,
+    explore_config as _cfg_explore_config,
+    groupby_default,
+    perfconfig_list,
+    perfconfig_scalar,
 )
-from perf.cmp import _DEFAULT_ALPHA, _detect_variant, _per_operation, compare
+from perf.cmp import _detect_variant, compare
 
 # pylint: disable-next=unused-import
 from perf.data import (
-    _DEFAULT_CONFIG,
     _SOURCE_COL,
     _as_records,
     _write_frame,
     apply_filter,
     apply_sort,
     emit_json,
-    eval_events,
     format_duration,
     format_number,
     is_duration_col,
     load as _data_load,
     loads_json,
-    metric_columns,
     parse,
     stdin_is_pipe,
     strip_run_id,
@@ -64,12 +62,9 @@ from perf.util import (
     embed as _embed,
     parse_value,
     split_after_dashes,
-    split_spec,
 )
 
 _COMMAND = "compare"
-_DOTTED_KEYS = ("config.",)
-DEFAULT_GROUPBY = ",".join(["mode", *_DEFAULT_CONFIG, "data.*"])
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -78,24 +73,11 @@ def apply_perfconfig(parser, argv, config_path=None):
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
     )
 
 
 def load(args, stdin=True):
     return _data_load(args, stdin, parse_fn=parse)
-
-
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def embed(ns):
@@ -161,12 +143,7 @@ def _code_from_analyze_payload(payload):
             continue
         rows.append(row)
     try:
-        rows.sort(
-            key=lambda r: (
-                int(r.get("index", r.get("address", 0)) or 0),
-                int(r.get("address", 0) or 0),
-            )
-        )
+        rows.sort(key=lambda r: int(r.get("address", 0) or 0))
     except Exception:
         pass
     enc_bytes = bytearray()
@@ -210,7 +187,7 @@ def _analyze_names(payload, path):
     return Path(str(path)).name
 
 
-def _prove_analyze_files(paths, baseline=None, explore_config=None):
+def _prove_analyze_files(paths, baseline=None, explore_config=None, alpha=None):
     if len(paths) != 2:
         raise SystemExit(
             "cannot compare analyze outputs: expected exactly 2 JSON files, "
@@ -233,13 +210,13 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
         from perf.mca import prove as _prove
     except Exception as ex:
         raise SystemExit(f"cannot prove analyze outputs: {ex}") from ex
-    explore = dict(explore_config or {})
-    prove_kwargs = {}
-    if explore:
-        prove_kwargs["config"] = {"explore": explore}
-        for key in ("steps", "states", "branches", "timeout"):
-            if key in explore:
-                prove_kwargs[key] = explore[key]
+    explore = _cfg_explore_config(
+        {"backend": {"explore": dict(explore_config or {})}}
+        if explore_config
+        else None,
+        "compare",
+    )
+    prove_kwargs = {"config": {"backend": {"explore": explore}}}
     try:
         result = _prove(left_bytes, right_bytes, **prove_kwargs)
     except ValueError as ex:
@@ -270,7 +247,9 @@ def _prove_analyze_files(paths, baseline=None, explore_config=None):
         "detail": str(result.get("detail") or ""),
     }
     out = pd.DataFrame([row])
-    out.attrs["alpha"] = float(_DEFAULT_ALPHA)
+    if alpha is None:
+        alpha = perfconfig_scalar(_COMMAND, "alpha")
+    out.attrs["alpha"] = float(alpha)
     return out, result
 
 
@@ -283,13 +262,14 @@ def _explore_config_from_unknown(unknown):
             continue
         body, _, _ = arg.partition("=")
         key = body[len("--config.") :]
-        if not key.startswith("explore."):
+        prefix = "backend.explore."
+        if not key.startswith(prefix):
             remaining.append(arg)
             continue
         if "=" not in arg:
             remaining.append(arg)
             continue
-        leaf = key[len("explore.") :]
+        leaf = key[len(prefix) :]
         if not leaf or "." in leaf:
             remaining.append(arg)
             continue
@@ -315,11 +295,12 @@ def _load_explore_file_config(path):
         raise SystemExit(f"invalid JSON in --config {path!r}: {ex}") from ex
     if not isinstance(loaded, dict):
         raise SystemExit("config file must contain a JSON object")
-    explore = loaded.get("explore")
+    backend = loaded.get("backend")
+    explore = backend.get("explore") if isinstance(backend, dict) else None
     if explore is None:
         return {}
     if not isinstance(explore, dict):
-        raise SystemExit(f"unknown explore config {explore!r}; expected a dict")
+        raise SystemExit(f"unknown backend.explore config {explore!r}; expected a dict")
     return dict(explore)
 
 
@@ -334,7 +315,7 @@ def main(args, unknown=None):
         try:
             from perf.mca import _validate_explore as _validate_explore_fn
 
-            _validate_explore_fn({"explore": explore_config})
+            _validate_explore_fn({"backend": {"explore": explore_config}})
         except ValueError as ex:
             raise SystemExit(str(ex)) from ex
     args.data = getattr(args, "paths", None) or getattr(args, "data", None) or []
@@ -353,6 +334,7 @@ def main(args, unknown=None):
                     [str(p) for p in args.data],
                     baseline=getattr(args, "baseline", None),
                     explore_config=explore_config or None,
+                    alpha=getattr(args, "alpha", None),
                 )
             except Exception as ex:
                 raise SystemExit(str(ex)) from ex
@@ -366,7 +348,11 @@ def main(args, unknown=None):
             return
     try:
         raw_alpha = getattr(args, "alpha", None)
-        alpha = _DEFAULT_ALPHA if raw_alpha is None else float(raw_alpha)
+        alpha = (
+            float(perfconfig_scalar(_COMMAND, "alpha"))
+            if raw_alpha is None
+            else float(raw_alpha)
+        )
     except (TypeError, ValueError) as exc:
         raise SystemExit("--alpha must be a float in (0, 1)") from exc
     if not 0.0 < alpha < 1.0:
@@ -380,20 +366,14 @@ def main(args, unknown=None):
     df = apply_filter(df, getattr(args, "filter", None))
     if "name" not in df.columns:
         raise SystemExit("cannot compare: no benchmark names ('name'/'sym') in data")
-    requested = split_spec(args.event)
-    if not requested:
-        requested = _per_operation(df)
-    if not requested and "sym" in df.columns:
-        requested = [c for c in metric_columns(df) if c not in ("pid", "ip")] or None
-    df, events = eval_events(df, requested)
     try:
         out = compare(
             df,
-            event=events,
+            event=getattr(args, "event", None),
             baseline=getattr(args, "baseline", None),
             alpha=alpha,
             variant=_compare_variant(df),
-            correction=getattr(args, "correction", "holm"),
+            correction=getattr(args, "correction", None),
             groupby=getattr(args, "groupby", None),
             quiet=bool(getattr(args, "quiet", False)),
         )
@@ -520,6 +500,10 @@ def _format_cmp_table(df):
 
 
 def _build_parser():
+    default_groupby = ",".join(groupby_default(_COMMAND))
+    default_event = ",".join(perfconfig_list(_COMMAND, "event"))
+    default_alpha = perfconfig_scalar(_COMMAND, "alpha")
+    default_correction = perfconfig_scalar(_COMMAND, "correction")
     parser = argparse.ArgumentParser(
         prog="perf compare",
         description="compare benchmark names via Welch t-tests, permutation "
@@ -536,16 +520,16 @@ def _build_parser():
         action="append",
         default=None,
         help="events/expressions to compare, comma-separated or repeated, with `*` "
-        "expanding a pattern (default: every measured event per operation, e.g. "
-        "cycles/operations, as the raw totals of two runs are always different)",
+        f"expanding a pattern (default: {default_event} when present, otherwise "
+        "every measured event per operation)",
     )
     parser.add_argument(
         "-g",
         "--group-by",
         dest="groupby",
-        default=DEFAULT_GROUPBY,
-        help="pandas groupby keys (default: mode plus the standard config/data "
-        "parameters; `data.*` and `config.*` expand to every matching column; "
+        default=default_groupby,
+        help=f"pandas groupby keys (default: {default_groupby}; "
+        "`data.*` and `config.*` expand to every matching column; "
         "pass '' for raw rows)",
     )
     parser.add_argument(
@@ -574,16 +558,16 @@ def _build_parser():
         "--alpha",
         dest="alpha",
         type=float,
-        default=_DEFAULT_ALPHA,
-        help=f"significance level for H0 rejection (default: {_DEFAULT_ALPHA})",
+        default=default_alpha,
+        help=f"significance level for H0 rejection (default: {default_alpha})",
     )
     parser.add_argument(
         "--correction",
         dest="correction",
-        default="holm",
+        default=default_correction,
         choices=("holm", "bh", "none"),
-        help="multiple-comparison correction for p-values (default: holm; "
-        "bh is Benjamini-Hochberg FDR)",
+        help=f"multiple-comparison correction for p-values "
+        f"(default: {default_correction}; bh is Benjamini-Hochberg FDR)",
     )
     parser.add_argument(
         "--json",
@@ -600,11 +584,9 @@ def _build_parser():
         dest="config",
         default=None,
         metavar="FILE",
-        help="config JSON file with an `explore` object for analyze-output "
-        "comparisons; `--config.explore.*` overrides win, e.g. "
-        "--config.explore.timeout=2 (steps, states, branches, timeout, "
-        "projects_max, explore_cache_max, solve_cache_max, "
-        "static_table_cache_max)",
+        help="config JSON file with a `backend.explore` object for analyze-output "
+        "comparisons; `--config.backend.explore.*` overrides win, e.g. "
+        "--config.backend.explore.time_budget=2 (steps, states, branches, time_budget)",
     )
     parser.add_argument(
         "-q",

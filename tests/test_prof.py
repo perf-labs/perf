@@ -49,6 +49,7 @@ from perf.arch.x86_64 import (
     patch_jmp,
     profile_ring_layout as ring_layout,
 )
+from perf.cfg import perfconfig_value as _perfconfig_value
 from perf.core import (
     _PTRACE_GETREGS,
     _PTRACE_PEEKTEXT,
@@ -64,7 +65,6 @@ from perf.core import (
 )
 from perf.data import region
 from perf.prof import (
-    _DEFAULT_BUFFER_SIZE,
     _PTRACE_CONT,
     _PTRACE_DETACH,
     _PTRACE_TRACEME,
@@ -164,7 +164,11 @@ class TestRing(unittest.TestCase):
         self.assertEqual(lay["capacity"], 128)
         self.assertEqual(lay["stride"], 8 * (2 + 2))
         self.assertEqual(lay["total"], lay["data_off"] + 128 * lay["stride"])
-        self.assertEqual(ring_layout(1)["capacity"], _DEFAULT_BUFFER_SIZE)
+        self.assertEqual(
+            ring_layout(1)["capacity"], _perfconfig_value("profile", "buffer-size")
+        )
+        with patch("perf.cfg.perfconfig_scalar", return_value=256):
+            self.assertEqual(ring_layout(1)["capacity"], 256)
 
     def test_reader_roundtrip(self):
         events = ["cycles", "branch-misses"]

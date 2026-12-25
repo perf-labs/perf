@@ -34,17 +34,15 @@ import pandas as pd
 import perf
 from perf.arch import arch as get_arch
 from perf.bench import (
-    _BENCH_CONFIG_KEYS,
     _MODES,
     _as_records,
     _benchmark_frame,
     _order_bench_columns,
 )
 from perf.cfg import (
-    _aliases as _cfg_aliases,
-    _known as _cfg_known,
     apply_perfconfig as _cfg_apply_perfconfig,
-    perfconfig_entries,
+    perfconfig_list,
+    perfconfig_value,
 )
 from perf.core import _DURATION_TIME, _split_groups
 from perf.data import (
@@ -75,7 +73,6 @@ arch = get_arch()
 __all__ = ["_parse_atom", "_split_seq"]
 
 _COMMAND = "benchmark"
-_DOTTED_KEYS = ("config.", "data.")
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -84,8 +81,6 @@ def apply_perfconfig(parser, argv, config_path=None):
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
-        config_keys=_BENCH_CONFIG_KEYS,
     )
 
 
@@ -97,19 +92,6 @@ def print_table(df, max_rows=None):
     )
 
 
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
-
-
-_DEFAULT_MODES = list(_MODES)
 _USAGE = (
     "expected `perf benchmark a.out:func`, "
     "`perf benchmark a.out:hot_begin..hot_end`, "
@@ -152,7 +134,6 @@ def parse_target_args(parser, argv):
     return _parse_target_args(
         parser,
         argv,
-        config_keys=_BENCH_CONFIG_KEYS,
         allow_mode=False,
         arch=arch,
     )
@@ -312,7 +293,10 @@ def _require_mode_arg(args):
 
 
 def _event_groups(args):
-    return groups(args.event)
+    value = args.event
+    if value is None:
+        value = perfconfig_value(_COMMAND, "event")
+    return groups(value)
 
 
 def _print_result(args, df, event_groups):
@@ -459,18 +443,21 @@ def _build_parser():
         epilog=_ARGV_HELP,
     )
     parser.add_argument("--version", action="version", version=perf.__version__)
+    _event_default = ",".join(perfconfig_list(_COMMAND, "event"))
     _event_help = (
         "events to count; comma-separated events are read together in one "
         "measurement (multiple rdpmc), a repeated -e is a separate measurement "
-        "combined with the others (default: duration_time via rdtsc; other events via "
+        f"combined with the others (default: {_event_default} via rdtsc; "
+        "other events via "
         "rdpmc; a wildcard/regex expands to every matching event, e.g. 'topdown-*' "
         "expands to topdown-retiring,topdown-bad-spec,topdown-fe-bound,"
         "topdown-be-bound with the slots leader added automatically; quote it so the "
         "shell does not expand it)"
     )
+    _modes_default = ",".join(perfconfig_list(_COMMAND, "mode"))
     _mode_help = (
         f"measurement mode(s): {', '.join(_MODES)}, or both (comma-separated or a "
-        f"repeated -m; default: {','.join(_DEFAULT_MODES)}); like config "
+        f"repeated -m; default: {_modes_default}); like config "
         "alternatives, each mode is combined with every config combination and run "
         "separately"
     )
@@ -504,7 +491,7 @@ def _build_parser():
         "-m",
         "--mode",
         action=_ModeAction,
-        default=list(_DEFAULT_MODES),
+        default=perfconfig_list(_COMMAND, "mode"),
         help=_mode_help,
     )
     parser.add_argument(

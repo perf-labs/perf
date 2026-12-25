@@ -38,11 +38,11 @@ except OSError:
 
 import perf
 from perf.cfg import (
-    _aliases as _cfg_aliases,
-    _known as _cfg_known,
+    _given,
     _truthy,
     apply_perfconfig as _cfg_apply_perfconfig,
     perfconfig_entries,
+    perfconfig_scalar,
 )
 from perf.data import (
     _json_records,
@@ -57,39 +57,36 @@ from perf.util import (
 )
 
 _COMMAND = "system"
-_DOTTED_KEYS = ("profile.",)
 
 
 def apply_perfconfig(parser, argv, config_path=None):
-    argv = list(argv)
-    command = argv[0].strip() if argv and isinstance(argv[0], str) else None
+    raw_argv = list(argv)
+    command = (
+        raw_argv[0].strip() if raw_argv and isinstance(raw_argv[0], str) else None
+    )
     if command == "test":
-        return list(argv)
+        return raw_argv
     sub = _subparser(parser, command)
     if sub is None:
-        return list(argv)
-
-    def skip(key, _value, _command, _given):
-        return key.startswith("profile.") and command not in ("tune", "status")
-
-    return _cfg_apply_perfconfig(
+        return raw_argv
+    argv = _cfg_apply_perfconfig(
         parser,
-        argv,
+        raw_argv,
         _COMMAND,
         config_path,
         options=sub,
         prepend=True,
-        skip=skip,
-        dotted_keys=_DOTTED_KEYS,
     )
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
+    if command not in ("tune", "status"):
+        return argv
+    given = _given(raw_argv)
+    extra = []
+    for key, values in perfconfig_entries(_COMMAND, config_path).items():
+        if not key.startswith("profile.") or key in given:
+            continue
+        for value in values if isinstance(values, list) else [values]:
+            extra.append(f"--{key}={value}")
+    return [*argv, *extra]
 
 
 def embed(ns):
@@ -288,7 +285,7 @@ def _test_path_options(argv):
             body = arg[len("--config.") :]
             if "=" in body:
                 key, value = body.split("=", 1)
-                if key == "test" or key.startswith("test."):
+                if key == "test":
                     values[key] = value
                     continue
         rest.append(arg)
@@ -301,9 +298,7 @@ def _run_test(argv):
         path = _system_test_script(values, base=Path(__file__).resolve().parent)
     except ValueError as ex:
         raise SystemExit(str(ex)) from ex
-    configured = perfconfig_entries("system").get("json")
-    if isinstance(configured, list):
-        configured = configured[-1] if configured else None
+    configured = perfconfig_scalar("system", "json")
     json_given = any(arg == "--json" or arg.startswith("--json=") for arg in forwarded)
     if not json_given and configured is not None:
         enabled = _truthy(configured)

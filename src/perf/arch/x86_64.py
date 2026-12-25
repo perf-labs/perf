@@ -2911,7 +2911,11 @@ def patch_jmp(patch_addr, tramp_addr):
     return struct.pack("<Bi", _JMP_OP, rel)
 
 
-def profile_ring_layout(n_events, slots=65536):
+def profile_ring_layout(n_events, slots=None):
+    if slots is None:
+        from ..cfg import perfconfig_scalar
+
+        slots = perfconfig_scalar("profile", "buffer-size")
     capacity = 1
     while capacity < max(int(slots), 1):
         capacity <<= 1

@@ -27,6 +27,7 @@ import importlib.util
 import io
 import json
 import math
+import os
 import tempfile
 import threading
 import unittest
@@ -830,11 +831,50 @@ class TestCompareCmd(unittest.TestCase):
     def test_compare_cmd_exists(self):
         self.assertTrue(callable(cli.main))
 
+    def test_compare_python_and_cli_share_local_config_defaults(self):
+        rng = np.random.default_rng(11)
+        n = 40
+        df = pd.DataFrame(
+            {
+                "file": ["a"] * n + ["b"] * n,
+                "name": "f",
+                "mode": "latency",
+                "duration_time": np.concatenate(
+                    [rng.normal(100.0, 5.0, n), rng.normal(130.0, 5.0, n)]
+                ),
+                "operations": 2,
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".perfconfig").write_text(
+                "[compare]\nalpha = 0.01\ncorrection = bh\ngroup-by = [mode]\n"
+                "event = [duration_time/operations]\n",
+                encoding="utf-8",
+            )
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            args = cli._build_parser().parse_args([])
+            self.assertEqual(args.alpha, 0.01)
+            self.assertEqual(args.correction, "bh")
+            self.assertEqual(args.groupby, "mode")
+            out = compare(df)
+            self.assertEqual(
+                out["event"].unique().tolist(), ["duration_time/operations"]
+            )
+            self.assertEqual(out["alpha"].unique().tolist(), [0.01])
+            explicit = compare(df, alpha=0.02)
+            self.assertEqual(explicit["alpha"].unique().tolist(), [0.02])
+
     def test_compare_accepts_group_by(self):
+        from perf.cfg import groupby_default
+
         parser = cli._build_parser()
         args = parser.parse_args(["-g", "mode,data.*,config.*"])
         self.assertEqual(args.groupby, "mode,data.*,config.*")
-        self.assertEqual(parser.parse_args([]).groupby, cli.DEFAULT_GROUPBY)
+        self.assertEqual(
+            parser.parse_args([]).groupby, ",".join(groupby_default("compare"))
+        )
 
     def test_compare_accepts_sort_by(self):
         parser = cli._build_parser()
@@ -1306,6 +1346,34 @@ class TestAnalyzeCompare(unittest.TestCase):
 
         return _record_envelope(df)
 
+    def test_prove_uses_compare_section_explore_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [str(Path(tmp, "a.json")), str(Path(tmp, "b.json"))]
+            for path in paths:
+                Path(path).write_text(
+                    json.dumps(self._analyze_envelope("mov eax, 1")),
+                    encoding="utf-8",
+                )
+            Path(tmp, ".perfconfig").write_text(
+                "[compare]\nbackend.explore.steps = 5\n"
+                "backend.explore.time_budget = 2.0\n",
+                encoding="utf-8",
+            )
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            proven = {"proven": True, "status": "proven"}
+            with patch("perf.mca.prove", return_value=proven) as prove:
+                cli._prove_analyze_files(paths)
+            explore = prove.call_args.kwargs["config"]["backend"]["explore"]
+            self.assertEqual(explore["steps"], 5)
+            self.assertEqual(explore["time_budget"], 2.0)
+            with patch("perf.mca.prove", return_value=proven) as prove:
+                cli._prove_analyze_files(paths, explore_config={"steps": 7})
+            explore = prove.call_args.kwargs["config"]["backend"]["explore"]
+            self.assertEqual(explore["steps"], 7)
+            self.assertEqual(explore["time_budget"], 2.0)
+
     def test_analyze_payload_detection(self):
         payload = self._analyze_envelope("mov eax, 1")
         self.assertTrue(cli._is_analyze_payload(payload))
@@ -1399,15 +1467,27 @@ class TestAnalyzeCompare(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(not_dict))
             bad_explore = Path(tmp, "bad-explore.json")
-            bad_explore.write_text(json.dumps({"explore": []}), encoding="utf-8")
+            bad_explore.write_text(
+                json.dumps({"backend": {"explore": []}}), encoding="utf-8"
+            )
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(bad_explore))
             empty = Path(tmp, "empty.json")
             empty.write_text(json.dumps({"other": 1}), encoding="utf-8")
             self.assertEqual(cli._load_explore_file_config(str(empty)), {})
             valid = Path(tmp, "valid.json")
-            valid.write_text(json.dumps({"explore": {"timeout": 2}}), encoding="utf-8")
-            self.assertEqual(cli._load_explore_file_config(str(valid)), {"timeout": 2})
+            valid.write_text(
+                json.dumps({"backend": {"explore": {"time_budget": 2}}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                cli._load_explore_file_config(str(valid)), {"time_budget": 2}
+            )
+            legacy = Path(tmp, "legacy.json")
+            legacy.write_text(
+                json.dumps({"explore": {"time_budget": 2}}), encoding="utf-8"
+            )
+            self.assertEqual(cli._load_explore_file_config(str(legacy)), {})
 
     def test_prove_equivalent_analyze_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1463,7 +1543,10 @@ class TestAnalyzeCompare(unittest.TestCase):
     def test_compare_cli_rejects_invalid_explore_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp, "config.json")
-            config.write_text(json.dumps({"explore": {"steps": 0}}), encoding="utf-8")
+            config.write_text(
+                json.dumps({"backend": {"explore": {"steps": -1}}}),
+                encoding="utf-8",
+            )
             args = SimpleNamespace(
                 paths=[],
                 data=None,
@@ -1552,13 +1635,18 @@ class TestAnalyzeCompare(unittest.TestCase):
 
     def test_explore_config_parsing(self):
         explore, remaining = cli._explore_config_from_unknown(
-            ["--config.explore.steps=10", "--unknown"]
+            ["--config.backend.explore.steps=10", "--unknown"]
         )
         self.assertEqual(explore, {"steps": 10})
         self.assertEqual(remaining, ["--unknown"])
         explore, remaining = cli._explore_config_from_unknown(["--config.other=1"])
         self.assertEqual(explore, {})
         self.assertEqual(remaining, ["--config.other=1"])
+        explore, remaining = cli._explore_config_from_unknown(
+            ["--config.explore.steps=10"]
+        )
+        self.assertEqual(explore, {})
+        self.assertEqual(remaining, ["--config.explore.steps=10"])
 
 
 class TestStratifiedHelpers(unittest.TestCase):
@@ -2480,12 +2568,158 @@ class TestCmpPure(unittest.TestCase):
         self.assertNotEqual(_hashable_data_value(None), "")
         self.assertIsInstance(_hashable_data_value({1, 2}), str)
         self.assertIsInstance(_hashable_data_value([1, 2]), tuple)
+        self.assertIsInstance(_hashable_data_value(np.array([1, 2])), tuple)
+        self.assertIsInstance(_hashable_data_value({"a": [1, 2]}), tuple)
 
     def test_welch_small_n(self):
 
         out = welch_ttest([0, 0], [0, 0])
         self.assertIn("p_value", out)
         self.assertIn("n_a", out)
+
+    def test_special_numeric_helpers(self):
+        from perf.cmp import (
+            _betacf,
+            _betainc,
+            _norm_cdf,
+            _t_cdf,
+            _t_two_sided_p,
+        )
+
+        self.assertAlmostEqual(_norm_cdf(0.0), 0.5, places=6)
+        self.assertTrue(math.isnan(_norm_cdf("bad")))
+        self.assertGreater(_betacf(1.0, 1.0, 0.5), 0.0)
+        self.assertGreater(_betainc(1.0, 1.0, 0.5), 0.0)
+        self.assertTrue(math.isnan(_betainc(0.0, 1.0, 0.5)))
+        self.assertTrue(math.isnan(_betainc(1.0, 0.0, 0.5)))
+        self.assertTrue(math.isnan(_betainc("bad", 1.0, 0.5)))
+        self.assertTrue(math.isnan(_betainc(1.0, 1.0, float("nan"))))
+        self.assertEqual(_betainc(1.0, 1.0, 0.0), 0.0)
+        self.assertEqual(_betainc(1.0, 1.0, 1.0), 1.0)
+        self.assertAlmostEqual(_t_cdf(0.0, 5.0), 0.5, places=5)
+        self.assertEqual(_t_cdf(float("-inf"), 5.0), 0.0)
+        self.assertEqual(_t_cdf(float("inf"), 5.0), 1.0)
+        self.assertTrue(math.isnan(_t_cdf(float("nan"), 5.0)))
+        self.assertTrue(math.isnan(_t_cdf("bad", 5.0)))
+        self.assertTrue(math.isnan(_t_cdf(1.0, 0.0)))
+        self.assertGreater(_t_two_sided_p(2.0, 5.0), 0.0)
+        self.assertTrue(math.isnan(_t_two_sided_p(float("nan"), 5.0)))
+        self.assertEqual(_t_two_sided_p(float("inf"), 5.0), 0.0)
+        self.assertTrue(math.isnan(_t_two_sided_p("bad", 5.0)))
+        self.assertTrue(math.isnan(_t_two_sided_p(1.0, 0.0)))
+
+    def test_critical_and_effect_size_edges(self):
+        from perf.cmp import (
+            _min_n_for_alpha,
+            _pct_ci_from_log_t,
+            _required_n_from_stats,
+        )
+
+        self.assertAlmostEqual(
+            comp.t_critical(0.05, float("inf")), comp.z_critical(0.05), places=5
+        )
+        for df in (0.0, -1.0, 1.0):
+            value = comp.t_critical(0.05, df)
+            self.assertTrue(math.isfinite(value))
+            self.assertGreater(value, comp.z_critical(0.05))
+        self.assertAlmostEqual(
+            comp.t_critical(0.05, "bad"), comp.z_critical(0.05), places=5
+        )
+        for alpha in (0.0, 1.0, -1.0):
+            with self.assertRaises(ValueError):
+                comp.t_critical(alpha)
+        self.assertGreaterEqual(_min_n_for_alpha(0.05), 2)
+        self.assertTrue(math.isfinite(_required_n_from_stats(1.0, 1.0, 0.5, 0.05, 0.8)))
+        self.assertTrue(math.isnan(_required_n_from_stats(1.0, 1.0, 0.0)))
+        self.assertTrue(math.isnan(_required_n_from_stats(1.0, 1.0, 0.5, power="bad")))
+        low, high = _pct_ci_from_log_t(0.1, 0.05, 10.0)
+        self.assertLessEqual(low, high)
+        point = (math.exp(0.1) - 1.0) * 100.0
+        self.assertEqual(_pct_ci_from_log_t(0.1, 0.0, 10.0), (point, point))
+        nan_low, nan_high = _pct_ci_from_log_t("bad", 0.05, 10.0)
+        self.assertTrue(math.isnan(nan_low) and math.isnan(nan_high))
+        nan_low, nan_high = _pct_ci_from_log_t(0.1, -1.0, 10.0)
+        self.assertTrue(math.isnan(nan_low) and math.isnan(nan_high))
+
+    def test_resampling_and_clt_edges(self):
+        from perf.cmp import _bootstrap_ci, _jackknife, _per_operation
+
+        empty_ci = _bootstrap_ci(np.array([]), np.array([1.0]))
+        self.assertTrue(math.isnan(empty_ci[0]) and math.isnan(empty_ci[1]))
+        small_ci = _bootstrap_ci(np.array([1.0]), np.array([2.0]))
+        self.assertTrue(math.isnan(small_ci[0]) and math.isnan(small_ci[1]))
+        self.assertTrue(math.isnan(comp.permutation_test([], [1.0])))
+        self.assertTrue(math.isnan(comp.permutation_test([1.0], [])))
+        self.assertTrue(math.isnan(comp.bootstrap_ci([1.0], [2.0])[0]))
+        self.assertTrue(math.isnan(comp.gmean_bootstrap_ci([-1.0, 2.0], [1.0, 2.0])[0]))
+        self.assertEqual(_jackknife(np.array([1.0]), np.array([2.0, 3.0])).size, 0)
+        self.assertGreater(
+            _jackknife(np.array([1.0, 2.0, 3.0]), np.array([2.0, 3.0, 4.0])).size,
+            0,
+        )
+        self.assertGreater(
+            _jackknife(
+                np.array([1.0, 2.0, 3.0]),
+                np.array([2.0, 3.0, 4.0]),
+                log=True,
+            ).size,
+            0,
+        )
+        self.assertTrue(
+            math.isfinite(comp.clt_test([1.0, 2.0, 3.0], [2.0, 3.0, 4.0])["p_value"])
+        )
+        self.assertTrue(
+            math.isfinite(
+                comp.clt_test([-1.0, -2.0, -3.0], [-2.0, -3.0, -4.0], alpha=0.05)[
+                    "p_value"
+                ]
+            )
+        )
+        self.assertEqual(_per_operation(pd.DataFrame({"name": ["a"]})), None)
+
+    def test_data_and_baseline_helpers(self):
+        from perf.cmp import (
+            _config_columns,
+            _detect_variant,
+            _eval_events,
+            _hashable_data_value,
+            _param_columns,
+            _resolve_baseline,
+        )
+
+        df = pd.DataFrame(
+            {
+                "name": ["a", "b"],
+                "config.branch": ["p", "u"],
+                "data.rdi": [[1], [2]],
+                "cycles": [1.0, 2.0],
+            }
+        )
+        self.assertEqual(_config_columns(df), ["config.branch"])
+        self.assertEqual(_param_columns(df), ["config.branch", "data.rdi"])
+        self.assertEqual(_config_columns(None), [])
+        self.assertEqual(_detect_variant(df), "name")
+        src = pd.DataFrame({"__source__": ["a.json", "b.json"]})
+        self.assertEqual(_detect_variant(src, "__source__"), "__source__")
+        self.assertEqual(_resolve_baseline(["a", "b"]), "a")
+        self.assertEqual(
+            _resolve_baseline(["/x/a.json", "/x/b.json"], "a.json"), "/x/a.json"
+        )
+        self.assertEqual(_resolve_baseline(["a-12345678", "b"], "a"), "a-12345678")
+        with self.assertRaises(ValueError):
+            _resolve_baseline([])
+        with self.assertRaises(ValueError):
+            _resolve_baseline(["a"], "missing")
+        out_df, events = _eval_events(df, ["cycles", "cycles * 2", "cycles + missing"])
+        self.assertEqual(events, ["cycles", "cycles * 2"])
+        self.assertIn("cycles * 2", out_df.columns)
+        out_df, events = _eval_events(df, ["missing name"])
+        self.assertEqual(events, [])
+        out_df, events = _eval_events(df, "cycles")
+        self.assertEqual(events, [])
+        self.assertIsInstance(_hashable_data_value({"a": [1]}), tuple)
+        with patch.object(comp, "metric_columns", side_effect=RuntimeError("bad")):
+            self.assertEqual(_config_columns(None), [])
 
 
 if __name__ == "__main__":

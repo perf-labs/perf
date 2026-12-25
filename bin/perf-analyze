@@ -31,14 +31,11 @@ import pandas as pd
 import perf
 from perf.arch import arch as get_arch
 from perf.bench import (
-    _VALID_TOP_KEYS,
     _record_envelope,
 )
 from perf.cfg import (
-    _aliases as _cfg_aliases,
-    _known as _cfg_known,
     apply_perfconfig as _cfg_apply_perfconfig,
-    perfconfig_entries,
+    perfconfig_value,
 )
 from perf.data import (
     _filter_list_df,
@@ -56,7 +53,6 @@ from perf.data import (
     table_to_df,
 )
 from perf.mca import (
-    _DEFAULT_EVENTS,
     _SOURCE,
     _drop_empty_columns,
     _has_display_value,
@@ -85,7 +81,6 @@ __all__ = [
 arch = get_arch()
 
 _COMMAND = "analyze"
-_DOTTED_KEYS = ("config.", "data.")
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -94,24 +89,9 @@ def apply_perfconfig(parser, argv, config_path=None):
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
-        config_keys=_ANALYZE_CONFIG_KEYS,
     )
 
 
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
-
-
-_ANALYZE_CONFIG_KEYS = frozenset(_VALID_TOP_KEYS)
 _USAGE = (
     "expected `perf analyze a.out:fizz_buzz`, `perf analyze a.out:hot_begin..hot_end`, "
     "`perf analyze a.s:label` or `perf analyze 'mov eax, 42'`"
@@ -200,7 +180,6 @@ def parse_target_args(parser, argv):
     return _parse_target_args(
         parser,
         argv,
-        config_keys=_ANALYZE_CONFIG_KEYS,
         allow_mode=True,
         arch=arch,
     )
@@ -211,7 +190,10 @@ def main(args, paths):
         _list_targets(args)
         return
     if getattr(args, "event", None) is None:
-        args.event = [",".join(_DEFAULT_EVENTS)]
+        default_event = perfconfig_value(_COMMAND, "event")
+        if isinstance(default_event, list):
+            default_event = ",".join(str(item) for item in default_event)
+        args.event = [str(default_event)] if default_event else None
     file, target, asm = bench_code(getattr(args, "code", None))
     args.setup = bench_snippet(getattr(args, "setup", None), file, "--setup")
     args.teardown = bench_snippet(getattr(args, "teardown", None), file, "--teardown")
@@ -233,7 +215,7 @@ def main(args, paths):
             inputs=load_paths(paths) if paths else None,
             setup=getattr(args, "setup", None),
             teardown=getattr(args, "teardown", None),
-            filter=getattr(args, "filter", None),
+            debug=bool(getattr(args, "debug", False)),
             quiet=bool(getattr(args, "quiet", False)),
         )
     except Exception as ex:
@@ -316,6 +298,9 @@ def _list_targets(args):
 
 
 def _build_parser():
+    default_event = perfconfig_value(_COMMAND, "event")
+    if isinstance(default_event, list):
+        default_event = ",".join(str(item) for item in default_event)
     parser = argparse.ArgumentParser(
         prog="perf analyze",
         description="analyze a snippet/symbol/region per instruction (data after `--`)",
@@ -352,14 +337,6 @@ def _build_parser():
         help="run after the symbol during exploration, same forms as `--setup`",
     )
     parser.add_argument(
-        "-f",
-        "--filter",
-        dest="filter",
-        default=None,
-        help="pandas query filter for instructions, e.g. --filter 'size > 4' or "
-        "--filter '4 in `data.rdi`'",
-    )
-    parser.add_argument(
         "--config",
         dest="config",
         default=None,
@@ -388,7 +365,7 @@ def _build_parser():
         default=None,
         help="columns to show, comma-separated and repeatable; repeated flags are "
         "combined, with `*` expanding a pattern (e.g. -e 'data*') (default: "
-        f"{','.join(_DEFAULT_EVENTS)}); every name given must exist in "
+        f"{default_event or ''}); every name given must exist in "
         "the result: the instruction's own (encoding,size,latency,throughput), "
         "the identity (file,name), the state (data.rdi, data.0x42000000000 or "
         "its --data form data[0x42000000000]), the DWARF struct field a memory "
@@ -424,6 +401,12 @@ def _build_parser():
         "stdout without FILE, instead of the table",
     )
     parser.add_argument("-i", "--interactive", action="store_true")
+    parser.add_argument(
+        "--debug",
+        dest="debug",
+        action="store_true",
+        help="print config, exploration states, and exploration results to stderr",
+    )
     parser.add_argument(
         "-q",
         "--quiet",

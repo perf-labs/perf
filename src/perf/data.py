@@ -37,7 +37,7 @@ import meteorjson as orjson
 import pandas as pd
 import tabulate
 
-from . import util as _util
+from . import cfg as _cfg, util as _util
 from .core import (
     _is_duration_event,
     _split_list,
@@ -138,40 +138,6 @@ _NON_METRIC_COLUMNS = frozenset(
 _WILDCARDS = ("*", "?")
 _TABLE_EXTS = frozenset({".txt", ".tsv", ".csv"})
 _SOURCE_COL = "__source__"
-_DEFAULT_CONFIG = (
-    "config.branch",
-    "config.code.align",
-    "config.dcache",
-    "config.dtlb",
-    "config.func.align",
-    "config.func.order",
-    "config.heap.mode",
-    "config.heap.size",
-    "config.icache",
-    "config.itlb",
-    "config.stack.align",
-    "config.stack.mode",
-    "config.stack.size",
-    "config.thread.affinity",
-    "config.thread.numa",
-    "config.thread.priority",
-)
-_DEFAULT_GROUPBY = list(_IDENTITY_COLUMNS) + list(_DEFAULT_CONFIG) + ["data.*"]
-_PLAIN_COLUMNS = (
-    "stat",
-    "file",
-    "name",
-    "mode",
-    "time",
-    "iterations",
-    "operations",
-    "threads",
-    "tid",
-    "index",
-    "address",
-    "size",
-    "depth",
-)
 _PERFILE1 = b"PERFILE1"
 _PERFILE2 = b"PERFILE2"
 _BASELINE_TMP = "__perf_base"
@@ -670,7 +636,25 @@ def _data_column_addr(column):
         return None
 
 
-def format_table(df, plain_columns=_PLAIN_COLUMNS):
+def _is_plain_series(series):
+    try:
+        if _is_bool_series(series):
+            return True
+        if pd.api.types.is_integer_dtype(series):
+            return True
+        return not pd.api.types.is_numeric_dtype(series)
+    except Exception:
+        return False
+
+
+def _is_metric_series(series):
+    try:
+        return bool(pd.api.types.is_float_dtype(series))
+    except Exception:
+        return False
+
+
+def format_table(df, plain_columns=None):
     out = df.copy()
     char_addrs = _data_char_addrs(df)
     for column in out.columns:
@@ -680,7 +664,12 @@ def format_table(df, plain_columns=_PLAIN_COLUMNS):
             except Exception:  # pragma: no cover
                 out[column] = [_format_char(value) for value in out[column]]
             continue
-        if column in plain_columns:
+        plain = (
+            column in plain_columns
+            if plain_columns is not None
+            else _is_plain_series(out[column])
+        )
+        if plain and (plain_columns is not None or not is_duration_col(column)):
             try:
                 if _is_bool_series(out[column]):
                     out[column] = (
@@ -785,14 +774,20 @@ def metric_columns(df):
             hit = _METRIC_COLUMNS_CACHE.get(("metrics", key))
         if hit is not None:
             return list(hit)
+    try:
+        index_names = {
+            str(name) for name in (df.index.names or []) if name is not None
+        }
+    except Exception:
+        index_names = set()
     columns = []
     for column in df.columns:
         if str(column).startswith(("data.", "config.")):
             continue
-        if column in _NON_METRIC_COLUMNS:
+        if str(column) in _NON_METRIC_COLUMNS or str(column) in index_names:
             continue
         try:
-            if _is_numeric(df, column):
+            if _is_metric_series(df[column]):
                 columns.append(column)
         except Exception:
             continue
@@ -819,7 +814,9 @@ def derived_metrics(df):
         if hit is not None:
             return list(hit)
     base = metric_columns(df)
-    numeric_base = [c for c in base if numeric.get(c)]
+    numeric_base = [
+        c for c in base if numeric.get(c) and c not in ("operations", "threads")
+    ]
     derived = []
     if numeric.get("operations"):
         derived.extend(f"{column}/operations" for column in numeric_base)
@@ -1108,7 +1105,7 @@ def load(args, stdin=True, numeric=False, parse_fn=None):
 
 def resolve_groupby(df, groupby, default_groupby=None):
     if default_groupby is None:
-        default_groupby = _DEFAULT_GROUPBY
+        default_groupby = _cfg.groupby_default("view")
     rec = _as_records(df)
     return [
         c
@@ -1560,7 +1557,17 @@ def _read_markdown(lines):
         data = [[_markdown_unescape(cell.strip()) for cell in row] for row in data_rows]
     width = len(columns)
     data = [(row + [""] * width)[:width] for row in data]
-    return _convert_columns(pd.DataFrame(data, columns=columns))
+    converted = _convert_columns(pd.DataFrame(data, columns=columns))
+    if columns and columns[0] == "":
+        index = converted.iloc[:, 0]
+        converted = converted.iloc[:, 1:]
+        try:
+            if index.dtype.kind == "f" and (index % 1 == 0).all():
+                index = index.astype("int64")
+        except Exception:
+            pass
+        converted.index = pd.Index(index.tolist())
+    return converted
 
 
 def _read_delimited(lines, header):
@@ -2027,7 +2034,7 @@ def _markdown_frame(frame):
 
 def _to_markdown(frame):
     return frame.to_markdown(
-        index=False, disable_numparse=True, preserve_whitespace=True
+        index=True, disable_numparse=False, preserve_whitespace=True
     )
 
 

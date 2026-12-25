@@ -22,12 +22,14 @@
 
 import functools
 import math
+import re
 from itertools import combinations
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from . import cfg as _cfg
 from .core import _split_list, _text
 from .data import (
     _CONFIG_PREFIX,
@@ -36,6 +38,7 @@ from .data import (
     _inject_baselines,
     data_columns as _data_columns_all,
     derived_metrics,
+    expand_names,
     metric_columns,
     query,
     quote_columns,
@@ -56,11 +59,6 @@ __all__ = [
     "z_critical",
 ]
 
-_DEFAULT_ON = ["mode"]
-_DEFAULT_ALPHA = 0.05
-_DEFAULT_POWER = 0.8
-_DEFAULT_RESAMPLES = 2000
-_DEFAULT_PERMUTATIONS = 2000
 _EXACT_PERMUTATION_LIMIT = 20000
 _RESAMPLE_SEED = 0
 _MISSING_SENTINEL = "\x00__perf_missing__\x00"
@@ -69,16 +67,16 @@ _CORRECTIONS = ("holm", "bh", "none")
 
 
 @functools.cache
-def z_critical(alpha=_DEFAULT_ALPHA):
-    alpha = float(alpha)
+def z_critical(alpha=None):
+    alpha = _cfg.alpha_value(alpha)
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
     return _ndtri(1.0 - alpha / 2.0)
 
 
 @functools.lru_cache(maxsize=512)
-def t_critical(alpha=_DEFAULT_ALPHA, df=float("inf")):
-    alpha = float(alpha)
+def t_critical(alpha=None, df=float("inf")):
+    alpha = _cfg.alpha_value(alpha)
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
     try:
@@ -106,7 +104,8 @@ def t_critical(alpha=_DEFAULT_ALPHA, df=float("inf")):
     return (lo + hi) / 2.0
 
 
-def welch_ttest(a, b, alpha=_DEFAULT_ALPHA):
+def welch_ttest(a, b, alpha=None):
+    alpha = _cfg.alpha_or_default(alpha)
     sa, sb = _summarize(a), _summarize(b)
     empty = _empty_mean_result(sa["n"], sb["n"], sa, sb)
     if sa["n"] < _MIN_SAMPLES or sb["n"] < _MIN_SAMPLES:
@@ -158,7 +157,8 @@ def welch_ttest(a, b, alpha=_DEFAULT_ALPHA):
     }
 
 
-def gmean_welch_ttest(a, b, alpha=_DEFAULT_ALPHA):
+def gmean_welch_ttest(a, b, alpha=None):
+    alpha = _cfg.alpha_or_default(alpha)
     xa, xb = _clean(a), _clean(b)
     empty = _empty_ratio_result(xa.size, xb.size)
     if xa.size < _MIN_SAMPLES or xb.size < _MIN_SAMPLES:
@@ -208,7 +208,8 @@ def gmean_welch_ttest(a, b, alpha=_DEFAULT_ALPHA):
     }
 
 
-def permutation_test(a, b, permutations=_DEFAULT_PERMUTATIONS):
+def permutation_test(a, b, permutations=None):
+    permutations = _cfg.permutations_value(permutations)
     xa, xb = _clean(a), _clean(b)
     if xa.size < 1 or xb.size < 1:
         return float("nan")
@@ -219,17 +220,29 @@ def permutation_test(a, b, permutations=_DEFAULT_PERMUTATIONS):
         return float("nan")
 
 
-def bootstrap_ci(a, b, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES):
+def bootstrap_ci(a, b, alpha=None, resamples=None):
     xa, xb = _clean(a), _clean(b)
-    return _bootstrap_ci(xa, xb, alpha=alpha, resamples=resamples, log=False)
+    return _bootstrap_ci(
+        xa,
+        xb,
+        alpha=_cfg.alpha_or_default(alpha),
+        resamples=_cfg.resamples_value(resamples),
+        log=False,
+    )
 
 
-def gmean_bootstrap_ci(a, b, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES):
+def gmean_bootstrap_ci(a, b, alpha=None, resamples=None):
     xa, xb = _clean(a), _clean(b)
-    return _bootstrap_ci(xa, xb, alpha=alpha, resamples=resamples, log=True)
+    return _bootstrap_ci(
+        xa,
+        xb,
+        alpha=_cfg.alpha_or_default(alpha),
+        resamples=_cfg.resamples_value(resamples),
+        log=True,
+    )
 
 
-def clt_test(a, b, alpha=_DEFAULT_ALPHA):
+def clt_test(a, b, alpha=None):
     xa, xb = _clean(a), _clean(b)
     alpha = _safe_alpha(alpha)
     m = welch_ttest(xa, xb, alpha=alpha)
@@ -240,15 +253,11 @@ def clt_test(a, b, alpha=_DEFAULT_ALPHA):
     except Exception:
         positive = False
     p_perm_mean = (
-        _permutation_p(xa, xb, _DEFAULT_PERMUTATIONS)
+        _permutation_p(xa, xb)
         if xa.size >= _MIN_SAMPLES and xb.size >= _MIN_SAMPLES
         else float("nan")
     )
-    p_perm_gmean = (
-        _permutation_p(np.log(xa), np.log(xb), _DEFAULT_PERMUTATIONS)
-        if positive
-        else float("nan")
-    )
+    p_perm_gmean = _permutation_p(np.log(xa), np.log(xb)) if positive else float("nan")
     candidates = [
         m.get("p_value"),
         g.get("p_value"),
@@ -321,16 +330,30 @@ def clt_test(a, b, alpha=_DEFAULT_ALPHA):
     return out
 
 
+def _configured_events(df):
+    expr_list = _cfg.perfconfig_list("compare", "event")
+    if not expr_list:
+        return None
+    refs = set()
+    for expr in expr_list:
+        refs.update(
+            re.findall(r"(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()", str(expr))
+        )
+    if refs and refs <= set(df.columns):
+        return expr_list
+    return None
+
+
 @with_progress(3, "comparing")
 def compare(
     df,
     event=None,
     baseline=None,
-    alpha=_DEFAULT_ALPHA,
+    alpha=None,
     on=None,
     variant=None,
     filter=None,
-    correction="holm",
+    correction=None,
     groupby=None,
     quiet=False,  # pylint: disable=unused-argument
 ):
@@ -339,7 +362,9 @@ def compare(
         raise ValueError("compare expects a pandas DataFrame")
     if filter:
         df = query(df, filter)
-    alpha = float(alpha)
+    alpha = _cfg.alpha_value(alpha)
+    if correction is None:
+        correction = _cfg.perfconfig_scalar("compare", "correction")
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
     correction = str(correction or "none").lower()
@@ -355,12 +380,18 @@ def compare(
             rec["mode"] = "record"
     try:
         index_names = {str(n) for n in (rec.index.names or []) if n is not None}
-        requested_on = _DEFAULT_ON if on is None else _split_list(on, expand=False)
+        requested_on = (
+            _cfg.perfconfig_list("compare", "on")
+            if on is None
+            else _split_list(on, expand=False)
+        )
         if index_names & ({"name", "file", "mode"} | set(requested_on or ())):
             rec = rec.reset_index()
     except Exception:
         pass
-    if groupby is not None:
+    if groupby is None and on is None:
+        groupby = ",".join(_cfg.groupby_default("compare"))
+    if groupby:
         on = resolve_groupby(rec, groupby, default_groupby=[])
     if variant is None:
         variant = _detect_variant(rec)
@@ -368,7 +399,9 @@ def compare(
     if variant not in rec.columns:
         raise ValueError(f"variant column {variant!r} not found in data")
     if event is None:
-        requested = _per_operation(rec)
+        requested = _configured_events(rec)
+        if not requested:
+            requested = _per_operation(rec)
         if not requested and "sym" in rec.columns:
             try:
                 requested = [
@@ -381,6 +414,10 @@ def compare(
             requested = _split_list(event, expand=False)
         except Exception:
             requested = [event] if isinstance(event, str) else list(event or [])
+    if requested:
+        requested = expand_names(
+            rec, requested, pool=metric_columns(rec) + _data_columns_all(rec)
+        )
     rec, events = _eval_events(rec, requested)
     events = list(
         dict.fromkeys(
@@ -1011,12 +1048,12 @@ def _safe_alpha(alpha):
     try:
         alpha = float(alpha)
     except (TypeError, ValueError):
-        return _DEFAULT_ALPHA
-    return alpha if 0.0 < alpha < 1.0 else _DEFAULT_ALPHA
+        return _cfg.alpha_value()
+    return alpha if 0.0 < alpha < 1.0 else _cfg.alpha_value()
 
 
 @functools.lru_cache(maxsize=64)
-def _min_n_for_alpha(alpha=_DEFAULT_ALPHA):
+def _min_n_for_alpha(alpha=None):
     alpha = _safe_alpha(alpha)
     n = _MIN_SAMPLES
     while n <= 10000:
@@ -1189,7 +1226,7 @@ def _t_two_sided_p(value, df):
         return float("nan")
 
 
-def _welch_from_stats(mean_a, se_a, n_a, mean_b, se_b, n_b, alpha=_DEFAULT_ALPHA):
+def _welch_from_stats(mean_a, se_a, n_a, mean_b, se_b, n_b, alpha=None):
     alpha = _safe_alpha(alpha)
     try:
         diff = float(mean_b) - float(mean_a)
@@ -1247,7 +1284,7 @@ def _welch_from_stats(mean_a, se_a, n_a, mean_b, se_b, n_b, alpha=_DEFAULT_ALPHA
     t = diff / se_diff
     p = _t_two_sided_p(t, df)
     try:
-        critical = t_critical(alpha, df)
+        critical = t_critical(_cfg.alpha_value(alpha), df)
         ci_low = diff - critical * se_diff
         ci_high = diff + critical * se_diff
     except (TypeError, ValueError, OverflowError):
@@ -1263,11 +1300,11 @@ def _welch_from_stats(mean_a, se_a, n_a, mean_b, se_b, n_b, alpha=_DEFAULT_ALPHA
     }
 
 
-def _pct_ci_from_log_t(diff_log, se_log, df, alpha=_DEFAULT_ALPHA):
+def _pct_ci_from_log_t(diff_log, se_log, df, alpha=None):
     try:
         d = float(diff_log)
         se = float(se_log)
-        critical = t_critical(alpha, df)
+        critical = t_critical(_cfg.alpha_value(alpha), df)
     except (TypeError, ValueError):
         return float("nan"), float("nan")
     if not (math.isfinite(d) and math.isfinite(se) and se >= 0.0):
@@ -1290,10 +1327,12 @@ def _pct_ci_from_log_t(diff_log, se_log, df, alpha=_DEFAULT_ALPHA):
     return (lo, hi) if lo <= hi else (hi, lo)
 
 
-def _required_n_from_stats(
-    std_a, std_b, effect, alpha=_DEFAULT_ALPHA, power=_DEFAULT_POWER
-):
+def _required_n_from_stats(std_a, std_b, effect, alpha=None, power=None):
     alpha = _safe_alpha(alpha)
+    try:
+        power = _cfg.power_value(power)
+    except (TypeError, ValueError):
+        return float("nan")
     try:
         std_a, std_b, effect, power = (
             float(std_a),
@@ -1320,7 +1359,8 @@ def _required_n_from_stats(
     return max(_MIN_SAMPLES, _min_n_for_alpha(alpha), int(math.ceil(n)))
 
 
-def _permutation_p(xa, xb, permutations=_DEFAULT_PERMUTATIONS):
+def _permutation_p(xa, xb, permutations=None):
+    permutations = _cfg.permutations_value(permutations)
     xa, xb = _clean(xa), _clean(xb)
     n_a, n_b = int(xa.size), int(xb.size)
     if n_a < 1 or n_b < 1:
@@ -1344,7 +1384,7 @@ def _permutation_p(xa, xb, permutations=_DEFAULT_PERMUTATIONS):
     try:
         draws = max(100, int(permutations))
     except (TypeError, ValueError):
-        draws = _DEFAULT_PERMUTATIONS
+        draws = _cfg.permutations_value()
     rng = np.random.default_rng(_RESAMPLE_SEED)
     count = 0
     for _ in range(draws):
@@ -1376,16 +1416,15 @@ def _jackknife(xa, xb, log=False):
     return np.concatenate([left, right])
 
 
-def _bootstrap_ci(
-    xa, xb, alpha=_DEFAULT_ALPHA, resamples=_DEFAULT_RESAMPLES, log=False
-):
+def _bootstrap_ci(xa, xb, alpha=None, resamples=None, log=False):
+    alpha = _safe_alpha(alpha)
+    resamples = _cfg.resamples_value(resamples)
     xa, xb = _clean(xa), _clean(xb)
     n_a, n_b = int(xa.size), int(xb.size)
     if n_a < 2 or n_b < 2:
         return float("nan"), float("nan")
     if log and (np.any(xa <= 0) or np.any(xb <= 0)):
         return float("nan"), float("nan")
-    alpha = _safe_alpha(alpha)
     la = np.log(xa) if log else xa
     lb = np.log(xb) if log else xb
     mean_a, mean_b = float(la.mean()), float(lb.mean())
@@ -1400,7 +1439,7 @@ def _bootstrap_ci(
     try:
         draws = max(100, int(resamples))
     except (TypeError, ValueError):
-        draws = _DEFAULT_RESAMPLES
+        draws = _cfg.resamples_value()
     rng = np.random.default_rng(_RESAMPLE_SEED)
     stats = np.empty(draws, dtype=float)
     chunk = max(1, 2_000_000 // max(n_a, n_b, 1))
@@ -1501,7 +1540,7 @@ def _adjust_pvalues(values, method="holm"):
 
 def _resolve_on(df, on=None):
     if on is None:
-        on = list(_DEFAULT_ON)
+        on = _cfg.perfconfig_list("compare", "on")
     if isinstance(on, str):
         on = [k.strip() for k in on.split(",") if k.strip()]
     rec = df.reset_index() if isinstance(df.index, pd.MultiIndex) else df

@@ -47,7 +47,7 @@ from types import MethodType
 import numpy as np
 import pandas as pd
 
-from . import core, mca as _mca
+from . import cfg as _cfg, core, mca as _mca
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config, resolve_config
 from .core import (
@@ -184,86 +184,38 @@ _PRIORITY_LEVELS = {
     "high": -10,
     "highest": -20,
 }
-_VALID_EXTERNAL_KEYS = frozenset({"lib", "stdout", "stderr"})
-_VALID_OUTPUT_KEYS = ("stdout", "stderr")
-_BACKEND_SETTINGS = ("seed", "samples", "iterations", "external")
+_BACKENDS = ("loop", "unroll")
+_BENCH_CONFIG_KEYS = frozenset(_cfg.benchmark_config().keys())
+_VALID_TOP_KEYS = _BENCH_CONFIG_KEYS | frozenset({"arch", "mode"})
+_VALID_EXTERNAL_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "backend.external"))
+_VALID_OUTPUT_KEYS = tuple(key for key in _VALID_EXTERNAL_KEYS if key != "lib")
+_BACKEND_SETTINGS = tuple(
+    key for key in _cfg.perfconfig_keys("benchmark", "backend") if key not in _BACKENDS
+)
 _BACKEND_SETTING_KEYS = frozenset(_BACKEND_SETTINGS)
-_DEFAULT_ALIGN = 16
-_DEFAULT_STACK_SIZE = 0x200000
-_DEFAULT_ITER_MIN = 100
-_DEFAULT_ITER_MAX = 1_000_000
+
+
 _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
 _BINARY_CHAIN = 512
 _BINARY_LOW_SIGNAL_THRESHOLD = 10.0
 _MIN_GROUP_ITERATIONS = 512
 _FUNC_ORDERS = ("native", "random")
-_DEFAULT_BENCH = {
-    "thread": [
-        [
-            {"numa": None, "affinity": None, "priority": "normal"},
-        ]
-    ],
-    "branch": ["predictable", "unpredictable"],
-    "dcache": ["hot", "warm", "cool", "cold"],
-    "dtlb": ["hot", "cold"],
-    "icache": ["hot", "cold"],
-    "itlb": ["hot", "cold"],
-    "code": [
-        {"align": 1},
-        {"align": 16},
-    ],
-    "stack": [
-        {"size": "auto", "align": "auto", "mode": "random"},
-    ],
-    "heap": [
-        {"size": "auto", "mode": "random"},
-    ],
-    "func": [
-        {"align": _DEFAULT_ALIGN, "order": "native"},
-    ],
-    "explore": dict(_mca._DEFAULT_EXPLORE),
-    "backend": {
-        "loop": {
-            "count": 16,
-            "probes": 3,
-            "runs": 10,
-            "target": 0.01,
-        },
-        "unroll": {
-            "count": 5,
-            "probes": 3,
-            "runs": 10,
-            "target": 0.01,
-        },
-        "seed": 0,
-        "samples": 100,
-        "iterations": {
-            "min": _DEFAULT_ITER_MIN,
-            "max": _DEFAULT_ITER_MAX,
-        },
-        "external": {
-            "lib": True,
-            "stdout": False,
-            "stderr": False,
-        },
-    },
-}
-
-
-_BACKENDS = ("loop", "unroll")
 _MODES = ("latency", "throughput")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
-_VALID_TOP_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "arch", "mode", "explore"})
-_BENCH_CONFIG_KEYS = frozenset({*_DEFAULT_BENCH.keys(), "explore"})
-_VALID_FUNC_KEYS = frozenset({"align", "order"})
-_VALID_CODE_KEYS = frozenset({"align"})
-_VALID_STACK_KEYS = frozenset({"size", "align", "mode"})
-_VALID_HEAP_KEYS = frozenset({"size", "mode"})
-_VALID_ITERATIONS_KEYS = frozenset({"min", "max"})
-_BACKEND_OPTION_KEYS = frozenset({"probes", "runs", "target", "count"})
+_VALID_FUNC_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "func"))
+_VALID_CODE_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "code"))
+_VALID_STACK_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "stack"))
+_VALID_HEAP_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "heap"))
+_VALID_ITERATIONS_KEYS = frozenset(
+    _cfg.perfconfig_keys("benchmark", "backend.iterations")
+)
+_BACKEND_OPTION_KEYS = frozenset(
+    set(_cfg.perfconfig_keys("benchmark", "backend.loop"))
+    | set(_cfg.perfconfig_keys("benchmark", "backend.unroll"))
+)
 _LIST_TOPS = frozenset({"code", "stack", "heap", "func"})
 _THREAD_TOP = "thread"
 _LIST_TOP_KEYS = {
@@ -271,18 +223,6 @@ _LIST_TOP_KEYS = {
     "stack": _VALID_STACK_KEYS,
     "heap": _VALID_HEAP_KEYS,
     "func": _VALID_FUNC_KEYS,
-}
-_LIST_TOP_HINT = {
-    "code": '[{"align": 1}, {"align": 16}]',
-    "stack": '[{"size": "auto", "align": "auto", "mode": "random"}]',
-    "heap": '[{"size": "auto", "mode": "random"}]',
-    "func": '[{"align": 16, "order": "native"}]',
-}
-_ENTRY_DEFAULTS = {
-    "code": {"align": _DEFAULT_ALIGN},
-    "stack": {"size": "auto", "align": "auto", "mode": "random"},
-    "heap": {"size": "auto", "mode": "random"},
-    "func": {"align": _DEFAULT_ALIGN, "order": _FUNC_ORDERS[0]},
 }
 _CACHE_KEYS = ("dcache", "icache", "dtlb", "itlb")
 _BRANCH_CHOICES = (
@@ -314,22 +254,7 @@ _SAFE_INPUTS_LOCK = threading.RLock()
 _SAFE_MUTEX_KIND = 16
 _SAFE_MUTEX_RECURSIVE = 1
 _TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
-_BENCH_ISOLATION = threading.local()
-
-
-def _bench_projects_max_value(config=None):
-    try:
-        explore = (config or {}).get("explore") or {}
-        if isinstance(explore, dict) and explore.get("projects_max") is not None:
-            raw = explore.get("projects_max")
-            if isinstance(raw, bool):
-                raise TypeError
-            number = int(raw, 0) if isinstance(raw, str) else int(raw)
-            if number >= 1:
-                return number
-    except Exception:
-        pass
-    return int(_BENCH_PROJECTS_MAX)
+_ISOLATED_PROCESS = False
 
 
 def _project_cache_id(file, config):
@@ -383,7 +308,7 @@ def _bench_project(file, config, stack, func):
     obj.setup_stack(
         size=stack["size"],
         align=stack["align"],
-        mode=stack.get("mode", "random"),
+        mode=_resolve_mode(stack.get("mode"), "stack.mode"),
         seed=_config_seed_int(config),
     )
 
@@ -402,7 +327,7 @@ def _bench_project(file, config, stack, func):
         _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
 
     entry = (project, obj, funcs, prototypes)
-    if len(_BENCH_PROJECTS) >= _bench_projects_max_value(config):
+    if len(_BENCH_PROJECTS) >= _BENCH_PROJECTS_MAX:
         _BENCH_PROJECTS.pop(next(iter(_BENCH_PROJECTS)))
     _BENCH_PROJECTS[key] = entry
     return entry
@@ -461,7 +386,7 @@ def _stack_entry(spec):
 def _stack_size(spec):
     value = _stack_entry(spec).get("size")
     if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return _DEFAULT_STACK_SIZE
+        return _cfg.default_stack_size()
     if isinstance(value, bool):
         return None
     try:
@@ -476,13 +401,16 @@ def _stack_align(spec):
     try:
         return _resolve_stack_align(value)
     except (TypeError, ValueError):
-        return 16
+        return _cfg.default_align()
 
 
 def _stack_mode(spec):
-    value = _stack_entry(spec).get("mode", "random")
-    text = str(value).strip().lower() if isinstance(value, str) else "random"
-    return text if text in ("random", "zero", "fixed") else "random"
+    value = _stack_entry(spec).get("mode")
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("random", "zero", "fixed"):
+            return text
+    return _resolve_mode(None, "stack.mode")
 
 
 def normalize_container(key, value):
@@ -614,6 +542,7 @@ def validate_spec(config, allow_mode=True):
             raise ValueError(
                 "config must not contain 'data'; pass data separately via data={...}"
             )
+
         if key not in valid:
             raise ValueError(
                 f"unknown config key {key!r}; expected one of "
@@ -1192,6 +1121,11 @@ def _validate_iterations_value(value, path="iterations"):
 
 def _validate_backend_setting(name, value):
     path = f"backend.{name}"
+    if name == "explore":
+        if not isinstance(value, dict):
+            raise ValueError(f"config backend.explore must be a dict, got {value!r}")
+        _mca._validate_explore({"backend": {"explore": value}})
+        return
     if name == "iterations":
         _validate_iterations_value(value, path)
         return
@@ -1281,7 +1215,7 @@ def _check_list_entry(key, entry):
     if not isinstance(entry, dict):
         raise ValueError(
             f"config {key} alternatives must be dicts, got {entry!r}; expected "
-            f"a list like {_LIST_TOP_HINT[key]}"
+            f"a list like {_cfg.list_hint(key)}"
         )
     valid = _LIST_TOP_KEYS[key]
     for name in entry:
@@ -1321,7 +1255,7 @@ def _validate_list_one(key, value):
     if not isinstance(entry, dict):
         raise ValueError(
             f"unknown {key} config {value!r}; expected a list of alternatives "
-            f"like {_LIST_TOP_HINT[key]}"
+            f"like {_cfg.list_hint(key)}"
         )
     _check_list_entry(key, entry)
     _validate_list_entry_values(key, entry)
@@ -1331,7 +1265,7 @@ def _validate_list_top(key, value):
     if not isinstance(value, (list, tuple)) or not value:
         raise ValueError(
             f"unknown {key} config {value!r}; expected a non-empty list of "
-            f"alternatives like {_LIST_TOP_HINT[key]}"
+            f"alternatives like {_cfg.list_hint(key)}"
         )
     for entry in value:
         _check_list_entry(key, entry)
@@ -1435,7 +1369,7 @@ def _make_rng(config):
 
 def _resolve_align_value(value, where):
     if value is None:
-        return _DEFAULT_ALIGN
+        return _cfg.default_align()
     try:
         align = int(value, 0) if isinstance(value, str) else int(value)
     except (TypeError, ValueError) as e:
@@ -1447,7 +1381,11 @@ def _resolve_align_value(value, where):
 
 def _resolve_mode(value, where):
     if value is None:
-        return "random"
+        top = str(where).split(".", 1)[0]
+        mode = _cfg.benchmark_entry(top).get("mode")
+        if mode is None:
+            raise ValueError(f"missing {top}.mode in perfconfig")
+        return _resolve_mode(mode, where)
     if isinstance(value, str):
         text = value.strip().lower()
         if text in ("random", "zero", "fixed"):
@@ -1457,7 +1395,7 @@ def _resolve_mode(value, where):
 
 def _resolve_stack_size(value):
     if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return _DEFAULT_STACK_SIZE
+        return _cfg.default_stack_size()
     try:
         size = int(value, 0) if isinstance(value, str) else int(value)
     except (TypeError, ValueError) as e:
@@ -1471,7 +1409,7 @@ def _resolve_stack_size(value):
 
 def _resolve_stack_align(value):
     if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return _DEFAULT_ALIGN
+        return _cfg.default_align()
     return _resolve_align_value(value, "stack")
 
 
@@ -1507,13 +1445,13 @@ def _entry_alternatives(key, value):
 def _entry(key, value):
     entry = _list_entry(key, value)
     if entry is None:
-        return dict(_ENTRY_DEFAULTS[key])
+        return dict(_cfg.benchmark_entry(key))
     if not isinstance(entry, dict):
         raise ValueError(
             f"unknown {key} config {value!r}; expected a dict like "
-            f"{_LIST_TOP_HINT[key]}"
+            f"{_cfg.list_hint(key)}"
         )
-    return {**_ENTRY_DEFAULTS[key], **entry}
+    return {**_cfg.benchmark_entry(key), **entry}
 
 
 @_locked
@@ -1817,7 +1755,7 @@ def _call_target(config, file, target_label, *target_names):
         func_cfg = (config or {}).get("func") or {}
         if (
             func_cfg.get("order", _FUNC_ORDERS[0]) != _FUNC_ORDERS[0]
-            or int(func_cfg.get("align", _DEFAULT_ALIGN)) != _DEFAULT_ALIGN
+            or int(func_cfg.get("align", _cfg.default_align())) != _cfg.default_align()
         ):
             return None
         for name in dict.fromkeys((*target_names, target_label)):
@@ -2013,14 +1951,14 @@ def _sequence_probe_regs(data):
 def _heap_settings(config):
     raw = (config or {}).get("heap")
     if raw is None:
-        entry = dict(_ENTRY_DEFAULTS["heap"])
+        entry = dict(_cfg.benchmark_entry("heap"))
     elif isinstance(raw, dict):
         entry = _entry("heap", raw)
     elif isinstance(raw, (list, tuple)) and len(raw) == 1:
         entry = _entry("heap", raw[0])
     else:
         raise ValueError(
-            f"heap config must be a single entry like {_LIST_TOP_HINT['heap']}, "
+            f"heap config must be a single entry like {_cfg.list_hint('heap')}, "
             f"got {raw!r}"
         )
     size = _resolve_heap_size(entry.get("size"))
@@ -2139,6 +2077,20 @@ def _heap_rng(config, index=0):
         int(seed) ^ _HEAP_SEED_SALT ^ (int(index) * 0x9E3779B1)
     ) & 0xFFFFFFFFFFFFFFFF
     return random.Random(mixed)
+
+
+def _exploration_data(data):
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for bucket in ("regs", "mem"):
+        values = data.get(bucket)
+        if isinstance(values, dict):
+            out[bucket] = {
+                key: value[0] if isinstance(value, (list, tuple)) and value else value
+                for key, value in values.items()
+            }
+    return out
 
 
 def _apply_heap_data(data, config, debug=False):
@@ -2418,11 +2370,6 @@ def _branch_config(config):
     for key, spec in branch.items():
         if key in ("prediction", "mem", "regs"):
             continue
-        if key == "default":
-            raise ValueError(
-                "unknown branch key 'default'; use 'prediction' "
-                "(e.g. {'prediction': 'predictable'})"
-            )
         _branch_entry(key, spec, mem, regs, "")
     for addr_key, spec in (branch.get("mem") or {}).items():
         _branch_entry(addr_key, spec, mem, regs, ".mem")
@@ -3312,7 +3259,7 @@ def _normalize_spec(spec):
 
 
 def _merge_config(override):
-    base = copy.deepcopy(_DEFAULT_BENCH)
+    base = copy.deepcopy(_cfg.benchmark_config())
     if override is None:
         return validate_spec(_normalize_spec(base))
     if not isinstance(override, dict):
@@ -3521,14 +3468,6 @@ def _filter_bench_columns(df):
     except Exception:
         pass
     return df
-
-
-def _default_unroll_n():
-    default = _DEFAULT_BENCH.get("backend", {})
-    default = (
-        default.get("unroll", {}).get("count") if isinstance(default, dict) else None
-    )
-    return default if default is not None else 5
 
 
 def _code_data(parsed, code):
@@ -3833,7 +3772,11 @@ def benchmark(
         except Exception:
             call_file = file
 
-    modes = _modes(mode if mode is not None else ["latency", "throughput"])
+    if mode is None:
+        mode = _cfg.perfconfig_list("benchmark", "mode")
+    modes = _modes(mode)
+    if event is None:
+        event = _cfg.event_defaults("benchmark")
 
     if backend is None and isinstance(config, dict):
         backend = _backend_mode_map(config.get("backend"))
@@ -3879,22 +3822,21 @@ def benchmark(
             if combo_backend is None and isinstance(raw_backend, str):
                 combo_backend = raw_backend
             if isinstance(raw_backend, str) or raw_backend is None:
-                combo["backend"] = copy.deepcopy(_DEFAULT_BENCH["backend"])
+                combo["backend"] = copy.deepcopy(_cfg.benchmark_config()["backend"])
             else:
                 mode_map = _backend_mode_map(raw_backend)
                 if mode_map:
                     if combo_backend is None:
                         combo_backend = mode_map.get(m)
-                    merged_backend = copy.deepcopy(_DEFAULT_BENCH["backend"])
+                    merged_backend = copy.deepcopy(_cfg.benchmark_config()["backend"])
                     for key in _BACKEND_SETTINGS:
                         if key in raw_backend:
                             merged_backend[key] = copy.deepcopy(raw_backend[key])
                     combo["backend"] = merged_backend
+                defaults = _cfg.benchmark_config()["backend"]
                 for key in _BACKEND_SETTINGS:
-                    if key not in combo["backend"] and key in _DEFAULT_BENCH["backend"]:
-                        combo["backend"][key] = copy.deepcopy(
-                            _DEFAULT_BENCH["backend"][key]
-                        )
+                    if key not in combo["backend"] and key in defaults:
+                        combo["backend"][key] = copy.deepcopy(defaults[key])
 
             def _measure(
                 input_data,
@@ -3902,28 +3844,23 @@ def benchmark(
                 combo_config=combo,
                 backend_name=combo_backend,
             ):
-                previous = getattr(_BENCH_ISOLATION, "enabled", False)
-                _BENCH_ISOLATION.enabled = len(combos) * len(modes) > 1
-                try:
-                    return _bench_one(
-                        file=file,
-                        target=resolved_target,
-                        code=code,
-                        name=name,
-                        mode=mode_name,
-                        config=copy.deepcopy(combo_config),
-                        data=input_data,
-                        event=events,
-                        setup=setup,
-                        teardown=teardown,
-                        argv=argv,
-                        env=env,
-                        backend=backend_name,
-                        debug=debug,
-                        simulated_ranges=simulated_ranges,
-                    )
-                finally:
-                    _BENCH_ISOLATION.enabled = previous
+                return _bench_one(
+                    file=file,
+                    target=resolved_target,
+                    code=code,
+                    name=name,
+                    mode=mode_name,
+                    config=copy.deepcopy(combo_config),
+                    data=input_data,
+                    event=events,
+                    setup=setup,
+                    teardown=teardown,
+                    argv=argv,
+                    env=env,
+                    backend=backend_name,
+                    debug=debug,
+                    simulated_ranges=simulated_ranges,
+                )
 
             try:
                 df = _measure(data)
@@ -5240,7 +5177,8 @@ def _throughput_fallback_by_sample(
 
 
 def _normalize_groups(event):
-    default = [[_DURATION_TIME]]
+    configured = _cfg.event_defaults("benchmark")
+    default = [list(configured)] if configured else []
     if event is None:
         return default
     if isinstance(event, str):
@@ -5776,7 +5714,9 @@ def _bench_impl(
 ):
     if arch is None:
         arch = get_arch()
-    samples = _backend_setting(config, "samples", _DEFAULT_BENCH["backend"]["samples"])
+    samples = _backend_setting(
+        config, "samples", _cfg.benchmark_config()["backend"]["samples"]
+    )
     _backend_name = config.get("backend")
     if isinstance(_backend_name, dict):
         names = [name for name in _BACKENDS if name in _backend_name]
@@ -5934,54 +5874,54 @@ def _pipe_read_all(fd):
     return b"".join(chunks)
 
 
-def _bench(*args, **kwargs):
-    if (
-        not getattr(_BENCH_ISOLATION, "enabled", False)
-        or not hasattr(os, "fork")
-        or threading.active_count() > 1
-    ):
-        return _bench_impl(*args, **kwargs)
-    try:
-        bound = inspect.signature(_bench_impl).bind_partial(*args, **kwargs)
-        trackers = []
-        for name in _BENCH_TRACKER_NAMES:
-            value = bound.arguments.get(name)
-            if isinstance(value, list):
-                trackers.append((name, value, len(value)))
-    except Exception:
-        return _bench_impl(*args, **kwargs)
+def _fork_call(call, trackers, label):
+    if not hasattr(os, "fork"):
+        raise RuntimeError(f"{label} isolation requires os.fork")
+    if threading.active_count() > 1:
+        raise RuntimeError(
+            f"{label} isolation requires a single-threaded process; "
+            "other Python threads are active"
+        )
     sys.stdout.flush()
     sys.stderr.flush()
     read_fd, write_fd = os.pipe()
     with _FORK_LOCK:
         try:
             pid = os.fork()
-        except OSError:
+        except BaseException:
             os.close(read_fd)
             os.close(write_fd)
-            return _bench_impl(*args, **kwargs)
+            raise
     if pid == 0:
+        global _ISOLATED_PROCESS
+        _ISOLATED_PROCESS = True
         os.close(read_fd)
         try:
-            result = _bench_impl(*args, **kwargs)
+            result = call()
             added = {
                 name: list(value[start:])
                 for name, value, start in trackers
                 if len(value) > start
             }
             payload = pickle.dumps(
-                (True, result, added), protocol=pickle.HIGHEST_PROTOCOL
+                (True, result, added, None), protocol=pickle.HIGHEST_PROTOCOL
             )
         except BaseException as exc:  # pylint: disable=broad-except
+            cause = exc.__cause__ or exc.__context__
             try:
                 payload = pickle.dumps(
-                    (False, exc, {}), protocol=pickle.HIGHEST_PROTOCOL
+                    (False, exc, {}, cause), protocol=pickle.HIGHEST_PROTOCOL
                 )
             except Exception:
-                payload = pickle.dumps(
-                    (False, RuntimeError(f"{type(exc).__name__}: {exc}"), {}),
-                    protocol=pickle.HIGHEST_PROTOCOL,
-                )
+                try:
+                    payload = pickle.dumps(
+                        (False, exc, {}, None), protocol=pickle.HIGHEST_PROTOCOL
+                    )
+                except Exception:
+                    payload = pickle.dumps(
+                        (False, RuntimeError(f"{type(exc).__name__}: {exc}"), {}, None),
+                        protocol=pickle.HIGHEST_PROTOCOL,
+                    )
         try:
             _pipe_write_all(write_fd, payload)
         except OSError:
@@ -5997,18 +5937,32 @@ def _bench(*args, **kwargs):
         status = 0
     if not data:
         if os.WIFSIGNALED(status):
-            raise RuntimeError(
-                f"benchmark worker terminated by signal {os.WTERMSIG(status)}"
-            )
-        raise RuntimeError("benchmark worker exited without returning a result")
-    ok, result, added = pickle.loads(data)
+            raise RuntimeError(f"{label} terminated by signal {os.WTERMSIG(status)}")
+        raise RuntimeError(f"{label} exited without returning a result")
+    ok, result, added, cause = pickle.loads(data)
     if not ok:
+        if cause is not None:
+            raise result from cause
         raise result
     for name, value, _start in trackers:
         items = added.get(name)
         if items:
             value.extend(items)
     return result
+
+
+def _bench(*args, **kwargs):
+    if _ISOLATED_PROCESS:
+        return _bench_impl(*args, **kwargs)
+    bound = inspect.signature(_bench_impl).bind_partial(*args, **kwargs)
+    trackers = []
+    for name in _BENCH_TRACKER_NAMES:
+        value = bound.arguments.get(name)
+        if isinstance(value, list):
+            trackers.append((name, value, len(value)))
+    return _fork_call(
+        lambda: _bench_impl(*args, **kwargs), trackers, "benchmark worker"
+    )
 
 
 def _bench_measure(
@@ -6092,7 +6046,7 @@ def _bench_measure(
             f"measuring {map_name or code[:40]!r} mode={mode} events={list(events)}"
         )
     if solutions:
-        models = _mca._models_cached(solutions, branch_cfg, arch, config=config)
+        models = _mca._models_cached(solutions, branch_cfg, arch)
         if debug:
             try:
                 _debug_json("synthesised data (models)", models)
@@ -6782,7 +6736,7 @@ def _latency_sink(arch, code):
         return ""
 
 
-def _measure_group(
+def _measure_group_impl(
     config,
     mode,
     setup,
@@ -7032,6 +6986,86 @@ def _measure_group(
     return combined, it
 
 
+def _measure_group(
+    config,
+    mode,
+    setup,
+    teardown,
+    solutions,
+    group,
+    arch,
+    map_name,
+    tracker,
+    data,
+    overhead_code,
+    main_code,
+    extra=None,
+    debug=False,
+    models_tracker=None,
+    fallback_tracker=None,
+    slots_out=None,
+    simulated_ranges=None,
+):
+    try:
+        entries = _thread_group(config)
+    except Exception:
+        entries = [{}]
+    if len(entries) <= 1 or _ISOLATED_PROCESS:
+        return _measure_group_impl(
+            config,
+            mode,
+            setup,
+            teardown,
+            solutions,
+            group,
+            arch,
+            map_name,
+            tracker,
+            data,
+            overhead_code,
+            main_code,
+            extra=extra,
+            debug=debug,
+            models_tracker=models_tracker,
+            fallback_tracker=fallback_tracker,
+            slots_out=slots_out,
+            simulated_ranges=simulated_ranges,
+        )
+    trackers = []
+    for name, value in (
+        ("tracker", tracker),
+        ("models_tracker", models_tracker),
+        ("fallback_tracker", fallback_tracker),
+        ("slots_out", slots_out),
+    ):
+        if isinstance(value, list):
+            trackers.append((name, value, len(value)))
+    return _fork_call(
+        lambda: _measure_group_impl(
+            config,
+            mode,
+            setup,
+            teardown,
+            solutions,
+            group,
+            arch,
+            map_name,
+            tracker,
+            data,
+            overhead_code,
+            main_code,
+            extra=extra,
+            debug=debug,
+            models_tracker=models_tracker,
+            fallback_tracker=fallback_tracker,
+            slots_out=slots_out,
+            simulated_ranges=simulated_ranges,
+        ),
+        trackers,
+        "measurement worker",
+    )
+
+
 def _measure_group_single(
     config,
     mode,
@@ -7119,14 +7153,14 @@ def _prepare_backend_config(config, mode, backend_arg):
         if mode_map and backend_arg is None:
             backend_arg = mode_map.get(mode)
         for key in _BACKEND_SETTINGS:
-            if key not in raw and key in _DEFAULT_BENCH["backend"]:
-                raw[key] = copy.deepcopy(_DEFAULT_BENCH["backend"][key])
+            if key not in raw and key in _cfg.benchmark_config()["backend"]:
+                raw[key] = copy.deepcopy(_cfg.benchmark_config()["backend"][key])
     elif isinstance(raw, str):
         if backend_arg is None:
             backend_arg = raw
-        config["backend"] = copy.deepcopy(_DEFAULT_BENCH["backend"])
+        config["backend"] = copy.deepcopy(_cfg.benchmark_config()["backend"])
     elif raw is None:
-        config["backend"] = copy.deepcopy(_DEFAULT_BENCH["backend"])
+        config["backend"] = copy.deepcopy(_cfg.benchmark_config()["backend"])
     backend_cfg = config.get("backend")
     if isinstance(backend_cfg, dict):
         if backend_cfg.get("seed") is None:
@@ -7153,7 +7187,9 @@ def _bench_one(**kwargs):
     teardown = _setup_names(kwargs.get("teardown"))
     argv = _argv_words(file, kwargs.get("argv"))
     env = _env_words(kwargs.get("env"))
-    event = kwargs.get("event", _DURATION_TIME)
+    event = kwargs.get("event")
+    if event is None:
+        event = _cfg.event_defaults("benchmark")
     backend_arg = kwargs.get("backend")
     simulated_ranges = kwargs.get("simulated_ranges")
 
@@ -7277,6 +7313,8 @@ def _bench_one(**kwargs):
                 features.get(key) for key in ("calls", "branches", "memory", "fault")
             )
         )
+        if prune and debug:
+            _mca._debug_explore_skipped(config, "static features", True)
         asm_solutions = (
             []
             if prune
@@ -7290,6 +7328,7 @@ def _bench_one(**kwargs):
                 stack_mode,
                 _config_seed_int(config),
                 config=config,
+                debug=debug,
             )
         )
         _all_solutions = asm_solutions or []
@@ -7530,6 +7569,7 @@ def _bench_one(**kwargs):
                         stack_mode,
                         _config_seed_int(config),
                         config=config,
+                        debug=debug,
                     )
                     if resolved is not None:
                         explore_start, explore_end = resolved
@@ -7576,6 +7616,8 @@ def _bench_one(**kwargs):
                 )
             )
             if prune:
+                if debug:
+                    _mca._debug_explore_skipped(config, "static features", True)
                 solutions = []
             else:
                 try:
@@ -7587,13 +7629,14 @@ def _bench_one(**kwargs):
                         explore_end,
                         ang_setup,
                         explore_funcs,
-                        data,
+                        _exploration_data(data),
                         proto,
                         stack_size,
                         stack_align,
                         stack_mode,
                         _config_seed_int(config),
                         config=config,
+                        debug=debug,
                     )
                 except Exception as ex:  # pragma: no cover
                     _mca._warn_exploration(target_label, ex)
@@ -7670,7 +7713,7 @@ def _bench_one(**kwargs):
             _select_backend(config, backend)
             try:
                 _static_addrs = _mca._static_table_addrs(
-                    project, start, end, obj, solutions=solutions, config=config
+                    project, start, end, obj, solutions=solutions
                 )
                 _reserved = _mca._reserved_addresses(obj)
                 _static_addrs = [a for a in _static_addrs if a not in _reserved]
@@ -7956,7 +7999,7 @@ def _bench_one(**kwargs):
         _pinned_now, lo, _hi = _iterations_config(config)
         _resolved_iterations = _pinned_now if _pinned_now is not None else lo
     if _resolved_iterations is None:
-        _resolved_iterations = _DEFAULT_ITER_MIN
+        _resolved_iterations = _cfg.iterations_min()
     try:
         _set_backend_setting(config, "iterations", int(_resolved_iterations))
     except (TypeError, ValueError):
@@ -8204,10 +8247,12 @@ def _backend_option(config, name, key, default=None):
 
 
 def _probe_plan(config, backend="loop"):
-    target = _backend_option(config, backend, "target", 0.01)
+    target = _backend_option(
+        config, backend, "target", _cfg.backend_value(backend, "target")
+    )
     _pinned, lo, hi = _iterations_config(config)
-    lo = _DEFAULT_ITER_MIN if lo is None else lo
-    hi = _DEFAULT_ITER_MAX if hi is None else hi
+    lo = _cfg.iterations_min() if lo is None else lo
+    hi = _cfg.iterations_max() if hi is None else hi
     return float(target), int(lo), int(hi)
 
 
@@ -9100,7 +9145,7 @@ def _resolve_backend(backend, config, default):
 
 
 def _resolve_unroll_n(unroll_n, config, backend="unroll"):
-    default_n = _default_unroll_n()
+    default_n = _cfg.backend_value("unroll", "count")
     return _resolve_backend_count(unroll_n, config, backend, default_n)
 
 
@@ -9119,7 +9164,7 @@ def _resolve_backend_count(value, config, backend, default):
 
 
 def _resolve_loop_count(config):
-    default = _DEFAULT_BENCH.get("backend", {}).get("loop", {}).get("count", 16)
+    default = _cfg.backend_value("loop", "count")
     return _resolve_backend_count(None, config, "loop", default)
 
 
@@ -9130,7 +9175,7 @@ def _resolve_throughput_scale(config, mode):
 
 
 def _resolve_runs(config, backend):
-    runs = _backend_option(config, backend, "runs", 10)
+    runs = _backend_option(config, backend, "runs", _cfg.backend_value(backend, "runs"))
     try:
         runs = int(runs)
     except (TypeError, ValueError) as e:
@@ -9141,7 +9186,9 @@ def _resolve_runs(config, backend):
 
 
 def _resolve_probe_runs(config, backend, runs):
-    probes = _backend_option(config, backend, "probes", 3)
+    probes = _backend_option(
+        config, backend, "probes", _cfg.backend_value(backend, "probes")
+    )
     try:
         probes = int(probes)
     except (TypeError, ValueError) as e:

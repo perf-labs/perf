@@ -27,6 +27,7 @@ import importlib
 import importlib.machinery
 import importlib.util
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -179,6 +180,35 @@ class TestProfiles(unittest.TestCase):
     def test_profile_names_are_not_mutated(self):
         tune_mod.resolve_profile("latency", {"aslr": True})
         self.assertFalse(tune_mod.resolve_profile("latency")["aslr"])
+
+    def test_perfconfig_profile_overrides_and_explicit_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".perfconfig").write_text(
+                "[system]\nprofile = latency\nprofile.aslr = true\n"
+                "profile.swappiness = 7\n",
+                encoding="utf-8",
+            )
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            resolved = tune_mod.resolve_profile("latency")
+            self.assertTrue(resolved["aslr"])
+            self.assertEqual(resolved["swappiness"], 7)
+            explicit = tune_mod.resolve_profile(
+                "latency", {"aslr": False, "profile.swappiness": 99}
+            )
+            self.assertFalse(explicit["aslr"])
+            self.assertEqual(explicit["swappiness"], 99)
+            listed = tune_mod.resolve_profile("latency", ["swappiness=5"])
+            self.assertEqual(listed["swappiness"], 5)
+            with patch.object(tune_mod, "_tune", return_value=pd.DataFrame()) as tuner:
+                tune_mod.tune()
+            self.assertEqual(tuner.call_args.kwargs["profile"], "latency")
+            with patch.object(
+                tune_mod, "_status", return_value=pd.DataFrame()
+            ) as status:
+                tune_mod.status()
+            self.assertEqual(status.call_args.kwargs["profile"], "latency")
 
 
 class TestTuneDefaults(unittest.TestCase):
@@ -2020,6 +2050,20 @@ class TestSystemTest(unittest.TestCase):
         self.assertEqual(out["samples"].tolist(), [4])
         self.assertTrue(out.attrs["ok"])
 
+    def test_defaults_come_from_perfconfig(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = self._write_script(tmp)
+            Path(tmp, ".perfconfig").write_text(
+                "[system]\niterations = 3\nsamples = 2\n", encoding="utf-8"
+            )
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            with patch.object(tune_mod, "_system_test_script", return_value=script):
+                out = tune_mod.test(cpu=1)
+        self.assertEqual(out["iterations"].tolist(), [3])
+        self.assertEqual(out["samples"].tolist(), [2])
+
     def test_rejects_small_counts(self):
         with self.assertRaises(ValueError):
             tune_mod.test(iterations=0)
@@ -2070,8 +2114,12 @@ class TestSystemTest(unittest.TestCase):
                     "tools/x86_64/perf-system-test",
                 )
                 self.assertEqual(
-                    tune_mod._system_test_pattern({"test.x86_64": "custom"}),
+                    tune_mod._system_test_pattern({"test": "custom"}),
                     "custom",
+                )
+                self.assertEqual(
+                    tune_mod._system_test_pattern({"test.x86_64": "custom"}),
+                    "tools/x86_64/perf-system-test",
                 )
 
     def test_base_uses_perf_system_location(self):
@@ -2186,6 +2234,48 @@ class TestSystemTestBranch(unittest.TestCase):
             self.assertEqual(
                 module._st_documented_clock(0, {"freq": 3_000_000_000}), 3.0
             )
+
+
+class TestSystemTestConfig(unittest.TestCase):
+    def test_defaults_come_from_perfconfig(self):
+        import inspect
+
+        module = _system_test()
+        self.assertEqual(module._CONFIG_KEYS, {"cpu", "iterations", "samples"})
+        self.assertEqual(
+            module._perfconfig_config(),
+            {"cpu": None, "iterations": 20, "samples": 1},
+        )
+        params = inspect.signature(module.st_test).parameters
+        self.assertIsNone(params["iterations"].default)
+        self.assertIsNone(params["samples"].default)
+        self.assertFalse(hasattr(module, "_CONFIG_DEFAULTS"))
+
+    def test_perfconfig_config_ignores_prefixed_keys(self):
+        module = _system_test()
+        with patch.object(
+            module, "perfconfig_entries", return_value={"config.cpu": "1"}
+        ):
+            self.assertEqual(module._perfconfig_config(), {})
+
+    def test_st_counts_reads_perfconfig_defaults(self):
+        module = _system_test()
+        values = {"iterations": "5", "samples": "3"}
+        with patch.object(
+            module,
+            "perfconfig_scalar",
+            side_effect=lambda _section, key: values.get(key),
+        ):
+            self.assertEqual(module._st_counts(), (5, 3))
+        with patch.object(module, "perfconfig_scalar", return_value=None):
+            with self.assertRaises(ValueError):
+                module._st_counts()
+        with patch.object(module, "perfconfig_scalar", side_effect=[0, 1]):
+            with self.assertRaises(ValueError):
+                module._st_counts()
+        with patch.object(module, "perfconfig_scalar", side_effect=[1, 0]):
+            with self.assertRaises(ValueError):
+                module._st_counts()
 
 
 class TestSystemTestExit(unittest.TestCase):
@@ -2367,12 +2457,13 @@ class TestTunerCoverageGaps(unittest.TestCase):
         with patch.object(tune_mod, "get_arch", side_effect=RuntimeError("bad")):
             self.assertEqual(tune_mod._system_test_arch(), platform.machine().lower())
 
-    def test_system_test_pattern_handles_empty_configured_list(self):
+    def test_system_test_pattern_missing_test_raises(self):
         with (
             patch.object(tune_mod, "_system_test_arch", return_value="x86_64"),
             patch.object(tune_mod, "perfconfig_entries", return_value={"test": []}),
         ):
-            self.assertEqual(tune_mod._system_test_pattern(), "x86_64/perf-system-test")
+            with self.assertRaises(ValueError):
+                tune_mod._system_test_pattern()
 
     def test_system_test_path_accepts_absolute_file(self):
         script = self.write("perf-system-test", "#!/bin/sh\n")

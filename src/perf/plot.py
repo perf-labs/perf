@@ -53,9 +53,8 @@ from mpl_ascii.parsing import figure
 from mpl_ascii.rendering.canvas import AsciiCanvas
 from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
 
-from . import data as _data
+from . import cfg as _cfg, data as _data
 from .arch import arch as get_arch
-from .cfg import normalize_config
 from .core import _LazyModule, _split_groups, _text, serialized
 
 __all__ = [
@@ -66,18 +65,6 @@ __all__ = [
 ]
 
 _group_series = _data._group_series
-
-
-def _config_backend(config):
-    if isinstance(config, dict):
-        return config.get("backend")
-    return getattr(config, "backend", None)
-
-
-def _config_flag(config, name):
-    if isinstance(config, dict):
-        return bool(config.get(name, False))
-    return bool(getattr(config, name, False))
 
 
 def _tight_layout(fig):
@@ -105,16 +92,6 @@ _CHART = {
     "swarm": lambda df, e, **k: _cat(df, e, _sns.swarmplot, **k),
     "cfg": lambda df, e, **k: _draw_flow(_plt.gca(), _flow_for(df)),
 }
-_PLOT = {
-    "figure.figsize": (10, 5),
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-    "grid.color": "gray",
-    "grid.alpha": 0.5,
-    "grid.linestyle": "--",
-    "axes.grid": True,
-}
-_GROUPBY = tuple(_data._DEFAULT_GROUPBY)
 _ERRORBAR_CHARTS = {"line", "bar", "point"}
 _CATEGORICAL_CHARTS = {
     "bar",
@@ -715,8 +692,8 @@ def plot(
     if filter:
         df = _data.query(df, filter)
     if type is None:
-        type = "auto"
-    requested_backend = _config_backend(config)
+        type = _cfg.perfconfig_scalar("plot", "type")
+    requested_backend = _cfg.plot_backend(config)
     auto_backend = requested_backend is None or str(
         requested_backend
     ).strip().lower() in (_BACKEND_AUTO)
@@ -1029,7 +1006,7 @@ def _looks_like_analyze_rows(df):
         return False
     if _asm_column(df) is not None:
         return True
-    return any(column in columns for column in ("index", "address", "encoding", "size"))
+    return any(column in columns for column in ("address", "encoding", "size"))
 
 
 def _flow_from_frame(df):
@@ -1816,8 +1793,7 @@ def _nonnegative_sd(values):
 
 def _plot_cfg(config=None):
     flat, style = _split_config(config)
-    params = dict(_PLOT)
-    params.update(flat)
+    params = dict(flat)
     if style:
         _plt.style.use(style)
     _set_rcparams(params)
@@ -1828,25 +1804,21 @@ def _plot_cfg(config=None):
 
 def _plot_options(config=None):
     flat, style = _split_config(config)
-    params = dict(_PLOT)
-    params.update(flat)
+    params = dict(flat)
     if style:
         _plt.style.use(style)
     _set_rcparams(params)
-    return _config_flag(config, "logx"), _config_flag(config, "logy")
+    return _cfg.plot_flag(config, "logx"), _cfg.plot_flag(config, "logy")
 
 
 def _split_config(config):
-    if config is None:
-        flat = {}
-    elif isinstance(config, dict):
-        flat = normalize_config(config)
-    else:
-        flat = normalize_config(vars(config))
+    flat = dict(_cfg.plot_config(config))
     style = flat.pop("style", None)
     flat.pop("backend", None)
     for key in _BEHAVIOR:
         flat.pop(key, None)
+    flat.pop("type", None)
+    flat.pop("group-by", None)
     return flat, style
 
 
@@ -2036,7 +2008,7 @@ def _materialize_axis(df, name):
 
 def _resolve_group_keys(df, groupby=None):
     if groupby is None:
-        groupby = list(_GROUPBY)
+        groupby = _cfg.groupby_default("plot")
     if isinstance(groupby, str):
         groupby = [k.strip() for k in groupby.split(",") if k.strip()]
     index_names = list(df.index.names or [])
@@ -2490,15 +2462,19 @@ def _available_inches(output_path):
 
 
 def _figsize():
+    default = _cfg.plot_config(None).get("figure.figsize")
+    if default is None:
+        raise ValueError("missing figure.figsize in perfconfig [plot]")
+    default = (float(default[0]), float(default[1]))
     try:
         fs = _plt.rcParams.get("figure.figsize")
         if not fs or len(fs) < 2:
-            fs = _PLOT.get("figure.figsize", (10, 5))
+            fs = default
         w, h = float(fs[0]), float(fs[1])
     except Exception:
-        w, h = _PLOT.get("figure.figsize", (10, 5))
+        w, h = default
     if math.isnan(w) or math.isnan(h) or w <= 0 or h <= 0:
-        w, h = _PLOT.get("figure.figsize", (10, 5))
+        w, h = default
     return w, h
 
 

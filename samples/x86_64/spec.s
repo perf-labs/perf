@@ -40,21 +40,21 @@
 # RUN: perf benchmark spec.s:branch..branch_end -m latency -e cycles --config.backend.samples=2 --config.backend.iterations=3
 # RUN: perf benchmark spec.s:rdtsc -m latency -e cycles --config.backend.samples=2 --config.backend.iterations=3
 # RUN: perf benchmark spec.s:imul -m latency -e cycles --code.align=1,16,64 --config.backend.samples=2 --config.backend.iterations=3 | perf view -e cycles/operations -g config.code.align --stat median
-# RUN: perf analyze spec.s:load -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:imul -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:div32 -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:div64 -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:addss -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:mulss -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:divss -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:divsd -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:sqrtss -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:sqrtsd -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:paddd -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:vpaddd -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:mulpd -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:branch..branch_end -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
-# RUN: perf analyze spec.s:rdtsc -e index,assembly-intel,latency,throughput --config.explore.steps=128 --config.explore.states=32
+# RUN: perf analyze spec.s:load -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:imul -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:div32 -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:div64 -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:addss -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:mulss -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:divss -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:divsd -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:sqrtss -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:sqrtsd -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:paddd -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:vpaddd -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:mulpd -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:branch..branch_end -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
+# RUN: perf analyze spec.s:rdtsc -e index,assembly-intel,latency,throughput --config.backend.explore.steps=128 --config.backend.explore.states=32
 # TIP: pin --branch=predictable --dcache=hot for faster runs; compare measured cycles with analyze's documented latency/throughput (uops.info); try -m throughput or -e cycles,@ipc; pipe a sweep and analyze output to perf view or perf plot; the model is per instruction, the benchmark is your host
 
 .intel_syntax noprefix

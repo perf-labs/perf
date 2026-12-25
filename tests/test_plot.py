@@ -1038,7 +1038,12 @@ class TestChartRegistry(unittest.TestCase):
 
         df = self._df()
         try:
-            pl.plot(df, ["line"], ["cycles"], config=SimpleNamespace(logy=True))
+            pl.plot(
+                df,
+                ["line"],
+                ["cycles"],
+                config=SimpleNamespace(logy=True, logx=False),
+            )
             fig = plt.gcf()
             for ax in fig.axes:
                 self.assertEqual(ax.get_yscale(), "log")
@@ -2226,24 +2231,28 @@ class TestPlotCfg(unittest.TestCase):
     def test_defaults(self):
         perf.plot.config = None
         params = perf.plot.config
-        self.assertEqual(params["figure.figsize"], (10, 5))
+        self.assertEqual(params["figure.figsize"], (25, 20))
         self.assertTrue(params["axes.grid"])
 
     def test_flat_override(self):
         perf.plot.config = {"axes.grid": False}
         params = perf.plot.config
         self.assertFalse(params["axes.grid"])
-        self.assertEqual(params["figure.figsize"], (10, 5))
+        self.assertEqual(params["figure.figsize"], (25, 20))
 
     def test_nested_flattens(self):
+        from perf.cfg import normalize_config
+
         self.assertEqual(
-            pl.normalize_config({"figure": {"figsize": [6, 4]}}),
+            normalize_config({"figure": {"figsize": [6, 4]}}),
             {"figure.figsize": [6, 4]},
         )
 
     def test_container_alternatives_flatten_to_a_column_list(self):
+        from perf.cfg import normalize_config
+
         self.assertEqual(
-            pl.normalize_config(
+            normalize_config(
                 {
                     "code": [{"align": 1}, {"align": 16}],
                     "thread": [[{"affinity": None, "priority": "normal"}]],
@@ -3097,24 +3106,38 @@ class TestPlotConfigHelpers(_PlotTestBase):
     def test_split_config_from_dict_and_object(self):
         from types import SimpleNamespace
 
+        base = {
+            "figure.figsize": (25, 20),
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "grid.color": "gray",
+            "grid.alpha": 0.5,
+            "grid.linestyle": "--",
+            "axes.grid": True,
+        }
         flat, style = pl._split_config(
             {"logx": True, "backend": "agg", "style": "dark_background", "a.b": 1}
         )
-        self.assertEqual(flat, {"a.b": 1})
+        self.assertEqual(flat, {**base, "a.b": 1})
         self.assertEqual(style, "dark_background")
         flat, style = pl._split_config(SimpleNamespace(logy=True, backend="agg"))
-        self.assertEqual(flat, {})
-        self.assertIsNone(style)
+        self.assertEqual(flat, base)
+        self.assertEqual(style, "dark_background")
 
     def test_config_backend_and_flags(self):
         from types import SimpleNamespace
 
-        self.assertEqual(pl._config_backend({"backend": "agg"}), "agg")
-        self.assertIsNone(pl._config_backend({}))
-        self.assertEqual(pl._config_backend(SimpleNamespace(backend="sixel")), "sixel")
-        self.assertTrue(pl._config_flag({"logx": 1}, "logx"))
-        self.assertFalse(pl._config_flag({}, "logx"))
-        self.assertTrue(pl._config_flag(SimpleNamespace(logy=True), "logy"))
+        from perf.cfg import plot_backend, plot_flag
+
+        self.assertEqual(plot_backend({"backend": "agg"}), "agg")
+        self.assertEqual(plot_backend({}), "auto")
+        self.assertEqual(plot_backend(SimpleNamespace(backend="sixel")), "sixel")
+        self.assertTrue(plot_flag({"logx": 1}, "logx"))
+        self.assertTrue(plot_flag({}, "logx"))
+        self.assertFalse(plot_flag({}, "logy"))
+        self.assertTrue(plot_flag(SimpleNamespace(logy=True), "logy"))
+        with self.assertRaises(ValueError):
+            plot_flag({}, "bogus")
 
     def test_flatten_helpers(self):
         from perf import cfg as cg
@@ -3186,11 +3209,11 @@ class TestPlotConfigHelpers(_PlotTestBase):
 
     def test_figsize_falls_back_for_invalid_values(self):
         with patch.object(pl._plt, "rcParams", {"figure.figsize": None}):
-            self.assertEqual(pl._figsize(), (10, 5))
+            self.assertEqual(pl._figsize(), (25.0, 20.0))
         with patch.object(pl._plt, "rcParams", {"figure.figsize": (0, -1)}):
-            self.assertEqual(pl._figsize(), (10, 5))
+            self.assertEqual(pl._figsize(), (25.0, 20.0))
         with patch.object(pl._plt, "rcParams", {"figure.figsize": ("a", "b")}):
-            self.assertEqual(pl._figsize(), (10, 5))
+            self.assertEqual(pl._figsize(), (25.0, 20.0))
 
     def test_available_inches_guards(self):
 
@@ -5064,7 +5087,7 @@ class TestPlotPerformancePaths(_PlotTestBase):
             }
         )
         try:
-            pl.plot(df, ["ecdf"], ["cycles"], groupby=["name"])
+            pl.plot(df, ["ecdf"], ["cycles"], groupby=["name"], config={"logx": False})
             ax = plt.gcf().axes[0]
             dotted = [line for line in ax.lines if line.get_linestyle() == ":"]
             self.assertEqual(len(dotted), 24)
@@ -5144,5 +5167,5 @@ class TestPlotAuditRegressions(unittest.TestCase):
     def test_fresh_plot_config_exposes_defaults(self):
         config = pl.PlotConfig()
         params = config.config
-        self.assertEqual(params["figure.figsize"], (10, 5))
+        self.assertEqual(params["figure.figsize"], (25, 20))
         self.assertTrue(params["axes.grid"])

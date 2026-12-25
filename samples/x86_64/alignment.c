@@ -29,8 +29,8 @@
 // RUN: python3 -c "import json; r=json.load(open('alignment.c.report.json')); hot=next(f for f in r['functions'] if f['name']=='stage_hot'); cold=next(f for f in r['functions'] if f['name']=='cold_a'); assert r['layout'] and not r['layout_skipped'] and hot['new_address'] < cold['new_address'] and hot['new_address'] % 64 == 0, r; print('REWRITTEN')"
 // RUN: ./alignment.c.opt 1000 > alignment.c.actual
 // RUN: diff alignment.c.expected alignment.c.actual
-// RUN: perf analyze alignment.c.bin:cold_a -e encoding,assembly-intel --json alignment.c.before.json --config.explore.steps=128 --config.explore.states=32
-// RUN: perf analyze alignment.c.opt:cold_a -e encoding,assembly-intel --json alignment.c.after.json --config.explore.steps=128 --config.explore.states=32
+// RUN: perf analyze alignment.c.bin:cold_a -e encoding,assembly-intel --json alignment.c.before.json --config.backend.explore.steps=128 --config.backend.explore.states=32
+// RUN: perf analyze alignment.c.opt:cold_a -e encoding,assembly-intel --json alignment.c.after.json --config.backend.explore.steps=128 --config.backend.explore.states=32
 // RUN: perf compare --json alignment.c.proof.json -- alignment.c.before.json alignment.c.after.json
 // RUN: python3 -c "import json; r=json.load(open('alignment.c.proof.json'))[0]; assert r['proven'] and r['equivalent'], r; print('EQUIVALENT')"
 // TIP: [[gnu::aligned(64)]] aligns the function and local scratch buffer; [[clang::code_align(64)]] aligns the hot loop; optimize layout,align reorders hot functions first and aligns them; analyze before/after + compare proves equivalence; --func.order=native,random emulates reordering during benchmarking (see layout.rs)

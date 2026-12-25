@@ -3300,19 +3300,23 @@ class TestThreadSharedState(unittest.TestCase):
 
     def test_simulated_ranges_are_passed_to_each_measurement_thread(self):
 
-        seen = []
-        lock = threading.Lock()
         barrier = threading.Barrier(2, timeout=10)
         ranges = ((0x1000, 0x2000),)
 
         def fake_single(*args, **kwargs):
             barrier.wait(timeout=10)
-            with lock:
-                seen.append(kwargs.get("simulated_ranges"))
-            return pd.DataFrame({"cycles": [1.0]}), 2
+            return (
+                pd.DataFrame(
+                    {
+                        "cycles": [1.0],
+                        "simulated_ranges": [repr(kwargs.get("simulated_ranges"))],
+                    }
+                ),
+                2,
+            )
 
         with patch.object(bench_impl, "_measure_group_single", fake_single):
-            bench_impl._measure_group(
+            result, iterations = bench_impl._measure_group(
                 {"thread": [{"priority": "normal"}, {"priority": "normal"}]},
                 "latency",
                 "",
@@ -3327,7 +3331,10 @@ class TestThreadSharedState(unittest.TestCase):
                 "nop;",
                 simulated_ranges=ranges,
             )
-        self.assertEqual(seen, [ranges, ranges])
+        self.assertEqual(iterations, 2)
+        self.assertEqual(
+            result["simulated_ranges"].tolist(), [repr(ranges), repr(ranges)]
+        )
 
     def test_memory_state_is_isolated_per_thread(self):
 

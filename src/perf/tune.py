@@ -35,7 +35,12 @@ from pathlib import Path
 import pandas as pd
 
 from .arch import arch as get_arch
-from .cfg import perfconfig_entries
+from .cfg import (
+    perfconfig_entries,
+    perfconfig_scalar,
+    system_profile,
+    system_profile_overrides,
+)
 from .core import serialized
 from .data import loads_json
 
@@ -388,7 +393,6 @@ _FREQ_ALIASES = {
 }
 _THP_KEYS = ("thp", "thp_defrag")
 _serialized = serialized(_TUNE_LOCK)
-_SYSTEM_TEST = "{arch}/perf-system-test"
 _SYSTEM_TEST_SCRIPT = "perf-system-test"
 
 
@@ -402,6 +406,12 @@ def resolve_profile(profile=_TUNE_PROFILE, overrides=None):
         target.update(_validate_keys(_load_json(name)))
     else:
         raise ValueError(_profile_error(name))
+    configured = system_profile_overrides()
+    if configured:
+        if overrides is None or isinstance(overrides, dict):
+            overrides = {**configured, **(overrides or {})}
+        else:
+            target = _apply_overrides(target, configured)
     target = _apply_overrides(target, overrides)
     return {key: _normalize(key, target[key]) for key in _TUNABLE}
 
@@ -1411,7 +1421,7 @@ class Tuner:
 
 def tune(profile=None, *, overrides=None, dry_run=False, user=False):
     if profile is None:
-        profile = _TUNE_PROFILE
+        profile = system_profile() or _TUNE_PROFILE
     frame = _tune(profile=profile, overrides=overrides, dry_run=dry_run, user=user)
     if "status" in frame.columns:
         try:
@@ -1423,11 +1433,19 @@ def tune(profile=None, *, overrides=None, dry_run=False, user=False):
 
 def status(profile=None, *, overrides=None, user=False):
     if profile is None:
-        profile = _TUNE_PROFILE
+        profile = system_profile() or _TUNE_PROFILE
     return _status(profile=profile, overrides=overrides, user=user)
 
 
-def test(cpu=None, iterations=20, samples=1):
+def test(cpu=None, iterations=None, samples=None):
+    if iterations is None:
+        iterations = perfconfig_scalar("system", "iterations")
+    if samples is None:
+        samples = perfconfig_scalar("system", "samples")
+    if iterations is None:
+        raise ValueError("missing iterations in perfconfig [system]")
+    if samples is None:
+        raise ValueError("missing samples in perfconfig [system]")
     if int(iterations) < 1:
         raise ValueError("iterations must be at least 1")
     if int(samples) < 1:
@@ -1437,7 +1455,11 @@ def test(cpu=None, iterations=20, samples=1):
     spec = importlib.util.spec_from_loader("perf_system_test", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    return module.st_test(cpu=cpu, iterations=int(iterations), samples=int(samples))
+    return module.st_test(
+        cpu=cpu,
+        iterations=int(iterations),
+        samples=int(samples),
+    )
 
 
 @_serialized
@@ -1465,13 +1487,13 @@ def _system_test_arch():
 def _system_test_pattern(values=None):
     arch = _system_test_arch()
     entries = perfconfig_entries("system")
-    for key in (f"test.{arch}", "test", f"config.test.{arch}", "config.test"):
+    for key in ("test",):
         value = (values or {}).get(key) or entries.get(key)
         if isinstance(value, list):
             value = value[-1] if value else None
         if value:
             return str(value).replace("{arch}", arch)
-    return _SYSTEM_TEST.replace("{arch}", arch)
+    raise ValueError("missing test in perfconfig [system]")
 
 
 def _system_test_base():

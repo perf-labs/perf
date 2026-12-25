@@ -108,12 +108,12 @@ other commands produce.
   [uops.info](https://uops.info), not counters. `config.arch` selects the target
   microarchitecture by native name or brand alias (default: detect the host,
   e.g. `--config.arch=SKX` or `--config.arch=haswell`).
-- `config={"mode": "auto"}` is the default. `disassemble` lists target bytes
-  only, `trace` follows jumps and direct calls, and `explore` traces control
-  flow then performs symbolic exploration. `auto` explores only when the target
-  has calls, branches, memory access, setup/teardown, or a faulting instruction.
-- Default columns: `index`, `address`, `encoding`, `size`, `latency`,
-  `throughput`, `uops`, `ports`, `depth`, `assembly-intel`, and `data.*`.
+- `[analyze] mode` defaults from `etc/perfconfig`. `disassemble` lists target
+  bytes only, `trace` follows jumps and direct calls, and `explore` traces
+  control flow then performs symbolic exploration. `auto` explores only when
+  the target has calls, branches, memory access, setup/teardown, or a faulting
+  instruction.
+- Default columns come from `[analyze] event` in `etc/perfconfig`.
 - `event=["assembly-intel"]` or `event=["assembly-att"]` selects the syntax;
   a lone assembly column is displayed with an `.intel_syntax` or `.att_syntax`
   header.
@@ -142,8 +142,8 @@ other commands produce.
   `result.status == "inconclusive"`. When exploration exhausts a budget, the
   result also names it in `result.exhausted` (with the effective limits in
   `result.budget`) and `result.reason`/`result.hint` suggest the fix: increase
-  that `explore.*` budget within its maximum, or concretize scalar/memory
-  inputs to limit the explored solution space.
+  that `backend.explore.*` budget, or concretize scalar/memory inputs to limit
+  the explored solution space.
 
 ### optimize
 
@@ -167,8 +167,8 @@ other commands produce.
 - Before forking, each patched target is validated to lie in an executable
   segment of the main executable and on an instruction boundary; non-code and
   mid-instruction addresses are rejected.
-- The CLI and Python API default to `main`; pass `-f`/`filter=` to track
-  other symbols.
+- Targets default from `[profile] filter` in `etc/perfconfig`; pass
+  `-f`/`filter=` to track other symbols.
 - The JSON envelope is in `df.attrs["payload"]`.
 
 ### view and plot
@@ -288,36 +288,15 @@ event = [["cycles"], ["instructions"]]
 event = "topdown-*"
 ```
 
-Both `benchmark` and `profile` default to `duration_time` (`rdtsc`); pass
-`cycles` explicitly for core-cycle counts (requires user-space `rdpmc`).
+Both `benchmark` and `profile` default to the `[benchmark]`/`[profile] event`
+in `etc/perfconfig`; pass `cycles` explicitly for core-cycle counts (requires
+user-space `rdpmc`).
 Repeated groups are separate measurements; comma groups share one measurement.
 
 ### config
 
-Default config, before the target prunining:
-
-```json
-{
-  "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
-  "branch": ["predictable", "unpredictable"],
-  "dcache": ["hot", "warm", "cool", "cold"],
-  "icache": ["hot", "cold"],
-  "dtlb": ["hot", "cold"],
-  "itlb": ["hot", "cold"],
-  "code": [{"align": 1}, {"align": 16}],
-  "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
-  "heap": [{"size": "auto", "mode": "random"}],
-  "func": [{"align": 16, "order": "native"}],
-  "backend": {
-    "loop": {"count": 16, "probes": 3, "runs": 10, "target": 0.01},
-    "unroll": {"count": 5, "probes": 3, "runs": 10, "target": 0.01},
-    "seed": 0,
-    "samples": 100,
-    "iterations": {"min": 100, "max": 1000000},
-    "external": {"lib": true, "stdout": false, "stderr": false}
-  }
-}
-```
+All default values live in `etc/perfconfig`; see `etc/README.md` for layering
+and syntax. The `config` dict accepts these keys (or a subset as overrides):
 
 | Key                      | Meaning                                                                                                                                                                                                                                                                             |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -326,7 +305,7 @@ Default config, before the target prunining:
 | `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides                                                                                                                                                                       |
 | `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                                                                                                                                                        |
 | `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                                                                                                                                                                                                |
-| `stack`                  | `size` (`auto` = 2 MiB, or bytes), `align` (`auto` = 16, or power of two), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                       |
+| `stack`                  | `size` (`auto` = perfconfig default, or bytes), `align` (`auto` = perfconfig default, or power of two), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                       |
 | `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                                                                        |
 | `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                                                                                                                                                                                        |
 | `backend`                | `loop`/`unroll`, a per-mode map, options `count`, `probes`, `runs`, `target`, and settings `seed` (integer or `random`), `samples`, `iterations` (pinned count or `{"min", "max"}`), `external` (`lib` for model shared libraries, `stdout`/`stderr` for target output passthrough) |
@@ -413,7 +392,6 @@ perf.analyze(
     data=None,
     setup=None,
     teardown=None,
-    filter=None,
     quiet=False,
 ) -> pd.DataFrame
 ```
@@ -424,8 +402,9 @@ disasm = perf.analyze("a.out:func", event=["index", "assembly-intel", "latency"]
 disasm = perf.analyze(
     "a.out:func", event=["assembly-intel", "field-name", "field-offset", "field-size"]
 )
-disasm = perf.analyze("a.out:func", inputs=bench, filter="cycles > 100")
-disasm = perf.analyze("a.out:func", filter="15 in `data.rdi`")
+disasm = perf.analyze("a.out:func", inputs=bench)
+filtered = perf.data.query(disasm, "cycles > 100")
+filtered = perf.data.query(disasm, "15 in `data.rdi`")
 disasm = perf.analyze(
     "a.out:func",
     event=["assembly-intel", "source-decompile-go"],
@@ -435,7 +414,7 @@ disasm = perf.analyze(
 ## perf.profile
 
 ```py
-perf.profile(cmd, event=None, filter=None, buffer_size=65536, quiet=False) -> pd.DataFrame
+perf.profile(cmd, event=None, filter=None, buffer_size=None, quiet=False) -> pd.DataFrame
 ```
 
 ```py
@@ -458,11 +437,11 @@ perf.compare(
     df,
     event=None,
     baseline=None,
-    alpha=0.05,
+    alpha=None,
     on=None,
     variant=None,
     filter=None,
-    correction="holm",
+    correction=None,
     groupby=None,
     quiet=False,
 ) -> pd.DataFrame
@@ -660,7 +639,7 @@ callee-saved registers and aligns `rsp`.
 ```
 
 **Throughput** times the whole loop and repeats the target `backend.loop.count` times per trip
-(default 16):
+(from `etc/perfconfig`):
 
 ```asm
     {setup}
@@ -892,13 +871,14 @@ flowchart TD
 
 - Snippets are loaded with `load_shellcode`; regions and functions are lifted from the ELF.
 - Exploration stops at a return instruction/end address, after leaving the mapped world, or at the
-  `explore.*` budgets (defaults and upper limits: `steps=4096`, `states=512`, `branches=128`,
-  `timeout=30s`); values above those limits fail validation. Collected states are `found`,
+  `backend.explore.*` budgets (`steps`, `states`, `branches` default `0` = unlimited;
+  `time_budget` is in seconds, from `etc/perfconfig`). Collected states are `found`,
   `active`, and `deadended` (plus non-unmapped `errored` states in `analyze`).
 - Unconstrained snippet GPRs are pinned to mapped scratch pages; explicit register/memory scalars
   are concretized as solver constraints and initial memory stores, so defined inputs such as
-  `rdi=1` restrict exploration to the matching path. List inputs are not constrained here: they
-  are sampled per trip at measurement time.
+  `rdi=1` restrict exploration to the matching path. List inputs are not
+  constrained by `explore`; `benchmark` explores with the first value and
+  samples all values per trip at measurement time.
 - Memory reads/writes are recorded as `(address, length, value)` expressions; `solve` picks
   concrete register values with a minimum-value search, evaluates the access expressions, and
   collapses duplicate accesses per address (writes keep the last value). A symbolic return `If`
@@ -1005,7 +985,7 @@ flowchart LR
     read --> pair["pair hits, subtract<br/>calibrated overhead"]
 ```
 
-Ring layout (default `buffer_size=65536` slots, power-of-two capacity):
+Ring layout (`buffer_size` from `[profile] buffer-size`, rounded to a power-of-two capacity):
 
 ```text
 header (64 B): magic u64 | head u64 | capacity u64 | stride u64 | n_events u64
@@ -1090,9 +1070,10 @@ row = max(end_sample - begin_sample - overhead[kind], 0)
 overhead[kind] = median of 64 detour-pair trials in a forked child on the tracked CPU
 ```
 
-`duration_time` rows are scaled to nanoseconds with the detected TSC frequency. The default filter
-is `main`; a function name produces an entry+exit pair, while labels, hex addresses, and
-`begin..end` regions track one point or an explicit pair.
+`duration_time` rows are scaled to nanoseconds with the detected TSC frequency.
+The default filter comes from `[profile] filter`; a function name produces an
+entry+exit pair, while labels, hex addresses, and `begin..end` regions track one
+point or an explicit pair.
 
 ## Requirements
 
@@ -1125,7 +1106,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 | Permissions              | Unprivileged when kernel/container policy allows: `duration_time` benchmark/profile, `analyze`, `optimize`, `view`/`compare`/`plot` on saved data, `system info`/`status`, and `tune --dry-run`/`--user`. Kernel/hypervisor counting (`:k`/`:h`) needs root or `CAP_PERFMON` (Linux 5.8+). Root is required to change `rdpmc`/`perf_event_paranoid` and for most `system tune` writes.                                                                  |
 | Simultaneous events      | A timed benchmark group supports at most 7 events, fewer when the loop needs a guard or callee-saved baselines (binary/call targets, or code using baseline/reserved registers; typically 6). Timed events need distinct scheduled `rdpmc` indices and available PMU counters; excess/aliased events raise an error. `topdown-*` reads one group outside the timed loop. `profile` has no 7-register cap but is still limited by available PMU indices. |
 | Executables              | 64-bit x86-64 ELF only (`optimize` rejects other machines/classes). `benchmark` runs the JIT harness and mapped ELF/shared-library copies in the current Python process: non-PIE executables run only if their linked address range is free, else they are refused (rebuild with `-fPIE -pie`); `optimize` skips layout/align for non-PIE or unsafe images. Shared libraries named in `DT_NEEDED` must be loadable by the host loader.                  |
-| Exploration              | Defaults and upper limits (all commands, including `optimize`): 4096 steps, 512 states, 128 branches, and 30 s; larger configured values fail validation (the error suggests concretizing inputs to fit within the maximum). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it within its maximum or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
+| Exploration              | Defaults come from `backend.explore.*` in `etc/perfconfig` for all commands including `optimize` (`steps`, `states`, `branches` default `0` = unlimited; `time_budget` default from perfconfig, in seconds). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
 | Cache/TLB steering       | `dcache` has L1/L2/L3/DRAM quotas or rates; `icache`, `dtlb`, and `itlb` only distinguish resident (`hot`) from evicted (any other level or rate below 100). Placement is best-effort: replacement policy, other load, SMT, and virtualization can move lines; ring 3 cannot `invlpg`. Without `cldemote`, the `clflushopt` + `prefetcht2` fallback can leave L2 and L3 latencies similar.                                                              |
 | CPU placement and tuning | `thread` sets affinity, NUMA memory policy, and nice priority; affinity disjoint from a PMU's CPUs is an error, while NUMA/nice failures warn. Counters are pinned to the PMU's CPUs (`cpu_core`/`cpu_atom` on hybrid). Frequency/SMT/turbo/MSR/IRQ controls only work through `perf system tune` when the host exposes them; kernel boot arguments and power source are read-only.                                                                     |
 | `system test`            | Requires working hardware counters (including `cycles`) and a uops.info model for the host architecture. Missing counters/models or failed checks return `attrs["ok"] == False` and a non-zero exit status.                                                                                                                                                                                                                                             |

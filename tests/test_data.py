@@ -1002,17 +1002,16 @@ class TestTableFixedWidth(unittest.TestCase):
     def test_markdown_uses_minimal_padding_without_star_escapes(self):
         frame = pd.DataFrame(
             {
-                "index": [0, 1],
                 "size": [4, 6],
                 "ports": ["1*p06+1*p23A", ""],
             }
         )
         text = pr.format_frame(frame)
         lines = text.splitlines()
-        self.assertEqual(lines[0], "| index | size | ports        |")
-        self.assertEqual(lines[1], "|:------|:-----|:-------------|")
-        self.assertEqual(lines[2], "| 0     | 4    | 1*p06+1*p23A |")
-        self.assertEqual(lines[3], "| 1     | 6    |              |")
+        self.assertEqual(lines[0], "|   | size | ports        |")
+        self.assertEqual(lines[1], "|--:|-----:|:-------------|")
+        self.assertEqual(lines[2], "| 0 |    4 | 1*p06+1*p23A |")
+        self.assertEqual(lines[3], "| 1 |    6 |              |")
         self.assertNotIn("\\*", text)
         parsed = pr.table_to_df(text)
         self.assertEqual(parsed["ports"].tolist()[0], "1*p06+1*p23A")
@@ -1330,6 +1329,8 @@ class TestParsingAndListHelpers(unittest.TestCase):
         self.assertEqual(pr.parse_option_value('"quoted"'), "quoted")
         self.assertEqual(pr.parse_option_value("0x10"), 16)
         self.assertEqual(pr.parse_option_value("2.5"), 2.5)
+        self.assertIsNone(pr.parse_option_value("null"))
+        self.assertIsNone(pr.parse_option_value("NULL"))
         self.assertEqual(pr.parse_option_value("nan"), "nan")
         self.assertEqual(pr.parse_option_value(""), "")
 

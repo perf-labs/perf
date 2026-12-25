@@ -46,25 +46,25 @@ Conventions used throughout this tutorial:
 ## Workspace setup
 
 ```sh
-# Marker headers and the shipped .perfconfig come from the source checkout;
-# skip the clone if you already have one.
+# Marker headers come from the source checkout; skip the clone if you
+# already have one.
 git clone --depth 1 https://github.com/perf-labs/perf.git perf-src
 mkdir -p perf-lab && cd perf-lab
 pip install perf-labs   # or: pip install ../perf-src
 cp -r ../perf-src/lib/perf .
-cp ../perf-src/.perfconfig .
 perf system info
 ```
 
 The copy puts `perf.h`, `perf.rs`, and `perf.zig` under `perf/`, where the
-sources below include or import them. The `.perfconfig` copy provides the
-shipped command defaults and the `@metric` aliases used later (`@ipc`,
-`@branch-miss-rate`, `@cache-miss-rate`, and others). That config also sets
-`[compare] event = duration_time/operations`, so comparison examples pass `-e`
-explicitly for the metrics they compare. If you skip the clone because you
-already have a checkout, point the copies at that checkout's `lib/perf` and
-`.perfconfig`. The build block at the end of this section compiles every file
-with `-O3`.
+sources below include or import them. The installed package ships its defaults
+and `@metric` aliases in `etc/perfconfig`; no local copy is needed. That config
+also sets the default `[compare] event`, so comparison examples pass `-e`
+explicitly for the metrics they compare. To customize defaults for
+your project or user, create a local `.perfconfig` containing only the keys to
+override; the first one found walking up from the current directory wins (the
+search stops at `$HOME`, with `~/.perfconfig` as fallback). See
+[etc/README.md](etc/README.md). The build block at the end of
+this section compiles every file with `-O3`.
 
 File `fizz_c.c` — C free function with zero-instruction markers:
 
@@ -618,7 +618,7 @@ perf benchmark rdtsc -m latency -e duration_time |
 
 `rdtsc` is a raw asm snippet. `duration_time` is nanoseconds from `rdtsc`; no
 PMU needed. `perf view` collapses the per-trip rows into the requested summary.
-Both `perf benchmark` and `perf profile` default to `duration_time`; pass
+The default event comes from `etc/perfconfig` (`[benchmark]`/`[profile]`); pass
 `-e cycles` for core-cycle counts when user-space `rdpmc` is available.
 
 ```py
@@ -660,8 +660,8 @@ perf benchmark 'mov eax, 42' -m throughput -e cycles,instructions |
 | throughput | median | 0.16              | 1.00                    |
 
 `0.15 cycles/op` is plausible for a 4–5-wide machine: `operations` is the trip
-count times `config.backend.loop.count` (default 16), so loop control does not
-dominate.
+count times `config.backend.loop.count` (from `etc/perfconfig`), so loop
+control does not dominate.
 
 ```py
 lat = perf.benchmark("imul eax, 42", mode=["latency"], event=["cycles", "instructions"])
@@ -948,10 +948,13 @@ perf view -g 'data.rdi' \
 
 `--data.arg0='[1,3,5,15]'` pins the input register to four values. With no
 `--data`, symbolic exploration finds inputs that reach each branch; a list
-samples them per iteration according to the branch setting. A scalar such as
-`--data.rdi=1` concretizes the register during exploration and limits the
-solution space to that value. Exploration defaults and upper bounds are 4096
-steps, 512 states, 128 branches, and 30 s (larger values fail validation).
+samples them per iteration according to the branch setting (exploration uses
+the first list value). A scalar such as `--data.rdi=1` concretizes the register
+during exploration and limits the solution space to that value. Exploration
+budgets come from
+`etc/perfconfig` `backend.explore.*` (`steps`, `states`, and `branches` are
+unlimited at `0`; `time_budget` is the exploration timeout) and can be
+overridden with `--config.backend.explore.*`.
 
 ```py
 cpp = perf.benchmark(
@@ -1295,10 +1298,10 @@ one axis, hold everything else, and record the config with the artifact.
 | placement          | `--config.thread.affinity=0`, `--config.thread.numa=0`            | which CPU/core/node                  |
 | seed               | `--config.backend.seed=123`                                       | deterministic input sampling         |
 
-Without an explicit `--config.backend.iterations`, the trip count auto-calibrates over
-`100..1_000_000` toward the backend's target relative standard error (default
-`0.01`). `samples` defaults to `100` for throughput; latency reports one row per
-trip and ignores it.
+Without an explicit `--config.backend.iterations`, the trip count auto-calibrates
+over the `backend.iterations` window from `etc/perfconfig` toward
+`backend.<name>.target`; `samples` also defaults from `etc/perfconfig` (latency
+reports one row per trip and ignores it).
 
 Config overrides accept the shorter `--KEY=VALUE` form when `KEY` is not already a
 native option: `--dtlb=hot` is `--config.dtlb=hot`, and `--dcache.L1=hit_rate:100`
@@ -1355,10 +1358,10 @@ df = perf.benchmark(
 ```
 
 > [!IMPORTANT]
-> The default config is a sweep: `dcache` hot/warm/cool/cold, `branch`
-> predictable/unpredictable, and cache/TLB alternatives, unless the target
-> cannot observe them. Pin the tiers you are not studying. Do not sweep two
-> axes and read the corner. See [config](bin/README.md#config).
+> The default `[benchmark]` config in `etc/perfconfig` sweeps the cache/TLB,
+> branch, and alignment axes unless the target cannot observe them. Pin the
+> tiers you are not studying. Do not sweep two axes and read the corner. See
+> [config](etc/README.md).
 
 > [!CAUTION]
 > Cache configuration does not change the backend; `loop` is used for every
@@ -1442,12 +1445,13 @@ region = perf.profile(
 )
 ```
 
-- The CLI and Python API default to `main`; pass `-f` to track other targets.
-- The default event is `duration_time` (`rdtsc`, reported in ns); pass
-  `-e cycles` for core-cycle counts, which requires user-space `rdpmc`.
+- Track-target, event, and ring-buffer defaults come from `etc/perfconfig`
+  `[profile]` (`filter`, `event`, `buffer-size`); pass `-f`, `-e`, or
+  `--buffer-size` to override. The shipped event is `duration_time` (`rdtsc`,
+  reported in ns); `-e cycles` uses core cycles and requires user-space `rdpmc`.
 - A function filter patches entry and intercepts returns through a shadow
   stack; a label/region filter uses a trampoline.
-- `--buffer-size N` rounds the ring to a power of two (default 65536).
+- `--buffer-size N` rounds the ring to a power of two.
 - Every hit carries its thread id (`tid`); `perf view` can group by `tid`, and
   `cycles/operations/threads` normalizes concurrent work.
 - Use `perf benchmark` for an isolated cost and `perf profile` for a real
@@ -1477,7 +1481,8 @@ resolve to the loaded implementation; read-only library targets keep all
 explored cases, while stateful or writing targets without `--data` try generic
 scalar, pointer, format, and locale candidates in a throwaway child and use the
 first safe one. A model that faults during measurement is retried the same way.
-`--config.mode=auto` is the default; `disassemble` lists target bytes only,
+`--config.mode` defaults from `etc/perfconfig` (`auto` in the shipped file);
+`disassemble` lists target bytes only,
 `trace` follows jumps and direct calls, and `explore` traces control flow then
 performs symbolic exploration. `auto` keeps exploration when the target has
 calls, branches, memory access, setup/teardown, or a faulting instruction, and
@@ -1563,11 +1568,12 @@ perf analyze fizz_cpp.o:fizz_buzz -e assembly-intel --data.arg0=15
 perf analyze fizz_cpp.o:fizz_buzz -e index,depth,assembly-intel --data.arg0=15
 ```
 
-Filter the instruction list:
+Filter the instruction list with `perf view`:
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz --filter 'latency > 0.5' --data.arg0=15 \
-  -e index,file,name,address,encoding,size,latency,throughput,assembly-intel,data.rdi
+perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 \
+  -e index,file,name,address,encoding,size,latency,throughput,assembly-intel,data.rdi \
+  | perf view --filter 'latency > 0.5'
 ```
 
 | index | file                | name      | address  | encoding       | size | latency | throughput | assembly-intel     | data.rdi |
@@ -1576,10 +1582,11 @@ perf analyze fizz_cpp.o:fizz_buzz --filter 'latency > 0.5' --data.arg0=15 \
 | 3     | fizz_cpp.o@31e39c2a | fizz_buzz | 0x40115f | 05 88 88 88 08 | 5    | 1.00    | 0.20       | add eax, 0x8888888 | [15]     |
 | ...   |                     |           |          |                |      |         |            |                    |          |
 
-`data.*` cells are lists, so test membership:
+`data.*` cells are lists, so test membership (pipe `--json` so the list cells
+stay lists):
 
 ```sh
-perf analyze fizz_cpp.o:fizz_buzz --filter '15 in `data.rdi`'
+perf analyze fizz_cpp.o:fizz_buzz --json | perf view --filter '15 in `data.rdi`'
 ```
 
 AT&T syntax variant:
@@ -1660,7 +1667,8 @@ with_source = perf.analyze(
 mean and log scale, distribution-free permutation tests, and BCa bootstrap
 intervals. There is no fixed 30-sample rule; `n_required` reports the per-side
 sample count needed for 80% power against the observed effect. Multiplicity is
-corrected with Holm by default (`--correction holm|bh|none`). Runs are matched on
+corrected with the configured `correction` (`--correction holm|bh|none`; default
+from `etc/perfconfig`). Runs are matched on
 `mode`, every `config.*` value, and every `data.*` value (`-g/--group-by`), not
 on name or binary.
 
@@ -1800,7 +1808,7 @@ perf view -- verdict.json
 | `ci_low/high` | BCa bootstrap interval of the percentage difference            |
 | `p_value`     | raw combined p-value (`max` of Welch and permutation p-values) |
 | `p_adjusted`  | p-value after Holm/BH multiple-comparison correction           |
-| `alpha`       | decision threshold, default `0.05`                             |
+| `alpha`       | decision threshold (default from `etc/perfconfig`)             |
 | `significant` | `p_adjusted < alpha`                                           |
 | `n_a/n_b`     | usable samples on each side                                    |
 | `n_required`  | per-side samples for 80% power against the observed effect     |
@@ -2269,20 +2277,17 @@ perf plot --config.backend=window --config.figure.figsize='[12,6]' -- bench.json
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' -- bench.json
 ```
 
-In `.perfconfig`, `[plot]` sets defaults:
+Plot defaults live in the `[plot]` section of `etc/perfconfig`; override only
+the keys you need in a local `.perfconfig`, for example:
 
 ```ini
 [plot]
-type = auto
-group-by = file,name,mode,@config,data.*
-backend = auto
-style = dark_background
-figure.figsize = [25, 20]
-logx = true
-logy = false
+backend = ascii
+figure.figsize = [6, 4]
 ```
 
-The shipped figure is `25×20`; for a terminal chart use `[5,3]` or `[6,4]`.
+For a terminal chart, set `figure.figsize` to a compact size such as `[5, 3]`
+or `[6, 4]`; see `etc/perfconfig` for the shipped figure and style defaults.
 `window` on a large figure can exceed a laptop screen; shrink it or use sixel.
 See [perf plot](bin/README.md#perf-plot).
 

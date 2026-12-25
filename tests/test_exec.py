@@ -304,12 +304,14 @@ class TestNonPieImage(unittest.TestCase):
 
 class TestOutputFaking(unittest.TestCase):
     def test_default_config_fakes_both_streams(self):
-        from perf.bench import _DEFAULT_BENCH, _fake_stderr, _fake_stdout
+        from perf.bench import _fake_stderr, _fake_stdout
+        from perf.cfg import benchmark_config
 
-        self.assertFalse(_DEFAULT_BENCH["backend"]["external"]["stdout"])
-        self.assertFalse(_DEFAULT_BENCH["backend"]["external"]["stderr"])
-        self.assertTrue(_fake_stdout(_DEFAULT_BENCH))
-        self.assertTrue(_fake_stderr(_DEFAULT_BENCH))
+        default_bench = benchmark_config()
+        self.assertFalse(default_bench["backend"]["external"]["stdout"])
+        self.assertFalse(default_bench["backend"]["external"]["stderr"])
+        self.assertTrue(_fake_stdout(default_bench))
+        self.assertTrue(_fake_stderr(default_bench))
 
     def test_a_missing_key_fakes(self):
         from perf.bench import _fake_stderr, _fake_stdout
@@ -1654,6 +1656,49 @@ class TestSetupStackUnit(unittest.TestCase):
         ):
             with self.assertRaises(OSError):
                 obj.setup_stack(size="0x4000", align="16")
+
+    def test_setup_stack_defaults_come_from_perfconfig(self):
+        obj = self._elf()
+        self.addCleanup(obj.close)
+        obj.setup_stack()
+        self.assertEqual(obj.mapped_regions[0][1], 2097152)
+
+    def test_default_stack_helpers_read_perfconfig(self):
+        from perf import cfg as cfg_mod
+
+        self.assertEqual(cfg_mod.default_stack_size(), 2097152)
+        self.assertEqual(cfg_mod.default_align(), 16)
+        self.assertEqual(cfg_mod.default_stack_mode(), "random")
+
+        def fake(section, key, default=None, path=None):
+            if key == "stack":
+                return [{"size": 4096, "align": 32, "mode": "zero"}]
+            return None
+
+        with patch.object(cfg_mod, "perfconfig_value", side_effect=fake):
+            self.assertEqual(cfg_mod.default_stack_size(), 4096)
+            self.assertEqual(cfg_mod.default_align(), 32)
+            self.assertEqual(cfg_mod.default_stack_mode(), "zero")
+
+        def fake_auto(section, key, default=None, path=None):
+            if key == "stack":
+                return [{"size": "auto", "align": "auto"}]
+            return None
+
+        with patch.object(cfg_mod, "perfconfig_value", side_effect=fake_auto):
+            with self.assertRaises(ValueError):
+                cfg_mod.default_stack_size()
+            with self.assertRaises(ValueError):
+                cfg_mod.default_align()
+            with self.assertRaises(ValueError):
+                cfg_mod.default_stack_mode()
+        with patch.object(cfg_mod, "perfconfig_value", return_value=None):
+            with self.assertRaises(ValueError):
+                cfg_mod.default_stack_size()
+            with self.assertRaises(ValueError):
+                cfg_mod.default_align()
+            with self.assertRaises(ValueError):
+                cfg_mod.default_stack_mode()
 
 
 class TestElfAuxvUnit(unittest.TestCase):

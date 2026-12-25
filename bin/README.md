@@ -29,6 +29,9 @@ examples below use `perf <command>`.
 | `perf view`      | aggregate saved or piped measurements          |
 | `perf plot`      | chart measurements and control-flow graphs     |
 
+Configuration, defaults, config-file layering, and config aliases are documented in
+[etc/README.md](../etc/README.md).
+
 Targets are `FILE:SYMBOL`, `FILE:begin..end`, `FILE:LABEL` for assembly, or a raw
 assembly snippet. `FILE` may be an executable, object, archive, or shared library. A
 bare `FILE` is not a target; use `--list`.
@@ -52,12 +55,6 @@ target whose explored models fault during measurement is retried the same way.
 
 `-e` accepts expressions such as `instructions/cycles`. A repeated `-e` is a separate
 measurement; a comma keeps events in one measurement. Wildcards like `topdown-*` expand.
-
-Config overrides work with or without the `config.` prefix when the name is not a
-native option: `--dtlb=hot` is `--config.dtlb=hot`, `--dcache.L1=hit_rate:100` is
-`--config.dcache.L1=hit_rate:100`, and `--layout.align=64` is
-`--config.layout.align=64`. Native options keep priority: `perf benchmark --mode` is the benchmark mode;
-`mode` is an analyze-only config key.
 
 ## perf system
 
@@ -129,13 +126,13 @@ perf profile -f hot -e 'topdown-*' -- ./a.out
 - Patches labels, functions, hex addresses, and `begin..end` regions with `rdpmc`/`rdtsc`
   detours; no recompilation and no syscall per hit. Endpoints accept
   `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
-- `-e` defaults to `duration_time` (`rdtsc`); pass `-e cycles` for core-cycle counts
-  (requires user-space `rdpmc`).
-- `-f` defaults to `main`; repeat it for several targets (`--list` without `-f`
-  lists everything).
+- `-e`, `-f`, and `--buffer-size` default from `[profile]` in `etc/perfconfig`
+  (the shipped event is `duration_time` via `rdtsc`; pass `-e cycles` for
+  core-cycle counts, which requires user-space `rdpmc`). Repeat `-f` for several
+  targets (`--list` without `-f` lists everything).
 - A function target patches its entry and uses a shadow stack for returns.
 - Hits record `tid`; group with `tid` or use `cycles/operations/threads`.
-- `--buffer-size N` sets ring slots (default `65536`).
+- `--buffer-size N` sets ring slots (default from `[profile] buffer-size`).
 
 ## perf benchmark
 
@@ -153,7 +150,7 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_str
 
 | Option            | Meaning                                                     |
 | ----------------- | ----------------------------------------------------------- |
-| `-m MODE`         | `latency`, `throughput`, or both (default: both)            |
+| `-m MODE`         | `latency`, `throughput`, or both (default from perfconfig) |
 | `--backend`       | `loop` or `unroll`                                          |
 | `--config ...`    | JSON file plus dotted overrides                             |
 | `--data ...`      | JSON file/string plus dotted overrides                      |
@@ -169,63 +166,8 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_str
 | `latency`    | one row per loop trip                                                     | `loop`          |
 | `throughput` | one row per sample, minimum of whole-loop runs (mean for `unpredictable`) | `loop`          |
 
-Throughput repeats the target `backend.loop.count` times per trip (default `16`);
-`operations` includes that factor.
-
-### Config
-
-```sh
-perf benchmark a.out:func --config.dcache=cold,hot
-perf benchmark a.out:func --config.branch=predictable,unpredictable
-perf benchmark a.out:func --config.stack.size=4096,8192 --config.stack.align=16,64
-perf benchmark a.out:func --config.backend=loop,unroll
-perf benchmark a.out:func --config.backend.iterations=1000 --config.backend.samples=20
-perf benchmark a.out:func --config.backend.seed=123
-perf benchmark a.out:func --config.thread.affinity=0
-```
-
-| Key                                                  | Meaning                                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `dcache`, `icache`, `dtlb`, `itlb`                   | cache/TLB residency: `hot`, `warm`, `cool`, `cold`, or `0..100`                       |
-| `branch`                                             | `predictable`, `unpredictable`, bool, dict, or list                                   |
-| `code`                                               | measured-code alignment (asm snippets and labels)                                     |
-| `stack`                                              | `size`, `align`, `mode` (`random`, `zero`, `fixed`)                                   |
-| `heap`                                               | `size`, `mode`                                                                        |
-| `func`                                               | `align`, `order` (`native`, `random`) for binary functions                            |
-| `thread`                                             | placement alternatives; each alternative is a list of concurrent threads              |
-| `backend`                                            | `loop`, `unroll`, per-mode map, options, and `seed`/`samples`/`iterations`/`external` |
-| `backend.external.lib`                               | model shared libraries with angr (default `true`)                                     |
-| `backend.external.stdout`, `backend.external.stderr` | pass target output through                                                            |
-
-`hot` = L1, `warm` = L2, `cool` = L3, `cold` = DRAM. A number is a hit-rate shorthand.
-`backend.iterations` defaults to a `100..1_000_000` calibration window;
-`backend.samples` defaults to `100`. Explicit `--backend`/`--config.backend` wins over
-the `loop` default. Config keys that a target cannot observe are pruned.
-
-Default config:
-
-```json
-{
-  "branch": ["predictable", "unpredictable"],
-  "dcache": ["hot", "warm", "cool", "cold"],
-  "icache": ["hot", "cold"],
-  "dtlb": ["hot", "cold"],
-  "itlb": ["hot", "cold"],
-  "code": [{"align": 1}, {"align": 16}],
-  "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
-  "heap": [{"size": "auto", "mode": "random"}],
-  "func": [{"align": 16, "order": "native"}],
-  "thread": [[{"numa": null, "affinity": null, "priority": "normal"}]],
-  "backend": {
-    "loop": {"count": 16, "probes": 3, "runs": 10, "target": 0.01},
-    "unroll": {"count": 5, "probes": 3, "runs": 10, "target": 0.01},
-    "seed": 0,
-    "samples": 100,
-    "iterations": {"min": 100, "max": 1000000},
-    "external": {"lib": true, "stdout": false, "stderr": false}
-  }
-}
-```
+Throughput repeats the target `backend.loop.count` times per trip (from
+`etc/perfconfig`); `operations` includes that factor.
 
 ### Data
 
@@ -283,23 +225,15 @@ perf analyze a.out:func -e depth,assembly-intel
 perf analyze a.out:func -e assembly-intel,source
 perf analyze a.out:func -e assembly-intel,field-name,field-offset,field-size
 perf analyze a.out:func -e assembly-intel -e latency
-perf analyze a.out:func --filter 'latency > 4'
-perf analyze a.out:func --filter '15 in `data.rdi`'
+perf analyze a.out:func | perf view --filter 'latency > 4'
+perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 perf analyze a.out:func --config.mode=disassemble
 perf analyze a.out:func --config.mode=trace
 perf analyze a.out:func -- per.data profile.json
 ```
 
-- `--config.mode=auto|disassemble|trace|explore` selects the analysis work:
-  `disassemble` lists the target bytes only, `trace` follows jumps and direct
-  calls, and `explore` traces control flow then adds symbolic state and `data.*`
-  columns. `auto` keeps exploration when the target has calls, branches, memory
-  access, setup/teardown, or a faulting instruction, and otherwise skips it.
 - One row per instruction in flow order; `latency`/`throughput`/`uops`/`ports`
-  are [uops.info](https://uops.info) models, not counters. `--config.arch=SKX`
-  selects the target microarchitecture by native name or brand alias
-  (`haswell`, `alderlake`); `auto`/`native` detects the host. The XML is
-  downloaded and cached on first use; unavailable entries stay blank.
+  are [uops.info](https://uops.info) models, not counters.
 - `data.*` columns come from the same exploration as `perf benchmark`.
 - `field-name`, `field-offset` and `field-size` map a memory operand to the DWARF
   struct field it touches, e.g. `record.value`, `item->pair.second` or
@@ -318,12 +252,6 @@ perf analyze a.out:func -- per.data profile.json
 - `depth` is the branch nesting level (`0`, `1`, `2`, ...).
 - Columns that never hold a value (for example `field-name` without DWARF data)
   are hidden from the table but remain in the DataFrame and `--json` output.
-- `--config.explore.steps|states|branches|timeout` bounds symbolic exploration
-  for `benchmark`, `analyze`, `optimize`, and `compare` (defaults and upper
-  limits: `steps` 4096, `states` 512, `branches` 128, `timeout` 30.0s); values
-  above those limits fail validation. The `*_max` cache keys (`projects_max`,
-  `explore_cache_max`, `solve_cache_max`, `static_table_cache_max`) bound shared
-  caches. All are configurable via config file or CLI.
 - With only an assembly event selected the table header is already
   `.intel_syntax` or `.att_syntax`, so the output is a valid `llvm-mca` script.
 - `perf plot` requires `address`, `size`, and `assembly-intel` or
@@ -366,7 +294,7 @@ perf analyze a.out:func -e assembly-intel --json a.json
 perf analyze b.out:func -e assembly-intel --json b.json
 perf compare -- a.json b.json
 perf compare --json verdict.json -- a.json b.json
-perf compare --config.explore.timeout=2 -- a.json b.json
+perf compare --config.backend.explore.time_budget=2 -- a.json b.json
 ```
 
 The two `analyze --json` envelopes are decoded to bytes (or assembly) and
@@ -420,35 +348,7 @@ evaluates expressions over the analyzed rows.
 `--sort-by` sorts after aggregation by comma-separated columns; prefix a column with
 `-` or suffix it with `:desc` for descending.
 
-Metric aliases compose inside `-e` expressions and with pandas calls:
-
-```sh
-perf benchmark a.out:func -m latency,throughput \
-  -e cycles,instructions,branch-instructions,branch-misses,cache-references,cache-misses \
-  --config.branch=predictable,unpredictable --config.dcache=hot,cold --json bench.json
-perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
-  -g 'file,name,mode,config.branch,config.dcache' --stat min,median,p90,p99 -- bench.json
-perf view -e '@ipc.clip(0, 1),@cpi.round(2)' --stat min,median -- bench.json
-perf view -i -e '@ipc,@branch-miss-rate,@cycles-per-operation' -- bench.json
-```
-
-In the `-i` pandas shell, `df` is the row frame (with evaluated event columns):
-
-```py
-df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
-(df["instructions"] / df["cycles"]).groupby(df["name"]).median()
-df.query("config.branch == 'unpredictable'")[["cycles", "instructions"]].median()
-df.assign(cycles_per_op=df["cycles"] / df["operations"]).groupby("name")[
-    "cycles_per_op"
-].median()
-```
-
-`perf compare -i` gives the sorted verdict frame:
-
-```py
-df[df.significant][["event", "challenger", "diff", "p_adjusted"]]
-df.sort_values("diff")[["event", "challenger", "diff", "p_adjusted"]]
-```
+Event and metric aliases are documented in [etc/README.md](../etc/README.md).
 
 ## perf plot
 
@@ -501,117 +401,6 @@ no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optim
 `info` with every row; `config` includes every parameter that produced the run, with
 `auto` expanded to the effective value (for example, `stack.size` and `heap.size` are
 byte counts).
-
-## .perfconfig
-
-The nearest `.perfconfig` from the current directory up to the home directory is read.
-Sections are command names: `benchmark`, `analyze`, `optimize`, `view`, `plot`, `compare`,
-`system`, `profile`. Config keys use their unprefixed names (`dcache`, `mode`,
-`layout.align`).
-
-```ini
-[benchmark]
-mode = latency,throughput
-event = duration_time
-dcache = cold
-explore.steps = 4096
-explore.states = 512
-explore.branches = 128
-explore.timeout = 30.0
-
-[analyze]
-mode = auto
-event = index,address,encoding,size,latency,throughput,uops,ports,depth,assembly-intel,data.*,field.*,source
-explore.steps = 4096
-explore.states = 512
-explore.branches = 128
-explore.timeout = 30.0
-
-[compare]
-event = duration_time/operations
-group-by = mode,@config,@data
-alpha = 0.05
-
-[optimize]
-opt = peephole,branch,layout,align
-layout.align = 64
-explore.steps = 4096
-explore.states = 512
-explore.branches = 128
-explore.timeout = 30.0
-
-[view]
-stat = min,median,p10,p50,p90,p99,max
-
-[plot]
-type = auto
-group-by = file,name,mode,@config,@data
-logx = true
-```
-
-Keys are long options without `--`; dotted overrides are accepted. A repeated key is
-injected repeatedly, like a repeated CLI flag. Explicit CLI flags win. `#` and `;` start
-comments. Flag booleans accept `true`/`false`.
-
-Event group aliases use the Linux-perf-style `@name` syntax. Define them globally at
-the top of the file, then use them in config values or on the command line:
-
-```ini
-@core = cycles,instructions
-@frontend = @core,branch-misses
-@mem = cache-references,cache-misses
-
-[benchmark]
-event = @core
-```
-
-```sh
-perf benchmark a.out:func -e @frontend
-perf analyze a.out:func -e @asm
-perf view -e @mem -- bench.json
-```
-
-Aliases can reference other aliases. A modifier applies to every expanded event, so
-`@core:u` becomes `cycles:u,instructions:u`.
-
-Metric aliases also use the `@name` syntax and map a name to an expression, so they
-compose with each other and with surrounding expressions:
-
-```ini
-@ipc = (instructions/cycles)
-@branch-miss-rate = (branch-misses/branch-instructions)
-@ipc-per-operation = (@ipc/operations)
-```
-
-```sh
-perf view -e @ipc -- bench.json
-perf compare -e @branch-miss-rate -- baseline.json challenger.json
-perf view -e @ipc/operations -- bench.json
-perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
-  --stat min,median,p99 -- bench.json
-perf view -e '@ipc.clip(0, 1),@cpi.round(2)' --stat min,median,p90 -- bench.json
-perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' \
-  --sort-by=diff -- baseline.json challenger.json
-perf view -i -e '@ipc,@branch-miss-rate' -- bench.json
-```
-
-In the `-i` pandas shell, `df` has raw rows and evaluated event columns such as
-`df["cycles"]` and `df["instructions"]`; compute with pandas directly:
-
-```py
-df.assign(ipc=df["instructions"] / df["cycles"]).groupby("name")["ipc"].median()
-df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
-df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].median()
-```
-
-The shipped `.perfconfig` defines
-`@core`, `@cache`, `@branch`, `@memory`, `@tlb`, `@stalls`, `@topdown`, `@hw`,
-`@sw`, `@config`, and the assembly shorthands `@asm`/`@asm-intel` and
-`@asm-att`. `@config` expands to the standard benchmark
-parameters used by `group-by` defaults and the benchmark DataFrame output. It also
-defines common metrics such as `@ipc`, `@cpi`, `@branch-miss-rate`,
-`@cache-miss-rate`, `@l1-dcache-miss-rate`, `@llc-miss-rate`, `@dtlb-miss-rate`,
-`@itlb-miss-rate`, and stall/per-operation rates.
 
 ## Resources
 

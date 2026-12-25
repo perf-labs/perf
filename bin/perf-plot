@@ -28,20 +28,21 @@ import sys
 
 import perf
 from perf.cfg import (
-    _aliases as _cfg_aliases,
     _flag_only,
-    _known as _cfg_known,
     _optional_value,
+    _protect_option_spaces as _cfg_protect_spaces,
+    _restore_option_spaces as _cfg_restore_spaces,
     _truthy,
     apply_perfconfig as _cfg_apply_perfconfig,
     expand_config_args as _cfg_expand_config_args,
-    perfconfig_entries,
+    groupby_default,
+    perfconfig_list,
+    perfconfig_scalar,
 )
 from perf.core import _DURATION_TIME, _split_groups
 
 # pylint: disable-next=unused-import
 from perf.data import (
-    _DEFAULT_GROUPBY as DEFAULT_GROUPBY,
     _as_records,
     _read_result_paths,
     apply_filter,
@@ -89,20 +90,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
     )
-
-
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def embed(ns):
@@ -127,6 +115,8 @@ def main(args):
     if not args.data and not stdin_is_pipe():
         args.data = ["."]
     type_value = getattr(args, "type", None)
+    if not type_value:
+        type_value = perfconfig_scalar(_COMMAND, "type")
     type_groups = _split_type_rows(type_value, ["auto"]) if type_value else [[["auto"]]]
     auto_types = _has_auto_rows(type_groups)
     if (
@@ -160,7 +150,10 @@ def main(args):
             for name in overlay:
                 if str(name).strip().lower() != "auto" and name not in _CHART:
                     raise SystemExit(f"unknown chart {name!r}\n{_chart_help()}")
-    groupby = resolve_groupby(df, args.groupby)
+    groupby_arg = args.groupby
+    if groupby_arg is None:
+        groupby_arg = ",".join(groupby_default(_COMMAND))
+    groupby = resolve_groupby(df, groupby_arg)
     if args.event:
         event_groups = groups(args.event, expand=False)
         event_groups = [
@@ -450,6 +443,8 @@ def _resolve_axis(df, axis):
 
 
 def _build_parser():
+    default_groupby = ",".join(groupby_default(_COMMAND))
+    default_type = ",".join(perfconfig_list(_COMMAND, "type"))
     parser = argparse.ArgumentParser(
         prog="perf plot", description="plot benchmark data (stdin or -- data paths)"
     )
@@ -490,18 +485,17 @@ def _build_parser():
         "',' separates axes in the same row (e.g. -t ecdf,hist), repeated -t "
         "starts a new row (e.g. -t ecdf+hist+line -t bar); `auto` picks cfg "
         "for analyze rows with address, size, and assembly-intel/assembly-att "
-        "columns, line for "
-        "scaling over an x-axis parameter, and ecdf otherwise (default: auto)",
+        "columns, line for scaling over an x-axis parameter, and ecdf otherwise "
+        f"(default: {default_type})",
     )
     parser.add_argument(
         "-g",
         "--group-by",
         dest="groupby",
-        default=",".join(DEFAULT_GROUPBY),
-        help="grouping for hues (default: file,name,mode and the standard "
-        "config/data parameters; `config.*` and `data.*` expand to every "
-        "matching column; pass e.g. -g file,mode or -g '' for a single scaling "
-        "line over data.*)",
+        default=default_groupby,
+        help=f"grouping for hues (default: {default_groupby}; `config.*` and "
+        "`data.*` expand to every matching column; pass e.g. -g file,mode or "
+        "-g '' for a single scaling line over data.*)",
     )
     parser.add_argument(
         "-f",
@@ -539,7 +533,8 @@ if __name__ == "__main__":
     _options = _cfg_expand_config_args(
         _parser, apply_perfconfig(_parser, _options), _DOTTED_KEYS
     )
-    _args, _unknown = _parser.parse_known_args(_options)
+    _args, _unknown = _parser.parse_known_args(_cfg_protect_spaces(_options))
+    _unknown = _cfg_restore_spaces(_unknown)
     if _unknown and not all(u.startswith("--config.") for u in _unknown):
         _parser.error(f"unknown argument: {_unknown[0]}")
     _args.unknown = _unknown

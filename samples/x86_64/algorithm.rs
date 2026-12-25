@@ -35,7 +35,7 @@
 // RUN: perf benchmark algorithm.so:sort_stable --data.arg0=30000 -m latency -n stable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.stable.json
 // RUN: perf compare -g mode -e duration_time/operations -- algorithm.unstable.json algorithm.stable.json
 // RUN: perf benchmark algorithm.so:string_hash --data.arg0=0x4200000000 --data.arg1=44 '--data[0x4200000000:]=the quick brown fox jumps over the lazy dog' -m throughput -n string --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3
-// RUN: perf analyze algorithm.so:count_hash -e index,assembly-intel,source-decompile-rust --data.arg0=1000 --config.explore.steps=128 --config.explore.states=32
+// RUN: perf analyze algorithm.so:count_hash -e index,assembly-intel,source-decompile-rust --data.arg0=1000 --config.backend.explore.steps=128 --config.backend.explore.states=32
 // TIP: Accumulator owns the four partial sums (one dependency chain vs ILP lanes) and Histogram owns the counts map; sweep --data.arg0='[1000,50000,1000000]'; string_hash shows --data[ADDR:]=text; threads need --thread.affinity=none; no config pins: perf sweeps and prunes branch/cache tiers itself
 
 use std::collections::{BTreeMap, HashMap};

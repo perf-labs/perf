@@ -30,18 +30,16 @@ import pandas as pd
 
 import perf
 from perf.cfg import (
-    _aliases as _cfg_aliases,
     _given,
-    _known as _cfg_known,
     apply_perfconfig as _cfg_apply_perfconfig,
-    perfconfig_entries,
+    groupby_default,
+    perfconfig_list,
 )
 from perf.core import _split_list
 
 # pylint: disable-next=unused-import
 from perf.data import (
     _BASELINE_RE,
-    _DEFAULT_GROUPBY as DEFAULT_GROUPBY,
     _SOURCE_COL,
     _as_records,
     _baseline_values,
@@ -89,7 +87,6 @@ __all__ = [
 ]
 
 _COMMAND = "view"
-_DOTTED_KEYS = ()
 
 
 def apply_perfconfig(parser, argv, config_path=None):
@@ -98,31 +95,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
     )
-
-
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
-
-
-_DEFAULT_EVENTS = [
-    "time",
-    "file",
-    "name",
-    "mode",
-    "operations",
-    "duration_time/operations",
-]
-_DEFAULT_STATS = ["min", "median", "p10", "p50", "p90", "p99", "max"]
 
 
 def embed(ns):
@@ -179,9 +152,12 @@ def main(args):
     if given:
         spec = expand_names(df, spec)
     else:
-        spec = _present(df, expand_names(df, list(_DEFAULT_EVENTS)))
+        spec = _present(df, expand_names(df, perfconfig_list(_COMMAND, "event")))
     columns, events = _select(df, spec)
-    groupby = resolve_groupby(df, args.groupby)
+    groupby_arg = args.groupby
+    if groupby_arg is None:
+        groupby_arg = ",".join(groupby_default(_COMMAND))
+    groupby = resolve_groupby(df, groupby_arg)
     sort_by = getattr(args, "sort_by", None)
     if given and not events:
         frame = df[[c for c in spec if c in df.columns]]
@@ -202,7 +178,11 @@ def main(args):
                 f"{', '.join(str(c) for c in df.columns)}"
             )
     events = evaluated
-    stats = split_list(args.stat) if args.stat is not None else list(_DEFAULT_STATS)
+    stats = (
+        split_list(args.stat)
+        if args.stat is not None
+        else perfconfig_list(_COMMAND, "stat")
+    )
     raw = [c for c in spec if c in df.columns]
     if args.groupby is not None and not split_list(args.groupby):
         frame = df[raw]
@@ -425,6 +405,9 @@ def _show_columns(columns, groupby, out, events):
 
 
 def _build_parser():
+    default_events = ",".join(perfconfig_list(_COMMAND, "event"))
+    default_groupby = ",".join(groupby_default(_COMMAND))
+    default_stats = ",".join(perfconfig_list(_COMMAND, "stat"))
     parser = argparse.ArgumentParser(
         prog="perf view", description="view benchmark data (stdin or -- data paths)"
     )
@@ -437,7 +420,7 @@ def _build_parser():
         default=None,
         help="columns/expressions to show, comma-separated or repeated, with `*` "
         f"expanding a pattern (e.g. -e 'data*') "
-        f"(default: {','.join(_DEFAULT_EVENTS)}); "
+        f"(default: {default_events}); "
         "every name given must exist in the data, e.g. cycles,cycles/instructions; "
         "'<group>'.<metric> uses another group's mean (speedup vs "
         "baseline), e.g. -e instructions/'memory@dcfd9f77'.cycles",
@@ -446,10 +429,10 @@ def _build_parser():
         "-g",
         "--group-by",
         dest="groupby",
-        default=",".join(DEFAULT_GROUPBY),
-        help="pandas groupby keys (default: file,name,mode and the standard "
-        "config/data parameters; `config.*` and `data.*` expand to every "
-        "matching column; pass '' for raw rows)",
+        default=default_groupby,
+        help=f"pandas groupby keys (default: {default_groupby}; "
+        "`config.*` and `data.*` expand to every matching column; "
+        "pass '' for raw rows)",
     )
     parser.add_argument(
         "-f",
@@ -462,9 +445,9 @@ def _build_parser():
         "-s",
         "--stat",
         dest="stat",
-        default=",".join(_DEFAULT_STATS),
-        help="how to aggregate (default: min,median,p10,p50,p90,p99,max; pass '' for "
-        "raw rows)",
+        default=default_stats,
+        help=f"how to aggregate (default: {default_stats}; "
+        "pass '' for raw rows)",
     )
     parser.add_argument(
         "--sort-by",

@@ -328,38 +328,49 @@ class TestPlan(unittest.TestCase):
             merge_config({"bogus": True})
 
     def test_explore_config(self):
+        from perf.cfg import explore_defaults
+
         cfg = merge_config(None)
-        self.assertIn("explore", cfg)
-        self.assertEqual(cfg["explore"]["steps"], 4096)
-        self.assertEqual(cfg["explore"]["states"], 512)
-        self.assertEqual(cfg["explore"]["branches"], 128)
-        self.assertEqual(cfg["explore"]["timeout"], 30.0)
-        cfg = merge_config({"explore": {"steps": 10, "timeout": 1.5}})
-        self.assertEqual(cfg["explore"]["steps"], 10)
-        self.assertEqual(cfg["explore"]["timeout"], 1.5)
-        cfg = merge_config({"explore": {"steps": "0x20", "timeout": "2"}})
-        self.assertEqual(cfg["explore"]["steps"], 32)
-        self.assertEqual(cfg["explore"]["timeout"], 2.0)
+        self.assertNotIn("explore", cfg)
+        self.assertEqual(cfg["backend"]["explore"], explore_defaults())
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 0)
+        self.assertEqual(cfg["backend"]["explore"]["states"], 0)
+        self.assertEqual(cfg["backend"]["explore"]["branches"], 0)
+        self.assertEqual(cfg["backend"]["explore"]["time_budget"], 30.0)
+
+        def located(explore):
+            return {"backend": {"explore": explore}}
+
+        cfg = merge_config(located({"steps": 10, "time_budget": 1.5}))
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 10)
+        self.assertEqual(cfg["backend"]["explore"]["time_budget"], 1.5)
+        cfg = merge_config(located({"steps": "0x20", "time_budget": "2"}))
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 32)
+        self.assertEqual(cfg["backend"]["explore"]["time_budget"], 2.0)
+        cfg = merge_config(located({"steps": 0, "states": 0, "branches": 0}))
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 0)
         for explore in (
             {"bogus": 1},
-            {"steps": 0},
-            {"timeout": 0},
+            {"steps": -1},
+            {"time_budget": 0},
             {"steps": [1, 2]},
-            {"timeout": [1, 2]},
+            {"time_budget": [1, 2]},
             "bad",
         ):
             with self.subTest(explore=explore):
                 with self.assertRaises(ValueError):
-                    merge_config({"explore": explore})
+                    merge_config(located(explore))
         for key, value in (
             ("steps", 4097),
             ("states", 513),
             ("branches", 129),
-            ("timeout", 30.1),
+            ("time_budget", 30.1),
         ):
             with self.subTest(key=key):
-                with self.assertRaises(ValueError):
-                    merge_config({"explore": {key: value}})
+                merged = merge_config(located({key: value}))
+                self.assertEqual(merged["backend"]["explore"][key], value)
+        with self.assertRaises(ValueError):
+            merge_config({"explore": {"steps": 10}})
 
     def test_opt_override(self):
         selected, _, _ = plan({"opt": ["layout"]}, opt=["peephole"])
@@ -555,6 +566,29 @@ class TestJumpHeuristic(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
+    def test_local_config_defaults_and_cli_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".perfconfig").write_text(
+                "[optimize]\nlayout.align = 64\nopt = [layout]\n"
+                "backend.explore.steps = 5\n",
+                encoding="utf-8",
+            )
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            cfg = merge_config(None)
+            self.assertEqual(cfg["layout"]["align"], 64)
+            self.assertEqual(cfg["opt"], ["layout"])
+            self.assertEqual(cfg["backend"]["explore"]["steps"], 5)
+            args = cli.parse_exec_args(cli._build_parser(), ["a.out"])
+            self.assertEqual(args.config["layout"]["align"], 64)
+            self.assertEqual(args.config["opt"], ["layout"])
+            override = cli.parse_exec_args(
+                cli._build_parser(),
+                ["a.out", "--config.layout.align=32"],
+            )
+            self.assertEqual(override.config["layout"]["align"], 32)
+
     def test_interactive_option_is_gone(self):
         with patch("sys.stderr"), self.assertRaises(SystemExit):
             cli._build_parser().parse_args(["-i"])
@@ -630,18 +664,25 @@ class TestCli(unittest.TestCase):
                 "--config.layout.align=64",
                 "--config.layout.order=as-is",
                 "--config.opt=branch",
-                "--config.explore.branches=32",
+                "--config.backend.explore.branches=32",
             ],
         )
         self.assertEqual(args.config["layout"], {"align": 64, "order": "as-is"})
         self.assertEqual(args.config["opt"], ["branch"])
-        self.assertEqual(args.config["explore"]["branches"], 32)
+        self.assertEqual(args.config["backend"]["explore"]["branches"], 32)
 
-    def test_cli_rejects_explore_above_defaults(self):
+    def test_cli_accepts_explore_above_old_maxima(self):
+        args = cli.parse_exec_args(
+            cli._build_parser(),
+            ["a.out", "--config.backend.explore.branches=129"],
+        )
+        self.assertEqual(args.config["backend"]["explore"]["branches"], 129)
+
+    def test_cli_rejects_legacy_explore(self):
         with self.assertRaises(SystemExit):
             cli.parse_exec_args(
                 cli._build_parser(),
-                ["a.out", "--config.explore.branches=129"],
+                ["a.out", "--config.explore.branches=32"],
             )
 
     def test_cli_config_shorthand(self):
@@ -2471,11 +2512,15 @@ class TestOptimizeGuards(unittest.TestCase):
 
         with patch("perf.mca.prove", return_value=True) as prove:
             _prove_rewrite(
-                b"\x90", b"\x90", 0x1000, config={"explore": {"timeout": 7.5}}
+                b"\x90",
+                b"\x90",
+                0x1000,
+                config={"backend": {"explore": {"time_budget": 7.5}}},
             )
             self.assertEqual(prove.call_args.kwargs["timeout"], 7.5)
             self.assertEqual(
-                prove.call_args.kwargs["config"], {"explore": {"timeout": 7.5}}
+                prove.call_args.kwargs["config"],
+                {"backend": {"explore": {"time_budget": 7.5}}},
             )
 
     def test_no_functions_is_an_error(self):

@@ -1,0 +1,176 @@
+# Groups
+@hw = cycles,instructions,cache-references,cache-misses,branch-instructions,branch-misses,bus-cycles,ref-cycles
+@sw = cpu-clock,task-clock,page-faults,context-switches,cpu-migrations,minor-faults,major-faults,alignment-faults,emulation-faults
+@core = cycles,instructions
+@cache = cache-references,cache-misses
+@branch = branch-instructions,branch-misses
+@memory = L1-dcache-loads,L1-dcache-load-misses,LLC-loads,LLC-load-misses
+@tlb = dTLB-loads,dTLB-load-misses,iTLB-loads,iTLB-load-misses
+@stalls = stalled-cycles-frontend,stalled-cycles-backend
+@topdown = topdown-*
+
+# Metrics
+@ipc = (instructions/cycles)
+@cpi = (cycles/instructions)
+@instructions-per-cycle = (instructions/cycles)
+@cycles-per-instruction = (cycles/instructions)
+@branch-miss-rate = (branch-misses/branch-instructions)
+@branch-hit-rate = (1-branch-misses/branch-instructions)
+@cache-miss-rate = (cache-misses/cache-references)
+@cache-hit-rate = (1-cache-misses/cache-references)
+@l1-dcache-miss-rate = (L1-dcache-load-misses/L1-dcache-loads)
+@l1-dcache-hit-rate = (1-L1-dcache-load-misses/L1-dcache-loads)
+@l1-dcache-load-miss-rate = (L1-dcache-load-misses/L1-dcache-loads)
+@l1d-miss-rate = (L1-dcache-load-misses/L1-dcache-loads)
+@l1d-hit-rate = (1-L1-dcache-load-misses/L1-dcache-loads)
+@l1i-miss-rate = (L1-icache-load-misses/L1-icache-loads)
+@l1i-hit-rate = (1-L1-icache-load-misses/L1-icache-loads)
+@l1-icache-miss-rate = (L1-icache-load-misses/L1-icache-loads)
+@llc-miss-rate = (LLC-load-misses/LLC-loads)
+@llc-hit-rate = (1-LLC-load-misses/LLC-loads)
+@llc-load-miss-rate = (LLC-load-misses/LLC-loads)
+@llc-load-hit-rate = (1-LLC-load-misses/LLC-loads)
+@dtlb-miss-rate = (dTLB-load-misses/dTLB-loads)
+@dtlb-hit-rate = (1-dTLB-load-misses/dTLB-loads)
+@dtlb-load-miss-rate = (dTLB-load-misses/dTLB-loads)
+@dtlb-load-hit-rate = (1-dTLB-load-misses/dTLB-loads)
+@itlb-miss-rate = (iTLB-load-misses/iTLB-loads)
+@itlb-hit-rate = (1-iTLB-load-misses/iTLB-loads)
+@itlb-load-miss-rate = (iTLB-load-misses/iTLB-loads)
+@itlb-load-hit-rate = (1-iTLB-load-misses/iTLB-loads)
+@frontend-stall-rate = (stalled-cycles-frontend/cycles)
+@backend-stall-rate = (stalled-cycles-backend/cycles)
+@stall-rate = ((stalled-cycles-frontend+stalled-cycles-backend)/cycles)
+@cycles-per-operation = (cycles/operations)
+@instructions-per-operation = (instructions/operations)
+@duration-per-operation = (duration_time/operations)
+@context-switch-rate = (context-switches/operations)
+@page-fault-rate = (page-faults/operations)
+@cpu-migration-rate = (cpu-migrations/operations)
+
+# Aliases
+@asm = assembly-intel
+@asm-intel = assembly-intel
+@asm-att = assembly-att
+@config = config.branch,config.code.align,config.dcache,config.icache,config.dtlb,config.itlb,config.func.align,config.func.order,config.heap.mode,config.heap.size,config.stack.align,config.stack.mode,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
+
+[profile]
+buffer-size = 65536
+event = [duration_time]
+filter = [main]
+
+[system]
+test = {arch}/perf-system-test
+cpu = null
+iterations = 20
+samples = 1
+
+[benchmark]
+event = [duration_time]
+mode = [latency,throughput]
+branch = [predictable,unpredictable]
+dcache = [hot,warm,cool,cold]
+icache = [hot,cold]
+dtlb = [hot,cold]
+itlb = [hot,cold]
+code = [{align:1},{align:16}]
+func = [{align:16,order:native}]
+stack = [{size:2097152,align:auto,mode:random}]
+heap = [{size:auto,mode:random}]
+thread = [[{numa:null,affinity:null,priority:normal}]]
+backend.loop.count = 16
+backend.loop.probes = 3
+backend.loop.runs = 10
+backend.loop.target = 0.01
+backend.unroll.count = 5
+backend.unroll.probes = 3
+backend.unroll.runs = 10
+backend.unroll.target = 0.01
+backend.seed = 0
+backend.samples = 100
+backend.iterations.min = 100
+backend.iterations.max = 1000000
+backend.external.lib = true
+backend.external.stdout = false
+backend.external.stderr = false
+backend.explore.steps = 0
+backend.explore.states = 0
+backend.explore.branches = 0
+backend.explore.time_budget = 30.0
+
+[analyze]
+mode = auto
+arch = native
+event = [address,encoding,size,latency,throughput,uops,ports,assembly-intel,data.*,field.*,source]
+branch = [predictable,unpredictable]
+dcache = [hot,warm,cool,cold]
+icache = [hot,cold]
+dtlb = [hot,cold]
+itlb = [hot,cold]
+code = [{align:1},{align:16}]
+stack = [{size:2097152,align:auto,mode:random}]
+heap = [{size:auto,mode:random}]
+func = [{align:16,order:native}]
+thread = [[{numa:null,affinity:null,priority:normal}]]
+backend.seed = 0
+backend.samples = 100
+backend.iterations.min = 100
+backend.iterations.max = 1000000
+backend.external.lib = true
+backend.external.stdout = false
+backend.external.stderr = false
+backend.explore.steps = 0
+backend.explore.states = 0
+backend.explore.branches = 0
+backend.explore.time_budget = 30.0
+backend.loop.count = 16
+backend.loop.probes = 3
+backend.loop.runs = 10
+backend.loop.target = 0.01
+backend.unroll.count = 5
+backend.unroll.probes = 3
+backend.unroll.runs = 10
+backend.unroll.target = 0.01
+
+[compare]
+event = [duration_time/operations]
+group-by = [mode,@config,data.*]
+on = [mode]
+alpha = 0.05
+correction = holm
+power = 0.8
+resamples = 2000
+permutations = 2000
+backend.explore.steps = 0
+backend.explore.states = 0
+backend.explore.branches = 0
+backend.explore.time_budget = 30.0
+
+[optimize]
+opt = [peephole,branch,layout,align]
+layout.align = 16
+layout.order = hot-first
+backend.explore.steps = 0
+backend.explore.states = 0
+backend.explore.branches = 0
+backend.explore.time_budget = 30.0
+
+[view]
+event = [time,file,name,mode,operations,duration_time/operations]
+group-by = [file,name,mode,@config,data.*]
+stat = [min,median,p10,p50,p90,p99,max]
+
+[plot]
+type = [auto]
+group-by = [file,name,mode,@config,data.*]
+backend = auto
+style = dark_background
+figure.figsize = (25, 20)
+axes.spines.top = false
+axes.spines.right = false
+grid.color = gray
+grid.alpha = 0.5
+grid.linestyle = --
+axes.grid = true
+logx = true
+logy = false

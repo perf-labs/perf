@@ -40,6 +40,7 @@ import threading
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
+from . import cfg as _cfg
 from .arch import arch as get_arch
 from .core import (
     _MAP_FIXED_NOREPLACE,
@@ -80,6 +81,9 @@ _AT_PAGESZ = 6
 _AT_ENTRY = 9
 _ARGV_GAP = 0x10000
 _MIN_STACK_SIZE = 0x100
+_UNSET = object()
+
+
 _MAP_FIXED = 0x10
 _PERF_MAP = "/tmp/perf-{pid}.map"
 _OBJ_LINK_DEPS = []
@@ -607,7 +611,13 @@ class Elf:
                 return cands[0]
         return None
 
-    def setup_stack(self, size=0x200000, align=16, mode="random", seed=None):
+    def setup_stack(self, size=_UNSET, align=_UNSET, mode=_UNSET, seed=None):
+        if size is _UNSET:
+            size = _cfg.default_stack_size()
+        if align is _UNSET:
+            align = _cfg.default_align()
+        if mode is _UNSET:
+            mode = _cfg.default_stack_mode()
         try:
             size = int(size, 0) if isinstance(size, str) else int(size)
         except (TypeError, ValueError) as e:

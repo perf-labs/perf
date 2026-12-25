@@ -1,10 +1,10 @@
 # REQUIRES: x86_64, gcc, pandoc
 # RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O2 -g -fno-inline -o %t analyze_debug.c
-# RUN: perf analyze %t:myfunc -e index,assembly-intel,source-decompile-c,latency,throughput,uops,ports --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
+# RUN: perf analyze %t:myfunc -e assembly-intel,source-decompile-c,latency,throughput,uops,ports --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
 # RUN: perf analyze %t:myfunc -e assembly-intel,source-decompile-c,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly-intel source-decompile-c latency throughput uops ports
+# CHECK: assembly-intel source-decompile-c latency throughput uops ports
 # CHECK: endbr64
 # CHECK: = 0;
 # CHECK: j{{[a-z]+}} .L{{.*}} 1.00 1.00 1*p06

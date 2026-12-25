@@ -28,10 +28,9 @@ from pathlib import Path
 
 import perf
 from perf.cfg import (
-    _aliases as _cfg_aliases,
-    _known as _cfg_known,
     apply_perfconfig as _cfg_apply_perfconfig,
-    perfconfig_entries,
+    perfconfig_list,
+    perfconfig_scalar,
 )
 from perf.data import (
     _filter_list_df,
@@ -40,33 +39,23 @@ from perf.data import (
     emit_json,
     format_trace_table,
 )
-from perf.prof import _DEFAULT_BUFFER_SIZE, profile
+from perf.prof import profile
 from perf.util import split_after_dashes
 
 _COMMAND = "profile"
-_DOTTED_KEYS = ()
 
 
 def apply_perfconfig(parser, argv, config_path=None):
+    def skip(key, _value, _command, given):
+        return key == "filter" and "list" in given
+
     return _cfg_apply_perfconfig(
         parser,
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
+        skip=skip,
     )
-
-
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def main(args):
@@ -79,15 +68,19 @@ def main(args):
     if not cmd:
         raise SystemExit("perf profile needs a command, e.g. `perf profile -- ./a.out`")
     try:
-        raw = getattr(args, "buffer_size", 65536)
-        slots = 65536 if raw is None else int(raw)
+        raw = getattr(args, "buffer_size", None)
+        if raw is None:
+            raw = perfconfig_scalar(_COMMAND, "buffer-size")
+        slots = int(raw)
     except (TypeError, ValueError) as exc:
         raise SystemExit("--buffer-size must be an integer") from exc
     if slots <= 0:
         raise SystemExit("--buffer-size must be > 0")
     if slots < 2:
         raise SystemExit("--buffer-size must be >= 2")
-    raw_filter = getattr(args, "filter", None) or ["main"]
+    raw_filter = getattr(args, "filter", None)
+    if not raw_filter:
+        raw_filter = perfconfig_list(_COMMAND, "filter")
     try:
         df = profile(
             cmd,
@@ -168,6 +161,9 @@ def _list_targets(args, cmd):
 
 
 def _build_parser():
+    default_buffer = perfconfig_scalar(_COMMAND, "buffer-size")
+    default_event = ",".join(perfconfig_list(_COMMAND, "event"))
+    default_filter = ",".join(perfconfig_list(_COMMAND, "filter"))
     parser = argparse.ArgumentParser(
         prog="perf profile",
         description="trace labels/functions with startup-only ptrace + native rdpmc",
@@ -179,8 +175,8 @@ def _build_parser():
         dest="event",
         action="append",
         default=None,
-        help="events to count, e.g. -e cycles,branch-misses (default: "
-        "duration_time via rdtsc; other events use rdpmc; a wildcard/regex "
+        help=f"events to count, e.g. -e cycles,branch-misses (default: "
+        f"{default_event} via rdtsc; other events use rdpmc; a wildcard/regex "
         "expands to every matching event, e.g. 'topdown-*' with the slots "
         "leader added automatically)",
     )
@@ -190,7 +186,8 @@ def _build_parser():
         dest="filter",
         action="append",
         default=None,
-        help="track these symbols (repeatable; default: main unless --list): "
+        help=f"track these symbols (repeatable; default: {default_filter} "
+        "unless --list): "
         "PERF_LABEL names, function names (entry/exit via return-address "
         "interception, e.g. -f fizz_buzz), hex addresses, or begin..end "
         "regions (sides may mix)",
@@ -209,9 +206,9 @@ def _build_parser():
         "--buffer-size",
         dest="buffer_size",
         type=int,
-        default=_DEFAULT_BUFFER_SIZE,
+        default=default_buffer,
         help="ring-buffer size in slots, rounded up to a power of two "
-        f"(default: {_DEFAULT_BUFFER_SIZE})",
+        f"(default: {default_buffer})",
     )
     parser.add_argument(
         "-q",

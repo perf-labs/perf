@@ -44,6 +44,15 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
+# pylint: disable-next=unused-import
+from .cfg import (  # noqa: F401
+    _parse_atom,
+    _parse_scalar,
+    _split_seq,
+    _split_top_level,
+    _unquote,
+    parse_value,
+)
 from .core import _split_list
 
 __all__ = [
@@ -250,74 +259,13 @@ def split_after_dashes(argv):
     return list(argv), []
 
 
-def _split_top_level(text, *, commas=True, whitespace=False):
-    parts, chunk = [], []
-    depth = 0
-    quote = None
-    for char in str(text):
-        if quote is not None:
-            chunk.append(char)
-            if char == quote:
-                quote = None
-            continue
-        if char in "'\"`":
-            quote = char
-            chunk.append(char)
-            continue
-        if char in "([{":
-            depth += 1
-            chunk.append(char)
-            continue
-        if char in ")]}":
-            depth = max(0, depth - 1)
-            chunk.append(char)
-            continue
-        separator = depth == 0 and (
-            (commas and char == ",") or (whitespace and char.isspace())
-        )
-        if separator:
-            value = "".join(chunk).strip()
-            if value:
-                parts.append(value)
-            chunk = []
-        else:
-            chunk.append(char)
-    value = "".join(chunk).strip()
-    if value:
-        parts.append(value)
-    return parts
-
-
-def parse_value(text):
-    v = text.strip()
-    if v.startswith("module://"):
-        return _parse_scalar(v)
-    if v.startswith("{") and v.endswith("}"):
-        body = v[1:-1].strip()
-        if not body:
-            return {}
-        out = {}
-        for item in _split_top_level(body):
-            if ":" not in item:
-                raise ValueError(f"invalid dict item: {item!r}")
-            key, value = item.split(":", 1)
-            out[_unquote(key)] = parse_value(value.strip())
-        return out
-    if v.startswith("[") and v.endswith("]"):
-        return [_parse_atom(x) for x in _split_seq(v[1:-1])]
-    if "," in v:
-        return _split_top_level(v)
-    if ":" in v and not v.startswith("["):
-        key, value = v.split(":", 1)
-        return {key.strip(): parse_value(value.strip())}
-    return _parse_scalar(v)
-
-
 def parse_option_value(value):
     text = str(value).strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
         text = text[1:-1]
     low = text.lower()
+    if low == "null":
+        return None
     if low in ("true", "yes", "on"):
         return True
     if low in ("false", "no", "off"):
@@ -376,47 +324,6 @@ def bench_code(raw):
         return parse_code(raw)
     except ValueError as ex:
         raise SystemExit(str(ex)) from ex
-
-
-def _split_seq(text):
-    return _split_top_level(text, commas=True, whitespace=True)
-
-
-def _unquote(text):
-    s = str(text).strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        return s[1:-1]
-    return s
-
-
-def _parse_scalar(text):
-    s = _unquote(text)
-    if s.lower() == "true":
-        return True
-    if s.lower() == "false":
-        return False
-    try:
-        return int(s, 0)
-    except ValueError:
-        pass
-    try:
-        value = float(s)
-        if math.isfinite(value):
-            return value
-    except ValueError:
-        pass
-    return s
-
-
-def _parse_atom(text):
-    text = text.strip()
-    if text.startswith("{") and text.endswith("}"):
-        return parse_value(text)
-    if text.startswith("[") and text.endswith("]"):
-        return [_parse_atom(y) for y in _split_seq(text[1:-1])]
-    if "," in text:
-        return [_parse_atom(y) for y in _split_top_level(text) if y.strip()]
-    return _parse_scalar(text)
 
 
 def parse_code(code):
@@ -511,7 +418,6 @@ def parse_target_args(
     parser,
     argv,
     *,
-    config_keys,
     allow_mode,
     arch=None,
 ):
@@ -526,11 +432,14 @@ def parse_target_args(
     core_module = _module("core")
     data_module = _module("data")
     get_arch = arch_module.arch
-    backend_option_keys = bench_module._BACKEND_OPTION_KEYS
     backends = bench_module._BACKENDS
     branch_choices = bench_module._BRANCH_CHOICES
     cache_keys = bench_module._CACHE_KEYS
-    default_bench = bench_module._DEFAULT_BENCH
+    section = "analyze" if allow_mode else "benchmark"
+    default_bench = (
+        cfg_module.analyze_config() if allow_mode else cfg_module.benchmark_config()
+    )
+    config_keys = frozenset(default_bench.keys())
     list_tops = bench_module._LIST_TOPS
     _backend_mode_map = bench_module._backend_mode_map
     _branch_value = bench_module._branch_value
@@ -544,11 +453,14 @@ def parse_target_args(
     normalize_container = bench_module.normalize_container
     validate_spec = bench_module.validate_spec
     expand_config_args = cfg_module.expand_config_args
+    protect_option_spaces = cfg_module._protect_option_spaces
+    restore_option_spaces = cfg_module._restore_option_spaces
     _stable = core_module._stable
     loads_json = data_module.loads_json
 
     argv = expand_config_args(parser, argv, _DOTTED_KEYS)
-    args, unknown = parser.parse_known_args(argv)
+    args, unknown = parser.parse_known_args(protect_option_spaces(argv))
+    unknown = restore_option_spaces(unknown)
     config = copy.deepcopy(default_bench)
     explicit = set()
     arch = get_arch() if arch is None else arch
@@ -721,67 +633,32 @@ def parse_target_args(
                 f"(expected one of {', '.join(sorted(config_keys))})"
             )
 
+    def _nested_keys(*path):
+        return cfg_module.perfconfig_keys(section, ".".join(path))
+
     def _check_nested(top, leaf, parts=()):
-        expected = {
-            "thread": ("affinity", "priority", "numa"),
-            "func": ("align", "order"),
-            "code": ("align",),
-            "stack": ("size", "align", "mode"),
-            "heap": ("size", "mode"),
-            "explore": (
-                "steps",
-                "states",
-                "branches",
-                "timeout",
-                "projects_max",
-                "explore_cache_max",
-                "solve_cache_max",
-                "static_table_cache_max",
-            ),
-        }.get(top)
-        if expected is not None and leaf not in expected:
+        expected = _nested_keys(top)
+        if expected and leaf not in expected:
             parser.error(
                 f"unknown argument: --config.{top}.{leaf} "
                 f"(expected {', '.join(repr(e) for e in expected)})"
             )
         if top == "backend":
             name = leaf
-            if name in ("seed", "samples"):
-                if len(parts) > 2:
-                    parser.error(f"unknown argument: --config.{'.'.join(parts)}")
-                return
-            if name == "iterations":
-                if len(parts) >= 3 and parts[2] not in ("min", "max"):
-                    parser.error(
-                        f"unknown argument: --config.backend.iterations.{parts[2]} "
-                        "(expected 'min' or 'max')"
-                    )
-                if len(parts) > 3:
-                    parser.error(f"unknown argument: --config.{'.'.join(parts)}")
-                return
-            if name == "external":
-                if len(parts) >= 3 and parts[2] not in ("lib", "stdout", "stderr"):
-                    parser.error(
-                        f"unknown argument: --config.backend.external.{parts[2]} "
-                        "(expected 'lib', 'stdout' or 'stderr')"
-                    )
-                if len(parts) > 3:
-                    parser.error(f"unknown argument: --config.{'.'.join(parts)}")
-                return
-            if name not in backends:
+            names = _nested_keys("backend")
+            if name not in names:
                 parser.error(
-                    f"unknown argument: --config.backend.{name} (expected "
-                    f"{' or '.join(backends)}, one of "
-                    f"seed, samples, iterations, external, or one of "
-                    f"{', '.join(sorted(backend_option_keys))})"
+                    f"unknown argument: --config.backend.{name} "
+                    f"(expected {', '.join(repr(e) for e in names)})"
                 )
-            if len(parts) >= 3 and parts[2] not in backend_option_keys:
+            expected = _nested_keys("backend", name)
+            if len(parts) > (3 if expected else 2):
+                parser.error(f"unknown argument: --config.{'.'.join(parts)}")
+            if len(parts) == 3 and parts[2] not in expected:
                 parser.error(
                     f"unknown argument: --config.backend.{name}.{parts[2]} "
-                    f"(expected one of {', '.join(sorted(backend_option_keys))})"
+                    f"(expected {', '.join(repr(e) for e in expected)})"
                 )
-            if len(parts) > 3:
-                parser.error(f"unknown argument: --config.{'.'.join(parts)}")
 
     def _apply_config_override(rest, value):
         bracket = rest.find("[")

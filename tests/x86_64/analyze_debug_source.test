@@ -1,11 +1,11 @@
 # REQUIRES: x86_64, gcc, pandoc
-# RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O0 -g -fno-inline -o %t analyze_debug.c && perf analyze %t:myfunc -e index,assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
-# RUN: perf analyze %t:myfunc -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
+# RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O0 -g -fno-inline -o %t analyze_debug.c && perf analyze %t:myfunc -e assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake 2> %t.err | %pandoc -f markdown -t plain --columns=1000 > %t.log
+# RUN: perf analyze %t:myfunc -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: perf analyze %t:myfunc -e assembly-intel,source-debug,latency,throughput,uops,ports --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: not perf analyze %t:myfunc --arch=skylake -- /nope/x.json >> %t.log 2>> %t.err
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
-# CHECK: index assembly-intel source-debug latency throughput uops ports
+# CHECK: assembly-intel source-debug latency throughput uops ports
 # CHECK-DAG: long myfunc(long x){
 # CHECK-DAG: endbr64
 # CHECK-DAG: push rbp 11.00 1.00 2.00 1p237+1p4
@@ -14,7 +14,7 @@
 # CHECK-DAG: if (x > 2) sum += x * i;
 # CHECK-DAG: return sum;
 # CHECK-NOT: Traceback
-# CHECK: index assembly-intel latency throughput uops ports
+# CHECK: assembly-intel latency throughput uops ports
 # CHECK-NOT: source-debug
 # CHECK: assembly-intel source-debug latency throughput uops ports
 # CHECK: long sum = 0;

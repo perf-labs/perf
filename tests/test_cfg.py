@@ -72,10 +72,9 @@ class TestPerfconfigEntries(unittest.TestCase):
             (root / ".perfconfig").write_text("[view]\nstat = root\n")
             (root / "a" / ".perfconfig").write_text("[view]\nstat = near\n")
             with patch.object(cg.Path, "cwd", return_value=child):
-                self.assertEqual(
-                    cg.perfconfig_entries("view"),
-                    {"stat": "near"},
-                )
+                entries = cg.perfconfig_entries("view")
+                self.assertEqual(entries["stat"], "near")
+                self.assertIn("event", entries)
 
 
 class TestApplyPerfconfig(unittest.TestCase):
@@ -429,7 +428,6 @@ class TestOptionHelpers(unittest.TestCase):
         parser.add_argument("--json", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
         self.assertTrue(cg._known(parser, "json"))
-        self.assertTrue(cg._known(parser, "config.style", ("config.",)))
         self.assertFalse(cg._known(parser, "config.style"))
         self.assertEqual(cg._aliases(parser, "dry_run"), {"dry-run", "dry_run"})
         self.assertTrue(cg._flag_only(parser, "dry-run"))
@@ -470,12 +468,14 @@ class TestCoverageGaps(unittest.TestCase):
                 patch.object(cg.Path, "cwd", return_value=child),
                 patch.object(cg.Path, "home", return_value=Path(tmp)),
                 patch.object(cg.Path, "is_file", side_effect=OSError("denied")),
+                patch.object(cg, "_installed_perfconfig_path", return_value=None),
             ):
                 self.assertIsNone(cg._perfconfig_path())
                 self.assertEqual(cg.perfconfig_entries("view"), {})
             with (
                 patch.object(cg.Path, "cwd", return_value=child),
                 patch.object(cg.Path, "home", return_value=Path(tmp)),
+                patch.object(cg, "_installed_perfconfig_path", return_value=None),
             ):
                 self.assertEqual(cg.perfconfig_entries("view"), {})
 
@@ -542,32 +542,24 @@ class TestCfgKeyPrefix(unittest.TestCase):
         self.addCleanup(os.unlink, handle.name)
         return handle.name
 
-    def test_config_prefixed_keys_are_ignored(self):
+    def test_config_prefixed_keys_are_not_native_options(self):
         parser = argparse.ArgumentParser()
         parser.add_argument("--event", action="append", default=None)
         parser.add_argument("target", nargs="*")
         path = self._write("[analyze]\nconfig.event = assembly-intel\n")
-        argv = cg.apply_perfconfig(
-            parser,
-            ["a.out:main"],
-            "analyze",
-            path,
-            dotted_keys=("config.", "data."),
-        )
+        argv = cg.apply_perfconfig(parser, ["a.out:main"], "analyze", path)
         self.assertEqual(argv, ["a.out:main"])
+        self.assertEqual(
+            cg.perfconfig_section("analyze", path),
+            {"config": {"event": "assembly-intel"}},
+        )
 
     def test_unprefixed_keys_still_work(self):
         parser = argparse.ArgumentParser()
         parser.add_argument("--event", action="append", default=None)
         parser.add_argument("target", nargs="*")
         path = self._write("[analyze]\nevent = assembly-intel\n")
-        argv = cg.apply_perfconfig(
-            parser,
-            ["a.out:main"],
-            "analyze",
-            path,
-            dotted_keys=("config.", "data."),
-        )
+        argv = cg.apply_perfconfig(parser, ["a.out:main"], "analyze", path)
         self.assertEqual(argv, ["--event=assembly-intel", "a.out:main"])
 
     def test_helpers_exposed(self):
@@ -702,4 +694,472 @@ class TestAliasRegression(unittest.TestCase):
                 path,
             ),
             ["--sort-by=(instructions/cycles)", "data/"],
+        )
+
+
+class TestPerfconfigLayering(unittest.TestCase):
+    def _write(self, text):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".perfconfig", delete=False, encoding="utf-8"
+        )
+        with handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_bundled_defaults_are_available(self):
+        self.assertEqual(
+            cg.perfconfig_value("benchmark", "stack"),
+            [{"size": 2097152, "align": "auto", "mode": "random"}],
+        )
+        self.assertIsNone(cg.perfconfig_value("benchmark", "stack-auto-size"))
+        self.assertEqual(
+            cg.perfconfig_value("benchmark", "backend.explore.time_budget"), 30.0
+        )
+        self.assertEqual(cg.perfconfig_value("benchmark", "backend.explore.steps"), 0)
+        self.assertEqual(cg.perfconfig_scalar("compare", "alpha"), 0.05)
+        self.assertEqual(cg.perfconfig_scalar("compare", "correction"), "holm")
+        self.assertEqual(cg.perfconfig_scalar("system", "iterations"), 20)
+        self.assertEqual(cg.perfconfig_scalar("system", "samples"), 1)
+        self.assertIsNone(cg.perfconfig_value("system", "cpu"))
+        self.assertEqual(
+            cg.perfconfig_list("benchmark", "mode"), ["latency", "throughput"]
+        )
+        self.assertEqual(cg.perfconfig_list("benchmark", "event"), ["duration_time"])
+
+    def test_installed_perfconfig_is_found(self):
+        installed = cg._installed_perfconfig_path()
+        self.assertIsNotNone(installed)
+        self.assertTrue(Path(installed).is_file())
+        self.assertEqual(Path(installed).name, "perfconfig")
+
+    def test_explicit_path_reads_only_that_file(self):
+        path = self._write("[view]\nstat = p50\n")
+        self.assertEqual(cg.perfconfig_entries("view", path), {"stat": "p50"})
+        self.assertEqual(cg.perfconfig_section("view", path), {"stat": "p50"})
+        self.assertEqual(cg.perfconfig_entries("view", "/does/not/exist"), {})
+
+    def test_discovery_stops_at_nearest_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            project = home / "project"
+            sub = project / "sub"
+            sub.mkdir(parents=True)
+            (home / ".perfconfig").write_text("[view]\nstat = home\ngroup-by = file\n")
+            (project / ".perfconfig").write_text("[view]\nstat = local\n")
+            with (
+                patch.object(cg.Path, "cwd", return_value=sub),
+                patch.object(cg.Path, "home", return_value=home),
+            ):
+                entries = cg.perfconfig_entries("view")
+            self.assertEqual(entries["stat"], "local")
+            self.assertNotEqual(entries["group-by"], "file")
+            self.assertIn("event", entries)
+
+    def test_unsupported_keys_are_not_special_cased(self):
+        path = self._write(
+            "[benchmark]\nexplore.steps = 16\nbackend.explore.steps = 3\n"
+        )
+        cfg = cg.benchmark_config(path)
+        self.assertEqual(cfg["explore"], {"steps": 16})
+        self.assertEqual(cfg["backend"]["explore"]["steps"], 3)
+        for text, expected in (
+            (
+                "[benchmark]\nconfig.explore.steps = 16\n",
+                {"config": {"explore": {"steps": 16}}},
+            ),
+            ("[benchmark]\nconfig.dcache = hot\n", {"config": {"dcache": "hot"}}),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    cg.perfconfig_section("benchmark", self._write(text)),
+                    expected,
+                )
+
+    def test_section_value_list_and_scalar_forms(self):
+        path = self._write("[view]\nevent = [a, b]\nstat = min,median\n")
+        self.assertEqual(cg.perfconfig_value("view", "event", path=path), ["a", "b"])
+        self.assertEqual(cg.perfconfig_scalar("view", "event", path=path), "b")
+        self.assertEqual(
+            cg.perfconfig_list("view", "stat", path=path), ["min", "median"]
+        )
+        self.assertIsNone(cg.perfconfig_value("view", "missing", path=path))
+        self.assertEqual(cg.perfconfig_value("view", "missing", "d", path=path), "d")
+
+    def test_perfconfig_keys(self):
+        self.assertEqual(
+            cg.perfconfig_keys("benchmark", "backend.loop"),
+            ("count", "probes", "runs", "target"),
+        )
+        self.assertEqual(
+            cg.perfconfig_keys("benchmark", "backend.external"),
+            ("lib", "stdout", "stderr"),
+        )
+        self.assertEqual(cg.perfconfig_keys("view", "stat"), ())
+
+    def test_benchmark_analyze_optimize_configs(self):
+        bench_cfg = cg.benchmark_config()
+        for gone in ("event", "mode", "arch", "stack-auto-size", "explore"):
+            self.assertNotIn(gone, bench_cfg)
+        self.assertIn("explore", bench_cfg["backend"])
+        analyze_cfg = cg.analyze_config()
+        self.assertEqual(analyze_cfg["mode"], "auto")
+        self.assertNotIn("event", analyze_cfg)
+        self.assertNotIn("stack-auto-size", analyze_cfg)
+        opt_cfg = cg.optimize_config()
+        self.assertEqual(opt_cfg["layout"], {"align": 16, "order": "hot-first"})
+        self.assertNotIn("explore", opt_cfg)
+
+    def test_explore_helpers_read_perfconfig(self):
+        defaults = cg.explore_defaults()
+        self.assertEqual(defaults["steps"], 0)
+        self.assertEqual(defaults["states"], 0)
+        self.assertEqual(defaults["branches"], 0)
+        self.assertEqual(defaults["time_budget"], 30.0)
+        for gone in (
+            "projects_max",
+            "explore_cache_max",
+            "solve_cache_max",
+            "static_table_cache_max",
+        ):
+            self.assertNotIn(gone, defaults)
+        self.assertEqual(cg.explore_default("steps"), 0)
+        with self.assertRaises(ValueError):
+            cg.explore_default("bogus")
+        merged = cg.explore_config({"backend": {"explore": {"steps": 5}}})
+        self.assertEqual(merged["steps"], 5)
+        self.assertEqual(merged["time_budget"], 30.0)
+        self.assertEqual(cg.explore_config(None), defaults)
+        self.assertEqual(cg.explore_config({"explore": {"steps": 5}}), defaults)
+
+    def test_groupby_config_columns_and_event_defaults(self):
+        groupby = cg.groupby_default("view")
+        self.assertEqual(groupby[:3], ["file", "name", "mode"])
+        self.assertIn("data.*", groupby)
+        columns = cg.config_columns()
+        self.assertEqual(len(columns), 16)
+        self.assertEqual(columns[0], "config.branch")
+        self.assertIn("config.thread.priority", columns)
+        self.assertEqual(cg.event_defaults("benchmark"), ["duration_time"])
+        self.assertIn("source", cg.event_defaults("analyze"))
+        self.assertIn("data.*", cg.event_defaults("analyze"))
+
+    def test_plot_config_reads_perfconfig(self):
+        base = cg.plot_config(None)
+        self.assertEqual(base["figure.figsize"], (25, 20))
+        self.assertIs(base["logx"], True)
+        self.assertIs(base["logy"], False)
+        self.assertNotIn("type", base)
+        self.assertNotIn("group-by", base)
+        overridden = cg.plot_config({"logx": False})
+        self.assertIs(overridden["logx"], False)
+        self.assertEqual(overridden["figure.figsize"], (25, 20))
+
+    def test_tuple_and_null_values(self):
+        path = self._write("[plot]\nfigure.figsize = (25, 20)\n")
+        self.assertEqual(
+            cg.perfconfig_value("plot", "figure.figsize", path=path), (25, 20)
+        )
+        path = self._write("[system]\ncpu = null\n")
+        self.assertIsNone(cg.perfconfig_value("system", "cpu", path=path))
+
+    def test_protect_and_restore_option_spaces(self):
+        argv = ["--config.branch=predictable, unpredictable", "plain arg"]
+        protected = cg._protect_option_spaces(argv)
+        self.assertNotIn(" ", protected[0])
+        self.assertEqual(protected[1], "plain arg")
+        self.assertEqual(cg._restore_option_spaces(protected), argv)
+        self.assertEqual(cg._restore_option_spaces(["no sentinel"]), ["no sentinel"])
+
+    def test_native_value_flattens_lists(self):
+        self.assertEqual(cg._native_value("[1, 2]"), "1,2")
+        self.assertEqual(cg._native_value("plain"), "plain")
+        self.assertEqual(cg._native_value("[hot, cold]"), "hot,cold")
+
+    def test_priority_package_home_nearest_and_stop_above_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            above = Path(tmp)
+            (above / ".perfconfig").write_text("[view]\nevent = aboveevent\n")
+            home = above / "home"
+            project = home / "project"
+            deep = project / "a" / "b"
+            deep.mkdir(parents=True)
+            (home / ".perfconfig").write_text(
+                "[view]\nstat = home\ngroup-by = homekey\n", encoding="utf-8"
+            )
+            (project / ".perfconfig").write_text(
+                "[view]\nstat = near\n", encoding="utf-8"
+            )
+            with (
+                patch.object(cg.Path, "cwd", return_value=deep),
+                patch.object(cg.Path, "home", return_value=home),
+            ):
+                entries = cg.perfconfig_entries("view")
+            self.assertEqual(entries["stat"], "near")
+            self.assertNotEqual(entries["group-by"], "homekey")
+            self.assertNotIn("aboveevent", str(entries["event"]))
+            self.assertIn("duration_time/operations", str(entries["event"]))
+
+    def test_home_perfconfig_used_when_no_local_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            deep = home / "x" / "y"
+            deep.mkdir(parents=True)
+            (home / ".perfconfig").write_text("[view]\nstat = home\n")
+            with (
+                patch.object(cg.Path, "cwd", return_value=deep),
+                patch.object(cg.Path, "home", return_value=home),
+            ):
+                entries = cg.perfconfig_entries("view")
+            self.assertEqual(entries["stat"], "home")
+
+    def test_priority_package_only_without_local_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            deep = home / "x" / "y"
+            deep.mkdir(parents=True)
+            with (
+                patch.object(cg.Path, "cwd", return_value=deep),
+                patch.object(cg.Path, "home", return_value=home),
+            ):
+                entries = cg.perfconfig_entries("view")
+            self.assertEqual(entries["stat"], "[min,median,p10,p50,p90,p99,max]")
+            self.assertIn("event", entries)
+
+    def test_dict_config_overrides_perfconfig_explore(self):
+        merged = cg.explore_config({"backend": {"explore": {"steps": 42}}})
+        self.assertEqual(merged["steps"], 42)
+        self.assertEqual(merged["time_budget"], 30.0)
+        self.assertEqual(merged["states"], 0)
+
+    def test_nested_local_overrides_preserve_containers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            project = home / "project"
+            project.mkdir(parents=True)
+            (project / ".perfconfig").write_text(
+                "[benchmark]\nfunc.order = random\ncode.align = 32\n"
+                "stack.size = 4096\nthread.affinity = 0\n"
+                "backend.loop.count = 3\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(cg.Path, "cwd", return_value=project),
+                patch.object(cg.Path, "home", return_value=home),
+            ):
+                cfg = cg.benchmark_config()
+            self.assertEqual(cfg["func"], [{"align": 16, "order": "random"}])
+            self.assertEqual(cfg["code"], [{"align": 32}])
+            self.assertEqual(
+                cfg["stack"],
+                [{"size": 4096, "align": "auto", "mode": "random"}],
+            )
+            self.assertEqual(
+                cfg["thread"],
+                [[{"numa": None, "affinity": 0, "priority": "normal"}]],
+            )
+            self.assertEqual(cfg["backend"]["loop"]["count"], 3)
+            self.assertEqual(cfg["backend"]["loop"]["runs"], 10)
+
+    def test_system_profile_overrides_helper(self):
+        path = self._write(
+            "[system]\nprofile = latency\nprofile.aslr = true\n"
+            "profile.swappiness = 7\n"
+            "profile.label = custom\nprofile.nullable = null\n"
+            "profile.repeated = 1\nprofile.repeated = 2\n"
+        )
+        self.assertEqual(cg.system_profile(path), "latency")
+        self.assertEqual(
+            cg.system_profile_overrides(path),
+            {
+                "aslr": True,
+                "swappiness": 7,
+                "label": "custom",
+                "nullable": None,
+                "repeated": 2,
+            },
+        )
+        self.assertEqual(cg.system_profile_overrides("/does/not/exist"), {})
+
+    def test_explore_value_helpers_handle_invalid_values(self):
+        from perf.cfg import (
+            explore_float_value,
+            explore_int_value,
+            permutations_value,
+            resamples_value,
+        )
+
+        self.assertEqual(
+            explore_int_value({"backend": {"explore": {"x": True}}}, "x", 3), 3
+        )
+        self.assertEqual(
+            explore_float_value(
+                {"backend": {"explore": {"time_budget": 2}}}, "time_budget"
+            ),
+            2.0,
+        )
+        self.assertEqual(
+            explore_float_value(
+                {"backend": {"explore": {"time_budget": True}}}, "time_budget", 5.0
+            ),
+            5.0,
+        )
+        with patch.object(cg, "perfconfig_scalar", return_value=2000):
+            self.assertEqual(resamples_value("bad"), 2000)
+            self.assertEqual(permutations_value("bad"), 2000)
+
+    def test_system_profile_and_groupby_edge_cases(self):
+        path = self._write("[system]\nprofile = {bad}\n")
+        self.assertEqual(cg.system_profile(path), "{bad}")
+        self.assertEqual(cg.system_profile("/does/not/exist"), None)
+        path = self._write("[view]\ngroup-by = file, name\n")
+        self.assertEqual(cg.groupby_default("view", path), ["file", "name"])
+        path = self._write("[view]\ngroup-by = 1\n")
+        self.assertEqual(cg.groupby_default("view", path), ["1"])
+        path = self._write("[view]\nstat = median\n")
+        self.assertEqual(cg.config_columns(path), [])
+        self.assertEqual(cg.perfconfig_list("view", "stat", path=path), ["median"])
+
+    def test_repeated_list_event_values_are_extended(self):
+        path = self._write("[view]\nevent = [a, b]\nevent = [c]\n")
+        self.assertEqual(cg.perfconfig_section("view", path)["event"], ["a", "b", "c"])
+
+    def test_perfconfig_keys_unwraps_nested_lists(self):
+        self.assertEqual(
+            cg.perfconfig_keys("benchmark", "thread"),
+            ("numa", "affinity", "priority"),
+        )
+        self.assertEqual(
+            cg.perfconfig_keys("benchmark", "backend.explore"),
+            ("steps", "states", "branches", "time_budget"),
+        )
+
+    def test_home_fallback_when_cwd_outside_home(self):
+        real_is_file = Path.is_file
+
+        def fake_is_file(self):
+            if str(self) == "/tmp/.perfconfig":
+                return False
+            return real_is_file(self)
+
+        with (
+            tempfile.TemporaryDirectory() as home_tmp,
+            tempfile.TemporaryDirectory() as out_tmp,
+        ):
+            home = Path(home_tmp)
+            (home / ".perfconfig").write_text("[view]\nstat = homeonly\n")
+            sub = Path(out_tmp) / "sub"
+            sub.mkdir(parents=True)
+            with (
+                patch.object(cg.Path, "cwd", return_value=sub),
+                patch.object(cg.Path, "home", return_value=home),
+                patch.object(Path, "is_file", fake_is_file),
+            ):
+                self.assertEqual(cg._perfconfig_path(), home / ".perfconfig")
+                self.assertEqual(cg.perfconfig_entries("view")["stat"], "homeonly")
+
+    def test_duplicate_event_keys_merge_in_section(self):
+        path = self._write("[view]\nevent = a\nevent = b\n")
+        self.assertEqual(cg.perfconfig_section("view", path)["event"], ["a", "b"])
+
+    def test_plot_config_from_namespace(self):
+        from types import SimpleNamespace
+
+        cfg = cg.plot_config(SimpleNamespace(logy=True))
+        self.assertIs(cfg["logy"], True)
+        self.assertEqual(cfg["figure.figsize"], (25, 20))
+
+    def test_parse_value_shapes(self):
+        self.assertEqual(cg.parse_value("{}"), {})
+        self.assertEqual(cg.parse_value("[]"), [])
+        self.assertEqual(cg.parse_value("(1, 2)"), (1, 2))
+        self.assertEqual(cg.parse_value("(,)"), ())
+        self.assertEqual(cg.parse_value("module://x"), "module://x")
+        self.assertEqual(cg.parse_value("{a: 1, b: 2}"), {"a": 1, "b": 2})
+        self.assertEqual(cg.parse_value("[[1, 2], [3]]"), [[1, 2], [3]])
+        self.assertEqual(cg.parse_value("['a,b', c]"), ["a,b", "c"])
+        self.assertEqual(cg.parse_value("'quoted'"), "quoted")
+        self.assertIsNone(cg.parse_value("null"))
+        self.assertIs(cg.parse_value("true"), True)
+        self.assertEqual(cg.parse_value("0x10"), 16)
+        self.assertEqual(cg._split_top_level("'a,b',c"), ["'a,b'", "c"])
+        with self.assertRaises(ValueError):
+            cg.parse_value("{bad}")
+
+    def test_section_fallbacks_and_merges(self):
+        path = self._write("[view]\nstat = {bad}\n")
+        self.assertEqual(cg.perfconfig_section("view", path)["stat"], "{bad}")
+        path = self._write("[view]\nstat = a\nstat = b\n")
+        self.assertEqual(cg.perfconfig_section("view", path)["stat"], ["a", "b"])
+        out = {}
+        cg._set_section_key(out, "", 1)
+        self.assertEqual(out, {})
+
+    def test_perfconfig_list_and_event_default_branches(self):
+        self.assertEqual(cg.perfconfig_list("view", "missing", default=["x"]), ["x"])
+        path = self._write("[view]\nstat = 5\n")
+        self.assertEqual(cg.perfconfig_list("view", "stat", path=path), [5])
+        path = self._write("[other]\nx = 1\n")
+        self.assertEqual(cg.event_defaults("view", path=path), [])
+        with patch.object(cg, "perfconfig_value", return_value=5):
+            self.assertEqual(cg.event_defaults("view"), [5])
+
+    def test_explore_defaults_branches(self):
+        path = self._write(
+            "[benchmark]\nbackend.explore.time_budget = bad\n"
+            "backend.explore.steps = nope\n"
+        )
+        defaults = cg.explore_defaults("benchmark", path=path)
+        self.assertEqual(defaults["time_budget"], "bad")
+        self.assertEqual(defaults["steps"], "nope")
+        path = self._write("[benchmark]\nbackend.explore = 5\n")
+        self.assertEqual(cg.explore_defaults("benchmark", path=path), {})
+        path = self._write("[analyze]\nbackend.explore.steps = 7\n")
+        self.assertEqual(cg.explore_defaults("analyze", path=path)["steps"], 7)
+        path = self._write("[benchmark]\nbackend.explore.steps = 7\n")
+        self.assertEqual(cg.explore_defaults("analyze", path=path), {})
+
+    def test_installed_path_error_branches(self):
+        with patch.object(cg.Path, "resolve", side_effect=OSError("denied")):
+            self.assertIsNone(cg._installed_perfconfig_path())
+        with patch.object(cg.sysconfig, "get_path", side_effect=RuntimeError("x")):
+            self.assertIsNotNone(cg._installed_perfconfig_path())
+        with patch.object(Path, "is_file", side_effect=OSError("denied")):
+            self.assertIsNone(cg._installed_perfconfig_path())
+            self.assertFalse(cg._same_path("a", "b"))
+            files = []
+            cg._add_config_file(files, "some/path")
+            self.assertEqual(files, [])
+
+    def test_native_value_parse_failure_returns_text(self):
+        self.assertEqual(cg._native_value("[{bad}]"), "[{bad}]")
+
+    def test_apply_perfconfig_skips_installed_self_and_managed(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--stat", default=None)
+        parser.add_argument("target", nargs="*")
+        installed = cg._installed_perfconfig_path()
+        with patch.object(cg, "_perfconfig_path", return_value=installed):
+            argv = cg.apply_perfconfig(parser, ["data/"], "view")
+        self.assertEqual(argv, ["data/"])
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".perfconfig").write_text(
+                "[view]\nstat = p50\n", encoding="utf-8"
+            )
+            with patch.object(cg.Path, "cwd", return_value=Path(tmp)):
+                argv = cg.apply_perfconfig(
+                    parser, ["--config=cfg.json", "data/"], "view"
+                )
+        self.assertEqual(argv, ["--stat=p50", "--config=cfg.json", "data/"])
+
+    def test_apply_perfconfig_ignores_unsupported_file_keys(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("target", nargs="*")
+        path = self._write("[benchmark]\nexplore.steps = 16\n")
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["nop"], "benchmark", path), ["nop"]
+        )
+        path = self._write("[benchmark]\nconfig.dcache = hot\n")
+        self.assertEqual(
+            cg.apply_perfconfig(parser, ["nop"], "benchmark", path), ["nop"]
         )

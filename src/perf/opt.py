@@ -21,7 +21,6 @@
 # SOFTWARE.
 
 import bisect
-import copy
 import math
 import os
 import shutil
@@ -31,13 +30,13 @@ import sys
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 
-from . import data as _data, info as _info
+from . import cfg as _cfg, data as _data, info as _info
 from .arch import arch as get_arch
 from .cfg import _deep_merge
-from .core import demangle
+from .core import _debug_log, demangle
 from .data import loads_json, strip_run_id as _strip_run_id
 from .exec import _relr_relocations, resolve_exec
-from .mca import _DEFAULT_EXPLORE as _MCA_DEFAULT_EXPLORE, _validate_explore
+from .mca import _validate_explore
 from .util import begin_stage, end_stage, set_label, with_progress
 
 __all__ = [
@@ -52,14 +51,8 @@ __all__ = [
 ]
 
 _PASSES = ("peephole", "branch", "layout", "align")
-_DEFAULT_EXPLORE = dict(_MCA_DEFAULT_EXPLORE)
-_DEFAULT_OPTIMIZE = {
-    "opt": list(_PASSES),
-    "layout": {"align": 16, "order": "hot-first"},
-    "explore": dict(_DEFAULT_EXPLORE),
-}
-_VALID_OPTIMIZE_KEYS = frozenset(_DEFAULT_OPTIMIZE)
-_VALID_LAYOUT_KEYS = frozenset({"align", "order"})
+_VALID_OPTIMIZE_KEYS = frozenset(_cfg.optimize_config().keys())
+_VALID_LAYOUT_KEYS = frozenset(_cfg.perfconfig_keys("optimize", "layout"))
 _ORDERS = ("hot-first", "as-is")
 
 
@@ -244,7 +237,7 @@ def collect_hotness(paths):
 
 
 def merge_config(config=None):
-    base = copy.deepcopy(_DEFAULT_OPTIMIZE)
+    base = _cfg.optimize_config()
     if config is None:
         merged = base
     elif isinstance(config, dict):
@@ -268,10 +261,8 @@ def merge_config(config=None):
                 f"{', '.join(sorted(_VALID_LAYOUT_KEYS))}"
             )
     _validate_explore(merged)
-    explore = merged.get("explore")
-
     opt = _parse_opt(merged.get("opt"))
-    align = layout.get("align", 16)
+    align = layout.get("align")
     try:
         if isinstance(align, bool):
             raise TypeError
@@ -287,16 +278,15 @@ def merge_config(config=None):
         raise ValueError(
             f"align must be a power of two between 1 and 4096, got {align!r}"
         )
-    order = layout.get("order", "hot-first")
+    order = layout.get("order")
     if order not in _ORDERS:
         raise ValueError(f"order must be 'hot-first' or 'as-is', got {order!r}")
-    explore_cfg = dict(_DEFAULT_EXPLORE)
-    if isinstance(explore, dict):
-        explore_cfg.update(explore)
+    explore_cfg = dict(_cfg.explore_config(merged, "optimize"))
+    _validate_explore({"backend": {"explore": explore_cfg}})
     return {
         "opt": opt,
         "layout": {"align": align, "order": order},
-        "explore": explore_cfg,
+        "backend": {"explore": explore_cfg},
     }
 
 
@@ -311,6 +301,14 @@ def plan(config=None, opt=None):
     return ordered, merged["layout"]["align"], merged["layout"]["order"]
 
 
+def _fmt_timeout(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return str(int(number)) if number.is_integer() else str(number)
+
+
 @with_progress(None, "optimizing")
 def optimize(
     exec=None,
@@ -319,11 +317,15 @@ def optimize(
     opt=None,
     config=None,
     dry_run=False,
+    debug=False,
     quiet=False,  # pylint: disable=unused-argument
 ):
     merged_cfg = merge_config(config)
-    selected, align, order = plan(config, opt)
-    explore_cfg = dict(merged_cfg.get("explore") or {})
+    selected, align, order = plan(merged_cfg, opt)
+    explore_cfg = _cfg.explore_config(merged_cfg, "optimize")
+    if debug:
+        _debug_log(f"optimize config: {merged_cfg!r}")
+        _debug_log(f"explore config: {explore_cfg!r}")
 
     if exec is None:
         raise ValueError("an input binary is required, e.g. 'a.out'")
@@ -402,7 +404,11 @@ def optimize(
             return after, True
         proof_stats["checked"] += 1
         result = _prove_rewrite(
-            before, after, all_funcs[name][0], config={"explore": explore_cfg}
+            before,
+            after,
+            all_funcs[name][0],
+            config={"backend": {"explore": explore_cfg}},
+            debug=debug,
         )
         if result is None:
             proof_stats["skipped"] += 1
@@ -682,6 +688,15 @@ def optimize(
     result.attrs["file"] = str(file)
     result.attrs["output"] = out_path
     end_stage()
+    if debug and not proof_stats.get("checked"):
+        explore = _cfg.explore_config(merged_cfg, "optimize")
+        _debug_log(
+            f"explore skipped (no rewrites) states 0/{explore.get('states', 0)} "
+            "found 0 error 0 errored 0 pruned 0 active 0 deadended 0 "
+            f"branches 0/{explore.get('branches', 0)} "
+            f"steps 0/{explore.get('steps', 0)} "
+            f"time_budget {_fmt_timeout(explore.get('time_budget'))} exhausted none"
+        )
     if dry_run:
         return result
 
@@ -765,7 +780,7 @@ def _same_file(left, right):
 
 def _parse_opt(value):
     if value is None:
-        return list(_PASSES)
+        return list(_cfg.optimize_config().get("opt") or ())
     if isinstance(value, str):
         selected = [p.strip() for p in value.split(",") if p.strip()]
     elif isinstance(value, (list, tuple)):
@@ -970,7 +985,7 @@ def _branch_function(blob, base, protected=None):
     return get_arch().branch_function(blob, base, protected=protected)
 
 
-def _prove_rewrite(before, after, base, config=None):
+def _prove_rewrite(before, after, base, config=None, debug=False):
     try:
         from . import mca as _mca
     except Exception:  # pragma: no cover - angr is a hard dependency
@@ -978,28 +993,32 @@ def _prove_rewrite(before, after, base, config=None):
     try:
         explore = {}
         if isinstance(config, dict):
-            candidate = config.get("explore")
+            backend = config.get("backend")
+            candidate = backend.get("explore") if isinstance(backend, dict) else None
             if isinstance(candidate, dict):
                 explore = candidate
-        timeout = explore.get("timeout", _DEFAULT_EXPLORE["timeout"])
-        try:
-            if isinstance(timeout, bool):
-                raise TypeError
-            timeout = float(timeout)
-        except (TypeError, ValueError):
-            timeout = _DEFAULT_EXPLORE["timeout"]
-        if not timeout > 0 or timeout > _DEFAULT_EXPLORE["timeout"]:
-            timeout = _DEFAULT_EXPLORE["timeout"]
-        return _mca.prove(
+        timeout = explore.get("time_budget")
+        result = _mca.prove(
             bytes(before),
             bytes(after),
             base=int(base),
             timeout=timeout,
-            config={"explore": explore} if explore else None,
+            config={"backend": {"explore": explore}} if explore else None,
             steps=explore.get("steps"),
             states=explore.get("states"),
             branches=explore.get("branches"),
+            debug=debug,
         )
+        if debug:
+            try:
+                _debug_log(
+                    f"prove result: status={result.get('status')} "
+                    f"exhausted={result.get('exhausted')} "
+                    f"budget={result.get('budget')}"
+                )
+            except Exception:
+                pass
+        return result
     except Exception:  # pragma: no cover - defensive
         return None
 

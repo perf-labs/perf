@@ -4,7 +4,7 @@
 
 ## Overview
 
-**Performance engineering** powerd by symbolic benchmarking, controlled CPU/OS execution, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
+**Performance engineering** powerd by symbolic exploration, controlled CPU/OS benchmarking, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
 
 See [Requirements](src/README.md#requirements).
 

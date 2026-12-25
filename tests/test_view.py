@@ -545,6 +545,14 @@ class TestAnalyzeView(unittest.TestCase):
             text = self._run(self._args([str(path)]))
         self.assertEqual(text, f"{format_analyze_table(df)}\n")
 
+    def test_analyze_envelope_filter_keeps_matching_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
+            text = self._run(self._args([str(path)], filter="size > 2"))
+        self.assertIn("mov eax", text)
+        self.assertNotIn("add eax", text)
+
     def test_analyze_envelope_event_selects_and_evaluates(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "analyze.json")
@@ -553,7 +561,7 @@ class TestAnalyzeView(unittest.TestCase):
             computed = self._run(self._args([str(path)], event=["size/latency"]))
         self.assertTrue(selected.startswith(".intel_syntax\nmov eax, 0x2a\n"))
         self.assertIn("size/latency", computed)
-        self.assertIn("2.00", computed)
+        self.assertIn("| 1 |            2 |", computed)
         self.assertNotIn("assembly-intel", computed)
 
     def test_analyze_table_pipe_echoes_like_analyze(self):

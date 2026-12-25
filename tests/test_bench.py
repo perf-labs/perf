@@ -43,13 +43,17 @@ import pandas as pd
 import perf.mca as mca_mod
 from perf import bench, core
 from perf.bench import (
-    _DEFAULT_BENCH,
     _contains_call,
     _plan_iterations,
     benchmark,
     parse_code,
 )
+from perf.cfg import benchmark_config as _benchmark_config
 from perf.data import region
+
+_DEFAULT_BENCH = _benchmark_config()
+_DEFAULT_STACK_SIZE = bench._cfg.default_stack_size()
+_DEFAULT_ALIGN = bench._cfg.default_align()
 
 
 def _forget_current_measure_thread():
@@ -186,14 +190,7 @@ class TestBenchIsolation(unittest.TestCase):
 
         return fake_impl
 
-    def _enabled(self, value=True):
-        import perf.bench as bench_mod
-
-        previous = getattr(bench_mod._BENCH_ISOLATION, "enabled", False)
-        bench_mod._BENCH_ISOLATION.enabled = value
-        return previous
-
-    def test_isolated_bench_runs_in_child_and_merges_trackers(self):
+    def test_bench_always_runs_in_child_and_merges_trackers(self):
         import perf.bench as bench_mod
 
         seen = []
@@ -202,24 +199,19 @@ class TestBenchIsolation(unittest.TestCase):
         models = []
         fallback = []
         slots = []
-        fake_impl = self._fake_impl(seen, calls)
-        previous = self._enabled()
-        try:
-            with patch("perf.bench._bench_impl", new=fake_impl):
-                result, count = bench_mod._bench(
-                    {},
-                    "latency",
-                    "nop;",
-                    "",
-                    "",
-                    [],
-                    iterations_tracker=iterations,
-                    models_tracker=models,
-                    fallback_tracker=fallback,
-                    slots_out=slots,
-                )
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
+        with patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)):
+            result, count = bench_mod._bench(
+                {},
+                "latency",
+                "nop;",
+                "",
+                "",
+                [],
+                iterations_tracker=iterations,
+                models_tracker=models,
+                fallback_tracker=fallback,
+                slots_out=slots,
+            )
         self.assertEqual(count, 7)
         self.assertNotEqual(result["pid"].iloc[0], os.getpid())
         self.assertEqual(seen, [])
@@ -229,79 +221,25 @@ class TestBenchIsolation(unittest.TestCase):
         self.assertEqual(slots, [{"data.rdi": [1]}])
         self.assertEqual(calls, {})
 
-    def test_bench_without_isolation_runs_in_process(self):
+    def test_bench_raises_without_os_fork(self):
         import perf.bench as bench_mod
 
-        seen = []
-        calls = {}
-        iterations = []
-        models = []
-        fallback = []
-        slots = []
-        previous = self._enabled(False)
-        try:
-            with patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)):
-                result, count = bench_mod._bench(
-                    {},
-                    "latency",
-                    "nop;",
-                    "",
-                    "",
-                    [],
-                    iterations_tracker=iterations,
-                    models_tracker=models,
-                    fallback_tracker=fallback,
-                    slots_out=slots,
-                )
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
-        self.assertEqual(count, 7)
-        self.assertEqual(result["pid"].iloc[0], os.getpid())
-        self.assertEqual(seen, [os.getpid()])
-        self.assertEqual(iterations, [7])
-        self.assertEqual(models, [{"model": [1]}])
-        self.assertEqual(fallback, [{"fallback": [2]}])
-        self.assertEqual(slots, [{"data.rdi": [1]}])
-        self.assertEqual(calls["iterations"], iterations)
+        with (
+            patch.object(bench_mod, "os", SimpleNamespace()),
+            self.assertRaisesRegex(RuntimeError, "requires os.fork"),
+        ):
+            bench_mod._bench({})
 
-    def test_isolated_bench_propagates_worker_errors(self):
+    def test_bench_propagates_worker_errors(self):
         import perf.bench as bench_mod
 
         seen = []
         calls = {}
         iterations = []
         fake_impl = self._fake_impl(seen, calls, raise_exc=ValueError("worker boom"))
-        previous = self._enabled()
-        try:
-            with patch("perf.bench._bench_impl", new=fake_impl):
-                with self.assertRaisesRegex(ValueError, "worker boom"):
-                    bench_mod._bench(
-                        {},
-                        "latency",
-                        "nop;",
-                        "",
-                        "",
-                        [],
-                        iterations_tracker=iterations,
-                    )
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
-        self.assertEqual(seen, [])
-        self.assertEqual(iterations, [])
-
-    def test_isolated_bench_falls_back_when_fork_fails(self):
-        import perf.bench as bench_mod
-
-        seen = []
-        calls = {}
-        iterations = []
-        previous = self._enabled()
-        try:
-            with (
-                patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
-                patch.object(bench_mod.os, "fork", side_effect=OSError("no fork")),
-            ):
-                result, count = bench_mod._bench(
+        with patch("perf.bench._bench_impl", new=fake_impl):
+            with self.assertRaisesRegex(ValueError, "worker boom"):
+                bench_mod._bench(
                     {},
                     "latency",
                     "nop;",
@@ -310,14 +248,33 @@ class TestBenchIsolation(unittest.TestCase):
                     [],
                     iterations_tracker=iterations,
                 )
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
-        self.assertEqual(count, 7)
-        self.assertEqual(result["pid"].iloc[0], os.getpid())
-        self.assertEqual(seen, [os.getpid()])
-        self.assertEqual(iterations, [7])
+        self.assertEqual(seen, [])
+        self.assertEqual(iterations, [])
 
-    def test_isolated_bench_falls_back_with_active_thread(self):
+    def test_bench_raises_when_fork_fails(self):
+        import perf.bench as bench_mod
+
+        seen = []
+        calls = {}
+        iterations = []
+        with (
+            patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
+            patch.object(bench_mod.os, "fork", side_effect=OSError("no fork")),
+            self.assertRaisesRegex(OSError, "no fork"),
+        ):
+            bench_mod._bench(
+                {},
+                "latency",
+                "nop;",
+                "",
+                "",
+                [],
+                iterations_tracker=iterations,
+            )
+        self.assertEqual(seen, [])
+        self.assertEqual(iterations, [])
+
+    def test_bench_raises_with_active_thread(self):
         import perf.bench as bench_mod
 
         ready = threading.Event()
@@ -332,71 +289,47 @@ class TestBenchIsolation(unittest.TestCase):
         self.assertTrue(ready.wait(timeout=10))
         seen = []
         calls = {}
-        iterations = []
-        previous = self._enabled()
         try:
-            with patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)):
-                result, count = bench_mod._bench(
-                    {},
-                    "latency",
-                    "nop;",
-                    "",
-                    "",
-                    [],
-                    iterations_tracker=iterations,
-                )
+            with (
+                patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
+                self.assertRaisesRegex(RuntimeError, "single-threaded"),
+            ):
+                bench_mod._bench({}, "latency", "nop;", "", "", [])
         finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
             release.set()
             thread.join(timeout=10)
-        self.assertEqual(count, 7)
-        self.assertEqual(result["pid"].iloc[0], os.getpid())
-        self.assertEqual(seen, [os.getpid()])
-        self.assertEqual(iterations, [7])
+        self.assertEqual(seen, [])
 
-    def test_isolated_bench_falls_back_when_signature_binding_fails(self):
-        import perf.bench as bench_mod
-
+    def test_bench_raises_when_signature_binding_fails(self):
         seen = []
 
         def fake_impl(*args, **kwargs):
             seen.append(os.getpid())
             return pd.DataFrame({"pid": [os.getpid()]}), 3
 
-        previous = self._enabled()
-        try:
-            with (
-                patch("perf.bench._bench_impl", new=fake_impl),
-                patch.object(
-                    bench_mod.inspect,
-                    "signature",
-                    side_effect=ValueError("bad signature"),
-                ),
-            ):
-                result, count = bench_mod._bench({})
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
-        self.assertEqual(count, 3)
-        self.assertEqual(result["pid"].iloc[0], os.getpid())
-        self.assertEqual(seen, [os.getpid()])
+        with (
+            patch("perf.bench._bench_impl", new=fake_impl),
+            patch("perf.bench.inspect.signature", side_effect=ValueError("bad sig")),
+            self.assertRaisesRegex(ValueError, "bad sig"),
+        ):
+            import perf.bench as bench_mod
 
-    def test_isolated_bench_reports_worker_without_result(self):
+            bench_mod._bench({})
+        self.assertEqual(seen, [])
+
+    def test_bench_reports_worker_without_result(self):
         import perf.bench as bench_mod
 
         def fake_impl(*_args, **_kwargs):
             os._exit(0)
 
-        previous = self._enabled()
-        try:
-            with patch("perf.bench._bench_impl", new=fake_impl):
-                with self.assertRaisesRegex(
-                    RuntimeError, "exited without returning a result"
-                ):
-                    bench_mod._bench({})
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
+        with patch("perf.bench._bench_impl", new=fake_impl):
+            with self.assertRaisesRegex(
+                RuntimeError, "exited without returning a result"
+            ):
+                bench_mod._bench({})
 
-    def test_isolated_bench_reports_worker_signal(self):
+    def test_bench_reports_worker_signal(self):
         import signal
 
         import perf.bench as bench_mod
@@ -404,15 +337,11 @@ class TestBenchIsolation(unittest.TestCase):
         def fake_impl(*_args, **_kwargs):
             os.kill(os.getpid(), signal.SIGKILL)
 
-        previous = self._enabled()
-        try:
-            with patch("perf.bench._bench_impl", new=fake_impl):
-                with self.assertRaisesRegex(RuntimeError, "terminated by signal 9"):
-                    bench_mod._bench({})
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
+        with patch("perf.bench._bench_impl", new=fake_impl):
+            with self.assertRaisesRegex(RuntimeError, "terminated by signal 9"):
+                bench_mod._bench({})
 
-    def test_isolated_bench_tolerates_waitpid_failure(self):
+    def test_bench_tolerates_waitpid_failure(self):
         import perf.bench as bench_mod
 
         seen = []
@@ -424,29 +353,25 @@ class TestBenchIsolation(unittest.TestCase):
             real_waitpid(pid)
             raise OSError("reaped")
 
-        previous = self._enabled()
-        try:
-            with (
-                patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
-                patch("perf.bench._waitpid", side_effect=flaky_waitpid),
-            ):
-                result, count = bench_mod._bench(
-                    {},
-                    "latency",
-                    "nop;",
-                    "",
-                    "",
-                    [],
-                    iterations_tracker=iterations,
-                )
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
+        with (
+            patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)),
+            patch("perf.bench._waitpid", side_effect=flaky_waitpid),
+        ):
+            result, count = bench_mod._bench(
+                {},
+                "latency",
+                "nop;",
+                "",
+                "",
+                [],
+                iterations_tracker=iterations,
+            )
         self.assertEqual(count, 7)
         self.assertNotEqual(result["pid"].iloc[0], os.getpid())
         self.assertEqual(seen, [])
         self.assertEqual(iterations, [7])
 
-    def test_isolated_bench_reads_large_payload_in_chunks(self):
+    def test_bench_reads_large_payload_in_chunks(self):
         import perf.bench as bench_mod
 
         def fake_impl(
@@ -460,12 +385,8 @@ class TestBenchIsolation(unittest.TestCase):
         ):
             return pd.DataFrame({"payload": ["x" * 200_000]}), 1
 
-        previous = self._enabled()
-        try:
-            with patch("perf.bench._bench_impl", new=fake_impl):
-                result, count = bench_mod._bench({}, "latency", "nop;", "", "", [])
-        finally:
-            bench_mod._BENCH_ISOLATION.enabled = previous
+        with patch("perf.bench._bench_impl", new=fake_impl):
+            result, count = bench_mod._bench({}, "latency", "nop;", "", "", [])
         self.assertEqual(count, 1)
         self.assertEqual(len(result["payload"].iloc[0]), 200_000)
 
@@ -477,35 +398,6 @@ class TestBenchIsolation(unittest.TestCase):
         self.assertEqual(write.call_count, 2)
         with patch("perf.bench.os.read", side_effect=[b"ab", b"", b"c"]):
             self.assertEqual(bench_mod._pipe_read_all(7), b"ab")
-
-    @patch("perf.bench._bench_one")
-    def test_benchmark_enables_isolation_for_multiple_measurements(self, mock_one):
-        import perf.bench as bench_mod
-
-        flags = []
-
-        def fake(**kwargs):
-            flags.append(getattr(bench_mod._BENCH_ISOLATION, "enabled", False))
-            return pd.DataFrame([{"mode": kwargs["mode"]}])
-
-        mock_one.side_effect = fake
-        config = {
-            "branch": "predictable",
-            "dcache": "hot",
-            "icache": "hot",
-            "dtlb": "hot",
-            "itlb": "hot",
-            "code": [{"align": 1}, {"align": 16}],
-        }
-        benchmark(target={"asm": "nop"}, mode=["latency"], config=config)
-        self.assertEqual(flags, [True, True])
-        flags.clear()
-        benchmark(
-            target={"asm": "nop"},
-            mode=["latency"],
-            config={**config, "code": {"align": 16}},
-        )
-        self.assertEqual(flags, [False])
 
 
 class TestCodeSpec(unittest.TestCase):
@@ -3072,7 +2964,7 @@ class TestConfigPruning(unittest.TestCase):
                 self.assertEqual(features, expected)
                 explore.assert_not_called()
 
-    def test_range_static_features_fall_back_when_both_present(self):
+    def test_range_static_features_skip_exploration_when_both_present(self):
         import angr
 
         combos = self._combos()
@@ -3094,7 +2986,7 @@ class TestConfigPruning(unittest.TestCase):
                 "/tmp/x", "f", None, combos[0], {"regs": {}, "mem": {}}
             )
         self.assertEqual(features, {"branches": True, "memory": True})
-        explore.assert_called_once()
+        explore.assert_not_called()
 
     def test_static_features_detect_memory_and_control_flow(self):
         self.assertEqual(
@@ -4083,8 +3975,6 @@ class TestThreads(unittest.TestCase):
     def test_measure_group_threaded_combines(self):
         from perf.bench import _measure_group
 
-        calls = []
-
         def fake_single(
             config,
             mode,
@@ -4104,11 +3994,7 @@ class TestThreads(unittest.TestCase):
             fallback_tracker=None,
             **kw,
         ):
-            calls.append(list(_thread_group_for(config)))
-
             return pd.DataFrame({"cycles": [10.0, 20.0]}), 8
-
-        from perf.bench import _thread_group as _thread_group_for
 
         orig = bench._measure_group_single
         bench._measure_group_single = fake_single
@@ -4132,7 +4018,6 @@ class TestThreads(unittest.TestCase):
                 "nop;",
                 "nop;",
             )
-            self.assertEqual(len(calls), 2)
             self.assertEqual(len(res), 4)
             self.assertEqual(it, 8)
         finally:
@@ -4733,7 +4618,6 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
     def test_threaded_data_isolated_per_thread(self):
         from perf.bench import _measure_group
 
-        seen = []
         lock = threading.Lock()
 
         def fake_single(
@@ -4755,10 +4639,11 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             fallback_tracker=None,
             **kw,
         ):
-            data["regs"]["touched"] = threading.get_ident()
             with lock:
-                seen.append(copy.deepcopy(data))
-            return pd.DataFrame({"cycles": [1.0]}), 2
+                data["regs"]["touched"] = threading.get_ident()
+            return pd.DataFrame(
+                {"cycles": [1.0], "touched": [int(data["regs"]["touched"])]}
+            ), 2
 
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
@@ -4767,7 +4652,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             {"affinity": None, "priority": "normal"},
         ]
         base_data = {"regs": {}, "mem": {}}
-        _measure_group(
+        res, _it = _measure_group(
             cfg,
             "latency",
             "",
@@ -4781,9 +4666,9 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             "nop;",
             "nop;",
         )
-        self.assertEqual(len(seen), 2)
+        self.assertEqual(len(res), 2)
         self.assertNotIn("touched", base_data["regs"])
-        self.assertEqual(len({d["regs"]["touched"] for d in seen}), 2)
+        self.assertEqual(len(set(res["touched"].tolist())), 2)
 
     def test_differing_priorities_run_sequentially(self):
         from perf.bench import _measure_group
@@ -4800,7 +4685,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             time.sleep(0.05)
             with lock:
                 active["n"] -= 1
-            return pd.DataFrame({"cycles": [1.0]}), 3
+                peak = active["peak"]
+            return pd.DataFrame({"cycles": [1.0], "peak": [peak]}), 3
 
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
@@ -4826,7 +4712,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self.assertEqual(len(res), 2)
         self.assertEqual(it, 3)
         self.assertEqual(tracker, [3])
-        self.assertEqual(active["peak"], 1)
+        self.assertEqual(res["peak"].tolist(), [1, 1])
 
     def test_differing_priorities_combine_all_slots_entries(self):
         from perf.bench import _measure_group
@@ -4917,15 +4803,14 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         from perf.bench import _measure_group
 
         entered = threading.Barrier(2, timeout=10)
-        left = {"ok": False}
 
         def fake_single(*a, **kw):
             try:
                 entered.wait(timeout=10)
+                ok = True
             except Exception:
-                return pd.DataFrame({"cycles": [1.0]}), 1
-            left["ok"] = True
-            return pd.DataFrame({"cycles": [1.0]}), 1
+                ok = False
+            return pd.DataFrame({"cycles": [1.0], "ok": [ok]}), 1
 
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
@@ -4933,7 +4818,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             {"affinity": None, "priority": "normal"},
             {"affinity": None, "priority": "normal"},
         ]
-        _measure_group(
+        res, _it = _measure_group(
             cfg,
             "latency",
             "",
@@ -4947,7 +4832,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             "nop;",
             "nop;",
         )
-        self.assertTrue(left["ok"])
+        self.assertEqual(res["ok"].tolist(), [True, True])
 
     def test_apply_seed_has_no_global_side_effects(self):
 
@@ -4988,10 +4873,10 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
 class TestBenchColumnFilter(unittest.TestCase):
     def test_drops_backend_config_columns(self):
         from perf.bench import _filter_bench_columns
-        from perf.data import _DEFAULT_CONFIG
+        from perf.cfg import config_columns as _config_columns
 
         columns = [
-            *(_DEFAULT_CONFIG),
+            *_config_columns(),
             "config.backend.loop.count",
             "config.backend.external.lib",
             "config.backend",
@@ -6355,6 +6240,22 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
 
 
 class TestBenchNormalization(unittest.TestCase):
+    def test_exploration_data_uses_first_list_value(self):
+        from perf.bench import _exploration_data
+
+        data = {
+            "regs": {"rdi": [1, 2], "rsi": 3},
+            "mem": {"0x1000": [4, 5]},
+            "heap": {"0x2000": 64},
+        }
+        explored = _exploration_data(data)
+        self.assertEqual(explored["regs"], {"rdi": 1, "rsi": 3})
+        self.assertEqual(explored["mem"], {"0x1000": 4})
+        self.assertEqual(explored["heap"], {"0x2000": 64})
+        self.assertEqual(data["regs"]["rdi"], [1, 2])
+        self.assertEqual(data["mem"]["0x1000"], [4, 5])
+        self.assertIsNone(_exploration_data(None))
+
     def test_bucket_data_is_normalized_like_flat_data(self):
         from perf.bench import _merge_data
 
@@ -6800,6 +6701,7 @@ class TestBackend(unittest.TestCase):
                 "samples": 2,
                 "iterations": 64,
                 "external": {"lib": True, "stdout": False, "stderr": False},
+                "explore": _DEFAULT_BENCH["backend"]["explore"],
             },
         )
 
@@ -6849,14 +6751,15 @@ class TestBackend(unittest.TestCase):
                 "samples": 3,
                 "iterations": 1000,
                 "external": {"lib": True, "stdout": False, "stderr": False},
+                "explore": _DEFAULT_BENCH["backend"]["explore"],
             },
         )
 
     def test_resolve_unroll_n(self):
-        from perf.bench import _DEFAULT_BENCH as _DB3, _resolve_unroll_n
+        from perf.bench import _resolve_unroll_n
 
         self.assertEqual(
-            _resolve_unroll_n(None, {}), _DB3["backend"]["unroll"]["count"]
+            _resolve_unroll_n(None, {}), _DEFAULT_BENCH["backend"]["unroll"]["count"]
         )
         self.assertEqual(
             _resolve_unroll_n(None, {"backend": {"unroll": {"count": 3}}}), 3
@@ -6989,6 +6892,7 @@ class TestBackend(unittest.TestCase):
                 "samples": 2,
                 "iterations": 1000,
                 "external": {"lib": True, "stdout": False, "stderr": False},
+                "explore": _DEFAULT_BENCH["backend"]["explore"],
             },
         )
         codes = [c.kwargs["code"] for c in mock_bench.call_args_list]
@@ -7766,10 +7670,10 @@ class TestBackendUnrollN(unittest.TestCase):
             _resolve_backend("loop:2", {}, "loop")
 
     def test_resolve_unroll_n_from_config_only(self):
-        from perf.bench import _DEFAULT_BENCH as _DB3, _resolve_unroll_n
+        from perf.bench import _resolve_unroll_n
 
         self.assertEqual(
-            _resolve_unroll_n(None, {}), _DB3["backend"]["unroll"]["count"]
+            _resolve_unroll_n(None, {}), _DEFAULT_BENCH["backend"]["unroll"]["count"]
         )
         self.assertEqual(
             _resolve_unroll_n(None, {"backend": {"unroll": {"count": 1000}}}), 1000
@@ -10641,7 +10545,7 @@ class TestHeapConfig(unittest.TestCase):
 
 class TestStackConfig(unittest.TestCase):
     def test_auto_stack_settings_resolve_to_defaults(self):
-        from perf.bench import _DEFAULT_STACK_SIZE, _container
+        from perf.bench import _container
 
         self.assertEqual(
             _container(
@@ -10806,7 +10710,7 @@ class TestDefaultBench(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
-            [{"size": "auto", "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto", "mode": "random"}],
         )
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
@@ -10832,6 +10736,12 @@ class TestDefaultBench(unittest.TestCase):
                 "samples": 100,
                 "iterations": {"min": 100, "max": 1_000_000},
                 "external": {"lib": True, "stdout": False, "stderr": False},
+                "explore": {
+                    "steps": 0,
+                    "states": 0,
+                    "branches": 0,
+                    "time_budget": 30.0,
+                },
             },
         )
         self.assertNotIn("data", _DEFAULT_BENCH)
@@ -10857,17 +10767,13 @@ class TestDefaultBench(unittest.TestCase):
         self.assertEqual(defaults, explicit)
 
     def test_none_backend_and_unroll_fall_back(self):
-        from perf.bench import (
-            _DEFAULT_BENCH as _DB2,
-            _resolve_backend,
-            _resolve_unroll_n,
-        )
+        from perf.bench import _resolve_backend, _resolve_unroll_n
 
         self.assertEqual(_resolve_backend(None, {"backend": None}, "loop"), "loop")
         self.assertEqual(_resolve_backend(None, {"backend": None}, "unroll"), "unroll")
         self.assertEqual(
             _resolve_unroll_n(None, {"backend": {"unroll": {"count": None}}}),
-            _DB2["backend"]["unroll"]["count"],
+            _DEFAULT_BENCH["backend"]["unroll"]["count"],
         )
 
 
@@ -11018,11 +10924,12 @@ class TestBranchConfig(unittest.TestCase):
         self.assertEqual(cfg["prediction"], "unpredictable")
         self.assertEqual(cfg["mem"], {0x401234: "predictable"})
 
-    def test_unknown_key_rejected(self):
+    def test_unknown_key_treated_as_reg(self):
         from perf.bench import _branch_config
 
-        with self.assertRaises(ValueError):
-            _branch_config({"branch": {"default": "predictable"}})
+        cfg = _branch_config({"branch": {"default": "predictable"}})
+        self.assertEqual(cfg["regs"], {"default": "predictable"})
+        self.assertEqual(cfg["prediction"], "unpredictable")
 
     def test_invalid_rejected(self):
         from perf.bench import _branch_config
@@ -11322,7 +11229,7 @@ class TestContainerConfigFormat(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
-            [{"size": "auto", "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto", "mode": "random"}],
         )
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
@@ -11459,12 +11366,7 @@ class TestContainerConfigFormat(unittest.TestCase):
         self.assertEqual(cols["config.thread.priority"], ["normal"])
 
     def test_config_param_columns_expand_auto_values(self):
-        from perf.bench import (
-            _DEFAULT_ALIGN,
-            _DEFAULT_STACK_SIZE,
-            _HEAP_RANDOM_LIMIT,
-            config_param_columns,
-        )
+        from perf.bench import _HEAP_RANDOM_LIMIT, config_param_columns
 
         cols = config_param_columns(
             {
@@ -11478,7 +11380,7 @@ class TestContainerConfigFormat(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_output_expands_every_config_parameter(self, mock_bench):
-        from perf.bench import _DEFAULT_STACK_SIZE, _HEAP_RANDOM_LIMIT, to_json
+        from perf.bench import _HEAP_RANDOM_LIMIT, to_json
 
         result = benchmark(
             target={"asm": "nop"},
@@ -13153,38 +13055,46 @@ class TestConfigValidation(unittest.TestCase):
 
 class TestExploreConfig(unittest.TestCase):
     def test_explore_defaults(self):
-        from perf.bench import _DEFAULT_BENCH, _merge_config
-        from perf.mca import _DEFAULT_EXPLORE, _explore_dict
+        from perf.bench import _merge_config
+        from perf.cfg import explore_config as _explore_dict, explore_defaults
 
-        self.assertEqual(_DEFAULT_BENCH["explore"], _DEFAULT_EXPLORE)
-        for key, value in _DEFAULT_EXPLORE.items():
+        defaults = explore_defaults()
+        self.assertEqual(_DEFAULT_BENCH["backend"]["explore"], defaults)
+        for key, value in defaults.items():
             self.assertEqual(_explore_dict(None)[key], value)
-        self.assertEqual(_explore_dict({"explore": {"steps": 100}})["steps"], 100)
-        self.assertEqual(
-            _explore_dict({"explore": {"steps": 100}})["states"],
-            _DEFAULT_EXPLORE["states"],
-        )
+        nested = {"backend": {"explore": {"steps": 100}}}
+        self.assertEqual(_explore_dict(nested)["steps"], 100)
+        self.assertEqual(_explore_dict(nested)["states"], defaults["states"])
         merged = _merge_config(None)
-        self.assertEqual(merged["explore"], _DEFAULT_EXPLORE)
-        merged = _merge_config({"explore": {"steps": 100}})
-        self.assertEqual(merged["explore"]["steps"], 100)
-        self.assertIs(mca_mod._DEFAULT_EXPLORE, _DEFAULT_EXPLORE)
+        self.assertEqual(merged["backend"]["explore"], defaults)
+        merged = _merge_config(nested)
+        self.assertEqual(merged["backend"]["explore"]["steps"], 100)
+        self.assertNotIn("explore", merged)
 
     def test_explore_validation(self):
+        from perf.bench import validate_spec
         from perf.mca import _validate_explore
 
-        _validate_explore({"explore": {"steps": 10}})
-        _validate_explore({"explore": {"states": 10}})
-        _validate_explore({"explore": {"branches": 2}})
-        _validate_explore({"explore": {"timeout": 1.5}})
-        _validate_explore({"explore": {"timeout": "2"}})
-        _validate_explore({"explore": {}})
+        def located(explore):
+            return {"backend": {"explore": explore}}
+
+        _validate_explore(located({"steps": 10}))
+        _validate_explore(located({"steps": 0}))
+        _validate_explore(located({"states": 10}))
+        _validate_explore(located({"branches": 2}))
+        _validate_explore(located({"time_budget": 1.5}))
+        _validate_explore(located({"time_budget": "2"}))
+        _validate_explore(located({}))
         _validate_explore({})
         _validate_explore(None)
+        for key in ("steps", "states", "branches"):
+            with self.assertRaises(ValueError):
+                _validate_explore(located({key: -1}))
+            with self.assertRaises(ValueError):
+                _validate_explore(located({key: "bad"}))
+            with self.assertRaises(ValueError):
+                _validate_explore(located({key: True}))
         for key in (
-            "steps",
-            "states",
-            "branches",
             "projects_max",
             "explore_cache_max",
             "solve_cache_max",
@@ -13192,72 +13102,95 @@ class TestExploreConfig(unittest.TestCase):
         ):
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
-                    _validate_explore({"explore": {key: 0}})
+                    _validate_explore(located({key: 0}))
                 with self.assertRaises(ValueError):
-                    _validate_explore({"explore": {key: -1}})
+                    _validate_explore(located({key: -1}))
                 with self.assertRaises(ValueError):
-                    _validate_explore({"explore": {key: "bad"}})
+                    _validate_explore(located({key: "bad"}))
                 with self.assertRaises(ValueError):
-                    _validate_explore({"explore": {key: True}})
+                    _validate_explore(located({key: True}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": {"timeout": 0}})
+            _validate_explore(located({"time_budget": 0}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": {"timeout": -1}})
+            _validate_explore(located({"time_budget": -1}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": {"timeout": "bad"}})
+            _validate_explore(located({"time_budget": "bad"}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": {"steps": [1, 2]}})
+            _validate_explore(located({"steps": [1, 2]}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": {"timeout": [1, 2]}})
+            _validate_explore(located({"time_budget": [1, 2]}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": {"bogus": 1}})
+            _validate_explore(located({"bogus": 1}))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": "bad"})
+            _validate_explore(located("bad"))
         with self.assertRaises(ValueError):
-            _validate_explore({"explore": []})
-        from perf.bench import validate_spec
-
-        validate_spec({"explore": {"steps": 10}})
-        validate_spec({"explore": {"steps": 10}}, allow_mode=False)
+            _validate_explore(located([]))
+        validate_spec(located({"steps": 10}))
+        validate_spec(located({"steps": 10}), allow_mode=False)
         validate_spec({})
         for key, value in (
             ("steps", 4097),
             ("states", 513),
             ("branches", 129),
-            ("timeout", 30.1),
+            ("time_budget", 30.1),
         ):
             with self.subTest(key=key):
-                with self.assertRaises(ValueError):
-                    _validate_explore({"explore": {key: value}})
-                with self.assertRaises(ValueError):
-                    validate_spec({"explore": {key: value}})
+                _validate_explore(located({key: value}))
+                validate_spec(located({key: value}))
+
+    def test_legacy_explore_dict_is_unsupported(self):
+        from perf.bench import _merge_config, validate_spec
+        from perf.cfg import explore_config, explore_defaults
+        from perf.mca import _validate_explore
+
+        legacy = {"explore": {"steps": 10}}
+        _validate_explore(legacy)
+        with self.assertRaises(ValueError):
+            validate_spec(legacy)
+        with self.assertRaises(ValueError):
+            validate_spec(legacy, allow_mode=False)
+        with self.assertRaises(ValueError):
+            _merge_config(legacy)
+        self.assertEqual(explore_config(legacy), explore_defaults())
 
     def test_explore_helpers(self):
-        from perf.mca import (
-            _explore_float_value,
-            _explore_int_value,
+        from perf.cfg import (
+            explore_defaults,
+            explore_float_value as _explore_float_value,
+            explore_int_value as _explore_int_value,
         )
 
-        self.assertEqual(_explore_int_value(None, "steps", 4096), 4096)
+        defaults = explore_defaults()
+
+        def located(explore):
+            return {"backend": {"explore": explore}}
+
         self.assertEqual(
-            _explore_int_value({"explore": {"steps": 123}}, "steps", 4096), 123
+            _explore_int_value(None, "steps", defaults["steps"]),
+            defaults["steps"],
         )
+        self.assertEqual(_explore_int_value(located({"steps": 123}), "steps"), 123)
+        self.assertEqual(_explore_int_value(located({"steps": "100"}), "steps"), 100)
+        self.assertEqual(_explore_int_value(located({"steps": 0}), "steps"), 0)
+        self.assertEqual(_explore_int_value(located({"steps": -1}), "steps", 7), 7)
         self.assertEqual(
-            _explore_int_value({"explore": {"steps": "100"}}, "steps", 4096), 100
-        )
-        self.assertEqual(_explore_int_value({"explore": {"steps": 0}}, "steps", 7), 7)
-        self.assertEqual(
-            _explore_float_value({"explore": {"timeout": 1.5}}, "timeout", 30.0),
+            _explore_float_value(located({"time_budget": 1.5}), "time_budget"),
             1.5,
         )
-        self.assertEqual(_explore_float_value(None, "timeout", 30.0), 30.0)
         self.assertEqual(
-            _explore_float_value({"explore": {"timeout": 0}}, "timeout", 30.0), 30.0
+            _explore_float_value(None, "time_budget", defaults["time_budget"]),
+            defaults["time_budget"],
         )
-        with self.assertRaises(ValueError):
-            _explore_int_value({"explore": {"steps": 4097}}, "steps", 4096)
-        with self.assertRaises(ValueError):
-            _explore_float_value({"explore": {"timeout": 30.1}}, "timeout", 30.0)
+        self.assertEqual(
+            _explore_float_value(located({"time_budget": 0}), "time_budget", 30.0), 30.0
+        )
+        self.assertEqual(
+            _explore_int_value(located({"steps": 4097}), "steps", 4096), 4097
+        )
+        self.assertEqual(
+            _explore_float_value(located({"time_budget": 30.1}), "time_budget", 30.0),
+            30.1,
+        )
 
     @patch("perf.bench._measure_group")
     @patch("perf.mca._explore_asm_cached", return_value=[])
@@ -13268,9 +13201,12 @@ class TestExploreConfig(unittest.TestCase):
             target={"asm": "nop"},
             mode=["throughput"],
             event=["cycles"],
-            config={"backend": {"samples": 1}, "explore": {"steps": 3}},
+            config={
+                "backend": {"samples": 1, "explore": {"steps": 3}},
+            },
         )
-        self.assertEqual(explored.call_args.kwargs["config"]["explore"]["steps"], 3)
+        passed = explored.call_args.kwargs["config"]
+        self.assertEqual(passed["backend"]["explore"]["steps"], 3)
 
 
 class TestBenchPure(unittest.TestCase):
@@ -13309,7 +13245,10 @@ class TestBenchPure(unittest.TestCase):
     def test_resolve_mode(self):
         from perf.bench import _resolve_mode
 
-        self.assertEqual(_resolve_mode(None, "x"), "random")
+        self.assertEqual(_resolve_mode(None, "stack.mode"), "random")
+        self.assertEqual(_resolve_mode(None, "heap.mode"), "random")
+        with self.assertRaises(ValueError):
+            _resolve_mode(None, "x")
         self.assertEqual(_resolve_mode("ZERO", "x"), "zero")
         with self.assertRaises(ValueError):
             _resolve_mode("bad", "x")
@@ -13329,23 +13268,10 @@ class TestBenchConstColumns(unittest.TestCase):
 
 
 class TestBenchConfigAndLookupHelpers(unittest.TestCase):
-    def test_projects_max_parses_explore_values_and_falls_back_on_invalid(self):
-        from perf.bench import _BENCH_PROJECTS_MAX, _bench_projects_max_value
+    def test_bench_projects_max_is_a_constant(self):
+        from perf.bench import _BENCH_PROJECTS_MAX
 
-        self.assertEqual(_bench_projects_max_value({"explore": {"projects_max": 7}}), 7)
-        self.assertEqual(
-            _bench_projects_max_value({"explore": {"projects_max": "8"}}), 8
-        )
-        for config in (
-            None,
-            {"explore": {"projects_max": True}},
-            {"explore": {"projects_max": 0}},
-            {"explore": {"projects_max": "bad"}},
-        ):
-            with self.subTest(config=config):
-                self.assertEqual(
-                    _bench_projects_max_value(config), int(_BENCH_PROJECTS_MAX)
-                )
+        self.assertEqual(_BENCH_PROJECTS_MAX, 16)
 
     def test_project_cache_id_tolerates_stamp_failure(self):
         from perf.bench import _project_cache_id
@@ -13389,7 +13315,7 @@ class TestBenchConfigAndLookupHelpers(unittest.TestCase):
         self.assertEqual(config, {"backend": {"samples": 2}})
 
     def test_resolve_align_value_defaults_to_default_align(self):
-        from perf.bench import _DEFAULT_ALIGN, _resolve_align_value
+        from perf.bench import _resolve_align_value
 
         self.assertEqual(_resolve_align_value(None, "code"), _DEFAULT_ALIGN)
 
@@ -13453,6 +13379,67 @@ class TestBenchAuditRegressions(unittest.TestCase):
         self.assertFalse(_code_may_touch_memory(x86_64, "idiv ecx;"))
         self.assertTrue(_code_may_touch_memory(x86_64, "mov rax, [rdi];"))
         self.assertTrue(_code_may_touch_memory(x86_64, "call rax;"))
+
+
+class TestPerfconfigHelpers(unittest.TestCase):
+    def test_dict_config_overrides_perfconfig(self):
+        from perf.bench import _merge_config
+
+        merged = _merge_config({"dcache": "hot", "backend": {"explore": {"steps": 7}}})
+        self.assertEqual(merged["dcache"], "hot")
+        self.assertEqual(merged["backend"]["explore"]["steps"], 7)
+        self.assertEqual(merged["backend"]["explore"]["time_budget"], 30.0)
+        self.assertEqual(merged["branch"], ["predictable", "unpredictable"])
+
+    def test_config_stack_size_from_perfconfig(self):
+        from perf.cfg import default_stack_size as _config_stack_size
+
+        self.assertEqual(_config_stack_size(), 2097152)
+        with patch.object(
+            bench._cfg, "perfconfig_value", return_value=[{"size": 4096}]
+        ):
+            self.assertEqual(_config_stack_size(), 4096)
+
+        with patch.object(
+            bench._cfg, "perfconfig_value", return_value=[{"size": "auto"}]
+        ):
+            with self.assertRaises(ValueError):
+                _config_stack_size()
+        with patch.object(bench._cfg, "perfconfig_value", return_value=None):
+            with self.assertRaises(ValueError):
+                _config_stack_size()
+
+    def test_config_align_missing_raises(self):
+        from perf.cfg import default_align as _config_align
+
+        self.assertEqual(_config_align(), 16)
+        with patch.object(
+            bench._cfg, "perfconfig_value", return_value=[{"align": "auto"}]
+        ):
+            with self.assertRaises(ValueError):
+                _config_align()
+
+    def test_config_backend_value_missing_raises(self):
+        from perf.cfg import backend_value as _config_backend_value
+
+        self.assertEqual(_config_backend_value("loop", "count"), 16)
+        with patch.object(bench._cfg, "perfconfig_value", return_value=None):
+            with self.assertRaises(ValueError):
+                _config_backend_value("loop", "count")
+
+    def test_resolve_mode_missing_perfconfig_raises(self):
+        from perf.bench import _resolve_mode
+
+        with patch.object(bench._cfg, "perfconfig_value", return_value=None):
+            with self.assertRaises(ValueError):
+                _resolve_mode(None, "stack.mode")
+
+    def test_stack_mode_and_align_fallbacks(self):
+        from perf.bench import _stack_align, _stack_mode
+
+        self.assertEqual(_stack_mode({"stack": {"mode": "bogus"}}), "random")
+        self.assertEqual(_stack_mode({"stack": {}}), "random")
+        self.assertEqual(_stack_align({"stack": {"align": "bogus"}}), 16)
 
 
 if __name__ == "__main__":

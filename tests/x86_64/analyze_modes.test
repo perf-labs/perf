@@ -1,17 +1,17 @@
 # REQUIRES: x86_64, pandoc
-# RUN: perf analyze 'mov eax, 42' --config.mode=disassemble -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=DISASSEMBLE
-# RUN: perf analyze 'mov eax, 42' --config.mode=trace -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=TRACE
-# RUN: perf analyze 'mov eax, 42' --config.mode=explore -e index,assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=EXPLORE
+# RUN: perf analyze 'mov eax, 42' --config.mode=disassemble -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=DISASSEMBLE
+# RUN: perf analyze 'mov eax, 42' --config.mode=trace -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=TRACE
+# RUN: perf analyze 'mov eax, 42' --config.mode=explore -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=EXPLORE
 # RUN: perf analyze 'mov eax, 42' --config.mode=auto --data.rdi=7 -e assembly-intel,data.rdi,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=AUTO
 # RUN: not perf analyze 'mov eax, 42' --config.mode=nope --arch=skylake 2>&1 | %FileCheck %s --check-prefix=BAD
 # DISASSEMBLE-NOT: Traceback
-# DISASSEMBLE: index assembly-intel latency throughput uops ports
+# DISASSEMBLE: assembly-intel latency throughput uops ports
 # DISASSEMBLE: mov eax, 0x2a 0.33 1.00 1*p0156
 # TRACE-NOT: Traceback
-# TRACE: index assembly-intel latency throughput uops ports
+# TRACE: assembly-intel latency throughput uops ports
 # TRACE: mov eax, 0x2a 0.33 1.00 1*p0156
 # EXPLORE-NOT: Traceback
-# EXPLORE: index assembly-intel latency throughput uops ports
+# EXPLORE: assembly-intel latency throughput uops ports
 # EXPLORE: mov eax, 0x2a 0.33 1.00 1*p0156
 # AUTO-NOT: Traceback
 # AUTO: assembly-intel data.rdi latency throughput uops ports

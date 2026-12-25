@@ -42,6 +42,7 @@ from perf.cfg import (
     _truthy,
     expand_config_args,
     perfconfig_entries,
+    perfconfig_scalar,
 )
 from perf.data import (
     _json_records,
@@ -50,11 +51,7 @@ from perf.data import (
 )
 from perf.util import parse_option_value as _config_value
 
-_CONFIG_DEFAULTS = {"cpu": None, "iterations": 20, "samples": 1}
-
-
-def _config_entries(path=None):
-    return perfconfig_entries("system", path)
+_CONFIG_KEYS = frozenset({"cpu", "iterations", "samples"})
 
 
 def embed(ns):
@@ -221,6 +218,22 @@ def _st_documented(asm, cpu="native"):
     return dict(document)
 
 
+def _st_counts(iterations=None, samples=None):
+    if iterations is None:
+        iterations = perfconfig_scalar("system", "iterations")
+    if samples is None:
+        samples = perfconfig_scalar("system", "samples")
+    if iterations is None:
+        raise ValueError("missing iterations in perfconfig [system]")
+    if samples is None:
+        raise ValueError("missing samples in perfconfig [system]")
+    if int(iterations) < 1:
+        raise ValueError("iterations must be at least 1")
+    if int(samples) < 1:
+        raise ValueError("samples must be at least 1")
+    return int(iterations), int(samples)
+
+
 def _st_bench(
     asm,
     events,
@@ -230,9 +243,10 @@ def _st_bench(
     data=None,
     backend=None,
     cpu=None,
-    iterations=20,
-    samples=1,
+    iterations=None,
+    samples=None,
 ):
+    iterations, samples = _st_counts(iterations, samples)
     cfg = dict(_SELFTEST_PIN)
     cfg["backend"] = {
         "samples": int(samples),
@@ -357,7 +371,8 @@ def _st_branch_metrics(predictable, unpredictable):
     }
 
 
-def _st_measure_branch(cpu=None, iterations=20, samples=1):
+def _st_measure_branch(cpu=None, iterations=None, samples=None):
+    iterations, samples = _st_counts(iterations, samples)
     events = ("cycles", "instructions", "branch-instructions", "branch-misses")
     branch = {}
     for prediction, values in (
@@ -415,7 +430,8 @@ def _st_nop_bench(n, name, cpu, iterations, samples):
     return med
 
 
-def _st_measure(cpu=None, iterations=20, samples=1):
+def _st_measure(cpu=None, iterations=None, samples=None):
+    iterations, samples = _st_counts(iterations, samples)
     from perf.info import cpuinfo
 
     info = cpuinfo()
@@ -1199,11 +1215,8 @@ def _st_failure(error):
     return df
 
 
-def st_test(*, cpu=None, iterations=20, samples=1):
-    if int(iterations) < 1:
-        raise ValueError("iterations must be at least 1")
-    if int(samples) < 1:
-        raise ValueError("samples must be at least 1")
+def st_test(*, cpu=None, iterations=None, samples=None):
+    iterations, samples = _st_counts(iterations, samples)
     try:
         result = _st_measure(
             int(cpu) if cpu is not None else None,
@@ -1219,10 +1232,8 @@ def st_test(*, cpu=None, iterations=20, samples=1):
 
 def _perfconfig_config():
     out = {}
-    for key, value in _config_entries().items():
-        if key.startswith("config."):
-            key = key[len("config.") :]
-        if key in _CONFIG_DEFAULTS:
+    for key, value in perfconfig_entries("system").items():
+        if key in _CONFIG_KEYS:
             out[key] = _config_value(value)
     return out
 
@@ -1239,10 +1250,10 @@ def config_overrides(parser, argv):
             parser.error(f"unknown argument: {arg} (expected --config.KEY=VALUE)")
             continue
         key, value = body.split("=", 1)
-        if key not in _CONFIG_DEFAULTS:
+        if key not in _CONFIG_KEYS:
             parser.error(
                 f"unknown config key {key!r}; expected one of "
-                f"{', '.join(sorted(_CONFIG_DEFAULTS))}"
+                f"{', '.join(sorted(_CONFIG_KEYS))}"
             )
         overrides[key] = _config_value(value)
     return overrides, rest
@@ -1298,13 +1309,11 @@ def main(argv=None):
     args, unknown = parser.parse_known_args(argv)
     if unknown:
         parser.error(f"unknown argument: {unknown[0]}")
-    configured = _config_entries().get("json")
-    if isinstance(configured, list):
-        configured = configured[-1] if configured else None
+    configured = perfconfig_scalar("system", "json")
     if configured is not None and args.json is None:
         enabled = _truthy(configured)
         args.json = enabled if enabled is not None else str(configured).strip()
-    config = dict(_CONFIG_DEFAULTS)
+    config = {key: perfconfig_scalar("system", key) for key in sorted(_CONFIG_KEYS)}
     config.update(_perfconfig_config())
     config.update(overrides)
     _run(args, config)

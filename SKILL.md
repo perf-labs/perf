@@ -195,7 +195,8 @@ before the run.
 The test uses two-sided Welch t-tests on the arithmetic mean and log scale
 (geometric mean) plus distribution-free permutation tests of both. Every finite
 p-value must reject, so `p_value = max(p_mean, p_gmean, p_perm_mean,
-p_perm_gmean)` must be below `--alpha` (default `0.05`). Welch tests use the t
+p_perm_gmean)` must be below `--alpha` (default from `etc/perfconfig [compare]`).
+Welch tests use the t
 distribution and allow unequal variances; permutation tests and BCa bootstrap
 intervals do not rely on the central limit theorem.
 
@@ -378,7 +379,7 @@ Re-measure on the current host; do not copy notebook numbers.
 | TLB bound?                                | `--config.dtlb=hot,cold`, then `-e dTLB-load-misses,iTLB-load-misses`                                |
 | Microarchitectural bound?                 | `-e 'topdown-*'`                                                                                     |
 | Which instructions?                       | `perf analyze a.out:fizz_buzz -- perf.data`                                                          |
-| Which state do they run with?             | `perf analyze a.out:fizz_buzz` (`data.*`) and `--filter`                                             |
+| Which state do they run with?             | `perf analyze a.out:fizz_buzz` (`data.*`), filtered with `perf view --filter`                        |
 | Can the binary improve without a rebuild? | `perf optimize a.out --list -- bench.json`, then `perf optimize a.out -- bench.json`                 |
 | Is the host stable?                       | `perf system status --profile=latency`, `--dry-run`, `perf system test`                              |
 | Is a change faster?                       | `perf compare -b old -- old.json new.json`                                                           |
@@ -447,8 +448,8 @@ perf benchmark a.out:fizz_buzz -e cycles --data.arg0='[1,3,5]'
 # analyze: never runs the target; counters are joined by ip
 perf analyze a.out:fizz_buzz
 perf analyze a.out:fizz_buzz -- perf.data
-perf analyze a.out:fizz_buzz --filter 'latency > 4'
-perf analyze a.out:fizz_buzz --filter '15 in `data.rdi`'
+perf analyze a.out:fizz_buzz | perf view --filter 'latency > 4'
+perf analyze a.out:fizz_buzz --json | perf view --filter '15 in `data.rdi`'
 perf analyze a.out:fizz_buzz -e assembly-intel | llvm-mca -mcpu=alderlake
 perf analyze a.out:fizz_buzz -e index,depth,assembly-intel   # branch nesting depth
 
@@ -463,6 +464,27 @@ position-independent. A non-PIE executable is refused by name. Benchmark the
 surrounding function or a `foo_begin..foo_end` region instead. Program
 arguments go after `--`; `--data.rdi/rsi/rdx` are refused there because the
 process ABI sets them.
+
+### Configuration
+
+Defaults live only in `etc/perfconfig` (installed as `perf/perfconfig`) and are
+read through `perf.cfg`; do not duplicate them in code, help, or docs. Override
+per-user in `~/.perfconfig` or per-project in a `.perfconfig`: the first file
+found walking up from the current directory wins and the search stops (at
+`$HOME` when under it, so files above home are never read; outside home it
+walks to the filesystem root, then falls back to `~/.perfconfig`). Layers merge
+key-by-key with later wins: installed < first local `.perfconfig` < explicit
+`--config FILE` JSON < CLI flags / `--config.KEY=VALUE`; Python API `config=`
+dicts override the files the same way.
+
+Sections are command names (`[benchmark]`, `[analyze]`, `[compare]`, ...); keys
+are unprefixed long option/config names (`mode`, `dcache`, `layout.align`,
+`backend.explore.time_budget`). Dotted keys update a leaf; values use `[a, b]`
+lists, `(a, b)` tuples, `{k: v}` dicts, `null`/booleans/numbers. A local config
+can always be overridden from the CLI or Python. `--dcache=hot` is shorthand for
+`--config.dcache=hot` unless `dcache` is a native option. `@alias` event groups
+and metric expressions are defined at the top of `etc/perfconfig` (see
+`etc/README.md`).
 
 ### System perf
 
@@ -498,7 +520,7 @@ A latency frame has one row per timed call; a throughput frame has one row per
 sample, the minimum of `backend.<name>.runs` whole-loop runs. `perf view`
 projects the per-operation value and aggregates it; `perf plot` charts
 `<event>/operations` by default. Plot type `auto` (the default, and
-`type = auto` in the shipped `.perfconfig`) uses `ecdf` for
+`type = auto` in the shipped `etc/perfconfig`) uses `ecdf` for
 benchmark/profile samples, `cfg` for analyze rows that have `address`, `size`,
 and `assembly-intel` (or `assembly-att`), and `line` when a
 multi-value x-axis is selected. Use `-g '' -s ''` for raw rows.
@@ -556,7 +578,7 @@ with the available counters, say so and name the experiment that would answer it
 | `src/perf/tune.py`            | Profiles, sysfs/procfs/dev reads and writes, snapshots                               |
 | `src/perf/info.py`            | CPU topology, labels, functions, metadata, formatting                                |
 | `src/perf/data.py`            | Frames, `perf.data` samples, queries, JSON output                                    |
-| `src/perf/cfg.py`             | `.perfconfig` parsing/injection, generic config helpers                              |
+| `src/perf/cfg.py`             | perfconfig layering (installed/local), CLI/Python config helpers                     |
 | `src/perf/cmp.py`             | Welch t-tests, BCa bootstrap, permutation tests, p-value correction                  |
 | `src/perf/plot.py`            | Charts and the sixel backend                                                         |
 | `bin/perf-*`                  | One parser per command; `perf <command>` dispatches to it                            |

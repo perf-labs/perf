@@ -110,7 +110,6 @@ def _args(**kw):
         "interactive": False,
         "setup": kw.get("setup", None),
         "teardown": kw.get("teardown", None),
-        "filter": kw.get("filter", None),
     }
     return SimpleNamespace(**base)
 
@@ -186,7 +185,6 @@ class TestAsm(unittest.TestCase):
         self.assertEqual(
             df.columns.tolist(),
             [
-                "index",
                 "address",
                 "encoding",
                 "size",
@@ -194,12 +192,16 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "depth",
                 "assembly-intel",
+                "source",
             ],
         )
-        self.assertEqual(df["depth"].tolist(), [0, 0])
-        self.assertEqual(df["index"].tolist(), [0, 1])
+        self.assertNotIn("depth", df.columns)
+        with_depth = perf.analyze(
+            target={"asm": "mov eax, 42; add eax, ebx"}, event=["depth"]
+        )
+        self.assertEqual(with_depth["depth"].tolist(), [0, 0])
+        self.assertEqual(df.index.tolist(), [0, 1])
         self.assertEqual(len(df), 2)
         self.assertNotIn("mode", df.columns)
         self.assertEqual(
@@ -210,10 +212,11 @@ class TestAsm(unittest.TestCase):
         self.assertEqual(df["address"].tolist(), [0x1000000, 0x1000005])
 
     def test_default_events(self):
+        from perf.cfg import event_defaults
+
         self.assertEqual(
-            perf.mca._DEFAULT_EVENTS,
+            event_defaults("analyze"),
             [
-                "index",
                 "address",
                 "encoding",
                 "size",
@@ -221,9 +224,10 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "depth",
                 "assembly-intel",
                 "data.*",
+                "field.*",
+                "source",
             ],
         )
 
@@ -294,7 +298,7 @@ class TestAsm(unittest.TestCase):
     def test_state_columns_cover_every_state(self):
         df = perf.analyze(target={"asm": "mov rax, rdi; add rax, 1; ret"})
         self.assertEqual(len(df), 3)
-        self.assertEqual(df["index"].tolist(), [0, 1, 2])
+        self.assertEqual(df.index.tolist(), [0, 1, 2])
 
     def test_harness_registers_are_not_state(self):
         df = perf.analyze(target={"asm": "mov rax, rdi; add rax, 1; ret"})
@@ -302,42 +306,9 @@ class TestAsm(unittest.TestCase):
         self.assertNotIn("data.rbp", df.columns)
         self.assertNotIn("data.rip", df.columns)
 
-    def test_filter_keeps_matching_instructions(self):
-        df = perf.analyze(
-            target={"asm": "mov rax, rdi; add rax, 1; ret"}, filter="size > 2"
-        )
-        self.assertEqual(df["assembly-intel"].tolist(), ["mov rax, rdi", "add rax, 1"])
-
-    def test_filter_uses_state_columns(self):
-        out = perf.analyze(
-            target={"asm": "mov rax, rdi; add rax, 1; ret"},
-            data={"regs": {"rdi": 15}},
-            filter="15 in `data.rdi`",
-        )
-        self.assertEqual(
-            out["assembly-intel"].tolist(), ["mov rax, rdi", "add rax, 1", "ret"]
-        )
-        out = perf.analyze(
-            target={"asm": "mov rax, rdi; add rax, 1; ret"},
-            data={"regs": {"rdi": 15}},
-            filter="16 in `data.rdi`",
-        )
-        self.assertTrue(out.empty)
-
     def test_state_columns_are_always_lists(self):
         df = perf.analyze(target={"asm": "mov rax, rdi"}, data={"regs": {"rdi": 1}})
         self.assertEqual(df["data.rdi"].tolist(), [[1]])
-
-    def test_filter_accepts_plain_columns(self):
-        df = perf.analyze(
-            target={"asm": "mov rax, rdi; add rax, 1; ret"}, filter="size <= 3"
-        )
-        self.assertEqual(df["assembly-intel"].tolist(), ["mov rax, rdi", "ret"])
-
-    def test_bad_filter(self):
-        with self.assertRaises(ValueError) as ctx:
-            perf.analyze(target={"asm": "mov eax, 1"}, filter="nope == 1")
-        self.assertIn("invalid filter", str(ctx.exception))
 
     def test_column_selects_columns(self):
         df = perf.analyze(
@@ -353,9 +324,10 @@ class TestAsm(unittest.TestCase):
         )
         self.assertEqual(df.columns.tolist(), ["assembly-intel", "index"])
 
-    def test_index_is_first_when_default(self):
+    def test_no_index_by_default(self):
         df = perf.analyze(target={"asm": "mov eax, 42; ret"})
-        self.assertEqual(df.columns.tolist()[0], "index")
+        self.assertNotIn("index", df.columns)
+        self.assertEqual(df.columns.tolist()[0], "address")
 
     def test_column_selects_data(self):
         df = perf.analyze(
@@ -371,7 +343,6 @@ class TestAsm(unittest.TestCase):
         self.assertEqual(
             every.columns.tolist(),
             [
-                "index",
                 "address",
                 "encoding",
                 "size",
@@ -388,7 +359,23 @@ class TestAsm(unittest.TestCase):
         )
         only = perf.analyze(target={"asm": "mov eax, 42"}, event=["size"])
         self.assertNotIn("index", only.columns)
-        self.assertTrue(set(default.columns).issubset(set(every.columns)))
+        self.assertEqual(
+            default.columns.tolist(),
+            [
+                "address",
+                "encoding",
+                "size",
+                "latency",
+                "throughput",
+                "uops",
+                "ports",
+                "assembly-intel",
+                "source",
+            ],
+        )
+        self.assertTrue(
+            (set(default.columns) - {"source"}).issubset(set(every.columns))
+        )
 
     def test_column_selects_the_identity(self):
         df = perf.analyze(target={"asm": "mov eax, 42; ret"}, event=["name", "file"])
@@ -666,11 +653,13 @@ class TestPerfConfig(unittest.TestCase):
         os.chdir(self._tmp)
         Path(".perfconfig").write_text(
             "; a comment\n"
-            "[analyze]\nfilter = analyze\nfunc.align = 32 # inline\n"
+            "[analyze]\ncustom = analyze\nfunc.align = 32 # inline\n"
             "[view]\nstat = p50\n",
             encoding="utf-8",
         )
-        self.entries = cli._config_entries()
+        from perf.cfg import perfconfig_entries
+
+        self.entries = perfconfig_entries("analyze")
 
     def _subparser(self):
         import argparse
@@ -684,23 +673,31 @@ class TestPerfConfig(unittest.TestCase):
         return analyze
 
     def test_only_the_own_section_is_read(self):
-        self.assertEqual(self.entries, {"filter": "analyze", "func.align": "32"})
+        self.assertEqual(self.entries["custom"], "analyze")
+        self.assertEqual(self.entries["func.align"], "32")
+        self.assertNotIn("stat", self.entries)
 
-    def test_dotted_config_and_data_keys_apply(self):
+    def test_dotted_section_keys_merge_into_containers(self):
+        from perf.cfg import _known, analyze_config
+
         sub = self._subparser()
-        self.assertTrue(cli._known(sub, "config.func.align"))
-        self.assertTrue(cli._known(sub, "data.rdi"))
+        self.assertFalse(_known(sub, "config.func.align"))
+        self.assertFalse(_known(sub, "data.rdi"))
+        self.assertTrue(_known(sub, "event"))
+        cfg = analyze_config()
+        self.assertEqual(cfg["custom"], "analyze")
+        self.assertEqual(cfg["func"], [{"align": 32, "order": "native"}])
 
     def test_given_flags_win_over_the_file(self):
         parser = self._subparser()
         argv = cli.apply_perfconfig(parser, ["-e", "assembly-intel", "mov eax, 42"])
-        self.assertEqual(
-            argv, ["--config.func.align=32", "-e", "assembly-intel", "mov eax, 42"]
-        )
+        self.assertEqual(argv, ["-e", "assembly-intel", "mov eax, 42"])
 
     def test_dotted_config_values_are_parsed(self):
-        self.assertEqual(cli.parse_value("hit_rate:100"), {"hit_rate": 100})
-        self.assertEqual(cli.parse_value("[1, 2,3]"), [1, 2, 3])
+        from perf.util import parse_value
+
+        self.assertEqual(parse_value("hit_rate:100"), {"hit_rate": 100})
+        self.assertEqual(parse_value("[1, 2,3]"), [1, 2, 3])
 
 
 _DEBUG_EXE_CACHE = {}
@@ -1168,9 +1165,9 @@ class TestFieldColumns(unittest.TestCase):
         df = perf.analyze(
             target=f"{exe}:global_value",
             event=["assembly-intel", "field-name", "field-offset", "field-size"],
-            filter='`field-name` == "record.value"',
             config={"mode": "disassemble"},
         )
+        df = perf.data.apply_filter(df, '`field-name` == "record.value"')
         self.assertEqual(len(df), 1)
         self.assertEqual(_field_rows_by_name(df), {"record.value": (8, 8)})
 
@@ -1483,7 +1480,7 @@ class TestSourceEvents(unittest.TestCase):
         args = cli.parse_target_args(parser, [f"{exe}:myfunc"])
         self.assertIsNone(args.event)
         text = _run(args)
-        self.assertNotIn("source", text.splitlines()[0].split())
+        self.assertIn("source", text.splitlines()[0].split())
         self.assertIn("assembly-intel", text.splitlines()[0].split())
 
     def test_source_is_a_column_when_selected_alone(self):
@@ -2386,12 +2383,14 @@ class TestMcaParsingHelpers(unittest.TestCase):
             )
 
     def test_stack_spec_parsing(self):
-        from perf.bench import _DEFAULT_STACK_SIZE
+        from perf.cfg import default_stack_size as _config_stack_size
         from perf.mca import _stack_align, _stack_size
 
+        default_stack_size = _config_stack_size()
+
         self.assertEqual(_stack_size({"stack": {"size": "4096"}}), 4096)
-        self.assertEqual(_stack_size({}), _DEFAULT_STACK_SIZE)
-        self.assertEqual(_stack_size({"stack": {"size": "auto"}}), _DEFAULT_STACK_SIZE)
+        self.assertEqual(_stack_size({}), default_stack_size)
+        self.assertEqual(_stack_size({"stack": {"size": "auto"}}), default_stack_size)
         self.assertIsNone(_stack_size({"stack": {"size": "bad"}}))
         self.assertEqual(_stack_align({"stack": {"align": "32"}}), 32)
         self.assertEqual(_stack_align({}), 16)
@@ -3042,7 +3041,8 @@ class TestMcaExecutionHelpers(unittest.TestCase):
                         "exhausted": ["steps"],
                         "budget": {"steps": 1},
                         "hint": (
-                            "increase explore.steps from 1 to at most 4096; "
+                            "increase backend.explore.steps from 1 "
+                            "(e.g. --config.backend.explore.steps=...); "
                             "or concretize inputs (--data.rdi=1)"
                         ),
                     }
@@ -3312,16 +3312,18 @@ class TestPerIpRecordRegression(unittest.TestCase):
 
 class TestStackConfigRegression(unittest.TestCase):
     def test_stack_helpers_accept_the_canonical_list_shape(self):
-        from perf.bench import _DEFAULT_STACK_SIZE
+        from perf.cfg import default_stack_size as _config_stack_size
         from perf.mca import _stack_align, _stack_mode, _stack_size
+
+        default_stack_size = _config_stack_size()
 
         config = {"stack": [{"size": 65536, "align": 64, "mode": "zero"}]}
         self.assertEqual(_stack_size(config), 65536)
         self.assertEqual(_stack_align(config), 64)
         self.assertEqual(_stack_mode(config), "zero")
         self.assertEqual(_stack_size({"stack": {"size": 4096}}), 4096)
-        self.assertEqual(_stack_size({}), _DEFAULT_STACK_SIZE)
-        self.assertEqual(_stack_size({"stack": {"size": "auto"}}), _DEFAULT_STACK_SIZE)
+        self.assertEqual(_stack_size({}), default_stack_size)
+        self.assertEqual(_stack_size({"stack": {"size": "auto"}}), default_stack_size)
         self.assertEqual(_stack_align({}), 16)
         self.assertEqual(_stack_mode({}), "random")
 
@@ -3737,21 +3739,24 @@ class TestProve(unittest.TestCase):
 
 class TestExploreConfig(unittest.TestCase):
     def test_explore_limits_from_config(self):
-        from perf.mca import (
-            _explore_branches_limit,
-            _explore_states_limit,
-            _explore_steps,
-            _explore_timeout_value,
-            _is_over_budget,
+        from perf.cfg import (
+            explore_branches_limit as _explore_branches_limit,
+            explore_states_limit as _explore_states_limit,
+            explore_steps as _explore_steps,
+            explore_time_budget_value as _explore_timeout_value,
         )
+        from perf.mca import _is_over_budget
 
-        self.assertEqual(_explore_steps(None), 4096)
-        self.assertEqual(_explore_steps({"explore": {"steps": 77}}), 77)
-        self.assertEqual(_explore_states_limit({"explore": {"states": 33}}), 33)
-        self.assertEqual(_explore_branches_limit({"explore": {"branches": 5}}), 5)
-        self.assertEqual(_explore_branches_limit({"explore": {"branches": 128}}), 128)
-        self.assertEqual(_explore_branches_limit(None), 128)
-        self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2.5}}), 2.5)
+        def located(explore):
+            return {"backend": {"explore": explore}}
+
+        self.assertEqual(_explore_steps(None), 0)
+        self.assertEqual(_explore_steps(located({"steps": 77})), 77)
+        self.assertEqual(_explore_states_limit(located({"states": 33})), 33)
+        self.assertEqual(_explore_branches_limit(located({"branches": 5})), 5)
+        self.assertEqual(_explore_branches_limit(located({"branches": 128})), 128)
+        self.assertEqual(_explore_branches_limit(None), 0)
+        self.assertEqual(_explore_timeout_value(located({"time_budget": 2.5})), 2.5)
         self.assertEqual(_explore_timeout_value(None), 30.0)
 
         class _State:
@@ -3765,119 +3770,116 @@ class TestExploreConfig(unittest.TestCase):
     def test_explore_key_uses_all_limits(self):
         self.assertEqual(
             mca_mod._explore_key(
-                {"explore": {"steps": 7, "states": 8, "branches": 9, "timeout": 1.5}}
+                {
+                    "backend": {
+                        "explore": {
+                            "steps": 7,
+                            "states": 8,
+                            "branches": 9,
+                            "time_budget": 1.5,
+                        }
+                    }
+                }
             ),
             (7, 8, 9, 1.5),
         )
-        self.assertEqual(mca_mod._explore_key(None), (4096, 512, 128, 30.0))
+        self.assertEqual(mca_mod._explore_key(None), (0, 0, 0, 30.0))
 
     def test_explore_helpers_fall_back_to_defaults(self):
-        from perf.mca import (
-            _explore_branches_limit,
-            _explore_cache_max_value,
-            _explore_states_limit,
-            _explore_steps,
-            _explore_timeout_value,
-            _solve_cache_max_value,
-            _static_table_cache_max_value,
+        from perf.cfg import (
+            explore_branches_limit as _explore_branches_limit,
+            explore_states_limit as _explore_states_limit,
+            explore_steps as _explore_steps,
+            explore_time_budget_value as _explore_timeout_value,
         )
 
-        with patch("perf.mca._explore_int_value", side_effect=RuntimeError("boom")):
-            self.assertEqual(_explore_steps({"explore": {"steps": 2}}), 4096)
-            self.assertEqual(_explore_states_limit({"explore": {"states": 2}}), 512)
-            self.assertEqual(_explore_branches_limit({"explore": {"branches": 2}}), 128)
-            self.assertEqual(
-                _explore_cache_max_value({"explore": {"explore_cache_max": 2}}), 32
-            )
-            self.assertEqual(
-                _solve_cache_max_value({"explore": {"solve_cache_max": 2}}), 16
-            )
-            self.assertEqual(
-                _static_table_cache_max_value(
-                    {"explore": {"static_table_cache_max": 2}}
-                ),
-                256,
-            )
-        with patch("perf.mca._explore_float_value", side_effect=RuntimeError("boom")):
-            self.assertEqual(_explore_timeout_value({"explore": {"timeout": 2}}), 30.0)
+        def located(explore):
+            return {"backend": {"explore": explore}}
 
-    def test_explore_limits_cannot_exceed_defaults(self):
-        from perf.mca import (
-            _explore_branches_limit,
-            _explore_states_limit,
-            _explore_steps,
-            _explore_timeout_value,
-            _validate_explore,
+        with patch("perf.cfg.explore_int_value", side_effect=RuntimeError("boom")):
+            self.assertEqual(_explore_steps(located({"steps": 2})), 0)
+            self.assertEqual(_explore_states_limit(located({"states": 2})), 0)
+            self.assertEqual(_explore_branches_limit(located({"branches": 2})), 0)
+        with patch("perf.cfg.explore_float_value", side_effect=RuntimeError("boom")):
+            self.assertEqual(_explore_timeout_value(located({"time_budget": 2})), 30.0)
+
+    def test_explore_limits_above_old_maxima_are_accepted(self):
+        from perf.cfg import (
+            explore_branches_limit as _explore_branches_limit,
+            explore_states_limit as _explore_states_limit,
+            explore_steps as _explore_steps,
+            explore_time_budget_value as _explore_timeout_value,
         )
+        from perf.mca import _validate_explore
+
+        def located(explore):
+            return {"backend": {"explore": explore}}
 
         limits = (
             ("steps", 4097, _explore_steps),
             ("states", 513, _explore_states_limit),
             ("branches", 129, _explore_branches_limit),
-            ("timeout", 30.1, _explore_timeout_value),
+            ("time_budget", 30.1, _explore_timeout_value),
         )
         for key, value, getter in limits:
             with self.subTest(key=key):
-                with self.assertRaises(ValueError) as raised:
-                    _validate_explore({"explore": {key: value}})
-                self.assertIn("concretize inputs", str(raised.exception))
-                with self.assertRaises(ValueError) as raised:
-                    getter({"explore": {key: value}})
-                self.assertIn("concretize inputs", str(raised.exception))
+                _validate_explore(located({key: value}))
+                self.assertEqual(getter(located({key: value})), value)
+        _validate_explore({"explore": {"steps": 1}})
 
     def test_explore_budget_hint_offers_increase_or_concretize(self):
         from perf.mca import _explore_budget_hint
 
         hint = _explore_budget_hint(["steps"], {"steps": 1})
-        self.assertIn("increase explore.steps from 1 to at most 4096", hint)
-        self.assertIn("--config.explore.steps=4096", hint)
+        self.assertIn("increase backend.explore.steps from 1", hint)
+        self.assertIn("--config.backend.explore.steps=", hint)
         self.assertIn("concretize inputs", hint)
         self.assertIn("--data.rdi=1", hint)
 
         hint = _explore_budget_hint(["steps"], {"steps": 4096})
-        self.assertIn("already at its maximum 4096", hint)
-        self.assertNotIn("increase explore.steps from", hint)
+        self.assertIn("increase backend.explore.steps from 4096", hint)
         self.assertIn("concretize inputs", hint)
 
         hint = _explore_budget_hint([], None)
-        self.assertIn("increase explore.steps/states/branches/timeout", hint)
+        self.assertIn("increase backend.explore.steps/states/branches/timeout", hint)
         hint = _explore_budget_hint(["unknown", "steps", "steps"], {})
-        self.assertIn("increase explore.steps up to 4096", hint)
-        hint = _explore_budget_hint(["timeout"], {"timeout": 1.5})
-        self.assertIn("increase explore.timeout from 1.5 to at most 30", hint)
-        hint = _explore_budget_hint(["timeout"], {"timeout": "bad"})
-        self.assertIn("already at its maximum 30", hint)
+        self.assertIn("increase backend.explore.steps;", hint)
+        hint = _explore_budget_hint(["time_budget"], {"time_budget": 1.5})
+        self.assertIn("increase backend.explore.time_budget from 1.5", hint)
+        hint = _explore_budget_hint(["time_budget"], {"time_budget": "bad"})
+        self.assertIn("increase backend.explore.time_budget from bad", hint)
 
     def test_explore_budget_formatting_and_effective_budget_edges(self):
-        from perf.mca import (
-            _EXPLORE_BRANCHES,
-            _explore_effective_budget,
-            _fmt_explore_value,
-        )
+        from perf.cfg import explore_default, explore_defaults
+        from perf.mca import _explore_effective_budget, _fmt_explore_value
 
-        self.assertEqual(_fmt_explore_value("timeout", 30), "30")
-        self.assertEqual(_fmt_explore_value("timeout", 0.5), "0.5")
-        self.assertEqual(_fmt_explore_value("timeout", "bad"), "bad")
+        self.assertEqual(_fmt_explore_value("time_budget", 30), "30")
+        self.assertEqual(_fmt_explore_value("time_budget", 0.5), "0.5")
+        self.assertEqual(_fmt_explore_value("time_budget", "bad"), "bad")
         self.assertEqual(_fmt_explore_value("steps", 5), "5")
 
+        def located(explore):
+            return {"backend": {"explore": explore}}
+
         budget = _explore_effective_budget(
-            {"explore": {"steps": 11, "states": 12, "branches": "bad", "timeout": 2}},
+            located({"steps": 11, "states": 12, "branches": "bad", "time_budget": 2}),
             timeout=3.5,
             steps="14",
         )
         self.assertEqual(budget["steps"], 14)
         self.assertEqual(budget["states"], 12)
-        self.assertEqual(budget["branches"], _EXPLORE_BRANCHES)
-        self.assertEqual(budget["timeout"], 3.5)
+        self.assertEqual(budget["branches"], explore_default("branches"))
+        self.assertEqual(budget["time_budget"], 3.5)
 
         fallback = _explore_effective_budget(
-            {"explore": {"steps": "bad", "states": "bad", "branches": "bad"}},
+            located({"steps": "bad", "states": "bad", "branches": "bad"}),
             timeout="bad",
         )
-        self.assertGreater(fallback["steps"], 0)
-        self.assertGreater(fallback["states"], 0)
-        self.assertGreater(fallback["branches"], 0)
-        self.assertEqual(fallback["timeout"], 30.0)
+        defaults = explore_defaults()
+        self.assertEqual(fallback["steps"], defaults["steps"])
+        self.assertEqual(fallback["states"], defaults["states"])
+        self.assertEqual(fallback["branches"], defaults["branches"])
+        self.assertEqual(fallback["time_budget"], 30.0)
 
     def test_explore_limits_are_part_of_cache_keys(self):
         from perf.mca import _EXPLORE_CACHE, _explore_asm_cached, _explore_target_cached
@@ -3885,7 +3887,10 @@ class TestExploreConfig(unittest.TestCase):
         _EXPLORE_CACHE.clear()
         self.addCleanup(_EXPLORE_CACHE.clear)
         arch = get_arch()
-        configs = ({"explore": {"steps": 1}}, {"explore": {"steps": 2}})
+        configs = (
+            {"backend": {"explore": {"steps": 1}}},
+            {"backend": {"explore": {"steps": 2}}},
+        )
         with patch.object(mca_mod, "explore_asm", return_value=[]) as explored:
             for config in (*configs, configs[0]):
                 _explore_asm_cached(
@@ -3923,7 +3928,7 @@ class TestExploreConfig(unittest.TestCase):
                 )
         self.assertEqual(explored.call_count, 2)
 
-    def test_cache_limits_from_config(self):
+    def test_caches_are_unlimited(self):
         from perf.mca import (
             _EXPLORE_CACHE,
             _MODEL_CACHE,
@@ -3936,21 +3941,13 @@ class TestExploreConfig(unittest.TestCase):
         self.addCleanup(_EXPLORE_CACHE.clear)
         self.addCleanup(_MODEL_CACHE.clear)
         with patch.object(mca_mod, "solve", return_value=[]):
-            for key in ("a", "b"):
-                _models_cached(
-                    [{"key": key}],
-                    None,
-                    None,
-                    config={"explore": {"solve_cache_max": 1}},
-                )
-        self.assertEqual(len(_MODEL_CACHE), 1)
-        for key in ("a", "b"):
-            _explore_cached(
-                key,
-                lambda: [],
-                config={"explore": {"explore_cache_max": 1}},
-            )
-        self.assertEqual(list(_EXPLORE_CACHE), ["b"])
+            for i in range(20):
+                _models_cached([{"key": i}], None, None)
+        self.assertEqual(len(_MODEL_CACHE), 20)
+        for i in range(40):
+            _explore_cached(f"k{i}", lambda: [])
+        self.assertEqual(len(_EXPLORE_CACHE), 40)
+        self.assertIn("k0", _EXPLORE_CACHE)
 
     def test_ifunc_exploration_uses_config(self):
         from perf.mca import _IFUNC_TARGETS, _ifunc_impl_cached
@@ -3978,10 +3975,13 @@ class TestExploreConfig(unittest.TestCase):
                     16,
                     "zero",
                     0,
-                    config={"explore": {"steps": steps}},
+                    config={"backend": {"explore": {"steps": steps}}},
                 )
         self.assertEqual(explored.call_count, 2)
-        self.assertEqual(explored.call_args.kwargs["config"], {"explore": {"steps": 2}})
+        self.assertEqual(
+            explored.call_args.kwargs["config"],
+            {"backend": {"explore": {"steps": 2}}},
+        )
 
     def test_explore_states_respects_config(self):
         import angr
@@ -3989,23 +3989,32 @@ class TestExploreConfig(unittest.TestCase):
         proj = angr.load_shellcode(b"\x90", arch="AMD64", load_address=0x1000)
         state = proj.factory.blank_state(addr=0x1000)
         simgr = mca_mod._explore_states(
-            proj, state, {0x1001}, (), timeout=1, config={"explore": {"steps": 1}}
+            proj,
+            state,
+            {0x1001},
+            (),
+            timeout=1,
+            config={"backend": {"explore": {"steps": 1}}},
         )
         self.assertIsNotNone(simgr)
 
     def test_prove_respects_config_steps(self):
         code = "test rdi, rdi; jz 0x100000a; mov eax, 1; ret"
-        result = mca_mod.prove(code, code, config={"explore": {"steps": 1}})
+        result = mca_mod.prove(
+            code, code, config={"backend": {"explore": {"steps": 1}}}
+        )
         self.assertFalse(result)
         self.assertEqual(result.status, "inconclusive")
         self.assertEqual(result.exhausted, ["steps"])
         self.assertEqual(result.budget["steps"], 1)
         self.assertIn("exploration was incomplete", result.reason)
-        self.assertIn("increase explore.steps from 1 to at most 4096", result.hint)
+        self.assertIn("increase backend.explore.steps from 1", result.hint)
         self.assertIn("--data.rdi=1", result.hint)
         self.assertIn("concretize", result.reason)
         result = mca_mod.prove(
-            "mov eax, 1", "mov eax, 1", config={"explore": {"timeout": 5.0}}
+            "mov eax, 1",
+            "mov eax, 1",
+            config={"backend": {"explore": {"time_budget": 5.0}}},
         )
         self.assertTrue(result)
 
@@ -4040,22 +4049,37 @@ class TestExploreConfig(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(result.status, "proven")
 
-    def test_explore_cache_max_from_config(self):
-        from perf.mca import (
-            _explore_cache_max_value,
-            _solve_cache_max_value,
-            _static_table_cache_max_value,
-        )
+    def test_cache_max_constants_absent(self):
+        for name in (
+            "_EXPLORE_CACHE_MAX",
+            "_SOLVE_CACHE_MAX",
+            "_STATIC_TABLE_CACHE_MAX",
+            "_IFUNC_TARGETS_MAX",
+        ):
+            self.assertFalse(hasattr(mca_mod, name), name)
 
-        self.assertEqual(_explore_cache_max_value(None), 32)
-        self.assertEqual(
-            _explore_cache_max_value({"explore": {"explore_cache_max": 7}}), 7
-        )
-        self.assertEqual(_solve_cache_max_value({"explore": {"solve_cache_max": 3}}), 3)
-        self.assertEqual(
-            _static_table_cache_max_value({"explore": {"static_table_cache_max": 11}}),
-            11,
-        )
+    def test_analyze_debug_logs_to_stderr(self):
+        import io as _io
+
+        buf = _io.StringIO()
+        with patch("sys.stderr", buf):
+            df = perf.analyze(target={"asm": "nop"}, debug=True)
+        self.assertFalse(df.empty)
+        self.assertIn("effective config", buf.getvalue())
+        self.assertIn("analyze target=", buf.getvalue())
+
+    def test_prove_and_explore_asm_debug(self):
+        import io as _io
+
+        buf = _io.StringIO()
+        with patch("sys.stderr", buf):
+            result = mca_mod.prove("nop", "nop", debug=True)
+        self.assertTrue(result)
+        buf = _io.StringIO()
+        with patch("sys.stderr", buf):
+            records = mca_mod.explore_asm("nop", debug=True)
+        self.assertTrue(records)
+        self.assertIn("explore config:", buf.getvalue())
 
 
 class TestSolveSignature(unittest.TestCase):
@@ -5112,31 +5136,21 @@ class TestMcaCaches(unittest.TestCase):
         mca_mod._MODEL_CACHE.clear()
         sols = [{"a": 1}, {"b": 2}]
         with patch.object(mca_mod, "solve", return_value=[{"m": 1}]) as mock_solve:
-            out1 = mca_mod._models_cached(sols, {}, mca_mod.get_arch(), None)
-            out2 = mca_mod._models_cached(sols, {}, mca_mod.get_arch(), None)
+            out1 = mca_mod._models_cached(sols, {}, mca_mod.get_arch())
+            out2 = mca_mod._models_cached(sols, {}, mca_mod.get_arch())
             self.assertEqual(mock_solve.call_count, 1)
             self.assertEqual(out1, out2)
 
-    def test_lru_eviction_keeps_newest(self):
+    def test_cache_keeps_everything(self):
 
         mca_mod._EXPLORE_CACHE.clear()
-        with patch.object(mca_mod, "_explore_cache_max_value", return_value=2):
-            mca_mod._explore_cached("k1", lambda: "v1")
-            mca_mod._explore_cached("k2", lambda: "v2")
-            mca_mod._explore_cached("k3", lambda: "v3")
-            self.assertNotIn("k1", mca_mod._EXPLORE_CACHE)
-            self.assertIn("k2", mca_mod._EXPLORE_CACHE)
-            self.assertIn("k3", mca_mod._EXPLORE_CACHE)
+        mca_mod._explore_cached("k1", lambda: "v1")
+        mca_mod._explore_cached("k2", lambda: "v2")
+        mca_mod._explore_cached("k3", lambda: "v3")
+        self.assertIn("k1", mca_mod._EXPLORE_CACHE)
+        self.assertIn("k2", mca_mod._EXPLORE_CACHE)
+        self.assertIn("k3", mca_mod._EXPLORE_CACHE)
         mca_mod._EXPLORE_CACHE.clear()
-
-    def test_solve_cache_default_is_16(self):
-
-        self.assertEqual(mca_mod._SOLVE_CACHE_MAX, 16)
-        self.assertEqual(mca_mod._solve_cache_max_value(None), 16)
-        self.assertEqual(
-            mca_mod._solve_cache_max_value({"explore": {"solve_cache_max": 3}}),
-            3,
-        )
 
 
 if __name__ == "__main__":
@@ -5207,7 +5221,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
         self.assertFalse(meta["complete"])
         self.assertEqual(meta["exhausted"], ["steps"])
         self.assertEqual(meta["budget"]["steps"], 1)
-        self.assertIn("increase explore.steps", meta["hint"])
+        self.assertIn("increase backend.explore.steps from 1", meta["hint"])
         self.assertIn("concretize", meta["hint"])
 
     def test_explore_asm_explicit_values_concretize_and_limit_paths(self):

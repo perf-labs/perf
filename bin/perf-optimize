@@ -29,11 +29,11 @@ from pathlib import Path
 
 import perf
 from perf.cfg import (
-    _aliases as _cfg_aliases,
-    _known as _cfg_known,
+    _protect_option_spaces as _cfg_protect_spaces,
+    _restore_option_spaces as _cfg_restore_spaces,
     apply_perfconfig as _cfg_apply_perfconfig,
     expand_config_args as _cfg_expand_config_args,
-    perfconfig_entries,
+    parse_value,
 )
 from perf.data import (
     emit_json,
@@ -53,21 +53,7 @@ def apply_perfconfig(parser, argv, config_path=None):
         argv,
         _COMMAND,
         config_path,
-        dotted_keys=_DOTTED_KEYS,
-        config_keys=("opt", "layout", "explore"),
     )
-
-
-def _config_entries(path=None):
-    return perfconfig_entries(_COMMAND, path)
-
-
-def _known(parser, key):
-    return _cfg_known(parser, key, _DOTTED_KEYS)
-
-
-def _aliases(parser, key):
-    return _cfg_aliases(parser, key, _DOTTED_KEYS)
 
 
 def _profiling_data(paths):
@@ -89,7 +75,8 @@ def _profiling_data(paths):
 
 def parse_exec_args(parser, argv):
     argv = _cfg_expand_config_args(parser, argv, _DOTTED_KEYS, ("opt",))
-    args, unknown = parser.parse_known_args(argv)
+    args, unknown = parser.parse_known_args(_cfg_protect_spaces(argv))
+    unknown = _cfg_restore_spaces(unknown)
     config = {}
     if getattr(args, "config", None):
         try:
@@ -109,7 +96,12 @@ def parse_exec_args(parser, argv):
         if not key:
             parser.error(f"unknown argument: {arg}")
         try:
-            _set_config(config, key, _config_value(value))
+            try:
+                parsed = parse_value(value)
+            except ValueError as ex:
+                parser.error(str(ex))
+                continue
+            _set_config(config, key, parsed)
         except ValueError as ex:
             parser.error(str(ex))
     try:
@@ -244,6 +236,7 @@ def main(args, data_paths):
             opt=opts,
             config=getattr(args, "config", None),
             dry_run=bool(getattr(args, "dry_run", False)),
+            debug=bool(getattr(args, "debug", False)),
             quiet=bool(getattr(args, "quiet", False)),
         )
     except (ValueError, OSError) as ex:
@@ -264,31 +257,6 @@ def main(args, data_paths):
         except Exception:
             pass
         print(f"wrote {output}", flush=True)
-
-
-def _config_value(value):
-    text = str(value).strip()
-    if text.startswith(("[", "{")):
-        try:
-            return loads_json(text)
-        except ValueError:
-            pass
-    low = text.lower()
-    if low in ("true", "false"):
-        return low == "true"
-    try:
-        return int(text, 0)
-    except ValueError:
-        pass
-    try:
-        value = float(text)
-        if math.isfinite(value):
-            return value
-    except ValueError:
-        pass
-    if "," in text:
-        return [part.strip() for part in text.split(",") if part.strip()]
-    return text
 
 
 def _set_config(config, key, value):
@@ -366,6 +334,12 @@ def _build_parser():
         dest="dry_run",
         action="store_true",
         help="print the plan without writing the output",
+    )
+    parser.add_argument(
+        "--debug",
+        dest="debug",
+        action="store_true",
+        help="print config, exploration states, and proof results to stderr",
     )
     parser.add_argument(
         "-q",

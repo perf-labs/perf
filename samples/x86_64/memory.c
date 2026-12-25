@@ -31,7 +31,7 @@
 // RUN: perf benchmark memory.c.o:sum_conflict --data.arg1=14 --data.arg2=4096 -m latency -n conflict --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.conflict.json
 // RUN: perf benchmark memory.c.o:sum_conflict --data.arg1=14 --data.arg2=4160 -m latency -n padded --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.padded.json
 // RUN: perf compare -g mode --baseline conflict -e duration_time/operations -- memory.c.conflict.json memory.c.padded.json
-// RUN: perf analyze memory.c.o:sum_scores -e index,assembly-intel,field-name,field-offset,field-size,source-debug --config.explore.steps=128 --config.explore.states=32
+// RUN: perf analyze memory.c.o:sum_scores -e index,assembly-intel,field-name,field-offset,field-size,source-debug --config.backend.explore.steps=128 --config.backend.explore.states=32
 // TIP: sweep --dtlb=hot,cold for page walks and --dcache=hot,warm,cool,cold for cache tiers; 4096-byte stride maps every line to the same L1 set while 4160 spreads them across sets; alignas(64) the hot field; add -e L1-dcache-load-misses,LLC-load-misses
 
 #include <stdint.h>

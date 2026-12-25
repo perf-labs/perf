@@ -6,7 +6,7 @@
 # RUN: python3 -c "import json; r = json.load(open('%t.compare.json')); assert len(r) == 1, r; row = r[0]; assert row['event'] == 'prove', row; assert row['equivalent'] is True, row; assert row['proven'] is True, row; print('COMPARE')" | %FileCheck %s --check-prefix=JSON
 # RUN: perf analyze 'mov eax, 43' -e assembly-intel --json %t.c.json
 # RUN: perf compare -- %t.a.json %t.c.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=DIFF
-# RUN: perf compare --config.explore.timeout=2 -- %t.a.json %t.b.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=CFG
+# RUN: perf compare --config.backend.explore.time_budget=2 -- %t.a.json %t.b.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=CFG
 # SAME: baseline challenger event equivalent proven status reason
 # SAME: all explored paths are equivalent
 # SAME-NOT: (proven:

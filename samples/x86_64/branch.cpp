@@ -28,7 +28,7 @@
 // RUN: perf view -e 'cycles/operations,branch-misses' -g name,config.branch --stat median -- branch.cpp.predictable.json branch.cpp.unpredictable.json branch.cpp.branchless.json
 // RUN: perf compare -g mode -e cycles/operations -- branch.cpp.predictable.json branch.cpp.unpredictable.json
 // RUN: perf compare -g mode -e cycles/operations -- branch.cpp.unpredictable.json branch.cpp.branchless.json
-// RUN: perf analyze branch.cpp.o:branchless -e index,assembly-intel,latency --config.explore.steps=128 --config.explore.states=32
+// RUN: perf analyze branch.cpp.o:branchless -e index,assembly-intel,latency --config.backend.explore.steps=128 --config.backend.explore.states=32
 // TIP: --branch=predictable,unpredictable sweeps both; pin --branch=predictable to focus on layout; branchless has no branch config to observe; analyze branchy to see the jump
 
 #include <cstdint>
