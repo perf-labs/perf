@@ -2,7 +2,7 @@
 # RUN: perf analyze 'vaddss xmm0, xmm0, xmm1; vmulss xmm0, xmm0, xmm1; vaddsd xmm0, xmm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: vaddss xmm0, xmm0, xmm1 4.00 0.50 1.00 1*p01
-# CHECK: vmulss xmm0, xmm0, xmm1 4.00 0.50 1.00 1*p01
-# CHECK: vaddsd xmm0, xmm0, xmm1 4.00 0.50 1.00 1*p01
+# CHECK: vaddss xmm0, xmm0, xmm1 4 0.5 1 1*p01
+# CHECK: vmulss xmm0, xmm0, xmm1 4 0.5 1 1*p01
+# CHECK: vaddsd xmm0, xmm0, xmm1 4 0.5 1 1*p01
 # CHECK-NOT: Traceback

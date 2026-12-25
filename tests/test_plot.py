@@ -291,6 +291,28 @@ class TestChartRegistry(unittest.TestCase):
         finally:
             plt.close("all")
 
+    @patch("perf.plot._plt.show")
+    def test_expression_and_alias_events_are_evaluated(self, _mock_show):
+        df = pd.DataFrame(
+            {
+                "name": ["a", "a", "b", "b"],
+                "samples": [0, 1, 0, 1],
+                "cycles": [10.0, 20.0, 30.0, 40.0],
+                "instructions": [5.0, 5.0, 10.0, 10.0],
+            }
+        )
+        try:
+            pl.plot(df, ["line"], ["cycles/instructions"], groupby=["name"])
+            self.assertEqual(plt.gcf().axes[0].get_ylabel(), "cycles/instructions")
+            plt.close("all")
+            pl.plot(df, ["line"], ["@ipc"], groupby=["name"])
+            self.assertEqual(plt.gcf().axes[0].get_ylabel(), "(instructions/cycles)")
+            plt.close("all")
+            with self.assertRaisesRegex(KeyError, "not found in data"):
+                pl.plot(df, ["line"], ["missing/operations"], groupby=["name"])
+        finally:
+            plt.close("all")
+
     def test_ragged_rows_hide_extra_axes(self):
 
         df = pd.DataFrame({"name": ["a"] * 8, "cycles": list(range(8))})

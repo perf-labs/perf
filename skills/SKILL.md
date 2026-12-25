@@ -16,23 +16,23 @@ them through `perf.cfg` / `perf <command> -h`. See
 
 ## Skills
 
-| Skill                                      | Command / use when                                                                                     |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| [`perf/system.md`](perf/system.md)         | `perf system` — characterize, tune, and validate the system; PMU/RDPMC permissions and self-test       |
-| [`perf/stat.md`](perf/stat.md)             | `perf stat` — whole-process counters/rates, grouped/repeated runs, software events, top-down slots     |
+| Skill                                      | Command / use when                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| [`perf/system.md`](perf/system.md)         | `perf system` — characterize, tune, and validate the system; PMU/RDPMC permissions and self-test        |
+| [`perf/stat.md`](perf/stat.md)             | `perf stat` — whole-process counters/rates, grouped/repeated runs, software events, top-down slots      |
 | [`perf/top.md`](perf/top.md)               | `perf top` — quick interactive live sampling of a process or CPUs                                       |
 | [`perf/record.md`](perf/record.md)         | `perf record` — sampled profiles, call graphs, `perf mem`/`c2c`, probe/dynamic events, `perf.data` flow |
-| [`perf/report.md`](perf/report.md)         | `perf report` — symbol/call-graph sample attribution, inclusive/self cost, hierarchy                   |
-| [`perf/annotate.md`](perf/annotate.md)     | `perf annotate` — per-instruction/source sample annotations                                            |
-| [`perf/probe.md`](perf/probe.md)           | `perf probe` — dynamic kprobe/uprobe tracepoints for `stat`/`record`/`top`                             |
-| [`perf/list.md`](perf/list.md)             | `perf list` — discover events/PMUs/metrics and verify top-down or hybrid support                       |
-| [`perf/benchmark.md`](perf/benchmark.md)   | `perf benchmark` — isolated target cost, config/input control, top-down attribution                    |
-| [`perf/profile.md`](perf/profile.md)       | `perf profile` — trace marked labels/functions/regions in a live process                               |
-| [`perf/analyze.md`](perf/analyze.md)       | `perf analyze` — disassembly, models, source/DWARF, counter joins, `llvm-mca`, CFGs, proofs            |
+| [`perf/report.md`](perf/report.md)         | `perf report` — symbol/call-graph sample attribution, inclusive/self cost, hierarchy                    |
+| [`perf/annotate.md`](perf/annotate.md)     | `perf annotate` — per-instruction/source sample annotations                                             |
+| [`perf/probe.md`](perf/probe.md)           | `perf probe` — dynamic kprobe/uprobe tracepoints for `stat`/`record`/`top`                              |
+| [`perf/list.md`](perf/list.md)             | `perf list` — discover events/PMUs/metrics and verify top-down or hybrid support                        |
+| [`perf/benchmark.md`](perf/benchmark.md)   | `perf benchmark` — isolated target cost, config/input control, top-down attribution                     |
+| [`perf/profile.md`](perf/profile.md)       | `perf profile` — trace marked labels/functions/regions in a live process                                |
+| [`perf/analyze.md`](perf/analyze.md)       | `perf analyze` — disassembly, models, source/DWARF, counter joins, `llvm-mca`, CFGs, proofs             |
 | [`perf/optimize.md`](perf/optimize.md)     | `perf optimize` — hotness-guided ELF rewrites (`peephole`, `branch`, `layout`, `align`)                 |
-| [`perf/compare.md`](perf/compare.md)       | `perf compare` — statistical verdicts and symbolic equivalence proofs                                  |
+| [`perf/compare.md`](perf/compare.md)       | `perf compare` — statistical verdicts and symbolic equivalence proofs                                   |
 | [`perf/view.md`](perf/view.md)             | `perf view` — reshape, filter, group, aggregate, and project saved/piped results                        |
-| [`perf/plot.md`](perf/plot.md)             | `perf plot` — ECDF/distribution/scaling charts and analyze CFG plots                                   |
+| [`perf/plot.md`](perf/plot.md)             | `perf plot` — ECDF/distribution/scaling charts and analyze CFG plots                                    |
 
 Typical routes:
 
@@ -152,13 +152,13 @@ run; defaults are in `etc/perfconfig`. `diff` is signed percentage change;
 negative is faster for cost metrics (`cycles/operations`,
 `duration_time/operations`), positive is faster for rate/IPC metrics.
 
-| Compare result                                                | Verdict                                           |
-| ------------------------------------------------------------- | ------------------------------------------------- |
-| `significant: true`, desired direction, mechanism moved       | candidate for `accept`                            |
-| `significant: false` or no finite `p_value`/`p_adjusted`      | `inconclusive`; report "no measurable difference" |
-| `significant: true`, opposite direction                       | `reject`                                          |
-| `<2` usable samples/side, no shared mode, or below `n_required` | `inconclusive`; collect more data               |
-| environment or binary changed between sides                   | invalid; re-baseline and record `inconclusive`    |
+| Compare result                                                  | Verdict                                           |
+| --------------------------------------------------------------- | ------------------------------------------------- |
+| `significant: true`, desired direction, mechanism moved         | candidate for `accept`                            |
+| `significant: false` or no finite `p_value`/`p_adjusted`        | `inconclusive`; report "no measurable difference" |
+| `significant: true`, opposite direction                         | `reject`                                          |
+| `<2` usable samples/side, no shared mode, or below `n_required` | `inconclusive`; collect more data                 |
+| environment or binary changed between sides                     | invalid; re-baseline and record `inconclusive`    |
 
 See [`perf/compare.md`](perf/compare.md) for field semantics (Welch t-tests,
 log-scale/permutation tests, BCa CIs, `p_value`/`p_adjusted`, `n_required`) and
@@ -271,6 +271,12 @@ perf compare -e cycles/operations --sort-by=diff -- old.json new.json
 - Time/software: `duration_time` (`rdtsc`, ns; no PMU), `idle-cycles-frontend`,
   `idle-cycles-backend`, `task-clock`, `context-switches`, `cpu-migrations`,
   `page-faults`, faults.
+- Process memory (benchmark only, no PMU): `peak-rss` (`VmHWM`), `rss`
+  (`VmRSS`), `peak-vsize`, `vsize`, `rss-anon`, `rss-file`, `rss-shmem`,
+  `vm-data`, `vm-stack`, `vm-exe`, `vm-lib`, `vm-pte`, `vm-swap`, `vm-lck`,
+  `vm-pin`, `hugepages`; `@mem` expands to all of them. Values are bytes of
+  growth over the per-measurement baseline; `peak-rss` resets before every run.
+  `perf profile` rejects memory events.
 - Raw `rXXXX`, kernel PMU names (`cpu/.../`, `cpu_core/.../`, `cpu_atom/.../`)
   and sysfs PMU events work where supported. `topdown-*` expands to the four
   level-1 slots plus the `slots` leader; `perf benchmark`/`perf profile` support
@@ -352,17 +358,17 @@ long option/config names. CLI shorthand `--KEY=VALUE` equals
 
 ## Documentation and development
 
-| Document                                   | Contents                                              |
-| ------------------------------------------ | ----------------------------------------------------- |
-| [`README.md`](../README.md)                | Project overview and quick start                      |
-| [`TUTORIAL.md`](../TUTORIAL.md)            | End-to-end walkthrough with examples                  |
-| [`bin/README.md`](../bin/README.md)        | CLI reference                                         |
-| [`src/README.md`](../src/README.md)        | Python API, internals, requirements, limits           |
-| [`etc/README.md`](../etc/README.md)        | Config layers, keys, aliases, metric expressions      |
-| [`lib/README.md`](../lib/README.md)        | `PERF_LABEL` markers for C/C++, Rust, and Zig         |
-| [`samples/README.md`](../samples/README.md)| Runnable microarchitecture samples (`lit`)            |
-| [`studies/README.md`](../studies/README.md)| Top-down analysis notebooks                           |
-| [`tests/README.md`](../tests/README.md)    | Test, lint, and coverage commands                     |
+| Document                                    | Contents                                              |
+| ------------------------------------------- | ----------------------------------------------------- |
+| [`README.md`](../README.md)                 | Project overview and quick start                      |
+| [`TUTORIAL.md`](../TUTORIAL.md)             | End-to-end walkthrough with examples                  |
+| [`bin/README.md`](../bin/README.md)         | CLI reference                                         |
+| [`src/README.md`](../src/README.md)         | Python API, internals, requirements, limits           |
+| [`etc/README.md`](../etc/README.md)         | Config layers, keys, aliases, metric expressions      |
+| [`lib/README.md`](../lib/README.md)         | `PERF_LABEL` markers for C/C++, Rust, and Zig         |
+| [`samples/README.md`](../samples/README.md) | Runnable microarchitecture samples (`lit`)            |
+| [`studies/README.md`](../studies/README.md) | Top-down analysis notebooks                           |
+| [`tests/README.md`](../tests/README.md)     | Test, lint, and coverage commands                     |
 
 Development loop: `pytest --cov`, `lit -v -j2 --timeout 600 tests/x86_64`,
 `ruff check src tests bin`, `ruff format --check src tests bin`,

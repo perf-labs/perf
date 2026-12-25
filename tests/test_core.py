@@ -1676,8 +1676,6 @@ class TestPmuCpuDiscovery(unittest.TestCase):
                 self.assertEqual(core.cpus_for_type(4), [0, 1, 2, 3])
 
     def test_falls_back_to_the_device_cpu_list(self):
-        import io
-
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 patch.object(core, "_SYSFS_EVENT_SOURCES", tmp),

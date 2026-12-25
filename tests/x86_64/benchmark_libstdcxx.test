@@ -5,7 +5,7 @@
 # DATA-NOT: faulted
 # DATA: config.branch
 # DATA: data.rdi
-# DATA: 3.00
+# DATA: 3
 # DATA: size() const latency
 # DATA-NOT: Traceback
 # DATA-NOT: faulted

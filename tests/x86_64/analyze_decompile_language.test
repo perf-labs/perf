@@ -8,7 +8,7 @@
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel source-decompile-c latency throughput uops ports
 # CHECK: endbr64
-# CHECK: j{{[a-z]+}} .L{{.*}} 1.00 1.00 1*p06
+# CHECK: j{{[a-z]+}} .L{{.*}} 1 1 1*p06
 # CHECK: return
 # CHECK: assembly-intel source latency throughput uops ports
 # BAD: unknown source event 'source-decompile-python'

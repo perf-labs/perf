@@ -352,7 +352,7 @@ class TestPlan(unittest.TestCase):
         for explore in (
             {"bogus": 1},
             {"steps": -1},
-            {"time_budget": 0},
+            {"time_budget": -1},
             {"steps": [1, 2]},
             {"time_budget": [1, 2]},
             "bad",
@@ -438,6 +438,55 @@ class TestHotness(unittest.TestCase):
 
             self.assertIn("hot", scores)
             self.assertIn("cold", scores)
+
+    def test_collect_dir_skips_bad_and_nonjson_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hot = {
+                "file": "a.out@x",
+                "name": "hot-11111111",
+                "output": [{"mode": "latency", "operations": 1, "cycles": 100}],
+            }
+            cold = {
+                "file": "a.out@x",
+                "name": "cold-22222222",
+                "output": [{"mode": "latency", "operations": 1, "cycles": 10}],
+            }
+            Path(tmp, "hot.json").write_text(json.dumps(hot), encoding="utf-8")
+            Path(tmp, "bad.json").write_text("{not json", encoding="utf-8")
+            Path(tmp, "blob.bin").write_bytes(b"\x00\x01\x02")
+            sub = Path(tmp, "sub")
+            sub.mkdir()
+            Path(sub, "cold.json").write_text(json.dumps(cold), encoding="utf-8")
+            scores, _details = collect_hotness([tmp])
+            self.assertIn("hot", scores)
+            self.assertIn("cold", scores)
+
+    def test_collect_envelope_file_without_json_suffix(self):
+        payload = {
+            "file": "a.out@x",
+            "name": "hot-11111111",
+            "output": [{"mode": "latency", "operations": 1, "cycles": 100}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "results.txt")
+            Path(path).write_text(json.dumps(payload), encoding="utf-8")
+            scores, _details = collect_hotness([path])
+            self.assertIn("hot", scores)
+
+    def test_collect_skips_bad_score_values(self):
+        bad = {"hot": "bad", "cold": 10.0, "neg": -5.0, "none": None}
+        with patch("perf.opt._hotness_from_perf_data", return_value=bad):
+            with tempfile.TemporaryDirectory() as tmp:
+                fake = os.path.join(tmp, "perf.data")
+                Path(fake).write_bytes(b"PERFILE2" + b"\x00" * 64)
+                scores, _details = collect_hotness([fake])
+                self.assertEqual(scores, {"cold": 1.0})
+
+    def test_collect_none_and_default_output_empty_name(self):
+        from perf.opt import default_output
+
+        self.assertEqual(collect_hotness(None), ({}, {}))
+        self.assertEqual(default_output(""), ".opt")
 
     def test_collect_json_accepts_pandas_dataframe(self):
         payload = {

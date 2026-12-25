@@ -6,7 +6,7 @@
 # ANALYZE: assembly-intel latency throughput uops ports
 # ANALYZE: endbr64
 # ANALYZE: mov rax, qword ptr [rdi + {{0x8|8}}]
-# ANALYZE: ret 15.69 6.00 3p015+1p06+3p23+1p4
+# ANALYZE: ret 15.69 6 3p015+1p06+3p23+1p4
 # ANALYZE-NOT: Traceback
 # LIST-NOT: Traceback
 # LIST: kind name

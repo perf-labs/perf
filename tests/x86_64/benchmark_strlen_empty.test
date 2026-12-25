@@ -7,8 +7,8 @@
 # CHECK: config.dcache
 # CHECK: operations duration_time
 # CHECK: strlen latency
-# CHECK: predictable 16.00 hot hot
+# CHECK: predictable 16 hot hot
 # CHECK: normal
-# CHECK: 283467841536.00
+# CHECK: 283467841536
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

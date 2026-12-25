@@ -5,6 +5,6 @@
 # CHECK: file name mode
 # CHECK: operations duration_time
 # CHECK: asm_bench latency
-# CHECK: predictable 16.00 hot hot
+# CHECK: predictable 16 hot hot
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

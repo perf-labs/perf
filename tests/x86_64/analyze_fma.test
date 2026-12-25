@@ -4,9 +4,9 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: vfmadd132ps xmm0, xmm0, xmm1 4.00 0.50 c4 e2 79 98 c1 5 1.00 1*p01
+# CHECK: vfmadd132ps xmm0, xmm0, xmm1 4 0.5 c4 e2 79 98 c1 5 1 1*p01
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: vfmadd132pd xmm0, xmm0, xmm1 4.00 0.50 c4 e2 f9 98 c1 5 1.00 1*p01
-# CHECK: vfmadd213ps ymm0, ymm0, ymm1 4.00 0.50 c4 e2 7d a8 c1 5 1.00 1*p01
+# CHECK: vfmadd132pd xmm0, xmm0, xmm1 4 0.5 c4 e2 f9 98 c1 5 1 1*p01
+# CHECK: vfmadd213ps ymm0, ymm0, ymm1 4 0.5 c4 e2 7d a8 c1 5 1 1*p01
 # CHECK-NOT: Traceback

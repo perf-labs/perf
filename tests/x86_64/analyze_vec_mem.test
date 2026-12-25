@@ -4,9 +4,9 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: movups xmm0, xmmword ptr [rax] 7.00 0.50 {{.*}}0f 10 00 3 1.00 1*p23
+# CHECK: movups xmm0, xmmword ptr [rax] 7 0.5 {{.*}}0f 10 00 3 1 1*p23
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: movups xmmword ptr [rax], xmm0 10.00 1.00 {{.*}}0f 11 00 3 2.00 1p237+1p4
-# CHECK: movntdq xmmword ptr [rax], xmm0 919.00 1.02 {{.*}}66 0f e7 00 4 2.00 1p237+1p4
+# CHECK: movups xmmword ptr [rax], xmm0 10 1 {{.*}}0f 11 00 3 2 1p237+1p4
+# CHECK: movntdq xmmword ptr [rax], xmm0 919 1.02 {{.*}}66 0f e7 00 4 2 1p237+1p4
 # CHECK-NOT: Traceback

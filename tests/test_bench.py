@@ -284,7 +284,7 @@ class TestBenchIsolation(unittest.TestCase):
             ready.set()
             release.wait(timeout=10)
 
-        thread = threading.Thread(target=worker, daemon=True)
+        thread = threading.Thread(target=worker)
         thread.start()
         self.assertTrue(ready.wait(timeout=10))
         seen = []
@@ -299,6 +299,132 @@ class TestBenchIsolation(unittest.TestCase):
             release.set()
             thread.join(timeout=10)
         self.assertEqual(seen, [])
+
+    def test_bench_allows_daemon_threads(self):
+        import perf.bench as bench_mod
+
+        ready = threading.Event()
+        release = threading.Event()
+
+        def worker():
+            ready.set()
+            release.wait(timeout=10)
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        self.assertTrue(ready.wait(timeout=10))
+        seen = []
+        calls = {}
+        try:
+            with patch("perf.bench._bench_impl", new=self._fake_impl(seen, calls)):
+                result, _count = bench_mod._bench({}, "latency", "nop;", "", "", [])
+        finally:
+            release.set()
+            thread.join(timeout=10)
+        self.assertNotEqual(result["pid"].iloc[0], os.getpid())
+        self.assertEqual(seen, [])
+
+    def test_coverage_helpers_decode_packed_arcs_and_merge_delta(self):
+        import perf.bench as bench_mod
+
+        def pack(first, second):
+            value = (abs(first) & 0xFFFFFFF) | ((abs(second) & 0xFFFFFFF) << 28)
+            if first < 0:
+                value |= 1 << 56
+            if second < 0:
+                value |= 1 << 57
+            return value
+
+        class FakeData:
+            def __init__(self):
+                self.arcs = None
+                self.lines = None
+
+            def add_arcs(self, arcs):
+                self.arcs = arcs
+
+            def add_lines(self, lines):
+                self.lines = lines
+
+        collector = SimpleNamespace(
+            branch=True,
+            core=SimpleNamespace(packed_arcs=True),
+            data={"f.py": {pack(-1, 23), pack(23, 24)}},
+        )
+        cov = SimpleNamespace(
+            _collector=collector,
+            data=FakeData(),
+            get_data=lambda: cov.data,
+        )
+        with patch.object(bench_mod, "_coverage_instance", return_value=cov):
+            snapshot = bench_mod._coverage_snapshot()
+            self.assertEqual(snapshot[0], {"f.py": {23, 24}})
+            self.assertEqual(snapshot[1], {"f.py": {(-1, 23), (23, 24)}})
+            collector.data["f.py"].add(pack(24, 25))
+            delta = bench_mod._coverage_delta_now(snapshot)
+            self.assertEqual(delta, ({"f.py": {25}}, {"f.py": {(24, 25)}}))
+            self.assertEqual(
+                bench_mod._coverage_delta_now(None)[1],
+                {"f.py": {(-1, 23), (23, 24), (24, 25)}},
+            )
+            bench_mod._merge_coverage(delta)
+            self.assertEqual(cov.data.arcs, {"f.py": {(24, 25)}})
+            self.assertIsNone(cov.data.lines)
+            bench_mod._cov_child_reset()
+            self.assertTrue(collector.flush_data())
+
+    def test_coverage_helpers_handle_line_mode_and_missing_coverage(self):
+        import perf.bench as bench_mod
+
+        class FakeData:
+            def __init__(self):
+                self.arcs = None
+                self.lines = None
+
+            def add_arcs(self, arcs):
+                self.arcs = arcs
+
+            def add_lines(self, lines):
+                self.lines = lines
+
+        collector = SimpleNamespace(
+            branch=False,
+            core=SimpleNamespace(packed_arcs=False),
+            data={"g.py": {1, 2}},
+        )
+        cov = SimpleNamespace(
+            _collector=collector,
+            data=FakeData(),
+            get_data=lambda: cov.data,
+        )
+        with patch.object(bench_mod, "_coverage_instance", return_value=cov):
+            snapshot = bench_mod._coverage_snapshot()
+            self.assertEqual(snapshot, ({"g.py": {1, 2}}, {}))
+            collector.data["g.py"].add(3)
+            delta = bench_mod._coverage_delta_now(snapshot)
+            self.assertEqual(delta, ({"g.py": {3}}, {}))
+            bench_mod._merge_coverage(delta)
+            self.assertEqual(cov.data.lines, {"g.py": {3}})
+
+            class BadCollector:
+                branch = True
+                core = SimpleNamespace(packed_arcs=False)
+
+                @property
+                def data(self):
+                    raise RuntimeError("boom")
+
+            cov._collector = BadCollector()
+            self.assertIsNone(bench_mod._coverage_snapshot())
+        with patch.object(bench_mod, "_coverage_instance", return_value=None):
+            self.assertIsNone(bench_mod._coverage_snapshot())
+            self.assertIsNone(bench_mod._coverage_delta_now(snapshot))
+            bench_mod._merge_coverage(delta)
+            bench_mod._cov_child_reset()
+        with patch.object(bench_mod, "_coverage_instance", return_value=cov):
+            cov._collector = SimpleNamespace(branch=True)
+            self.assertIsNone(bench_mod._coverage_snapshot())
+            bench_mod._cov_child_reset()
 
     def test_bench_raises_when_signature_binding_fails(self):
         seen = []
@@ -12290,6 +12416,102 @@ class TestAutoModelData(unittest.TestCase):
             with bench._SAFE_INPUTS_LOCK:
                 bench._SAFE_INPUTS.clear()
 
+    def test_prepare_explore_data_applies_entry_then_safe_inputs(self):
+        from perf.bench import _prepare_explore_data
+
+        arch = SimpleNamespace(range_features=lambda *_a: {"calls": True})
+        with patch.object(
+            bench, "_safe_inputs", return_value={"regs": {"rdi": 7}, "mem": {}}
+        ) as safe:
+            data, explicit, used = _prepare_explore_data(
+                object(),
+                "/tmp/prog",
+                "main",
+                0x1000,
+                0x1010,
+                arch,
+                {},
+                {"regs": {}, "mem": {}},
+                features={"calls": True},
+                call_target=0x1234,
+            )
+        self.assertTrue(used)
+        self.assertFalse(explicit)
+        self.assertEqual(data["regs"]["rdi"], 7)
+        self.assertIn("rsi", data["regs"])
+        self.assertIn("rdx", data["regs"])
+        self.assertTrue(any(str(k).startswith("0x4200000000") for k in data["mem"]))
+        safe.assert_called_once_with(0x1234, arch, {})
+
+    def test_prepare_explore_data_explicit_data_overrides_synthetic_and_safe(self):
+        from perf.bench import _prepare_explore_data
+
+        arch = SimpleNamespace(range_features=lambda *_a: {"calls": True})
+        explicit_data = {"regs": {"rdi": 9}, "mem": {"0x1000": 1}}
+        with patch.object(bench, "_safe_inputs") as safe:
+            data, explicit, used = _prepare_explore_data(
+                object(),
+                "/tmp/prog",
+                "main",
+                0x1000,
+                0x1010,
+                arch,
+                {},
+                explicit_data,
+                features={"calls": True},
+                call_target=0x1234,
+            )
+        self.assertTrue(explicit)
+        self.assertFalse(used)
+        safe.assert_not_called()
+        self.assertEqual(data["regs"]["rdi"], 9)
+        self.assertEqual(data["mem"]["0x1000"], 1)
+        self.assertIn("rsi", data["regs"])
+        self.assertIn("rdx", data["regs"])
+
+    def test_apply_safe_explore_data_guards(self):
+        from perf.bench import _apply_safe_explore_data, get_arch
+
+        data = {"regs": {}, "mem": {}}
+        base = {
+            "explicit": False,
+            "call_target": 0x1000,
+            "label": "fn",
+            "file": "/tmp/lib.so",
+            "config": {},
+            "arch": get_arch(),
+        }
+        self.assertEqual(
+            _apply_safe_explore_data(data, features={"calls": False}, **base),
+            (data, False),
+        )
+        self.assertEqual(
+            _apply_safe_explore_data(
+                data, features={"calls": True}, **{**base, "call_target": None}
+            ),
+            (data, False),
+        )
+        with patch.object(bench, "_safe_inputs", side_effect=RuntimeError("boom")):
+            self.assertEqual(
+                _apply_safe_explore_data(data, features={"calls": True}, **base),
+                (data, False),
+            )
+
+    def test_target_call_target_includes_same_range_symbols(self):
+        from perf.bench import _target_call_target
+
+        funcs = {
+            "alias": (0x1000, 0x1010),
+            "other": (0x2000, 0x2010),
+            "bad": ("x", 1),
+        }
+        with patch.object(bench, "_call_target", return_value=0x1234) as call:
+            out = _target_call_target(
+                {}, "/tmp/lib.so", "fn", 0x1000, 0x1010, funcs, "requested"
+            )
+        self.assertEqual(out, 0x1234)
+        call.assert_called_once_with({}, "/tmp/lib.so", "fn", "requested", "alias")
+
     def test_safe_measurement_data_replaces_missing_inputs(self):
         from unittest import mock
 
@@ -12998,11 +13220,37 @@ class TestByteRangeRegression(unittest.TestCase):
             self.assertEqual(_call_target({}, "libc.so.6", "qsort"), page)
             target.assert_called_once_with("libc.so.6", "qsort")
         with patch("perf.bench.host_symbol", return_value=page):
+            self.assertEqual(
+                _call_target(
+                    {"func": [{"align": 16, "order": "native"}]},
+                    "libc.so.6",
+                    "qsort",
+                ),
+                page,
+            )
             self.assertIsNone(
                 _call_target({"func": {"order": "random"}}, "libc.so.6", "qsort")
             )
             self.assertIsNone(
                 _call_target({"func": {"align": 32}}, "libc.so.6", "qsort")
+            )
+            self.assertIsNone(
+                _call_target(
+                    {
+                        "func": [
+                            {"align": 16, "order": "native"},
+                            {"align": 16, "order": "native"},
+                        ]
+                    },
+                    "libc.so.6",
+                    "qsort",
+                )
+            )
+            self.assertIsNone(_call_target({"func": []}, "libc.so.6", "qsort"))
+            self.assertIsNone(_call_target({"func": [42]}, "libc.so.6", "qsort"))
+            self.assertIsNone(_call_target({"func": "native"}, "libc.so.6", "qsort"))
+            self.assertIsNone(
+                _call_target({"func": [{"align": "bad"}]}, "libc.so.6", "qsort")
             )
         with patch("perf.bench.host_symbol", side_effect=RuntimeError):
             self.assertIsNone(_call_target({}, "libc.so.6", "qsort"))
@@ -13205,6 +13453,10 @@ class TestExploreConfig(unittest.TestCase):
         _validate_explore(located({"branches": 2}))
         _validate_explore(located({"time_budget": 1.5}))
         _validate_explore(located({"time_budget": "2"}))
+        zero = located({"time_budget": 0})
+        _validate_explore(zero)
+        self.assertEqual(zero["backend"]["explore"]["time_budget"], 0.0)
+        _validate_explore(located({"time_budget": "0"}))
         _validate_explore(located({}))
         _validate_explore({})
         _validate_explore(None)
@@ -13231,9 +13483,11 @@ class TestExploreConfig(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _validate_explore(located({key: True}))
         with self.assertRaises(ValueError):
-            _validate_explore(located({"time_budget": 0}))
-        with self.assertRaises(ValueError):
             _validate_explore(located({"time_budget": -1}))
+        with self.assertRaises(ValueError):
+            _validate_explore(located({"time_budget": -0.1}))
+        with self.assertRaises(ValueError):
+            _validate_explore(located({"time_budget": True}))
         with self.assertRaises(ValueError):
             _validate_explore(located({"time_budget": "bad"}))
         with self.assertRaises(ValueError):
@@ -13303,7 +13557,11 @@ class TestExploreConfig(unittest.TestCase):
             defaults["time_budget"],
         )
         self.assertEqual(
-            _explore_float_value(located({"time_budget": 0}), "time_budget", 30.0), 30.0
+            _explore_float_value(located({"time_budget": 0}), "time_budget", 30.0), 0.0
+        )
+        self.assertEqual(
+            _explore_float_value(located({"time_budget": -1}), "time_budget", 30.0),
+            30.0,
         )
         self.assertEqual(
             _explore_int_value(located({"steps": 4097}), "steps", 4096), 4097

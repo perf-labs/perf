@@ -19,6 +19,7 @@ pytest --cov
 coverage report
 coverage json --fail-under=90
 lit -v -j2 --timeout 600 tests/x86_64
+lit -v -j2 --timeout 600 samples
 ruff check src tests bin
 ruff format --check src tests bin
 python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test

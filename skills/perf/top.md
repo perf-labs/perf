@@ -37,25 +37,25 @@ perf top -e cycles:u -s comm,dso,symbol
 perf top -e cycles:u --percent-limit 1.0
 ```
 
-| Option                   | Meaning                                                                                   |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| `-e`, `--event EVENT`    | Event selector; use `perf list` for names and PMUs                                        |
-| `-p`, `--pid PID`        | Profile an existing process                                                               |
-| `-t`, `--tid TID`        | Profile an existing thread                                                                |
-| `-C`, `--cpu CPU`        | Monitor listed CPUs                                                                       |
-| `-a`, `--all-cpus`       | System-wide collection from all CPUs                                                      |
-| `-F`, `--freq N`         | Sampling frequency in samples/second (`max` allowed); `-c` sets a fixed period instead    |
-| `-c`, `--count N`        | Fixed event period to sample; do not set both `-F` and `-c` for the same purpose          |
-| `-g`                     | Enable call-graph recording/display (`--call-graph` selects fp/dwarf/lbr and print options) |
-| `-s`, `--sort KEYS`      | Sort by keys such as `comm,dso,symbol,pid,cpu`                                             |
-| `-n`, `--show-nr-samples`| Show a column with the number of samples                                                   |
-| `-d`, `--delay N`        | Refresh delay in seconds                                                                   |
-| `-E`, `--entries N`      | Limit displayed entries                                                                    |
-| `-K` / `-U`              | Hide kernel / user symbols                                                                 |
-| `-M intel`               | Disassembler style (e.g. Intel syntax)                                                     |
-| `--children`             | Accumulate child callchain overhead in the display                                          |
-| `--hierarchy`            | Show entries in a hierarchy                                                                |
-| `--comms`, `--dsos`      | Restrict display to listed comms/DSOs                                                      |
+| Option                    | Meaning                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------- |
+| `-e`, `--event EVENT`     | Event selector; use `perf list` for names and PMUs                                          |
+| `-p`, `--pid PID`         | Profile an existing process                                                                 |
+| `-t`, `--tid TID`         | Profile an existing thread                                                                  |
+| `-C`, `--cpu CPU`         | Monitor listed CPUs                                                                         |
+| `-a`, `--all-cpus`        | System-wide collection from all CPUs                                                        |
+| `-F`, `--freq N`          | Sampling frequency in samples/second (`max` allowed); `-c` sets a fixed period instead      |
+| `-c`, `--count N`         | Fixed event period to sample; do not set both `-F` and `-c` for the same purpose            |
+| `-g`                      | Enable call-graph recording/display (`--call-graph` selects fp/dwarf/lbr and print options) |
+| `-s`, `--sort KEYS`       | Sort by keys such as `comm,dso,symbol,pid,cpu`                                              |
+| `-n`, `--show-nr-samples` | Show a column with the number of samples                                                    |
+| `-d`, `--delay N`         | Refresh delay in seconds                                                                    |
+| `-E`, `--entries N`       | Limit displayed entries                                                                     |
+| `-K` / `-U`               | Hide kernel / user symbols                                                                  |
+| `-M intel`                | Disassembler style (e.g. Intel syntax)                                                      |
+| `--children`              | Accumulate child callchain overhead in the display                                          |
+| `--hierarchy`             | Show entries in a hierarchy                                                                 |
+| `--comms`, `--dsos`       | Restrict display to listed comms/DSOs                                                       |
 
 ## Reading and constraints
 

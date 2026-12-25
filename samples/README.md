@@ -36,20 +36,20 @@ grep RUN: branch.cpp | cut -d: -f2- | sh
 
 | File                                         | Language | Demonstrates                                                                                                                                                    |
 | -------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`x86_64/algorithm.rs`](x86_64/algorithm.rs) | Rust     | `Accumulator` dependency chain vs ILP partials, scoped threads, `Histogram` HashMap vs BTreeMap, sorting, `--data` string hashing                                         |
+| [`x86_64/algorithm.rs`](x86_64/algorithm.rs) | Rust     | `Accumulator` dependency chain vs ILP partials, scoped threads, `Histogram` HashMap vs BTreeMap, sorting, `--data` string hashing                               |
 | [`x86_64/aliasing.c`](x86_64/aliasing.c)     | C        | 4 KiB aliasing: store to `a[i]` followed by load from `b[i+1]` when offset is 4092 vs 4160 bytes                                                                |
 | [`x86_64/alignment.c`](x86_64/alignment.c)   | C        | `[[gnu::aligned(64)]]` function/data and `[[clang::code_align(64)]]` loop attributes, profile → `perf optimize` layout/align reorder, equivalence proof         |
 | [`x86_64/branch.cpp`](x86_64/branch.cpp)     | C++      | Predictable vs unpredictable branches vs branchless free functions, `compare`, `analyze`                                                                        |
-| [`x86_64/dispatch.cpp`](x86_64/dispatch.cpp) | C++      | Virtual, template/static, CRTP, static `constexpr` function table, and `std::function` dispatch                                    |
-| [`x86_64/hot_path.cpp`](x86_64/hot_path.cpp) | C++      | single `PERF_LABEL(hot_begin..hot_end)` pair in `run()` spanning `encode`/`transform`/`reduce`, profile vs region benchmark                           |
-| [`x86_64/inline.c`](x86_64/inline.c)         | C        | A `noinline` helper vs an inlined one in a hot loop, `analyze` shows the call                                                                                   |
+| [`x86_64/dispatch.cpp`](x86_64/dispatch.cpp) | C++      | Virtual, template/static, CRTP, static `constexpr` function table, and `std::function` dispatch                                                                 |
+| [`x86_64/hot_path.cpp`](x86_64/hot_path.cpp) | C++      | single `PERF_LABEL(hot_begin..hot_end)` pair in `run()` spanning `encode`/`transform`/`reduce`, profile vs region benchmark                                     |
+| [`x86_64/inline.c`](x86_64/inline.c)         | C        | A `noinline` helper vs an inlined one in a hot loop, benchmarked and compared                                                                                   |
 | [`x86_64/layout.rs`](x86_64/layout.rs)       | Rust     | Function alignment/order (`--func.align`, `--func.order`), `--icache` residency, code layout                                                                    |
-| [`x86_64/linalg.c`](x86_64/linalg.c)         | C        | Pure C dot scalar/SIMD (`[[gnu::vector_size(32)]]`), matmul loop order (ijk vs ikj), OpenMP scaling (`--thread.affinity=none`)              |
+| [`x86_64/linalg.c`](x86_64/linalg.c)         | C        | Pure C dot scalar/SIMD (`[[gnu::vector_size(32)]]`), matmul loop order (ijk vs ikj), OpenMP scaling (`--thread.affinity=none`)                                  |
 | [`x86_64/memory.c`](x86_64/memory.c)         | C        | Cache tiers (`--dcache` sweep to `view`/`plot`), AoS vs SoA, cache-set conflicts (4096 vs 4160 byte stride), DWARF field analysis                               |
 | [`x86_64/prefetch.c`](x86_64/prefetch.c)     | C        | Software prefetching the next node 32 steps ahead in a dependent pointer chase, `-m throughput` comparison                                                      |
 | [`x86_64/spec.s`](x86_64/spec.s)             | asm      | Simple CPU-ops snippets (nop, int/FP/div/SIMD, load/store, branch, rdtsc): direct benchmark, `analyze` latency/throughput models, `@core`, `--code.align` sweep |
 | [`x86_64/spinlock.rs`](x86_64/spinlock.rs)   | Rust     | Rust std atomics/scoped threads: atomic vs spinlock contention, `#[repr(align(64))]` padded vs packed false sharing                                             |
-| [`x86_64/topdown.rs`](x86_64/topdown.rs)     | Rust     | All four L1 top-down slots: `retiring`, `bad_speculations`, `frontend_bound`, `backend_bound`                                                                   |
+| [`x86_64/topdown.rs`](x86_64/topdown.rs)     | Rust     | All four L1 top-down slots (`topdown-retiring`, `topdown-bad-spec`, `topdown-fe-bound`, `topdown-be-bound`)                                                     |
 
 ## References
 

@@ -10,12 +10,12 @@
 # CHECK: data.rdi
 # CHECK: operations duration_time
 # CHECK: main latency
-# CHECK: predictable 16.00 hot hot
+# CHECK: predictable 16 hot hot
 # CHECK: normal
 # CHECK: 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
-# CHECK: assembly-intel
+# CHECK: .intel_syntax
 # CHECK: endbr64
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

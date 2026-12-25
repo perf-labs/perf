@@ -8,21 +8,21 @@
 # CHECK: file name mode
 # CHECK: operations duration_time
 # CHECK: paddq xmm0, xmm1 latency
-# CHECK: predictable 16.00 hot hot
+# CHECK: predictable 16 hot hot
 # CHECK: normal 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
 # CHECK: file name mode
 # CHECK: operations duration_time
 # CHECK: vaddps ymm0, ymm0, ymm1 latency
-# CHECK: predictable 16.00 hot hot
+# CHECK: predictable 16 hot hot
 # CHECK: normal 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
 # CHECK: file name mode
 # CHECK: operations duration_time
 # CHECK: vfmadd132ps xmm0, xmm0, xmm1 latency
-# CHECK: predictable 16.00 hot hot
+# CHECK: predictable 16 hot hot
 # CHECK: normal 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

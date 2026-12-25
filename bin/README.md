@@ -37,10 +37,13 @@ assembly snippet. `FILE` may be an executable, object, archive, or shared librar
 bare `FILE` is not a target; use `--list`.
 
 Shared-library symbols and glibc indirect functions (`strlen`, `memcpy`, ...) resolve to
-the implementation the loader installed. Read-only library targets keep all explored
-cases; stateful or writing targets without `--data` try generic scalar, pointer, format,
-and locale candidates in a throwaway child and use the first one that returns. A library
-target whose explored models fault during measurement is retried the same way.
+the implementation the loader installed. For a shared-library call target without
+`--data`, perf-labs probes generic zero/pointer argument candidates (up to 16 on
+x86-64, each in a short-lived forked child) until one returns, solely to select safe
+inputs for exploration; return values, timing, and counters from the probe are
+discarded. Analyzed snippets, executables, explicit-data targets, and
+`disassemble`/`trace` modes never run the target. `perf benchmark` shares this
+safe-input probe and also retries faulting measurement models with safe inputs.
 
 ## Common options
 
@@ -150,7 +153,7 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_str
 
 | Option            | Meaning                                                     |
 | ----------------- | ----------------------------------------------------------- |
-| `-m MODE`         | `latency`, `throughput`, or both (default from perfconfig) |
+| `-m MODE`         | `latency`, `throughput`, or both (default from perfconfig)  |
 | `--backend`       | `loop` or `unroll`                                          |
 | `--config ...`    | JSON file plus dotted overrides                             |
 | `--data ...`      | JSON file/string plus dotted overrides                      |
@@ -246,7 +249,9 @@ perf analyze a.out:func -- per.data profile.json
   force a decompiler language (use `perf plot -t cfg` for the graph). Multiple
   source events can be combined as separate columns, and repeated `-e` flags
   are combined.
-- `inputs=`/`-- DATA` joins benchmark, profile, or `perf.data` counters by address.
+- `inputs=`/`-- DATA` joins per-instruction counters (`perf.data`, analyze
+  frames with `ip`/`address` plus counters) by address; benchmark/profile
+  frames contribute only `file`/`name` identity, not counters.
 - `assembly-intel` and `assembly-att` select the disassembly syntax. A lone
   assembly column is displayed with an `.intel_syntax` or `.att_syntax` header.
 - `depth` is the branch nesting level (`0`, `1`, `2`, ...).

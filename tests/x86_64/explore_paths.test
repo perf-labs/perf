@@ -1,0 +1,5 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O0 -fno-inline -fno-builtin -fPIE -pie -o %t %S/explore_paths.c
+# RUN: gcc -O2 -fPIE -pie -o %t.inline %S/explore_paths_inline.c
+# RUN: python3 %S/check_explore_paths.py %t %t.inline | %FileCheck %s
+# CHECK: EXPLORE_PATHS_OK

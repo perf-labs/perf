@@ -633,7 +633,7 @@ def explore_float_value(config, key, default=None):
         number = float(raw)
     except (TypeError, ValueError):
         return float(default)
-    if math.isnan(number) or number <= 0:
+    if math.isnan(number) or number < 0:
         return float(default)
     return number
 

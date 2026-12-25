@@ -34,17 +34,17 @@ perf plot --json -- bench.json
 
 ## Options
 
-| Option                    | Meaning                                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `-e`, `--event SPEC`      | Metric/expression to plot; comma in one `-e` overlays on the same chart; repeated `-e` adds a new column  |
-| `-x`, `--xaxis COL`       | X-axis column (default `time`); `data.*`/`config.*` columns are available per run                         |
-| `-y`, `--yaxis COL`       | Y-axis column, overriding the event (default: the event itself)                                           |
+| Option                    | Meaning                                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-e`, `--event SPEC`      | Metric/expression to plot; comma in one `-e` overlays on the same chart; repeated `-e` adds a new column                                              |
+| `-x`, `--xaxis COL`       | X-axis column (default `time`); `data.*`/`config.*` columns are available per run                                                                     |
+| `-y`, `--yaxis COL`       | Y-axis column, overriding the event (default: the event itself)                                                                                       |
 | `-t`, `--type TYPE`       | Chart type(s) and layout (`auto`, `ecdf`, `hist`, `kde`, `rug`, `box`, `boxen`, `violin`, `strip`, `swarm`, `bar`, `point`, `scatter`, `line`, `cfg`) |
-| `-g`, `--group-by KEYS`   | Grouping for hues; default `file,name,mode` plus config/data parameters; `-g ''` draws one series/scaling line |
-| `-f`, `--filter EXPR`     | Pandas query filter applied to rows (same syntax as `perf view`)                                          |
-| `--config CONFIG`         | Plot config JSON file (matplotlib style/rcParams, `backend`, `logx`/`logy`, figure options)               |
-| `--json [FILE]`           | Write plotted JSON records to FILE or stdout instead of drawing charts                                     |
-| `-i`, `--interactive`     | Open IPython with `perf`, `df`, and `plt`                                                                  |
+| `-g`, `--group-by KEYS`   | Grouping for hues; default `file,name,mode` plus config/data parameters; `-g ''` draws one series/scaling line                                        |
+| `-f`, `--filter EXPR`     | Pandas query filter applied to rows (same syntax as `perf view`)                                                                                      |
+| `--config CONFIG`         | Plot config JSON file (matplotlib style/rcParams, `backend`, `logx`/`logy`, figure options)                                                           |
+| `--json [FILE]`           | Write plotted JSON records to FILE or stdout instead of drawing charts                                                                                |
+| `-i`, `--interactive`     | Open IPython with `perf`, `df`, and `plt`                                                                                                             |
 
 Defaults come from `[plot]` in `etc/perfconfig` (see
 [`etc/README.md`](../../etc/README.md)); `--config.KEY=VALUE` overrides a

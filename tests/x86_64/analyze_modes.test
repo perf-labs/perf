@@ -6,14 +6,14 @@
 # RUN: not perf analyze 'mov eax, 42' --config.mode=nope --arch=skylake 2>&1 | %FileCheck %s --check-prefix=BAD
 # DISASSEMBLE-NOT: Traceback
 # DISASSEMBLE: assembly-intel latency throughput uops ports
-# DISASSEMBLE: mov eax, 0x2a 0.33 1.00 1*p0156
+# DISASSEMBLE: mov eax, 0x2a 0.33 1 1*p0156
 # TRACE-NOT: Traceback
 # TRACE: assembly-intel latency throughput uops ports
-# TRACE: mov eax, 0x2a 0.33 1.00 1*p0156
+# TRACE: mov eax, 0x2a 0.33 1 1*p0156
 # EXPLORE-NOT: Traceback
 # EXPLORE: assembly-intel latency throughput uops ports
-# EXPLORE: mov eax, 0x2a 0.33 1.00 1*p0156
+# EXPLORE: mov eax, 0x2a 0.33 1 1*p0156
 # AUTO-NOT: Traceback
 # AUTO: assembly-intel data.rdi latency throughput uops ports
-# AUTO: mov eax, 0x2a [7] 0.33 1.00 1*p0156
+# AUTO: mov eax, 0x2a [7] 0.33 1 1*p0156
 # BAD: unknown analyze mode 'nope'

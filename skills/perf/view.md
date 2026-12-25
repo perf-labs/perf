@@ -46,8 +46,8 @@ Benchmark/profile input is aggregated by default.
 | Option                    | Meaning                                                                                                  |
 | ------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `-e`, `--event SPEC`      | Columns/expressions to show/aggregate; comma-separated or repeated; `*` expands a pattern (e.g. `data*`) |
-| `-g`, `--group-by KEYS`   | Pandas groupby keys; default `file,name,mode` plus config/data parameters; `config.*`/`data.*` expand     |
-| `-f`, `--filter EXPR`     | Pandas query filter applied to rows, e.g. `--filter 'config.dcache == "cold"'`                          |
+| `-g`, `--group-by KEYS`   | Pandas groupby keys; default `file,name,mode` plus config/data parameters; `config.*`/`data.*` expand    |
+| `-f`, `--filter EXPR`     | Pandas query filter applied to rows, e.g. `--filter 'config.dcache == "cold"'`                           |
 | `-s`, `--stat SPEC`       | Aggregation functions; default `min,median,p10,p50,p90,p99,max`; pass `''` for raw rows                  |
 | `--sort-by COLS`          | Sort rows by comma-separated columns; prefix `-` or suffix `:desc` for descending                        |
 | `--json [FILE]`           | Write JSON records to FILE or stdout instead of the table                                                |

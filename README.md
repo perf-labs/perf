@@ -4,7 +4,7 @@
 
 ## Overview
 
-**Performance engineering** powerd by symbolic exploration, controlled CPU/OS benchmarking, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
+**Performance engineering** powered by symbolic exploration, controlled CPU/OS benchmarking, hardware-counter profiling, statistical verification, and provably equivalent binary optimization.
 
 See [Requirements](src/README.md#requirements).
 
@@ -16,7 +16,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.551fc587-4c82-47b6-806a-84e140edfbb0.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261223/auto/storage/goog4_request%26X-Goog-Date%3D20261223T003947Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D680e757eaa300e84d3fd1ed28c3903febab7303076dc2fd736ed18891fdc1587f2c569c7390d233b7f892104db9651c194c9ffd47ac9219a64d1e21856836e904af4c6849872a4f621cdda95d4729ff83479032321303a01e3e532cf14c023b93adeb038e47e9804b432c46607243708a456d6e654507adfba4ba5f31e0df7d29513331005790dfa90c73806118f47eb71cc396230e402b51cc1ee31c36fc56316a33c4a7bebcfab111da15a0b47916da192854b8c7396b98d1d39e0c1750f94668fe249e4e5dc1d1ab37b353fe9102324edaad111fefdd68d36de519c34fdab83e70f63f1935ca2117b542569179f3a7f5531953715c36eb098e5ab661df884)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.8959ba6e-d76d-4af3-85b7-635caa53fa35.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261226/auto/storage/goog4_request%26X-Goog-Date%3D20261226T011112Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D7f5e7561e6a4c57469ccf26fd6469027b5bfcf934ec26ba818f1861c0cb165ce459aa1c3c8fd7c566327d5519809f99e478c5ee51cd133351b5fe2c16b07641854ac7369e88a5ab15732b2f9f8cc3fa2c0bc2f015ca128be658cd31934f51d7ec62d4e5262b36c6cf17014736e83272ef3ef0a82990fecc99dfbf0e0a1e186865532c2d2ea0bc9b100c8248a6535caa1e939923167408efce41000ecc0df8d18b0ac3560543cfc1b909f25c79bc78747151aafdf30e184e07c8950ac625030335731f3090ab2f8efee3de6f7e745960ac3349ddac143095c30590c6de9c57c9a3c66b899128f4a9b5fae8b3e9382064321980e3e694272f37821c7c847343ca3)
 
 ```sh
 perf system info # -e cpu,core,L1d

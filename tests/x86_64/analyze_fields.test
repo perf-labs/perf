@@ -6,7 +6,7 @@
 # RUN: perf analyze %t.nodbg:record_value -e assembly-intel,field-name --config.mode=disassemble --arch=skylake >> %t.log 2>> %t.err
 # RUN: perf analyze %t.opt:global_value -e 'field-*' --config.mode=disassemble --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: perf analyze %t.opt:global_value -e field-name --config.mode=disassemble --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
-# RUN: perf analyze %t.opt:global_value -e assembly-intel,field-name,field-offset,field-size -f '`field-name` == "record.value"' --config.mode=disassemble --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
+# RUN: perf analyze %t.opt:global_value -e assembly-intel,field-name,field-offset,field-size --config.mode=disassemble --arch=skylake 2>> %t.err | perf view --filter '`field-name` == "record.value"' 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: perf analyze %t.opt:global_value -e assembly-intel,field-name --json %t.json --config.mode=disassemble --arch=skylake 2>> %t.err
 # RUN: cat %t.log %t.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback

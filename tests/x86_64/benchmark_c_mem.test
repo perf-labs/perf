@@ -9,7 +9,7 @@
 # CHECK: data.rdi
 # CHECK: operations duration_time
 # CHECK: lsum latency
-# CHECK: predictable 16.00 hot hot
-# CHECK: normal 7.00 0.00 0.00 0.00 4466765987840.00 4.00 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: predictable 16 hot hot
+# CHECK: normal 7 0 0 0 4466765987840 4 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

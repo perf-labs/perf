@@ -2,5 +2,5 @@
 # RUN: perf analyze 'imul eax, ebx' -e assembly-intel,latency,throughput,uops,ports --arch=haswell 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: imul eax, ebx 3.00 1.00 1.00 1*p1
+# CHECK: imul eax, ebx 3 1 1 1*p1
 # CHECK-NOT: Traceback

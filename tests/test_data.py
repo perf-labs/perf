@@ -1726,6 +1726,31 @@ class TestApplySort(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "sort-by column not found"):
             pr.apply_sort(self._df(), "missing")
 
+    def test_expression_and_alias_sort_drop_temp_columns(self):
+        df = pd.DataFrame(
+            {
+                "name": ["a", "b", "c", "d"],
+                "cycles": [3.0, 1.0, 4.0, 2.0],
+                "instructions": [6.0, 2.0, 4.0, 1.0],
+            }
+        )
+        out = pr.apply_sort(df, "cycles/instructions")
+        self.assertEqual(out["name"].tolist(), ["a", "b", "c", "d"])
+        self.assertNotIn("cycles/instructions", out.columns)
+        out = pr.apply_sort(df, "-cycles/instructions")
+        self.assertEqual(out["name"].tolist(), ["d", "c", "a", "b"])
+        self.assertNotIn("cycles/instructions", out.columns)
+        out = pr.apply_sort(df, "@ipc")
+        self.assertEqual(out["name"].tolist(), ["d", "c", "a", "b"])
+        self.assertNotIn("(instructions/cycles)", out.columns)
+        out = pr.apply_sort(df, ["-@ipc"])
+        self.assertEqual(out["name"].tolist(), ["a", "b", "c", "d"])
+
+    def test_failed_expression_sort_exits(self):
+        df = pd.DataFrame({"name": ["a"], "cycles": [1.0]})
+        with self.assertRaisesRegex(SystemExit, "sort-by column not found"):
+            pr.apply_sort(df, "missing/also_missing")
+
     def test_mixed_types_fall_back_to_text(self):
         df = pd.DataFrame({"name": ["b", "a", "c"], "value": [1, "x", 2]})
         out = pr.apply_sort(df, "value")

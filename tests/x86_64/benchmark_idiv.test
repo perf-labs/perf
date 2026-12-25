@@ -8,7 +8,7 @@
 # CHECK: data.eax
 # CHECK: operations duration_time
 # CHECK: idiv ecx latency
-# CHECK: predictable 16.00 hot hot
-# CHECK: normal 100.00 42.00 0.00 100.00 42.00 0.00 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: predictable 16 hot hot
+# CHECK: normal 100 42 0 100 42 0 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

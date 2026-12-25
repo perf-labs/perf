@@ -6,9 +6,9 @@
 # CHECK: data.rdi
 # CHECK: operations duration_time
 # CHECK: fizz_buzz latency
-# CHECK: normal 15.00 1
-# CHECK: normal 3.00 1
-# CHECK: normal 5.00 1
-# CHECK: normal 1.00 1
+# CHECK: normal 15 1
+# CHECK: normal 3 1
+# CHECK: normal 5 1
+# CHECK: normal 1 1
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

@@ -1710,6 +1710,111 @@ def _trial_safe_inputs(target, data, arch=None, config=None):
         return False
 
 
+def _synthesize_explore_data(
+    label, file, data, config, argv=None, env=None, debug=False
+):
+    if not isinstance(data, dict):
+        data = _merge_data(None, data)
+    prepared = _entry_data(label, file, data, argv, env)
+    return _apply_heap_data(prepared, config, debug)
+
+
+def _has_explicit_data(data):
+    return bool(isinstance(data, dict) and (data.get("regs") or data.get("mem")))
+
+
+def _apply_safe_explore_data(
+    data,
+    *,
+    explicit,
+    features,
+    call_target,
+    label,
+    file,
+    config,
+    argv=None,
+    env=None,
+    arch=None,
+    debug=False,
+):
+    if explicit or call_target is None or not (features or {}).get("calls"):
+        return data, False
+    try:
+        safe = _safe_inputs(call_target, arch, config)
+        if safe is None:
+            return data, False
+        prepared = _synthesize_explore_data(
+            label,
+            file,
+            _merge_data(None, safe),
+            config,
+            argv=argv,
+            env=env,
+            debug=debug,
+        )
+        if debug:
+            _debug_log(f"using safe inputs for {label}")
+        return prepared, True
+    except Exception:
+        return data, False
+
+
+def _prepare_explore_data(
+    project,
+    path,
+    label,
+    start,
+    end,
+    arch,
+    config,
+    data=None,
+    *,
+    argv=None,
+    env=None,
+    features=None,
+    call_target=None,
+    debug=False,
+):
+    base = _merge_data(None, data)
+    explicit = _has_explicit_data(base)
+    prepared = _synthesize_explore_data(
+        label, path, base, config, argv=argv, env=env, debug=debug
+    )
+    if features is None:
+        try:
+            features = arch.range_features(project, start, end)
+        except Exception:
+            features = {}
+    prepared, safe_used = _apply_safe_explore_data(
+        prepared,
+        explicit=explicit,
+        features=features,
+        call_target=call_target,
+        label=label,
+        file=path,
+        config=config,
+        argv=argv,
+        env=env,
+        arch=arch,
+        debug=debug,
+    )
+    return prepared, explicit, safe_used
+
+
+def _target_call_target(
+    config, file, target_label, start, end, funcs=None, target_name=None
+):
+    host_names = []
+    for label, bounds in (funcs or {}).items():
+        try:
+            first, last = int(bounds[0]), int(bounds[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if first == int(start) and last == int(end):
+            host_names.append(label)
+    return _call_target(config, file, target_label, target_name, *host_names)
+
+
 def _safe_measurement_data(target, label, src_file, data, argv, env, config, arch=None):
     if target is None:
         return data, False
@@ -1717,8 +1822,15 @@ def _safe_measurement_data(target, label, src_file, data, argv, env, config, arc
         safe_data = _safe_inputs(target, arch, config)
         if safe_data is None:
             return data, False
-        data = _entry_data(label, src_file, safe_data, argv, env)
-        data = _apply_heap_data(data, config, False)
+        data = _synthesize_explore_data(
+            label,
+            src_file,
+            _merge_data(None, safe_data),
+            config,
+            argv=argv,
+            env=env,
+            debug=False,
+        )
         return data, True
     except Exception:
         return data, False
@@ -1753,7 +1865,15 @@ def _safe_inputs(target, arch=None, config=None):
 
 def _call_target(config, file, target_label, *target_names):
     try:
-        func_cfg = (config or {}).get("func") or {}
+        func_cfg = (config or {}).get("func")
+        if func_cfg is None:
+            func_cfg = {}
+        if isinstance(func_cfg, (list, tuple)):
+            if len(func_cfg) != 1:
+                return None
+            func_cfg = func_cfg[0]
+        if not isinstance(func_cfg, dict):
+            return None
         if (
             func_cfg.get("order", _FUNC_ORDERS[0]) != _FUNC_ORDERS[0]
             or int(func_cfg.get("align", _cfg.default_align())) != _cfg.default_align()
@@ -5972,10 +6092,113 @@ def _pipe_read_all(fd):
     return b"".join(chunks)
 
 
+def _coverage_instance():
+    module = sys.modules.get("coverage")
+    factory = getattr(module, "Coverage", None)
+    if factory is None:
+        return None
+    try:
+        return factory.current()
+    except Exception:
+        return None
+
+
+def _coverage_snapshot():
+    cov = _coverage_instance()
+    if cov is None:
+        return None
+    collector = getattr(cov, "_collector", None)
+    if collector is None:
+        return None
+    try:
+        raw = collector.data.copy()
+        branch = bool(getattr(collector, "branch", False))
+        packed = bool(getattr(getattr(collector, "core", None), "packed_arcs", False))
+        lines = {}
+        arcs = {}
+        for name, values in raw.items():
+            walked = set(values)
+            if not branch:
+                lines[name] = walked
+                continue
+            if packed:
+                tuples = set()
+                for value in walked:
+                    first = value & 0xFFFFFFF
+                    second = (value & (0xFFFFFFF << 28)) >> 28
+                    if value & (1 << 56):
+                        first *= -1
+                    if value & (1 << 57):
+                        second *= -1
+                    tuples.add((first, second))
+            else:
+                tuples = walked
+            arcs[name] = tuples
+            lines[name] = {num for pair in tuples for num in pair if num > 0}
+        return lines, arcs
+    except Exception:
+        return None
+
+
+def _coverage_delta_now(before):
+    after = _coverage_snapshot()
+    if after is None:
+        return None
+    if before is None:
+        return after
+    lines = {}
+    for name, walked in after[0].items():
+        new = walked - before[0].get(name, set())
+        if new:
+            lines[name] = new
+    arcs = {}
+    for name, walked in after[1].items():
+        new = walked - before[1].get(name, set())
+        if new:
+            arcs[name] = new
+    if lines or arcs:
+        return lines, arcs
+    return None
+
+
+def _cov_child_reset():
+    cov = _coverage_instance()
+    if cov is None:
+        return
+    collector = getattr(cov, "_collector", None)
+    if collector is None:
+        return
+    try:
+        collector.flush_data = lambda: True
+    except Exception:
+        pass
+
+
+def _merge_coverage(delta):
+    if not delta:
+        return
+    cov = _coverage_instance()
+    if cov is None:
+        return
+    try:
+        data = cov.get_data()
+        if delta[1]:
+            data.add_arcs(delta[1])
+        elif delta[0]:
+            data.add_lines(delta[0])
+    except Exception:
+        pass
+
+
 def _fork_call(call, trackers, label):
     if not hasattr(os, "fork"):
         raise RuntimeError(f"{label} isolation requires os.fork")
-    if threading.active_count() > 1:
+    if any(
+        thread is not threading.main_thread()
+        and thread.is_alive()
+        and not thread.daemon
+        for thread in threading.enumerate()
+    ):
         raise RuntimeError(
             f"{label} isolation requires a single-threaded process; "
             "other Python threads are active"
@@ -5983,16 +6206,21 @@ def _fork_call(call, trackers, label):
     sys.stdout.flush()
     sys.stderr.flush()
     read_fd, write_fd = os.pipe()
+    cov_before = _coverage_snapshot()
     with _FORK_LOCK:
         try:
-            pid = os.fork()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                pid = os.fork()
         except BaseException:
             os.close(read_fd)
             os.close(write_fd)
             raise
     if pid == 0:
+        # pylint: disable-next=global-statement
         global _ISOLATED_PROCESS
         _ISOLATED_PROCESS = True
+        _cov_child_reset()
         os.close(read_fd)
         try:
             result = call()
@@ -6002,22 +6230,31 @@ def _fork_call(call, trackers, label):
                 if len(value) > start
             }
             payload = pickle.dumps(
-                (True, result, added, None), protocol=pickle.HIGHEST_PROTOCOL
+                (True, result, added, None, _coverage_delta_now(cov_before)),
+                protocol=pickle.HIGHEST_PROTOCOL,
             )
         except BaseException as exc:  # pylint: disable=broad-except
             cause = exc.__cause__ or exc.__context__
             try:
                 payload = pickle.dumps(
-                    (False, exc, {}, cause), protocol=pickle.HIGHEST_PROTOCOL
+                    (False, exc, {}, cause, _coverage_delta_now(cov_before)),
+                    protocol=pickle.HIGHEST_PROTOCOL,
                 )
             except Exception:
                 try:
                     payload = pickle.dumps(
-                        (False, exc, {}, None), protocol=pickle.HIGHEST_PROTOCOL
+                        (False, exc, {}, None, _coverage_delta_now(cov_before)),
+                        protocol=pickle.HIGHEST_PROTOCOL,
                     )
                 except Exception:
                     payload = pickle.dumps(
-                        (False, RuntimeError(f"{type(exc).__name__}: {exc}"), {}, None),
+                        (
+                            False,
+                            RuntimeError(f"{type(exc).__name__}: {exc}"),
+                            {},
+                            None,
+                            _coverage_delta_now(cov_before),
+                        ),
                         protocol=pickle.HIGHEST_PROTOCOL,
                     )
         try:
@@ -6037,7 +6274,9 @@ def _fork_call(call, trackers, label):
         if os.WIFSIGNALED(status):
             raise RuntimeError(f"{label} terminated by signal {os.WTERMSIG(status)}")
         raise RuntimeError(f"{label} exited without returning a result")
-    ok, result, added, cause = pickle.loads(data)
+    unpacked = pickle.loads(data)
+    ok, result, added, cause = unpacked[:4]
+    _merge_coverage(unpacked[4] if len(unpacked) > 4 else None)
     if not ok:
         if cause is not None:
             raise result from cause
@@ -7448,8 +7687,7 @@ def _bench_one(**kwargs):
         if backend == "unroll" and mode == "throughput":
             raise ValueError("backend 'unroll' can only be used with mode 'latency'")
         _select_backend(config, backend)
-        if _code_may_touch_memory(arch, code) or _has_full_arg_reg(data, arch):
-            data = _apply_heap_data(data, config, debug)
+        data = _mca._prepare_asm_explore_data(arch, code, data, config, debug=debug)
         prune = (
             not setup
             and not teardown
@@ -7479,13 +7717,7 @@ def _bench_one(**kwargs):
         )
         _all_solutions = asm_solutions or []
         data = _mca._merge_code_pages(data, asm_solutions)
-        if debug:
-            _debug_log(f"found {len(list(asm_solutions or []))} solution(s) (asm)")
-            _debug_json("solutions", _mca._solution_summary(asm_solutions))
-            try:
-                _debug_json("synthesised data", _mca.explored_data_dict(asm_solutions))
-            except Exception:
-                pass
+        _mca._debug_exploration_solutions(None, asm_solutions, debug, suffix="(asm)")
         binary_id = {"asm": code, "name": name}
         for group in measure_groups:
             _pin_group_iterations(None)
@@ -7679,20 +7911,19 @@ def _bench_one(**kwargs):
             rec_name = name
             if int(end) <= int(start):
                 raise ValueError(f"empty region {target_label!r}: end <= start")
-            host_names = []
-            for label, (name_start, name_end) in (funcs or {}).items():
-                try:
-                    if int(name_start) == int(start) and int(name_end) == int(end):
-                        host_names.append(label)
-                except (TypeError, ValueError):
-                    continue
-            call_target = _call_target(
-                config, file, target_label, target_name, *host_names
+            call_target = _target_call_target(
+                config,
+                file,
+                target_label,
+                start,
+                end,
+                funcs,
+                target_name,
             )
-            explicit_data = bool(data and (data.get("regs") or data.get("mem")))
-            safe_used = False
-            data = _entry_data(target_label, src_file, data, argv, env)
-            data = _apply_heap_data(data, config, debug)
+            explicit_data = _has_explicit_data(data)
+            data = _synthesize_explore_data(
+                target_label, src_file, data, config, argv=argv, env=env, debug=debug
+            )
             proto = _func_prototype(prototypes.get(target_label), data)
             cache_id = _project_cache_id(file, config)
             explore_label = target_label
@@ -7735,21 +7966,21 @@ def _bench_one(**kwargs):
                         f"cannot resolve indirect function {target_label!r}: {ex!r}"
                     )
             features = arch.range_features(project, explore_start, explore_end)
-            if call_target is not None and not explicit_data and features.get("calls"):
-                data, safe_used = _safe_measurement_data(
-                    call_target,
-                    target_label,
-                    src_file,
-                    data,
-                    argv,
-                    env,
-                    config,
-                    arch,
-                )
-                if safe_used:
-                    proto = _func_prototype(prototypes.get(target_label), data)
-                    if debug:
-                        _debug_log(f"using safe inputs for {target_label}")
+            data, safe_used = _apply_safe_explore_data(
+                data,
+                explicit=explicit_data,
+                features=features,
+                call_target=call_target,
+                label=target_label,
+                file=src_file,
+                config=config,
+                argv=argv,
+                env=env,
+                arch=arch,
+                debug=debug,
+            )
+            if safe_used:
+                proto = _func_prototype(prototypes.get(target_label), data)
             prune = (
                 not setup
                 and not teardown
@@ -7799,9 +8030,15 @@ def _bench_one(**kwargs):
                 try:
                     safe_data = _safe_inputs(call_target, arch, config)
                     if safe_data is not None:
-                        data = safe_data
-                        data = _entry_data(target_label, src_file, data, argv, env)
-                        data = _apply_heap_data(data, config, debug)
+                        data = _synthesize_explore_data(
+                            target_label,
+                            src_file,
+                            safe_data,
+                            config,
+                            argv=argv,
+                            env=env,
+                            debug=debug,
+                        )
                         solutions = []
                         safe_used = True
                         if debug:
@@ -7811,16 +8048,7 @@ def _bench_one(**kwargs):
 
             _all_solutions = solutions or []
             data = _mca._merge_code_pages(data, solutions)
-            if debug:
-                _debug_log(
-                    f"found {len(list(solutions or []))} solution(s) "
-                    f"for target {target_label}"
-                )
-                _debug_json("solutions", _mca._solution_summary(solutions))
-                try:
-                    _debug_json("synthesised data", _mca.explored_data_dict(solutions))
-                except Exception:
-                    pass
+            _mca._debug_exploration_solutions(target_label, solutions, debug)
             angr_base = project.loader.main_object.mapped_base
             addr_offset = obj.runtime_base - angr_base
             bin_segs = [

@@ -7,5 +7,5 @@
 # CHECK: endbr64
 # CHECK-DAG: {{v?pxor}}
 # CHECK-DAG: {{v?pcmpeqb}}
-# CHECK-DAG: ret 15.69 6.00 3p015+1p06+3p23+1p4
+# CHECK-DAG: ret 15.69 6 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback

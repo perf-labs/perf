@@ -29,21 +29,21 @@ perf annotate -i perf.data --stdio -s work --disassembler-style intel
 perf annotate -i perf.data --stdio -s work --skip-missing
 ```
 
-| Option                       | Meaning                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `-i`, `--input FILE`         | Input `perf.data`                                                                         |
-| `-s`, `--symbol SYMBOL`      | Symbol to annotate (needed when the capture covers more than one symbol)                  |
-| `--stdio`                    | Plain text output (otherwise interactive TUI)                                             |
-| `--source`                   | Interleave source with assembly when readable (default where supported)                   |
-| `-l`, `--print-line`         | Print matching source lines (may be slow)                                                 |
-| `-n`, `--show-nr-samples`    | Show a sample-count column (mutually exclusive with `--show-total-period`)                 |
-| `--show-total-period`        | Show summed period as well as percentages (mutually exclusive with `-n`)                   |
-| `--percent-limit N`          | Hide lines below the percent threshold                                                     |
+| Option                       | Meaning                                                                                       |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `-i`, `--input FILE`         | Input `perf.data`                                                                             |
+| `-s`, `--symbol SYMBOL`      | Symbol to annotate (needed when the capture covers more than one symbol)                      |
+| `--stdio`                    | Plain text output (otherwise interactive TUI)                                                 |
+| `--source`                   | Interleave source with assembly when readable (default where supported)                       |
+| `-l`, `--print-line`         | Print matching source lines (may be slow)                                                     |
+| `-n`, `--show-nr-samples`    | Show a sample-count column (mutually exclusive with `--show-total-period`)                    |
+| `--show-total-period`        | Show summed period as well as percentages (mutually exclusive with `-n`)                      |
+| `--percent-limit N`          | Hide lines below the percent threshold                                                        |
 | `--percent-type TYPE`        | `local-period`, `global-period`, or `hits` semantics for percentages (see `perf annotate -h`) |
-| `--disassembler-style STYLE` | Disassembly syntax/format (e.g. `intel`)                                                  |
-| `--skip-missing`             | Skip symbols with missing source/debug information instead of failing                     |
-| `-k`, `--vmlinux FILE`       | Kernel image for kernel symbol/source annotation                                          |
-| `--symfs DIR`                | Look up debug/source files under a different root                                         |
+| `--disassembler-style STYLE` | Disassembly syntax/format (e.g. `intel`)                                                      |
+| `--skip-missing`             | Skip symbols with missing source/debug information instead of failing                         |
+| `-k`, `--vmlinux FILE`       | Kernel image for kernel symbol/source annotation                                              |
+| `--symfs DIR`                | Look up debug/source files under a different root                                             |
 
 ## What the numbers mean
 

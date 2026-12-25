@@ -9,7 +9,7 @@
 # CHECK: config.dcache
 # CHECK: operations duration_time
 # CHECK: mov eax, 42 latency
-# CHECK: predictable 1.00 hot
+# CHECK: predictable 1 hot
 # CHECK: normal 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
@@ -18,7 +18,7 @@
 # CHECK: config.dcache
 # CHECK: operations duration_time
 # CHECK: mov eax, 42 latency
-# CHECK: predictable 16.00 hot
+# CHECK: predictable 16 hot
 # CHECK: normal 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

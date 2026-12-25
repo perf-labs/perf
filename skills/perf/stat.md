@@ -99,18 +99,18 @@ group exists; check `perf list` / `perf stat -h`.
   [`benchmark.md`](benchmark.md#top-down-attribution-with-perf-benchmark) for
   isolated targets, and `perf analyze` for instructions.
 
-| Signal                                                  | Meaning / next discriminator                                      |
-| ------------------------------------------------------- | ----------------------------------------------------------------- |
-| IPC far below machine width                             | dependency chain or port pressure; inspect latency/throughput     |
-| `branch-misses` high per branch                         | unpredictable control flow; bad speculation                       |
-| `L1-dcache-load-misses` >> `LLC-load-misses`            | L1 capacity/conflict, not DRAM                                    |
-| `dcache=cold` >> `dcache=hot`                           | working set does not fit L1                                       |
-| `dtlb=cold` gap >> `dtlb=hot` gap                       | page-walk bound; fewer/huge pages, better locality                |
-| `topdown-fe-bound` high with a small `itlb` gap         | decoder/branch density/instruction footprint, not TLB             |
-| `topdown-be-bound` high                                 | memory/back-end bound; split with cache/TLB/dependency evidence   |
-| `topdown-retiring` high with low IPC                    | issue width or a dependency chain                                 |
+| Signal                                                   | Meaning / next discriminator                                      |
+| -------------------------------------------------------- | ----------------------------------------------------------------- |
+| IPC far below machine width                              | dependency chain or port pressure; inspect latency/throughput     |
+| `branch-misses` high per branch                          | unpredictable control flow; bad speculation                       |
+| `L1-dcache-load-misses` >> `LLC-load-misses`             | L1 capacity/conflict, not DRAM                                    |
+| `dcache=cold` >> `dcache=hot`                            | working set does not fit L1                                       |
+| `dtlb=cold` gap >> `dtlb=hot` gap                        | page-walk bound; fewer/huge pages, better locality                |
+| `topdown-fe-bound` high with a small `itlb` gap          | decoder/branch density/instruction footprint, not TLB             |
+| `topdown-be-bound` high                                  | memory/back-end bound; split with cache/TLB/dependency evidence   |
+| `topdown-retiring` high with low IPC                     | issue width or a dependency chain                                 |
 | `topdown-retiring` near machine width / no dominant slot | stop; do not optimize noise                                       |
-| `null` / unsupported slot                               | raw counters only; do not invent a bottleneck                     |
+| `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                     |
 
 For controlled target-level top-down use `perf benchmark -e 'topdown-*'`
 (see [`benchmark.md`](benchmark.md)); for marked live points use

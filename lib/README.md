@@ -25,8 +25,8 @@ without measuring the rest of the function.
 ```c
 #include "perf/perf.h"
 
-auto work(int n) -> int {
-    auto s = 1;
+int work(int n) {
+    int s = 1;
     PERF_LABEL(loop_begin);
     for (int i = 0; i < n; i++) {
       s = s * 3 + i;
@@ -36,7 +36,8 @@ auto work(int n) -> int {
 }
 ```
 
-Save the same code as `work.cpp` for C++.
+Save the same code as `work.cpp` for C++ (e.g. `auto work(int n) -> int` with
+`auto s = 1;`).
 
 ```rust
 include!("perf.rs");

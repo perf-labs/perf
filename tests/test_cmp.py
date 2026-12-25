@@ -198,6 +198,13 @@ class TestCltTest(unittest.TestCase):
         self.assertTrue(r["significant"])
         self.assertAlmostEqual(r["diff"], 20.0, delta=3.0)
 
+    def test_clt_survives_positive_check_failure(self):
+        a = np.arange(1.0, 60.0)
+        with patch.object(comp.np, "all", side_effect=RuntimeError("boom")):
+            r = clt_test(a, a + 1.0)
+        self.assertTrue(math.isfinite(r["p_value"]))
+        self.assertTrue(math.isfinite(r["diff"]))
+
     def test_conservative_combination(self):
         rng = np.random.default_rng(13)
         a = rng.normal(100.0, 5.0, 100)
@@ -426,6 +433,26 @@ class TestStatEdgeCases(unittest.TestCase):
         self.assertEqual(out["baseline"].unique().tolist(), ["base"])
         self.assertEqual(out["challenger"].unique().tolist(), ["fast"])
         self.assertEqual(out["mode"].unique().tolist(), [""])
+        self.assertTrue(out["p_value"].isna().all())
+        self.assertFalse(out["significant"].any())
+
+    def test_compare_single_variant_groups_without_mode_are_inconclusive(self):
+        rng = np.random.default_rng(0)
+        df = pd.DataFrame(
+            {
+                "file": ["a"] * 20 + ["b"] * 20,
+                "name": ["base"] * 20 + ["fast"] * 20,
+                "mode": ["latency"] * 20 + ["throughput"] * 20,
+                "samples": list(range(20)) * 2,
+                "cycles": np.concatenate(
+                    [rng.normal(100, 5, 20), rng.normal(80, 5, 20)]
+                ),
+            }
+        )
+        out = compare(df, event=["cycles"], on="name", groupby="file")
+        self.assertEqual(out["baseline"].tolist(), ["base", "fast"])
+        self.assertEqual(out["challenger"].tolist(), ["", ""])
+        self.assertEqual(out["mode"].tolist(), ["latency", "throughput"])
         self.assertTrue(out["p_value"].isna().all())
         self.assertFalse(out["significant"].any())
 

@@ -37,22 +37,24 @@ calls, branches, memory access, setup/teardown, or a faulting instruction),
 `disassemble` (target bytes only), `trace` (follows jumps and direct calls), or
 `explore` (trace then symbolic exploration); the default comes from
 `[analyze] mode`. Default columns come from `[analyze] event` in
-`etc/perfconfig`; select explicit columns with `-e`.
+`etc/perfconfig`; select explicit columns with `-e`. `--setup`/`--teardown`
+run `FILE:SYMBOL` of the analyzed file (or an asm snippet for a snippet target)
+before/after the symbol during exploration.
 
 ## What the columns mean
 
-| Column / event                   | Meaning and caveats                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `index`, `address`, `size`       | Instruction order, address, and byte size                                                               |
-| `encoding`                       | Instruction bytes/encoding                                                                              |
-| `assembly-intel`, `assembly-att` | Disassembly syntax; a lone assembly column gets `.intel_syntax`/`.att_syntax` header                    |
-| `latency`, `throughput`          | uops.info **models**, in cycles (latency) / cycles per instruction (throughput); not measurements        |
-| `uops`, `ports`                  | uops.info model fields; blank when model/arch unknown                                                   |
-| `depth`                          | Branch nesting level (`0`, `1`, `2`, ...)                                                               |
-| `source`, `source-debug`, `source-decompile-{c,go,rust}` | DWARF/source or decompiler pseudocode column; multiple source events can be combined           |
-| `field-name`, `field-offset`, `field-size` | DWARF struct field touched by a memory operand (nested structs/arrays included); blank without DWARF  |
-| `data.*`                         | Concrete/synthesized input values from the same exploration as `perf benchmark`                         |
-| joined events from inputs        | Measured counter/sample weights joined by `ip`/address from `-- DATA` inputs                            |
+| Column / event                                           | Meaning and caveats                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `index`, `address`, `size`                               | Instruction order, address, and byte size                                                               |
+| `encoding`                                               | Instruction bytes/encoding                                                                              |
+| `assembly-intel`, `assembly-att`                         | Disassembly syntax; a lone assembly column gets `.intel_syntax`/`.att_syntax` header                    |
+| `latency`, `throughput`                                  | uops.info **models**, in cycles (latency) / cycles per instruction (throughput); not measurements       |
+| `uops`, `ports`                                          | uops.info model fields; blank when model/arch unknown                                                   |
+| `depth`                                                  | Branch nesting level (`0`, `1`, `2`, ...)                                                               |
+| `source`, `source-debug`, `source-decompile-{c,go,rust}` | DWARF/source or decompiler pseudocode column; multiple source events can be combined                    |
+| `field-name`, `field-offset`, `field-size`               | DWARF struct field touched by a memory operand (nested structs/arrays included); blank without DWARF    |
+| `data.*`                                                 | Concrete/synthesized input values from the same exploration as `perf benchmark`                         |
+| joined events from inputs                                | Measured counter/sample weights joined by `ip`/address from `-- DATA` inputs                            |
 
 The cost model is static: it does **not** include cache misses, branch
 mispredictions, port conflicts with surrounding code, or dynamic frequency.
@@ -95,8 +97,8 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
   `--json` so list cells remain lists, or use `perf view --filter`).
 - Explicit scalar data (`--data.rdi=1`) concretizes the exploration to the
   matching path; implicit inputs are symbolic. Exploration budgets are
-  `backend.explore.steps|states|branches` (0 = unlimited) and
-  `backend.explore.time_budget` seconds; if exhausted, increase the relevant
+  `backend.explore.steps|states|branches|time_budget` (0 = unlimited) and
+  `backend.explore.time_budget` is in seconds when nonzero; if exhausted, increase the relevant
   budget or constrain inputs. Symbolic exploration can be inconclusive on
   stateful/call-heavy code angr cannot follow.
 

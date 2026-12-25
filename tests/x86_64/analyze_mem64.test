@@ -5,11 +5,11 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: mov rax, qword ptr [rdi] 5.00 0.50 {{.*}}48 8b 07 3 1.00 1*p23
+# CHECK: mov rax, qword ptr [rdi] 5 0.5 {{.*}}48 8b 07 3 1 1*p23
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: mov rax, qword ptr [rbx + 8] 5.00 0.50 {{.*}}48 8b 43 08 4 1.00 1*p23
+# CHECK: mov rax, qword ptr [rbx + 8] 5 0.5 {{.*}}48 8b 43 08 4 1 1*p23
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: mov qword ptr [rdi], rax 10.00 1.00 {{.*}}48 89 07 3 2.00 1p237+1p4
+# CHECK: mov qword ptr [rdi], rax 10 1 {{.*}}48 89 07 3 2 1p237+1p4
 # CHECK-NOT: Traceback

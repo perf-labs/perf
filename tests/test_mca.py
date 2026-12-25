@@ -489,6 +489,11 @@ class TestCli(unittest.TestCase):
             parsed["assembly-intel"].tolist(), df["assembly-intel"].tolist()
         )
 
+    def test_analyze_cli_rejects_filter_option(self):
+        parser = cli._build_parser()
+        with self.assertRaises(SystemExit):
+            parser.parse_args(["mov eax, 42", "--filter", "size > 1"])
+
     def test_analyze_adds_assembly_and_depth(self):
         df = perf.analyze(
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
@@ -2211,19 +2216,8 @@ class TestMcaParsingHelpers(unittest.TestCase):
         self.assertEqual(records, {0x1000: {"data.rsi": {7}}})
         _record_regs({}, {"inputs": {}}, [0x1000], set())
 
-    def test_merge_records_merges_sets(self):
-        from perf.mca import _merge_records
-
-        into = {0x1000: {"data.rdi": {1}}}
-        out = _merge_records(
-            into, {0x1000: {"data.rdi": {2}, "data.rsi": {3}}, 0x2000: {}}
-        )
-        self.assertIs(out, into)
-        self.assertEqual(out[0x1000]["data.rdi"], {1, 2})
-        self.assertEqual(out[0x1000]["data.rsi"], {3})
-
-    def test_explored_ranges_include_contained_functions(self):
-        from perf.mca import _explored_ranges
+    def test_followed_ranges_skip_unreferenced_contained_functions(self):
+        from perf.mca import _followed_ranges
 
         funcs = {
             "main": (0x1000, 0x1100),
@@ -2231,16 +2225,72 @@ class TestMcaParsingHelpers(unittest.TestCase):
             "outer": (0x0F00, 0x1080),
             "same": (0x1000, 0x1100),
         }
-        self.assertEqual(
-            _explored_ranges("main", 0x1000, 0x1100, funcs),
-            [
-                ("main", 0x1000, 0x1100),
-                ("inner", 0x1020, 0x1040),
-            ],
-        )
-        self.assertEqual(
-            _explored_ranges("x", 0x1000, 0x2000, None), [("x", 0x1000, 0x2000)]
-        )
+        with patch("perf.mca._tail_jump_targets", return_value=[]):
+            self.assertEqual(
+                _followed_ranges(None, "main", 0x1000, 0x1100, funcs),
+                [("main", 0x1000, 0x1100)],
+            )
+        with patch("perf.mca._tail_jump_targets", return_value=[]):
+            self.assertEqual(
+                _followed_ranges(None, "x", 0x1000, 0x2000, None),
+                [("x", 0x1000, 0x2000)],
+            )
+
+    def test_followed_ranges_ignores_unknown_and_duplicate_tail_targets(self):
+        from perf.mca import _followed_ranges
+
+        funcs = {
+            "head": (0x1000, 0x1100),
+            "tail": (0x2000, 0x2010),
+            "end": (0x3000, 0x3010),
+        }
+        with patch(
+            "perf.mca._tail_jump_targets",
+            return_value=(0x9999, 0x2000, 0x2000, 0x3000, 0x3000),
+        ):
+            self.assertEqual(
+                _followed_ranges(None, "head", 0x1000, 0x1100, funcs),
+                [
+                    ("head", 0x1000, 0x1100),
+                    ("tail", 0x2000, 0x2010),
+                    ("end", 0x3000, 0x3010),
+                ],
+            )
+
+    def test_explore_target_is_canonical_binary_exploration(self):
+        from perf.mca import _explore_target
+
+        project = SimpleNamespace(loader=SimpleNamespace(main_object=object()))
+        with patch("perf.mca.explore", return_value=["sol"]) as explored:
+            result = _explore_target(
+                project,
+                0x1000,
+                0x1100,
+                setup_asm="setup",
+                teardown_asm="teardown",
+                funcs={"f": (0x1000, 0x1100)},
+                data={"regs": {"rdi": [1, 2]}, "mem": {}},
+                prototype="proto",
+                stack_size=32,
+                stack_align=8,
+                stack_mode="zero",
+                stack_seed=7,
+                config={"backend": {"explore": {"steps": 1}}},
+                debug=True,
+                errors=True,
+            )
+        self.assertEqual(result, ["sol"])
+        explored.assert_called_once()
+        kwargs = explored.call_args.kwargs
+        self.assertEqual(kwargs["setup_asm"], "setup")
+        self.assertEqual(kwargs["teardown_asm"], "teardown")
+        self.assertEqual(kwargs["data"], {"regs": {"rdi": 1}, "mem": {}})
+        self.assertTrue(kwargs["errors"])
+        self.assertEqual(kwargs["stack_size"], 32)
+        self.assertEqual(kwargs["stack_align"], 8)
+        self.assertEqual(kwargs["stack_mode"], "zero")
+        self.assertEqual(kwargs["stack_seed"], 7)
+        self.assertTrue(kwargs["debug"])
 
     def test_followed_ranges_include_tail_jump_targets(self):
         import angr
@@ -2308,6 +2358,48 @@ class TestMcaParsingHelpers(unittest.TestCase):
         ranges = _traced_ranges(project, "head", 0x1000, 0x1005, funcs)
         self.assertEqual(ranges, [("head", 0x1000, 0x1005), ("tail", 0x1010, 0x1011)])
 
+    def test_traced_ranges_skip_unreferenced_contained_functions(self):
+        import angr
+
+        from perf.mca import _traced_ranges
+
+        project = angr.load_shellcode(
+            b"\x90" * 8 + b"\xc3", arch="x86_64", load_address=0x1000
+        )
+        funcs = {
+            "main": (0x1000, 0x1008),
+            "inner": (0x1002, 0x1004),
+        }
+        ranges = _traced_ranges(project, "main", 0x1000, 0x1008, funcs)
+        self.assertEqual(ranges, [("main", 0x1000, 0x1008)])
+
+    def test_traced_ranges_follow_nested_calls(self):
+        import angr
+
+        from perf.mca import _traced_ranges
+
+        code = (
+            b"\xe8\x0b\x00\x00\x00\xc3"
+            + b"\x90" * 10
+            + b"\xe8\x0b\x00\x00\x00\xc3"
+            + b"\x90" * 10
+            + b"\xc3"
+        )
+        project = angr.load_shellcode(code, arch="x86_64", load_address=0x1000)
+        funcs = {
+            "head": (0x1000, 0x1006),
+            "middle": (0x1010, 0x1016),
+            "leaf": (0x1020, 0x1021),
+        }
+        self.assertEqual(
+            _traced_ranges(project, "head", 0x1000, 0x1006, funcs),
+            [
+                ("head", 0x1000, 0x1006),
+                ("middle", 0x1010, 0x1016),
+                ("leaf", 0x1020, 0x1021),
+            ],
+        )
+
     def test_traced_instructions_follow_calls_and_skip_padding(self):
         import angr
 
@@ -2341,46 +2433,6 @@ class TestMcaParsingHelpers(unittest.TestCase):
         self.assertTrue(features["fault"])
         self.assertFalse(features["calls"])
         self.assertEqual(x86_64.asm_features(b"\x90\xc3", 0x1000)["call_targets"], [])
-
-    def test_safe_explore_data_uses_safe_inputs_for_call_targets(self):
-        from unittest import mock
-
-        from perf import mca
-
-        safe = {"regs": {"rdi": 1}, "mem": {}}
-        arch = mock.Mock()
-        arch.range_has_calls.return_value = True
-        with (
-            mock.patch.object(mca, "host_symbol", return_value=0x1000),
-            mock.patch.object(mca._bench, "_safe_inputs", return_value=safe) as select,
-        ):
-            data = mca._safe_explore_data(
-                object(), "/lib/libc.so.6", "fn", 0x1000, 0x1010, arch, {}, None
-            )
-        select.assert_called_once()
-        self.assertEqual(data["regs"]["rdi"], 1)
-
-    def test_safe_explore_data_keeps_explicit_data_and_errors(self):
-        from unittest import mock
-
-        from perf import mca
-
-        explicit = {"regs": {"rdi": 7}, "mem": {}}
-        arch = mock.Mock()
-        arch.range_has_calls.return_value = True
-        self.assertIs(
-            mca._safe_explore_data(object(), "lib.so", "fn", 0, 1, arch, {}, explicit),
-            explicit,
-        )
-        with (
-            mock.patch.object(mca, "host_symbol", return_value=0x1000),
-            mock.patch.object(
-                mca._bench, "_safe_inputs", side_effect=RuntimeError("boom")
-            ),
-        ):
-            self.assertIsNone(
-                mca._safe_explore_data(object(), "lib.so", "fn", 0, 1, arch, {}, None)
-            )
 
     def test_stack_spec_parsing(self):
         from perf.cfg import default_stack_size as _config_stack_size
@@ -3083,58 +3135,222 @@ class TestMcaExecutionHelpers(unittest.TestCase):
         self.assertEqual(kwargs["stack_size"], 32)
         self.assertEqual(kwargs["stack_align"], 8)
 
-    def test_explored_range_falls_back_then_warns(self):
-        from perf.mca import _explored_range
+    def test_prepare_asm_explore_data_applies_heap_and_keeps_override(self):
+        from perf.mca import _prepare_asm_explore_data
 
-        spec = {"stack": {"size": 16, "align": 8}}
-        buf = io.StringIO()
+        arch = get_arch()
+        config = {"heap": {"size": 4096, "mode": "zero"}}
+        data = _prepare_asm_explore_data(
+            arch,
+            "mov eax, [rdi]; ret",
+            {"regs": {"rsi": 4}, "mem": {}},
+            config,
+        )
+        self.assertIn("rdi", data["regs"])
+        self.assertTrue(any(str(key).startswith("0x") for key in data["mem"]))
+        explicit = _prepare_asm_explore_data(
+            arch,
+            "mov eax, [rdi]; ret",
+            {"regs": {"rdi": 0x1234}, "mem": {}},
+            config,
+        )
+        self.assertEqual(explicit["regs"]["rdi"], 0x1234)
+
+    def test_debug_exploration_solutions_logs_only_when_debug(self):
+        from perf.mca import _debug_exploration_solutions
+
         with (
-            patch("perf.mca._setup_asm_for", return_value="nop"),
-            patch("perf.mca.explore", return_value=[]) as explore,
-            patch("sys.stderr", buf),
+            patch("perf.mca._debug_log") as log,
+            patch("perf.mca._debug_json") as debug_json,
+            patch("perf.mca._solution_summary", return_value=[]),
+            patch("perf.mca.explored_data_dict", return_value={}),
         ):
-            keep, records = _explored_range(
-                None, get_arch(), spec, "f", 0, 4, {}, {}, None
+            _debug_exploration_solutions("f", ["sol"], False)
+            log.assert_not_called()
+            _debug_exploration_solutions("f", ["sol"], True)
+            log.assert_called_once_with("found 1 solution(s) for target f")
+            log.reset_mock()
+            _debug_exploration_solutions(None, ["sol"], True, suffix="(asm)")
+            log.assert_called_once_with("found 1 solution(s) (asm)")
+            log.reset_mock()
+            with patch("perf.mca._solution_summary", return_value=[]) as summary:
+                _debug_exploration_solutions("f", (item for item in ["sol"]), True)
+            log.assert_called_once_with("found 1 solution(s) for target f")
+            summary.assert_called_once_with(["sol"])
+        self.assertEqual(debug_json.call_count, 6)
+
+    def _explored_binary_addrs_call(
+        self,
+        *,
+        setup=None,
+        teardown=None,
+        funcs=None,
+        data=None,
+        ranges=None,
+        omit_ranges=False,
+        side_effect=None,
+        return_value=None,
+        executed=None,
+        records=None,
+        **kwargs,
+    ):
+        from perf.mca import _explored_binary_addrs
+
+        project = self._project()
+        explored = Mock(side_effect=side_effect, return_value=return_value)
+        if side_effect is not None:
+            explored.return_value = None
+        executed_mock = Mock(
+            return_value=executed if executed is not None else [{0x1000}]
+        )
+        records_mock = Mock(
+            return_value=records if records is not None else {0x1000: {"data.x": {1}}}
+        )
+        call_kwargs = {
+            "data": data,
+            "teardown": teardown,
+            "debug": kwargs.get("debug", False),
+        }
+        if not omit_ranges:
+            call_kwargs["ranges"] = (
+                ranges if ranges is not None else [("f", 0x1000, 0x1010)]
             )
-        self.assertEqual((keep, records), (set(), {}))
-        self.assertEqual(explore.call_count, 1)
         with (
-            patch("perf.mca._setup_asm_for", return_value="nop"),
-            patch("perf.mca.explore", side_effect=RuntimeError("boom")),
-            patch("sys.stderr", buf),
+            patch("perf.mca._setup_asm_for", return_value="derived"),
+            patch("perf.mca._func_prototype", return_value="proto"),
+            patch("perf.mca._bench._project_cache_id", return_value="cache"),
+            patch("perf.mca._explore_target_cached", new=explored),
+            patch("perf.mca._executed_by_solution", new=executed_mock),
+            patch("perf.mca._data_records", new=records_mock),
         ):
-            self.assertEqual(
-                _explored_range(None, get_arch(), spec, "f", 0, 4, {}, {}, "setup"),
-                (set(), {}),
+            result = _explored_binary_addrs(
+                project,
+                "/prog",
+                get_arch(),
+                {"stack": {"size": 16, "align": 8}, "backend": {"explore": {}}},
+                "f",
+                0x1000,
+                0x1010,
+                funcs if funcs is not None else {"f": (0x1000, 0x1010)},
+                {},
+                setup,
+                **call_kwargs,
             )
-        self.assertIn("cannot explore", buf.getvalue())
+        return result, explored, executed_mock, records_mock
 
-    def test_explored_range_uses_the_original_setup_string(self):
-        from perf.mca import _explored_range
+    def test_explored_binary_addrs_uses_one_canonical_exploration(self):
+        (keep, records), explored, executed, records_mock = (
+            self._explored_binary_addrs_call(
+                funcs={
+                    "f": (0x1000, 0x1010),
+                    "inner": (0x1004, 0x1008),
+                },
+                setup="setup",
+                teardown="teardown",
+                return_value=[{"state": object()}],
+            )
+        )
+        self.assertEqual(keep, {0x1000})
+        self.assertEqual(records, {0x1000: {"data.x": {1}}})
+        explored.assert_called_once()
+        args = explored.call_args.args
+        kwargs = explored.call_args.kwargs
+        self.assertEqual(args[1], "cache")
+        self.assertEqual(args[5], "derived")
+        self.assertEqual(kwargs["teardown_asm"], "teardown")
+        self.assertTrue(kwargs["errors"])
+        executed.assert_called_once()
+        self.assertEqual(
+            executed.call_args.kwargs["ranges"],
+            [("f", 0x1000, 0x1010)],
+        )
+        records_mock.assert_called_once()
 
+    def test_explored_binary_addrs_uses_followed_ranges_by_default(self):
+        funcs = {
+            "f": (0x1000, 0x1010),
+            "tail": (0x2000, 0x2010),
+        }
+        followed = [("f", 0x1000, 0x1010), ("tail", 0x2000, 0x2010)]
+        with patch("perf.mca._followed_ranges", return_value=followed) as follow:
+            (keep, records), explored, executed, records_mock = (
+                self._explored_binary_addrs_call(
+                    funcs=funcs,
+                    omit_ranges=True,
+                    return_value=[],
+                    executed=[],
+                )
+            )
+        follow.assert_called_once()
+        self.assertEqual(follow.call_args.args[1:], ("f", 0x1000, 0x1010, funcs))
+        self.assertEqual((keep, records), (set(), {0x1000: {"data.x": {1}}}))
+        explored.assert_called_once()
+        self.assertEqual(executed.call_args.kwargs["ranges"], followed)
+        records_mock.assert_called_once()
+
+    def test_explored_binary_addrs_maps_data_over_called_ranges(self):
+        ranges = [
+            ("f", 0x1000, 0x1010),
+            ("helper", 0x2000, 0x2020),
+        ]
+        solutions = [{"state": object()}]
+        rows = {0x2010: {"data.rdi": {3}}}
+        (keep, records), explored, executed, records_mock = (
+            self._explored_binary_addrs_call(
+                funcs={"f": (0x1000, 0x1010), "helper": (0x2000, 0x2020)},
+                ranges=ranges,
+                return_value=solutions,
+                executed=[{0x1000, 0x2010}],
+                records=rows,
+            )
+        )
+        self.assertEqual(keep, {0x1000, 0x2010})
+        self.assertEqual(records, rows)
+        explored.assert_called_once()
+        self.assertEqual(executed.call_args.kwargs["ranges"], ranges)
+        self.assertEqual(executed.call_args.args[1:], (solutions, 0x1000, 0x1010))
+        self.assertEqual(
+            records_mock.call_args.args[1:],
+            (solutions, [{0x1000, 0x2010}], None),
+        )
+
+    def test_explored_binary_addrs_falls_back_to_original_setup(self):
         calls = []
 
-        def fake_explore(*_args, **kwargs):
-            calls.append(kwargs)
+        def fake_explore(*args, **kwargs):
+            calls.append((args, kwargs))
             if len(calls) == 1:
                 raise RuntimeError("first")
             return []
 
-        with (
-            patch("perf.mca._setup_asm_for", return_value="derived"),
-            patch("perf.mca.explore", side_effect=fake_explore),
-        ):
-            self.assertEqual(
-                _explored_range(
-                    self._project(), get_arch(), {}, "f", 0, 4, {}, {}, "raw"
-                ),
-                (set(), {}),
+        (keep, records), explored, _executed, _records_mock = (
+            self._explored_binary_addrs_call(
+                setup=["mov rdi, 1", "nop"],
+                teardown="ret",
+                side_effect=fake_explore,
             )
-        self.assertEqual(calls[0]["setup_asm"], "derived")
-        self.assertEqual(calls[1]["setup_asm"], "raw")
-        self.assertIn("stack_size", calls[1])
-        self.assertIn("stack_align", calls[1])
-        self.assertIn("teardown_asm", calls[1])
+        )
+        self.assertEqual(keep, {0x1000})
+        self.assertEqual(records, {0x1000: {"data.x": {1}}})
+        self.assertEqual(explored.call_count, 2)
+        self.assertEqual(calls[0][0][5], "derived")
+        self.assertEqual(calls[1][0][5], "mov rdi, 1\nnop")
+        self.assertEqual(calls[1][0][9], 16)
+        self.assertEqual(calls[1][0][10], 8)
+        self.assertEqual(calls[1][1]["teardown_asm"], "ret")
+
+    def test_explored_binary_addrs_warns_when_both_attempts_fail(self):
+        buf = io.StringIO()
+        with patch("sys.stderr", buf):
+            (keep, records), explored, _executed, _records_mock = (
+                self._explored_binary_addrs_call(
+                    setup="raw",
+                    side_effect=RuntimeError("boom"),
+                )
+            )
+        self.assertEqual((keep, records), (set(), {}))
+        self.assertEqual(explored.call_count, 2)
+        self.assertIn("cannot explore", buf.getvalue())
 
     @staticmethod
     def _project():
@@ -3757,6 +3973,7 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(_explore_branches_limit(located({"branches": 128})), 128)
         self.assertEqual(_explore_branches_limit(None), 0)
         self.assertEqual(_explore_timeout_value(located({"time_budget": 2.5})), 2.5)
+        self.assertEqual(_explore_timeout_value(located({"time_budget": 0})), 0.0)
         self.assertEqual(_explore_timeout_value(None), 30.0)
 
         class _State:
@@ -3784,6 +4001,10 @@ class TestExploreConfig(unittest.TestCase):
             (7, 8, 9, 1.5),
         )
         self.assertEqual(mca_mod._explore_key(None), (0, 0, 0, 30.0))
+        self.assertEqual(
+            mca_mod._explore_key({"backend": {"explore": {"time_budget": 0}}}),
+            (0, 0, 0, 0.0),
+        )
 
     def test_explore_helpers_fall_back_to_defaults(self):
         from perf.cfg import (
@@ -3854,6 +4075,7 @@ class TestExploreConfig(unittest.TestCase):
         from perf.mca import _explore_effective_budget, _fmt_explore_value
 
         self.assertEqual(_fmt_explore_value("time_budget", 30), "30")
+        self.assertEqual(_fmt_explore_value("time_budget", 0), "0")
         self.assertEqual(_fmt_explore_value("time_budget", 0.5), "0.5")
         self.assertEqual(_fmt_explore_value("time_budget", "bad"), "bad")
         self.assertEqual(_fmt_explore_value("steps", 5), "5")
@@ -3880,6 +4102,37 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(fallback["states"], defaults["states"])
         self.assertEqual(fallback["branches"], defaults["branches"])
         self.assertEqual(fallback["time_budget"], 30.0)
+        unlimited = _explore_effective_budget(
+            located({"time_budget": 0}),
+        )
+        self.assertEqual(unlimited["time_budget"], 0.0)
+
+        unparsable = _explore_effective_budget(steps=object(), states=[1, 2])
+        self.assertEqual(unparsable["steps"], defaults["steps"])
+        self.assertEqual(unparsable["states"], defaults["states"])
+        with patch("perf.cfg.explore_steps", side_effect=RuntimeError("boom")):
+            self.assertEqual(_explore_effective_budget()["steps"], defaults["steps"])
+
+    def test_zero_time_budget_is_unlimited(self):
+        meta = {}
+        records = mca_mod.explore_asm(
+            "mov rax, rdi",
+            config={"backend": {"explore": {"time_budget": 0}}},
+            meta=meta,
+        )
+        self.assertTrue(records)
+        self.assertTrue(meta["complete"])
+        self.assertEqual(meta["budget"]["time_budget"], 0.0)
+        self.assertNotIn("time_budget", meta["exhausted"])
+        self.assertEqual(
+            mca_mod._resolve_timeout(
+                {"backend": {"explore": {"time_budget": 0}}}, None
+            ),
+            0.0,
+        )
+        self.assertEqual(mca_mod._resolve_timeout({}, 0), 0.0)
+        self.assertIsNone(mca_mod._explore_deadline(0))
+        self.assertIsNotNone(mca_mod._explore_deadline(1))
 
     def test_explore_limits_are_part_of_cache_keys(self):
         from perf.mca import _EXPLORE_CACHE, _explore_asm_cached, _explore_target_cached
@@ -3927,6 +4180,95 @@ class TestExploreConfig(unittest.TestCase):
                     config=config,
                 )
         self.assertEqual(explored.call_count, 2)
+
+    def test_target_cache_key_includes_teardown_and_errors(self):
+        from perf.mca import _EXPLORE_CACHE, _explore_target_cached
+
+        _EXPLORE_CACHE.clear()
+        self.addCleanup(_EXPLORE_CACHE.clear)
+        funcs = {"f": (0x1000, 0x1010)}
+        with patch.object(mca_mod, "explore", return_value=[]) as explored:
+            for teardown, errors in (
+                (None, False),
+                ("ret", False),
+                (None, True),
+                (None, False),
+            ):
+                _explore_target_cached(
+                    None,
+                    "id",
+                    "f",
+                    0x1000,
+                    0x1010,
+                    None,
+                    funcs,
+                    None,
+                    None,
+                    0,
+                    16,
+                    "random",
+                    0,
+                    teardown_asm=teardown,
+                    errors=errors,
+                )
+        self.assertEqual(explored.call_count, 3)
+
+    def test_target_cache_key_normalizes_list_data(self):
+        from perf.mca import _EXPLORE_CACHE, _explore_target_cached
+
+        _EXPLORE_CACHE.clear()
+        self.addCleanup(_EXPLORE_CACHE.clear)
+        funcs = {"f": (0x1000, 0x1010)}
+        with patch.object(mca_mod, "explore", return_value=[]) as explored:
+            for data in (
+                {"regs": {"rdi": [1, 2]}, "mem": {}},
+                {"regs": {"rdi": 1}, "mem": {}},
+            ):
+                _explore_target_cached(
+                    None,
+                    "id",
+                    "f",
+                    0x1000,
+                    0x1010,
+                    None,
+                    funcs,
+                    data,
+                    None,
+                    0,
+                    16,
+                    "random",
+                    0,
+                )
+        self.assertEqual(explored.call_count, 1)
+
+    def test_asm_exploration_helper_forwards_options(self):
+        from perf.mca import _explore_asm
+
+        with patch("perf.mca.explore_asm", return_value=["sol"]) as explored:
+            result = _explore_asm(
+                "nop",
+                setup_asm="setup",
+                data={"regs": {}, "mem": {}},
+                arch=get_arch(),
+                stack_size=32,
+                stack_align=8,
+                stack_mode="zero",
+                stack_seed=3,
+                teardown_asm="ret",
+                errors=True,
+                config={"backend": {"explore": {"steps": 2}}},
+                debug=True,
+                meta={"m": 1},
+                deadline=12.0,
+            )
+        self.assertEqual(result, ["sol"])
+        explored.assert_called_once()
+        kwargs = explored.call_args.kwargs
+        self.assertEqual(kwargs["setup_asm"], "setup")
+        self.assertEqual(kwargs["teardown_asm"], "ret")
+        self.assertTrue(kwargs["errors"])
+        self.assertEqual(kwargs["meta"], {"m": 1})
+        self.assertEqual(kwargs["_deadline"], 12.0)
 
     def test_caches_are_unlimited(self):
         from perf.mca import (

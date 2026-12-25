@@ -57,7 +57,7 @@ refused there because the process ABI sets them.
 
 | Mode         | What is measured                                                                 | Row meaning                                             |
 | ------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `latency`    | One target call/snippet per loop trip; dependency-chain/critical-path question    | One row per timed call (`operations` is 1 per row)     |
+| `latency`    | One target call/snippet per loop trip; dependency-chain/critical-path question   | One row per timed call (`operations` is 1 per row)      |
 | `throughput` | `backend.loop.count` copies per loop trip; iteration-throughput question         | One row per sample, the minimum of whole-loop runs      |
 
 Throughput repeats the target `backend.loop.count` times per trip and includes
@@ -78,6 +78,18 @@ Comma-separated events share one measurement; repeated `-e` is a separate
 measurement. Use separate `-e` groups when events cannot share counters. The
 default event is configured in `[benchmark] event` (`etc/perfconfig`); pass
 `cycles` explicitly for core cycles when RDPMC is available.
+
+Process memory events are benchmark-only and need no PMU: `peak-rss` (`VmHWM`),
+`rss` (`VmRSS`), `peak-vsize`, `vsize`, `rss-anon`, `rss-file`, `rss-shmem`,
+`vm-data`, `vm-stack`, `vm-exe`, `vm-lib`, `vm-pte`, `vm-swap`, `vm-lck`,
+`vm-pin`, and `hugepages` (all of them via `@mem`). Values are bytes of growth
+over the baseline captured for the measurement; `peak-rss` resets the kernel
+high-water mark before every run, so runs/config sweeps do not accumulate
+earlier peaks. `perf profile` rejects memory events.
+
+```sh
+perf benchmark a.out:func -m latency -e peak-rss,rss
+```
 
 ## Inputs and exploration
 
@@ -100,6 +112,10 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 - `--data[ADDR]=VALUE` writes one word; `--data[ADDR:]=BYTES` writes a byte
   range from a string or byte list.
 - Harness-owned registers (`rsp`, `rip`, `r8`–`r10`, `flags`) cannot be set.
+- `--setup`/`--teardown` run once before/after the measurement loop:
+  `FILE:SYMBOL` of the benchmarked file, or an asm snippet for a snippet
+  benchmark. `--env KEY=VALUE` (repeatable) sets target environment variables
+  next to `argv` (arguments after `--`).
 - Use `--debug` to print resolved config, found solutions, synthesized data,
   full harness assembly, and per-run results to stderr.
 
@@ -147,24 +163,24 @@ Defaults live in `etc/perfconfig`; the accepted keys are documented in
 [`etc/README.md`](../../etc/README.md) and
 [`bin/README.md`](../../bin/README.md).
 
-| Axis / key                | Accurate meaning                                                                                     |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `mode` / `-m`             | `latency`, `throughput`, or both; combines with config alternatives                                  |
-| `backend` / `--backend`   | `loop` or `unroll` (latency-only differential; N vs 2N snippets or N calls vs N `ret` stubs); default from config |
-| `backend.loop.*`          | `count` copies per throughput trip, `probes`, `runs` minima, `target` calibration error              |
-| `backend.unroll.*`        | `count`, `probes`, `runs`, `target` for unroll differential                                          |
-| `backend.seed/samples`    | RNG seed and number of throughput samples (`samples` rows per side)                                  |
-| `backend.iterations.*`    | Loop trip count: fixed integer or `{min,max}` window chosen by probes                                |
-| `backend.external.*`      | `lib` (model libs), `stdout`/`stderr` passthrough; keep output off when JSON owns stdout             |
-| `backend.explore.*`       | Symbolic exploration `steps`, `states`, `branches` (0 = unlimited) and `time_budget` seconds          |
-| `branch`                  | `predictable`, `unpredictable`, bool, or dict with prediction and per-memory/register overrides      |
-| `dcache`                  | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3` and address/register overrides |
-| `icache`, `dtlb`, `itlb`  | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides          |
-| `code.align`              | Measured-code alignment for asm snippets and labels (power of two)                                   |
-| `func.align`, `func.order`| Function alignment power of two and `native`/`random` order for binaries                            |
-| `stack`                   | `size` (`auto` or bytes), `align` (`auto` or power of two), `mode` (`random`, `zero`, `fixed`)        |
-| `heap`                    | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                           |
-| `thread`                  | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs       |
+| Axis / key                 | Accurate meaning                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `mode` / `-m`              | `latency`, `throughput`, or both; combines with config alternatives                                               |
+| `backend` / `--backend`    | `loop` or `unroll` (latency-only differential; N vs 2N snippets or N calls vs N `ret` stubs); default from config |
+| `backend.loop.*`           | `count` copies per throughput trip, `probes`, `runs` minima, `target` calibration error                           |
+| `backend.unroll.*`         | `count`, `probes`, `runs`, `target` for unroll differential                                                       |
+| `backend.seed/samples`     | RNG seed and number of throughput samples (`samples` rows per side)                                               |
+| `backend.iterations.*`     | Loop trip count: fixed integer or `{min,max}` window chosen by probes                                             |
+| `backend.external.*`       | `lib` (model libs), `stdout`/`stderr` passthrough; keep output off when JSON owns stdout                          |
+| `backend.explore.*`        | Symbolic exploration `steps`, `states`, `branches`, `time_budget` (`0` = unlimited; `time_budget` seconds otherwise) |
+| `branch`                   | `predictable`, `unpredictable`, bool, or dict with prediction and per-memory/register overrides                   |
+| `dcache`                   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3` and address/register overrides      |
+| `icache`, `dtlb`, `itlb`   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                      |
+| `code.align`               | Measured-code alignment for asm snippets and labels (power of two)                                                |
+| `func.align`, `func.order` | Function alignment power of two and `native`/`random` order for binaries                                          |
+| `stack`                    | `size` (`auto` or bytes), `align` (`auto` or power of two), `mode` (`random`, `zero`, `fixed`)                    |
+| `heap`                     | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                      |
+| `thread`                   | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs                   |
 
 Cache/TLB semantics worth knowing before interpreting numbers:
 
@@ -306,30 +322,30 @@ config and `perf compare` for a code change.
 
 ### Signal and experiment tables
 
-| Signal                                                  | Meaning / next discriminator                                      |
-| ------------------------------------------------------- | ----------------------------------------------------------------- |
-| IPC far below machine width                             | dependency chain or port pressure; inspect latency/throughput     |
-| `branch-misses` high per branch                         | unpredictable control flow; bad speculation                       |
-| `L1-dcache-load-misses` >> `LLC-load-misses`            | L1 capacity/conflict, not DRAM                                    |
-| `dcache=cold` >> `dcache=hot`                           | working set does not fit L1                                       |
-| `dtlb=cold` gap >> `dtlb=hot` gap                       | page-walk bound; fewer/huge pages, better locality                |
-| `topdown-fe-bound` high with a small `itlb` gap         | decoder/branch density/instruction footprint, not TLB             |
-| `topdown-be-bound` high                                 | memory/back-end bound; split with cache/TLB/dependency evidence   |
-| `topdown-retiring` high with low IPC                    | issue width or a dependency chain                                 |
+| Signal                                                   | Meaning / next discriminator                                      |
+| -------------------------------------------------------- | ----------------------------------------------------------------- |
+| IPC far below machine width                              | dependency chain or port pressure; inspect latency/throughput     |
+| `branch-misses` high per branch                          | unpredictable control flow; bad speculation                       |
+| `L1-dcache-load-misses` >> `LLC-load-misses`             | L1 capacity/conflict, not DRAM                                    |
+| `dcache=cold` >> `dcache=hot`                            | working set does not fit L1                                       |
+| `dtlb=cold` gap >> `dtlb=hot` gap                        | page-walk bound; fewer/huge pages, better locality                |
+| `topdown-fe-bound` high with a small `itlb` gap          | decoder/branch density/instruction footprint, not TLB             |
+| `topdown-be-bound` high                                  | memory/back-end bound; split with cache/TLB/dependency evidence   |
+| `topdown-retiring` high with low IPC                     | issue width or a dependency chain                                 |
 | `topdown-retiring` near machine width / no dominant slot | stop; do not optimize noise                                       |
-| `null` / unsupported slot                               | raw counters only; do not invent a bottleneck                     |
+| `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                     |
 
 | Dominant slot                           | First observation                              | Experiment                                               | Accept when                                                |
 | --------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------- |
 | `bad-spec`                              | `branch-misses`; predictable vs unpredictable  | `--config.branch=predictable,unpredictable`              | unpredictable is significantly slower and bad-spec rises   |
 | `fe-bound` with an icache gap           | `icache=hot` vs `cold`, iTLB, code size        | `--config.icache=hot,cold`                               | cold is significantly slower and fe-bound rises            |
-| `fe-bound` with alignment/layout gap    | code alignment, function order, hotness        | one code change (`perf optimize ... --opt layout,align`) | change clears `perf compare` and fe-bound/icache improves   |
-| `be-bound` with a dcache gap            | L1d misses vs LLC misses                       | `--config.dcache=hot,cold`                               | cold is significantly slower and L1d misses rise            |
-| `be-bound` with a dtlb gap              | `dtlb=hot` vs `cold`, dTLB misses              | observation only; test a code change that reduces pages  | change clears `perf compare` and dTLB misses fall           |
-| `be-bound` without cache/TLB gap        | per-instruction latency, IPC                   | `perf analyze`; one code change                          | change clears `perf compare` and IPC/field moves            |
-| `retiring` with low IPC                 | latency vs throughput, per-instruction latency | one code change; `perf analyze`                          | change clears `perf compare` and IPC rises                  |
-| `retiring` near machine width           | no dominant slot                               | stop; do not optimize noise                              | no experiment is justified                                  |
-| `null` / unsupported                    | raw counters only                              | do not guess a bottleneck                                | only a measured code change is accepted                     |
+| `fe-bound` with alignment/layout gap    | code alignment, function order, hotness        | one code change (`perf optimize ... --opt layout,align`) | change clears `perf compare` and fe-bound/icache improves  |
+| `be-bound` with a dcache gap            | L1d misses vs LLC misses                       | `--config.dcache=hot,cold`                               | cold is significantly slower and L1d misses rise           |
+| `be-bound` with a dtlb gap              | `dtlb=hot` vs `cold`, dTLB misses              | observation only; test a code change that reduces pages  | change clears `perf compare` and dTLB misses fall          |
+| `be-bound` without cache/TLB gap        | per-instruction latency, IPC                   | `perf analyze`; one code change                          | change clears `perf compare` and IPC/field moves           |
+| `retiring` with low IPC                 | latency vs throughput, per-instruction latency | one code change; `perf analyze`                          | change clears `perf compare` and IPC rises                 |
+| `retiring` near machine width           | no dominant slot                               | stop; do not optimize noise                              | no experiment is justified                                 |
+| `null` / unsupported                    | raw counters only                              | do not guess a bottleneck                                | only a measured code change is accepted                    |
 
 ## Reading results
 

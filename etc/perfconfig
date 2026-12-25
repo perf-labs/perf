@@ -94,10 +94,10 @@ backend.iterations.max = 1000000
 backend.external.lib = true
 backend.external.stdout = false
 backend.external.stderr = false
-backend.explore.steps = 0
-backend.explore.states = 0
-backend.explore.branches = 0
-backend.explore.time_budget = 30.0
+backend.explore.steps = 0 # 0 -> unlimited, N -> max count
+backend.explore.states = 0 # 0 -> unlimited, N -> max count
+backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
+backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
 
 [analyze]
 mode = auto
@@ -120,10 +120,10 @@ backend.iterations.max = 1000000
 backend.external.lib = true
 backend.external.stdout = false
 backend.external.stderr = false
-backend.explore.steps = 0
-backend.explore.states = 0
-backend.explore.branches = 0
-backend.explore.time_budget = 30.0
+backend.explore.steps = 0 # 0 -> unlimited, N -> max count
+backend.explore.states = 0 # 0 -> unlimited, N -> max count
+backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
+backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
 backend.loop.count = 16
 backend.loop.probes = 3
 backend.loop.runs = 10
@@ -142,19 +142,19 @@ correction = holm
 power = 0.8
 resamples = 2000
 permutations = 2000
-backend.explore.steps = 0
-backend.explore.states = 0
-backend.explore.branches = 0
-backend.explore.time_budget = 30.0
+backend.explore.steps = 0 # 0 -> unlimited, N -> max count
+backend.explore.states = 0 # 0 -> unlimited, N -> max count
+backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
+backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
 
 [optimize]
 opt = [peephole,branch,layout,align]
 layout.align = 16
 layout.order = hot-first
-backend.explore.steps = 0
-backend.explore.states = 0
-backend.explore.branches = 0
-backend.explore.time_budget = 30.0
+backend.explore.steps = 0 # 0 -> unlimited, N -> max count
+backend.explore.states = 0 # 0 -> unlimited, N -> max count
+backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
+backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
 
 [view]
 event = [time,file,name,mode,operations,duration_time/operations]

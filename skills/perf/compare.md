@@ -68,11 +68,11 @@ shared mode, or no finite p-value, it is reported as an `inconclusive` row with
 | `event`                      | Measured or derived metric (`cycles/operations`, `@ipc`, ...)                                   |
 | `diff`                       | Signed percentage change, challenger vs baseline                                                |
 | `ci_low`, `ci_high`          | Percentage CI bounds; use `significant` for the decision, not the interval alone                |
-| `p_value`                    | Max of finite Welch/permutation p-values; `NaN`/null means untestable                            |
+| `p_value`                    | Max of finite Welch/permutation p-values; `NaN`/null means untestable                           |
 | `p_adjusted`                 | `p_value` after `holm`/`bh`/`none` correction                                                   |
 | `alpha`                      | Significance threshold used                                                                     |
 | `significant`                | Whether `p_adjusted < alpha` and a finite effect exists                                         |
-| `n_a`, `n_b`                 | Usable sample counts per side                                                                    |
+| `n_a`, `n_b`                 | Usable sample counts per side                                                                   |
 | `n_required`                 | Per-side sample count for 80% power against observed effect                                     |
 
 Direction depends on the metric:

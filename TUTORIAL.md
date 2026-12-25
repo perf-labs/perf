@@ -16,7 +16,7 @@ columns.
 | Use the CLI                  | [CLI reference](bin/README.md)             |
 | Script from Python           | [Python API](src/README.md#api)            |
 | Mark regions in code         | [Code markers](lib/README.md)              |
-| Follow the full method       | [Skills](skills/SKILL.md) |
+| Follow the full method       | [Skills](skills/SKILL.md)                  |
 | Study real microarchitecture | [Studies](studies/README.md)               |
 | Find papers and manuals      | [Further reading](#further-reading)        |
 
@@ -596,9 +596,10 @@ checks.attrs["ok"]  # True only if every check is within range
 ```
 
 > [!NOTE]
-> `duration_time` uses `rdtsc` and works without the PMU. Every other event uses
-> `rdpmc`; `perf system tune --profile=latency` enables user-space `rdpmc`.
-> `null` means “could not read”, never zero.
+> `duration_time` uses `rdtsc` and works without the PMU. Benchmark memory
+> events (`peak-rss`, `rss`, …) read `/proc/self/status` and also need no PMU.
+> Every other event uses `rdpmc`; `perf system tune --profile=latency` enables
+> user-space `rdpmc`. `null` means “could not read”, never zero.
 
 ## Initial measurements
 
@@ -752,8 +753,9 @@ perf benchmark work --list
 `PROGRAM` lists profile targets. A bare `FILE` is not a benchmark target.
 
 `FILE` may be an executable, a relocatable object, an archive, or a shared
-library. A program must be position-independent; a non-PIE executable is
-refused by name because it cannot be mapped where it is linked.
+library. A non-PIE executable is mapped at its linked address and refused
+only when that range is already taken or cannot be mapped safely; rebuild
+with `-fPIE -pie` if it is refused.
 
 ### Assembly snippets: clock reads, cache loads, and branches
 
@@ -952,9 +954,9 @@ samples them per iteration according to the branch setting (exploration uses
 the first list value). A scalar such as `--data.rdi=1` concretizes the register
 during exploration and limits the solution space to that value. Exploration
 budgets come from
-`etc/perfconfig` `backend.explore.*` (`steps`, `states`, and `branches` are
-unlimited at `0`; `time_budget` is the exploration timeout) and can be
-overridden with `--config.backend.explore.*`.
+`etc/perfconfig` `backend.explore.*` (`steps`, `states`, `branches`, and
+`time_budget` are unlimited at `0`; `time_budget` is in seconds otherwise) and
+can be overridden with `--config.backend.explore.*`.
 
 ```py
 cpp = perf.benchmark(
@@ -1473,14 +1475,18 @@ and GDB's [Recording and Replaying Execution](https://sourceware.org/gdb/current
 
 ## Instruction analysis
 
-`perf analyze` never runs the target natively. It disassembles every
-instruction, explores input states, and joins measured counters by IP when you
-provide data. It accepts the same `--data`/`--setup`/`--teardown`/`--config`
-forms as `perf benchmark`. Shared-library symbols and glibc indirect functions
-resolve to the loaded implementation; read-only library targets keep all
-explored cases, while stateful or writing targets without `--data` try generic
-scalar, pointer, format, and locale candidates in a throwaway child and use the
-first safe one. A model that faults during measurement is retried the same way.
+`perf analyze` does not benchmark or measure the target natively. It
+disassembles every instruction, explores input states, and joins measured
+counters by IP when you provide data. It accepts the same
+`--data`/`--setup`/`--teardown`/`--config` forms as `perf benchmark`.
+Shared-library symbols and glibc indirect functions resolve to the loaded
+implementation. For a shared-library call target without explicit `--data`,
+analyze may probe generic zero/pointer argument candidates (up to 16 on x86-64,
+one short-lived forked child per candidate) until one returns without faulting,
+solely to select safe inputs for symbolic exploration. Only that return/fault
+status picks the candidate; its return value, timing, and counters are not used
+or reported. Snippets, executables/objects, explicit-data targets, and
+`disassemble`/`trace` modes never run the target.
 `--config.mode` defaults from `etc/perfconfig` (`auto` in the shipped file);
 `disassemble` lists target bytes only,
 `trace` follows jumps and direct calls, and `explore` traces control flow then
@@ -2271,13 +2277,13 @@ perf plot --config.backend=ascii -t auto -- bench.json
 perf plot --json plot.json -e cycles/operations -- bench.json
 ```
 
-| Backend  | Behavior                                                                 |
-| -------- | ------------------------------------------------------------------------ |
-| `ascii`  | terminal characters; depends on terminal size and `figure.figsize`       |
-| `sixel`  | pixel chart in a sixel terminal; needs ImageMagick and sixel support     |
-| `window` | interactive GUI (`qtagg`, `tkagg`, GTK, Wx, macOS); blocks until closed  |
-| `agg`    | headless file output (PNG/PDF/SVG) via Python `output=`                  |
-| `auto`   | sixel if available, else ascii, else agg; picks `ecdf`, `cfg`, or `line` |
+| Backend  | Behavior                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------- |
+| `ascii`  | terminal characters; depends on terminal size and `figure.figsize`                            |
+| `sixel`  | pixel chart in a sixel terminal; needs ImageMagick and sixel support                          |
+| `window` | interactive GUI (`qtagg`, `tkagg`, GTK, Wx, macOS); blocks until closed                       |
+| `agg`    | headless file output (PNG/PDF/SVG) via Python `output=`                                       |
+| `auto`   | sixel if available, else ascii, else agg; chart type `-t auto` picks `ecdf`, `cfg`, or `line` |
 
 ```sh
 perf plot --config.backend=window --config.figure.figsize='[12,6]' -- bench.json
@@ -2327,9 +2333,9 @@ perf.plot(
 )
 ```
 
-The CLI evaluates `-e` expressions; the Python API takes an existing column, so
-create `cycles/operations` explicitly before plotting it. Overlay and
-multi-panel from Python:
+Both the CLI and the Python API evaluate expression-like `-e`/`event` values
+such as `cycles/operations`, so there is no need to create the column first.
+Overlay and multi-panel from Python:
 
 ```py
 perf.plot(df, type=["ecdf+rug"], event=["cycles"])
@@ -2610,9 +2616,11 @@ saved before tuning (`perf system tune --profile=FILE`) if you tuned. Remove
 scratch binaries.
 
 `perf benchmark --debug` prints the resolved config, found solutions,
-synthesized data, full harness assembly, and per-run results to stderr. Every
-command also accepts `-i` for an IPython session with the result frame in `df`;
-use it for ad-hoc pandas work, or use a notebook for a repeatable version.
+synthesized data, full harness assembly, and per-run results to stderr. Most
+commands also accept `-i` for an IPython session with the result frame in `df`
+(`benchmark`, `analyze`, `compare`, `view`, `plot`, and `system` do;
+`optimize` and `profile` do not); use it for ad-hoc pandas work, or use a
+notebook for a repeatable version.
 
 The full state machine, stop rules, and reasoning record are in
 [skills/SKILL.md](skills/SKILL.md). For the general methodology behind this
@@ -2631,6 +2639,7 @@ loop, see
 | top-down | `topdown-*` (retiring, bad-spec, fe-bound, be-bound)                           |
 | time     | `duration_time` (ns via `rdtsc`; no PMU)                                       |
 | software | `idle-cycles-frontend`, `idle-cycles-backend`                                  |
+| memory   | `peak-rss`, `rss`, `@mem` (process memory; benchmark-only, no PMU)             |
 | raw      | `rXXXX`, `cpu/...`, `cpu_core/...`, `cpu_atom/...`                             |
 
 Comma-separated events share one measurement; a repeated `-e` is a separate
@@ -2641,6 +2650,18 @@ work; other modifiers are rejected. See [Events](bin/README.md#events).
 `topdown-*` expands to the four level-1 slots plus the slots leader. If the PMU
 does not export them, the command fails with `unknown event`, not zeros. The
 four slots are percentages of the slots leader and should be read together.
+
+Process memory events are benchmark-only and need no PMU: `peak-rss` (`VmHWM`),
+`rss` (`VmRSS`), `peak-vsize`, `vsize`, `rss-anon`, `rss-file`, `rss-shmem`,
+`vm-data`, `vm-stack`, `vm-exe`, `vm-lib`, `vm-pte`, `vm-swap`, `vm-lck`,
+`vm-pin`, and `hugepages` (all of them via `@mem`). Values are bytes of growth
+over the baseline captured for the measurement; `peak-rss` resets the kernel
+high-water mark before every run, so runs do not accumulate earlier peaks.
+`perf profile` rejects memory events.
+
+```sh
+perf benchmark work.o:work -m latency -e peak-rss,rss --data.arg0=1000
+```
 
 ```sh
 perf benchmark work.o:work -m throughput -e 'topdown-*' --data.arg0=1000 |
@@ -2666,8 +2687,8 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 
 - [CLI reference](bin/README.md) - Command line reference
 - [Python API](src/README.md#api) - Python API synopsis
-- [Code markers](lib/README.md) - Optional C++/Rust/Zig code markers
-- [Samples](samples/README.md) - Self-contained C, C++, Rust, Zig, and assembly examples
+- [Code markers](lib/README.md) - Optional C/C++/Rust/Zig code markers
+- [Samples](samples/README.md) - Self-contained C, C++, Rust, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
 - [Skills](skills/SKILL.md) - Performance engineering with linux-perf and perf-labs/perf
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters

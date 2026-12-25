@@ -129,7 +129,9 @@ other commands produce.
 - `source` picks DWARF when readable, otherwise decompiles with the detected
   language. `source-debug`, `source-decompile-c`, `source-decompile-go`, and
   `source-decompile-rust` force one backend.
-- `inputs=` joins benchmark/profile/perf.data frames by address.
+- `inputs=` joins per-instruction frames (`perf.data`, analyze frames with
+  `ip`/`address` plus counters) by address; benchmark/profile frames
+  contribute only `file`/`name` identity, not counters.
 
 ### prove
 
@@ -314,7 +316,7 @@ and syntax. The `config` dict accepts these keys (or a subset as overrides):
 | `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides                                                                                                                                                                       |
 | `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                                                                                                                                                        |
 | `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                                                                                                                                                                                                |
-| `stack`                  | `size` (`auto` = perfconfig default, or bytes), `align` (`auto` = perfconfig default, or power of two), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                       |
+| `stack`                  | `size` (`auto` = perfconfig default, or bytes), `align` (`auto` = perfconfig default, or power of two), `mode` (`random`, `zero`, `fixed`)                                                                                                                                          |
 | `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                                                                        |
 | `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                                                                                                                                                                                        |
 | `backend`                | `loop`/`unroll`, a per-mode map, options `count`, `probes`, `runs`, `target`, and settings `seed` (integer or `random`), `samples`, `iterations` (pinned count or `{"min", "max"}`), `external` (`lib` for model shared libraries, `stdout`/`stderr` for target output passthrough) |
@@ -403,6 +405,7 @@ perf.analyze(
     data=None,
     setup=None,
     teardown=None,
+    debug=False,
     quiet=False,
 ) -> pd.DataFrame
 ```
@@ -489,6 +492,7 @@ perf.optimize(
     opt=None,
     config=None,
     dry_run=False,
+    debug=False,
     quiet=False,
 ) -> pd.DataFrame
 ```
@@ -557,10 +561,10 @@ perf.plot.config = {"style": "dark_background", "figure.figsize": [12, 6]}
 ## perf.system
 
 ```py
-perf.system.info(fields=None)
+perf.system.info(event=None)
 perf.system.status(profile=None, *, overrides=None, user=False)
 perf.system.tune(profile=None, *, overrides=None, dry_run=False, user=False)
-perf.system.test(cpu=None, iterations=20, samples=1)
+perf.system.test(cpu=None, iterations=None, samples=None)
 ```
 
 ```py
@@ -882,8 +886,9 @@ flowchart TD
 
 - Snippets are loaded with `load_shellcode`; regions and functions are lifted from the ELF.
 - Exploration stops at a return instruction/end address, after leaving the mapped world, or at the
-  `backend.explore.*` budgets (`steps`, `states`, `branches` default `0` = unlimited;
-  `time_budget` is in seconds, from `etc/perfconfig`). Collected states are `found`,
+  `backend.explore.*` budgets (`steps`, `states`, `branches` default `0` =
+  unlimited; `time_budget` is in seconds, with `0` = unlimited, default from
+  `etc/perfconfig`). Collected states are `found`,
   `active`, and `deadended` (plus non-unmapped `errored` states in `analyze`).
 - Unconstrained snippet GPRs are pinned to mapped scratch pages; explicit register/memory scalars
   are concretized as solver constraints and initial memory stores, so defined inputs such as
@@ -1112,15 +1117,15 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 
 ### Runtime limits
 
-| Area                     | Limits                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Permissions              | Unprivileged when kernel/container policy allows: `duration_time` benchmark/profile, `analyze`, `optimize`, `view`/`compare`/`plot` on saved data, `system info`/`status`, and `tune --dry-run`/`--user`. Kernel/hypervisor counting (`:k`/`:h`) needs root or `CAP_PERFMON` (Linux 5.8+). Root is required to change `rdpmc`/`perf_event_paranoid` and for most `system tune` writes.                                                                  |
-| Simultaneous events      | A timed benchmark group supports at most 7 events, fewer when the loop needs a guard or callee-saved baselines (binary/call targets, or code using baseline/reserved registers; typically 6). Timed events need distinct scheduled `rdpmc` indices and available PMU counters; excess/aliased events raise an error. `topdown-*` reads one group outside the timed loop. `profile` has no 7-register cap but is still limited by available PMU indices. |
-| Executables              | 64-bit x86-64 ELF only (`optimize` rejects other machines/classes). `benchmark` runs the JIT harness and mapped ELF/shared-library copies in the current Python process: non-PIE executables run only if their linked address range is free, else they are refused (rebuild with `-fPIE -pie`); `optimize` skips layout/align for non-PIE or unsafe images. Shared libraries named in `DT_NEEDED` must be loadable by the host loader.                  |
-| Exploration              | Defaults come from `backend.explore.*` in `etc/perfconfig` for all commands including `optimize` (`steps`, `states`, `branches` default `0` = unlimited; `time_budget` default from perfconfig, in seconds). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
-| Cache/TLB steering       | `dcache` has L1/L2/L3/DRAM quotas or rates; `icache`, `dtlb`, and `itlb` only distinguish resident (`hot`) from evicted (any other level or rate below 100). Placement is best-effort: replacement policy, other load, SMT, and virtualization can move lines; ring 3 cannot `invlpg`. Without `cldemote`, the `clflushopt` + `prefetcht2` fallback can leave L2 and L3 latencies similar.                                                              |
-| CPU placement and tuning | `thread` sets affinity, NUMA memory policy, and nice priority; affinity disjoint from a PMU's CPUs is an error, while NUMA/nice failures warn. Counters are pinned to the PMU's CPUs (`cpu_core`/`cpu_atom` on hybrid). Frequency/SMT/turbo/MSR/IRQ controls only work through `perf system tune` when the host exposes them; kernel boot arguments and power source are read-only.                                                                     |
-| `system test`            | Requires working hardware counters (including `cycles`) and a uops.info model for the host architecture. Missing counters/models or failed checks return `attrs["ok"] == False` and a non-zero exit status.                                                                                                                                                                                                                                             |
+| Area                     | Limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Permissions              | Unprivileged when kernel/container policy allows: `duration_time` benchmark/profile, `analyze`, `optimize`, `view`/`compare`/`plot` on saved data, `system info`/`status`, and `tune --dry-run`/`--user`. Kernel/hypervisor counting (`:k`/`:h`) needs root or `CAP_PERFMON` (Linux 5.8+). Root is required to change `rdpmc`/`perf_event_paranoid` and for most `system tune` writes.                                                                                                                                                                                                                                                                                                                                                                     |
+| Simultaneous events      | A timed benchmark group supports at most 7 events, fewer when the loop needs a guard or callee-saved baselines (binary/call targets, or code using baseline/reserved registers; typically 6). Timed events need distinct scheduled `rdpmc` indices and available PMU counters; excess/aliased events raise an error. `topdown-*` reads one group outside the timed loop. `profile` has no 7-register cap but is still limited by available PMU indices.                                                                                                                                                                                                                                                                                                    |
+| Executables              | 64-bit x86-64 ELF only (`optimize` rejects other machines/classes). `benchmark` runs the JIT harness and mapped ELF/shared-library copies in the current Python process: non-PIE executables run only if their linked address range is free, else they are refused (rebuild with `-fPIE -pie`); `optimize` skips layout/align for non-PIE or unsafe images. Shared libraries named in `DT_NEEDED` must be loadable by the host loader.                                                                                                                                                                                                                                                                                                                     |
+| Exploration              | Defaults come from `backend.explore.*` in `etc/perfconfig` for all commands including `optimize` (`steps`, `states`, `branches` default `0` = unlimited; `time_budget` is timeout seconds, with `0` = unlimited). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
+| Cache/TLB steering       | `dcache` has L1/L2/L3/DRAM quotas or rates; `icache`, `dtlb`, and `itlb` only distinguish resident (`hot`) from evicted (any other level or rate below 100). Placement is best-effort: replacement policy, other load, SMT, and virtualization can move lines; ring 3 cannot `invlpg`. Without `cldemote`, the `clflushopt` + `prefetcht2` fallback can leave L2 and L3 latencies similar.                                                                                                                                                                                                                                                                                                                                                                 |
+| CPU placement and tuning | `thread` sets affinity, NUMA memory policy, and nice priority; affinity disjoint from a PMU's CPUs is an error, while NUMA/nice failures warn. Counters are pinned to the PMU's CPUs (`cpu_core`/`cpu_atom` on hybrid). Frequency/SMT/turbo/MSR/IRQ controls only work through `perf system tune` when the host exposes them; kernel boot arguments and power source are read-only.                                                                                                                                                                                                                                                                                                                                                                        |
+| `system test`            | Requires working hardware counters (including `cycles`) and a uops.info model for the host architecture. Missing counters/models or failed checks return `attrs["ok"] == False` and a non-zero exit status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Resources
 

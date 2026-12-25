@@ -8,6 +8,6 @@
 # CHECK-NOT: Traceback
 # COLUMNS-NOT: Traceback
 # COLUMNS: assembly-intel latency throughput uops ports
-# COLUMNS: mov eax, 0x2a 0.33 1.00 1*p0156
-# COLUMNS: add eax, ebx 1.00 0.31 1.00 1*p0156
+# COLUMNS: mov eax, 0x2a 0.33 1 1*p0156
+# COLUMNS: add eax, ebx 1 0.31 1 1*p0156
 # COLUMNS-NOT: Traceback

@@ -118,7 +118,8 @@ Keys below are the accepted names; default values live only in
   name), and `profile.*` tuning overrides.
 - `backend.explore.steps|states|branches|time_budget`: symbolic exploration
   bounds for `benchmark`, `analyze`, `optimize`, and `compare`; `0` steps, states,
-  or branches are unlimited, `time_budget` is a positive time limit in seconds.
+  branches, or `time_budget` are unlimited, otherwise `time_budget` is a time
+  limit in seconds.
   Cache sizes are internal constants, not configuration.
 
 ## Aliases
@@ -131,7 +132,7 @@ Event group aliases use Linux-perf-style `@name` syntax:
 ```ini
 @core = cycles,instructions
 @frontend = @core,branch-misses
-@mem = cache-references,cache-misses
+@mem-events = peak-rss,rss
 
 [benchmark]
 event = @core
@@ -140,7 +141,7 @@ event = @core
 ```sh
 perf benchmark a.out:func -e @frontend
 perf analyze a.out:func -e @asm
-perf view -e @mem -- bench.json
+perf view -e @mem-events -- bench.json
 ```
 
 Aliases can reference other aliases. A modifier applies to every expanded event,

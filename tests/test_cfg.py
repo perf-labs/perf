@@ -1009,6 +1009,18 @@ class TestPerfconfigLayering(unittest.TestCase):
         )
         self.assertEqual(
             explore_float_value(
+                {"backend": {"explore": {"time_budget": 0}}}, "time_budget"
+            ),
+            0.0,
+        )
+        self.assertEqual(
+            explore_float_value(
+                {"backend": {"explore": {"time_budget": -1}}}, "time_budget", 5.0
+            ),
+            5.0,
+        )
+        self.assertEqual(
+            explore_float_value(
                 {"backend": {"explore": {"time_budget": True}}}, "time_budget", 5.0
             ),
             5.0,

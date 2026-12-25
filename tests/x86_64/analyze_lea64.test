@@ -4,9 +4,9 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: lea rax, [rbx + 8] 1.00 0.50 {{.*}}48 8d 43 08 4 1.00 1*p15
+# CHECK: lea rax, [rbx + 8] 1 0.5 {{.*}}48 8d 43 08 4 1 1*p15
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: lea rax, [rbx + rcx*8] 1.00 0.50 {{.*}}48 8d 04 cb 4 1.00 1*p15
-# CHECK: lea rax, [rip] 1.00 0.50 {{.*}}48 8d 05 00 00 00 00 7 1.00 1*p15
+# CHECK: lea rax, [rbx + rcx*8] 1 0.5 {{.*}}48 8d 04 cb 4 1 1*p15
+# CHECK: lea rax, [rip] 1 0.5 {{.*}}48 8d 05 00 00 00 00 7 1 1*p15
 # CHECK-NOT: Traceback

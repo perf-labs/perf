@@ -78,7 +78,6 @@ from .dbg import (
 from .exec import (
     _exec_stamp,
     _ifunc_symbols,
-    host_symbol,
     host_symbol_offset,
     is_shared_library,
     resolve_exec,
@@ -341,7 +340,7 @@ def _parse_explore_int(path, value, minimum=0):
 def _parse_explore_time_budget(value):
     if isinstance(value, (list, tuple)):
         raise ValueError(
-            f"backend.explore.time_budget must be a single value > 0, got {value!r}"
+            f"backend.explore.time_budget must be a single value >= 0, got {value!r}"
         )
     try:
         if isinstance(value, bool):
@@ -349,10 +348,10 @@ def _parse_explore_time_budget(value):
         number = float(value)
     except (TypeError, ValueError) as ex:
         raise ValueError(
-            f"backend.explore.time_budget must be > 0, got {value!r}"
+            f"backend.explore.time_budget must be >= 0, got {value!r}"
         ) from ex
-    if math.isnan(number) or number <= 0:
-        raise ValueError(f"backend.explore.time_budget must be > 0, got {value!r}")
+    if math.isnan(number) or number < 0:
+        raise ValueError(f"backend.explore.time_budget must be >= 0, got {value!r}")
     return number
 
 
@@ -725,11 +724,7 @@ def explore(
 ):
     _validate_explore(config)
     explore_timeout = _resolve_timeout(config, timeout)
-    deadline = (
-        float(_deadline)
-        if _deadline is not None
-        else time.monotonic() + explore_timeout
-    )
+    deadline = _explore_deadline(explore_timeout, _deadline)
     if funcs is None:
         funcs, _ = functions(proj)
     is_func = start in {s for s, e in funcs.values()}
@@ -863,11 +858,7 @@ def explore_asm(
 ):
     _validate_explore(config)
     explore_timeout = _resolve_timeout(config, timeout)
-    deadline = (
-        float(_deadline)
-        if _deadline is not None
-        else time.monotonic() + explore_timeout
-    )
+    deadline = _explore_deadline(explore_timeout, _deadline)
     if arch is None:
         arch = get_arch()
     if data is None:
@@ -1182,7 +1173,7 @@ def prove(
     if arch is None:
         arch = get_arch()
     timeout = _resolve_timeout(config, timeout)
-    deadline = float(_deadline) if _deadline is not None else time.monotonic() + timeout
+    deadline = _explore_deadline(timeout, _deadline)
     try:
         left_code = _prove_code(left)
         right_code = _prove_code(right)
@@ -2082,6 +2073,23 @@ def _block_insn_addrs(project, addrs, start, end, ranges=None, probe=None):
     return out
 
 
+def _debug_exploration_solutions(target, solutions, debug, suffix=None):
+    if not debug:
+        return
+    solutions = list(solutions or [])
+    message = f"found {len(solutions)} solution(s)"
+    if suffix:
+        message += f" {suffix}"
+    elif target is not None:
+        message += f" for target {target}"
+    _debug_log(message)
+    _debug_json("solutions", _solution_summary(solutions))
+    try:
+        _debug_json("synthesised data", explored_data_dict(solutions))
+    except Exception:
+        pass
+
+
 def _debug_explore_skipped(config, reason, debug):
     if not debug:
         return
@@ -2096,6 +2104,15 @@ def _debug_explore_skipped(config, reason, debug):
         f"branches 0/{branches} steps 0/{steps} "
         f"time_budget {time_budget} exhausted none"
     )
+
+
+def _prepare_asm_explore_data(arch, code, data=None, config=None, debug=False):
+    base = _bench._merge_data(None, data)
+    if _bench._code_may_touch_memory(arch, code) or _bench._has_full_arg_reg(
+        base, arch
+    ):
+        base = _bench._apply_heap_data(base, config, debug)
+    return base
 
 
 def _asm_instructions(
@@ -2142,6 +2159,8 @@ def _asm_instructions(
             )
         )
     end_stage()
+    if mode in ("auto", "explore"):
+        data = _prepare_asm_explore_data(arch, code, data, config=config, debug=debug)
     if skip:
         _debug_explore_skipped(config, f"mode={mode}", debug)
         if mode == "auto" and records is not None:
@@ -2190,11 +2209,11 @@ def _explored_asm_addrs(
             _bench._stack_size(config),
             _bench._stack_align(config),
         )
-        solutions = explore_asm(
+        solutions = _explore_asm(
             code,
-            setup,
-            data,
-            arch,
+            setup_asm=setup,
+            data=data,
+            arch=arch,
             stack_size=stack_size,
             stack_align=stack_align,
             stack_mode=_bench._stack_mode(config),
@@ -2202,8 +2221,8 @@ def _explored_asm_addrs(
             teardown_asm=teardown,
             errors=True,
             config=config,
-            meta=meta,
             debug=debug,
+            meta=meta,
         )
     except Exception as ex:
         _warn_records(code, ex)
@@ -2218,6 +2237,7 @@ def _explored_asm_addrs(
             f"incomplete; {hint}; showing partial explored state",
             file=sys.stderr,
         )
+    _debug_exploration_solutions(None, solutions, debug, suffix="(asm)")
     executed = []
     keep = set()
     for solution in solutions or ():
@@ -2292,6 +2312,9 @@ def _binary_instructions(
     start, end = int(start), int(end)
     if end <= start:
         raise ValueError(f"empty region {label!r}: end <= start")
+    call_target = _bench._target_call_target(
+        spec, path, label, start, end, funcs, pattern
+    )
     try:
         if any(str(name) == str(label) for name, _value, _size in _ifunc_symbols(path)):
             resolved = _ifunc_impl_cached(
@@ -2335,15 +2358,29 @@ def _binary_instructions(
             )
         )
     end_stage()
+    if mode in ("auto", "explore"):
+        data, _, _ = _bench._prepare_explore_data(
+            project,
+            path,
+            label,
+            start,
+            end,
+            arch,
+            spec,
+            data,
+            features=features,
+            call_target=call_target,
+            debug=debug,
+        )
     if skip:
         _debug_explore_skipped(config, f"mode={mode}", debug)
         if mode == "auto" and records is not None:
             records.update(_explicit_data_records(arch, insns, data))
     else:
-        data = _safe_explore_data(project, path, label, start, end, arch, spec, data)
         begin_stage("explore")
         _, data_records = _explored_binary_addrs(
             project,
+            path,
             arch,
             spec,
             label,
@@ -2408,6 +2445,7 @@ def _binary_instructions(
 
 def _explored_binary_addrs(
     project,
+    path,
     arch,
     spec,
     label,
@@ -2421,64 +2459,55 @@ def _explored_binary_addrs(
     ranges=None,
     debug=False,
 ):
-    keep = set()
-    records = {}
-    deadline = time.monotonic() + _resolve_timeout(spec, None)
     keep_ranges = ranges or _followed_ranges(project, label, start, end, funcs)
-    for name, first, last in _explored_ranges(label, start, end, funcs):
-        found, data_records = _explored_range(
+    prototype = _func_prototype(prototypes.get(label), data)
+    setup_asm = _setup_asm_for(project, project.loader.main_object, arch, setup)
+    cache_id = _bench._project_cache_id(path, spec)
+    stack_size = _bench._stack_size(spec)
+    stack_align = _bench._stack_align(spec)
+    stack_mode = _bench._stack_mode(spec)
+    stack_seed = _bench._config_seed_int(spec)
+
+    def _run(setup_asm_value):
+        return _explore_target_cached(
             project,
-            arch,
-            spec,
-            name,
-            first,
-            last,
+            cache_id,
+            label,
+            start,
+            end,
+            setup_asm_value,
             funcs,
-            prototypes,
-            setup,
             data,
-            teardown,
-            ranges=keep_ranges,
-            _deadline=deadline,
+            prototype,
+            stack_size,
+            stack_align,
+            stack_mode,
+            stack_seed,
+            config=spec,
             debug=debug,
+            teardown_asm=teardown,
+            errors=True,
         )
-        keep |= found
-        _merge_records(records, data_records)
-    return keep, records
 
-
-def _merge_records(into, other):
-    for insn, row in (other or {}).items():
-        target = into.setdefault(insn, {})
-        for column, values in row.items():
-            target.setdefault(column, set()).update(values)
-    return into
-
-
-def _explored_ranges(label, start, end, funcs):
-    ranges = [(label, start, end)]
-    seen = {(int(start), int(end))}
-    for name, (first, last) in (funcs or {}).items():
-        first, last = int(first), int(last)
-        bounds = (first, last)
-        if start < first < end and bounds != (start, end) and bounds not in seen:
-            seen.add(bounds)
-            ranges.append((name, first, last))
-    return ranges
-
-
-def _safe_explore_data(project, path, label, start, end, arch, spec, data):
-    if data is not None or not arch.range_has_calls(project, start, end):
-        return data
     try:
-        call_addr = host_symbol(path, label)
-        safe = _bench._safe_inputs(call_addr, arch, spec)
-        if safe is not None:
-            data = _bench._merge_data(None, safe)
-            _bench.check_data(data)
+        solutions = _run(setup_asm)
     except Exception:
-        pass
-    return data
+        if isinstance(setup, (list, tuple)):
+            fallback_setup = "\n".join(str(item) for item in setup if str(item).strip())
+            fallback_setup = fallback_setup or None
+        else:
+            fallback_setup = setup
+        try:
+            solutions = _run(fallback_setup)
+        except Exception as ex:
+            _warn_records(label, ex)
+            return set(), {}
+    _debug_exploration_solutions(label, solutions, debug)
+    executed = _executed_by_solution(project, solutions, start, end, ranges=keep_ranges)
+    keep = set()
+    for addrs in executed:
+        keep |= addrs
+    return keep, _data_records(arch, solutions, executed, data)
 
 
 def _explicit_data_records(arch, insns, data):
@@ -2586,7 +2615,7 @@ def _traced_instructions(project, arch, ranges):
 
 
 def _followed_ranges(project, label, start, end, funcs):
-    ranges = _explored_ranges(label, start, end, funcs)
+    ranges = [(label, start, end)]
     seen = {(int(start), int(end))}
     starts = {}
     for name, (first, last) in (funcs or {}).items():
@@ -2623,77 +2652,6 @@ def _range_instructions(project, arch, ranges):
             seen.add(address)
             insns.append(insn)
     return insns
-
-
-def _explored_range(
-    project,
-    arch,
-    spec,
-    label,
-    start,
-    end,
-    funcs,
-    prototypes,
-    setup,
-    data=None,
-    teardown=None,
-    ranges=None,
-    _deadline=None,
-    debug=False,
-):
-    prototype = _func_prototype(prototypes.get(label), data)
-    try:
-        solutions = explore(
-            project,
-            start,
-            end,
-            setup_asm=_setup_asm_for(project, project.loader.main_object, arch, setup),
-            funcs=funcs,
-            data=data,
-            prototype=prototype,
-            stack_size=_bench._stack_size(spec),
-            stack_align=_bench._stack_align(spec),
-            stack_mode=_bench._stack_mode(spec),
-            stack_seed=_bench._config_seed_int(spec),
-            teardown_asm=teardown,
-            errors=True,
-            config=spec,
-            debug=debug,
-            _deadline=_deadline,
-        )
-    except Exception:
-        try:
-            if isinstance(setup, (list, tuple)):
-                fallback_setup = "\n".join(str(x) for x in setup if str(x).strip())
-                fallback_setup = fallback_setup or None
-            else:
-                fallback_setup = setup
-            solutions = explore(
-                project,
-                start,
-                end,
-                setup_asm=fallback_setup,
-                funcs=funcs,
-                data=data,
-                prototype=prototype,
-                stack_size=_bench._stack_size(spec),
-                stack_align=_bench._stack_align(spec),
-                stack_mode=_bench._stack_mode(spec),
-                stack_seed=_bench._config_seed_int(spec),
-                teardown_asm=teardown,
-                errors=True,
-                config=spec,
-                debug=debug,
-                _deadline=_deadline,
-            )
-        except Exception as ex:
-            _warn_records(label, ex)
-            return set(), {}
-    executed = _executed_by_solution(project, solutions, start, end, ranges)
-    keep = set()
-    for addrs in executed:
-        keep |= addrs
-    return keep, _data_records(arch, solutions, executed, data)
 
 
 def _instruction_frame(insns, records=None, target=None):
@@ -3331,11 +3289,19 @@ def _resolve_timeout(config=None, timeout=None):
             if isinstance(timeout, bool):
                 raise TypeError
             value = float(timeout)
-            if not math.isnan(value) and value > 0:
+            if not math.isnan(value) and value >= 0:
                 return value
         except (TypeError, ValueError):
             pass
     return float(_cfg.explore_time_budget_value(config))
+
+
+def _explore_deadline(timeout=None, deadline=None):
+    if deadline is not None:
+        return float(deadline)
+    if timeout is not None and timeout > 0:
+        return time.monotonic() + float(timeout)
+    return None
 
 
 def _state_branch_depth(states):
@@ -3473,7 +3439,7 @@ def _explore_states(
     except (TypeError, ValueError):
         max_branches = _cfg.explore_branches_limit(config)
     if deadline is None:
-        deadline = time.monotonic() + budget
+        deadline = time.monotonic() + budget if budget > 0 else None
     else:
         deadline = float(deadline)
     if debug:
@@ -3494,7 +3460,7 @@ def _explore_states(
     initial_pruned = len(getattr(simgr, "pruned", None) or ())
     steps_used = 0
     while True:
-        if time.monotonic() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             timed_out = True
             ran_out_of_steps = False
             break
@@ -3816,6 +3782,40 @@ def _explore_asm_seed_key(
     return int(stack_seed)
 
 
+def _explore_asm(
+    code,
+    setup_asm=None,
+    data=None,
+    arch=None,
+    stack_size=None,
+    stack_align=16,
+    stack_mode="random",
+    stack_seed=None,
+    teardown_asm=None,
+    errors=False,
+    config=None,
+    debug=False,
+    meta=None,
+    deadline=None,
+):
+    return explore_asm(
+        code,
+        setup_asm=setup_asm,
+        data=data,
+        arch=arch,
+        stack_size=stack_size,
+        stack_align=stack_align,
+        stack_mode=stack_mode,
+        stack_seed=stack_seed,
+        teardown_asm=teardown_asm,
+        errors=errors,
+        config=config,
+        debug=debug,
+        meta=meta,
+        _deadline=deadline,
+    )
+
+
 def _explore_asm_cached(
     code,
     setup_asm,
@@ -3845,7 +3845,7 @@ def _explore_asm_cached(
 
     def _run():
         try:
-            return explore_asm(
+            return _explore_asm(
                 code,
                 setup_asm=setup_asm,
                 data=data,
@@ -3875,6 +3875,43 @@ def _explore_target_seed_key(start, funcs, stack_seed):
     return int(stack_seed)
 
 
+def _explore_target(
+    project,
+    start,
+    end,
+    *,
+    setup_asm=None,
+    teardown_asm=None,
+    funcs=None,
+    data=None,
+    prototype=None,
+    stack_size=None,
+    stack_align=16,
+    stack_mode="random",
+    stack_seed=None,
+    config=None,
+    debug=False,
+    errors=False,
+):
+    return explore(
+        project,
+        start,
+        end,
+        setup_asm=setup_asm,
+        teardown_asm=teardown_asm,
+        funcs=funcs,
+        data=_bench._exploration_data(data),
+        prototype=prototype,
+        stack_size=stack_size,
+        stack_align=stack_align,
+        stack_mode=stack_mode,
+        stack_seed=stack_seed,
+        errors=errors,
+        config=config,
+        debug=debug,
+    )
+
+
 def _explore_target_cached(
     project,
     cache_id,
@@ -3891,7 +3928,10 @@ def _explore_target_cached(
     stack_seed=None,
     config=None,
     debug=False,
+    teardown_asm=None,
+    errors=False,
 ):
+    normalized_data = _bench._exploration_data(data)
     key = (
         "file",
         cache_id,
@@ -3899,7 +3939,9 @@ def _explore_target_cached(
         int(start),
         int(end),
         str(ang_setup or ""),
-        _stable(data),
+        str(teardown_asm or ""),
+        bool(errors),
+        _stable(normalized_data),
         int(stack_size or 0),
         int(stack_align or 0),
         str(stack_mode or "random"),
@@ -3909,13 +3951,14 @@ def _explore_target_cached(
     )
     return _explore_cached(
         key,
-        lambda: explore(
+        lambda: _explore_target(
             project,
             start,
             end,
             setup_asm=ang_setup,
+            teardown_asm=teardown_asm,
             funcs=funcs,
-            data=data,
+            data=normalized_data,
             prototype=prototype,
             stack_size=stack_size,
             stack_align=stack_align,
@@ -3923,6 +3966,7 @@ def _explore_target_cached(
             stack_seed=stack_seed,
             config=config,
             debug=debug,
+            errors=errors,
         ),
     )
 
@@ -4047,7 +4091,7 @@ def _ifunc_impl_cached(
 
     impl = None
     try:
-        solutions = explore(
+        solutions = _explore_target(
             project,
             start,
             end,

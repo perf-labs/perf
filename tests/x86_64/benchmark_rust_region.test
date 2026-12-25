@@ -8,7 +8,7 @@
 # CHECK: data.rdi
 # CHECK: operations duration_time
 # CHECK: loop_begin..loop_end latency
-# CHECK: predictable 16.00 hot hot
-# CHECK: normal 10.00 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: predictable 16 hot hot
+# CHECK: normal 10 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

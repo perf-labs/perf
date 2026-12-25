@@ -289,7 +289,8 @@ def _build_parser():
         prog="perf optimize",
         description=(
             "optimize a binary with measured-data-guided passes: peephole, "
-            "branch folding, function layout; requires non-empty DATA after `--`"
+            "branch folding, function layout, alignment; "
+            "requires non-empty DATA after `--`"
         ),
     )
     parser.add_argument("--version", action="version", version=perf.__version__)

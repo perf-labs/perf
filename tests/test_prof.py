@@ -2114,6 +2114,13 @@ class TestLoadBiasUnit(unittest.TestCase):
         ]
         self.assertEqual(self._run(segments, maps=maps), 0x401000 - 0x1000)
 
+    def test_deleted_mapping_suffix_is_stripped(self):
+        segments = [{"p_type": "PT_LOAD", "p_vaddr": 0}]
+        maps = [
+            "401000-402000 r-xp 00001000 08:01 1 /tmp/a.out (deleted)\n",
+        ]
+        self.assertEqual(self._run(segments, maps=maps), 0x401000 - 0x1000)
+
     def test_short_mismatched_and_bad_maps_are_skipped(self):
         segments = [{"p_type": "PT_LOAD", "p_vaddr": 0}]
         maps = [
