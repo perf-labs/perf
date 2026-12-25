@@ -48,7 +48,6 @@ test = [
     "coverage==7.18.0",
     "deptry==0.25.1",
     "ipykernel==7.4.0",
-    "lean-runtime==4.33.0.1",
     "lit==23.1.8",
     "llvm-testing-tools==23.0.0",
     "networkx==3.7",

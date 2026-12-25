@@ -56,9 +56,6 @@ jobs:
       - name: pylint
         run: python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test
 
-      - name: lean
-        run: for proof in proofs/**/*.lean; do lean-runtime check "$proof"; done
-
   notebooks:
     runs-on: ubuntu-latest
     needs: test

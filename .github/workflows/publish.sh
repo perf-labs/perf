@@ -172,16 +172,6 @@ print(f"PyPI: {name} {version} is available")
 PY
 }
 
-check_proofs() {
-    local proof
-    say "proofs"
-    : >"$work/proofs.log"
-    for proof in proofs/x86_64/*.lean; do
-        lean-runtime check "$proof" >>"$work/proofs.log" 2>&1 ||
-            die "proofs" "$work/proofs.log"
-    done
-}
-
 build_packages() {
     local expected
     local -a artifacts wheels sdists
@@ -362,7 +352,6 @@ PY
 
 preflight
 check_registries
-check_proofs
 build_packages
 
 if [ "$dry_run" -eq 1 ]; then

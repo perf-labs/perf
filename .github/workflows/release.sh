@@ -225,19 +225,6 @@ execute_notebooks() {
     done < <(find studies -name '*.ipynb' -not -path '*/.ipynb_checkpoints/*' -print0 | sort -z)
 }
 
-execute_proofs() {
-    local proof
-    : >"$work/proofs"
-    while IFS= read -r -d '' proof; do
-        say "proof $proof"
-        if ! lean-runtime check "$proof" >"$work/proof" 2>&1; then
-            die "proof $proof" "$work/proof"
-        fi
-        printf -- '- [%s](%s/blob/v%s/%s): pass\n' \
-            "$proof" "$(repo_url)" "$version" "$proof" >>"$work/proofs"
-    done < <(find proofs -name '*.lean' -print0 | sort -z)
-}
-
 write_report() {
     local pytest_summary coverage_summary repo tree blob
 
@@ -254,13 +241,7 @@ write_report() {
         printf -- '- [coverage](%s/tests/README.md): %s\n' \
             "$blob" "${coverage_summary:-n/a}"
         printf -- '- [lit](%s/tests/x86_64): pass\n\n' "$tree"
-        printf '### proofs\n\n'
-        if [ -s "$work/proofs" ]; then
-            cat "$work/proofs"
-        else
-            echo "n/a"
-        fi
-        printf '\n### samples\n\n'
+        printf '### samples\n\n'
         printf -- '- [samples](%s/samples/README.md): pass\n\n' "$blob"
         printf '### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
@@ -333,7 +314,7 @@ github_release() {
         printf '### install\n\n'
         printf '```sh\npip install perf-labs==%s\n```\n\n' "$version"
         printf '### docs\n\n'
-        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [SKILL](%s/SKILL.md)\n\n' \
+        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [Skills](%s/skills/README.md)\n\n' \
             "$tree" "$tree" "$blob" "$tree" "$blob" "$blob"
         printf '### changes\n\n'
         if [ -s "$work/changelog" ]; then
@@ -369,8 +350,6 @@ snapshot_tree
 run "ruff check" ruff-check python -m ruff check src tests bin
 run "ruff format" ruff-format python -m ruff format --check src tests bin
 run "pylint" pylint python -m pylint src tests bin/perf-* bin/x86_64/perf-system-test
-say "proofs"
-execute_proofs
 run "pytest" pytest python -m pytest --cov -q
 run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90

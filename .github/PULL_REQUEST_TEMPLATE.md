@@ -8,9 +8,9 @@ Issue: #
 
 ## Checklist
 
-- [ ] Tests[/proofs/studies] added for the behavior change
+- [ ] Tests[/studies] added for the behavior change
 - [ ] Docs/Tutorial/Skills updated
-- [ ] [Checks/tests/proofs/studies](../tests/README.md) are passing
+- [ ] [Checks/tests/studies](../tests/README.md) are passing
 
 Reviewers:
 @
