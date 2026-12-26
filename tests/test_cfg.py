@@ -396,7 +396,7 @@ class TestGenericConfig(unittest.TestCase):
 
     def test_resolve_config_applies_path_resolvers_to_leaves_and_sweeps(self):
         config = {
-            "stack": [{"size": "auto", "align": "auto", "mode": "zero"}],
+            "stack": [{"size": "auto", "align": "auto"}],
             "name": "auto",
             "bad": "auto",
         }
@@ -411,7 +411,7 @@ class TestGenericConfig(unittest.TestCase):
         self.assertEqual(
             out,
             {
-                "stack": [{"size": 4096, "align": 16, "mode": "zero"}],
+                "stack": [{"size": 4096, "align": 16}],
                 "name": "auto",
                 "bad": "auto",
             },
@@ -719,7 +719,7 @@ class TestPerfconfigLayering(unittest.TestCase):
     def test_bundled_defaults_are_available(self):
         self.assertEqual(
             cg.perfconfig_value("benchmark", "stack"),
-            [{"size": 2097152, "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto"}],
         )
         self.assertIsNone(cg.perfconfig_value("benchmark", "stack-auto-size"))
         self.assertEqual(
@@ -846,8 +846,10 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertEqual(groupby[:3], ["file", "name", "mode"])
         self.assertIn("data.*", groupby)
         columns = cg.config_columns()
-        self.assertEqual(len(columns), 16)
+        self.assertEqual(len(columns), 14)
         self.assertEqual(columns[0], "config.branch")
+        self.assertNotIn("config.heap.mode", columns)
+        self.assertNotIn("config.stack.mode", columns)
         self.assertIn("config.thread.priority", columns)
         self.assertEqual(cg.event_defaults("benchmark"), ["duration_time"])
         self.assertIn("source", cg.event_defaults("analyze"))
@@ -961,7 +963,7 @@ class TestPerfconfigLayering(unittest.TestCase):
             self.assertEqual(cfg["code"], [{"align": 32}])
             self.assertEqual(
                 cfg["stack"],
-                [{"size": 4096, "align": "auto", "mode": "random"}],
+                [{"size": 4096, "align": "auto"}],
             )
             self.assertEqual(
                 cfg["thread"],

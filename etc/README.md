@@ -97,9 +97,10 @@ Keys below are the accepted names; default values live only in
 - `[benchmark]`: `event`, `mode`, `dcache`, `icache`, `dtlb`, `itlb`, `branch`,
   `code`, `stack`, `heap`, `func`, `thread`, `backend.*`.
   `dcache`/`icache`/`dtlb`/`itlb` accept `hot`, `warm`, `cool`, `cold`, or a
-  hit-rate number. `stack` supports `size` (`auto` or bytes), `align` (`auto` or
-  a power of two), and `mode` (`random`, `zero`, `fixed`). `heap` supports
-  `size` and `mode`. `func` supports `align` and `order` (`native`, `random`).
+  hit-rate number. `stack` supports `size` (`auto` or bytes) and `align` (`auto`
+  or a power of two). `heap` supports `size`. Both are initialized with random
+  data; explicit `--data[addr]=...` values in those regions are pinned.
+  `func` supports `align` and `order` (`native`, `random`).
   `thread` lists concurrent thread placements per alternative. `backend` holds
   `loop.*`, `unroll.*`, `seed`, `samples`, `iterations.*`, `external.*`, and
   `explore.*`. Config keys a target cannot observe are pruned.

@@ -196,7 +196,8 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
   harness-reserved `r8`/`r9` and cannot be set).
 - Scalars are fixed; lists are sampled per iteration (`predictable` cycles,
   `unpredictable` randomizes).
-- `--data[ADDR]=VALUE` writes one word.
+- `--data[ADDR]=VALUE` writes one word; values inside the randomized stack or
+  heap regions stay pinned across iterations.
 - `--data[ADDR:]=BYTES` writes bytes from a string or byte list; string output renders as
   text in tables, groups, and plots.
 - Harness-owned registers (`rsp`, `rip`, `r8`-`r10`, `flags`) cannot be set.

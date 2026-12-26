@@ -110,8 +110,9 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
   `unpredictable` randomizes). Scalar `--data.rdi=1` concretizes that register
   during symbolic exploration, so it follows only the matching path instead of
   expanding the full solution space.
-- `--data[ADDR]=VALUE` writes one word; `--data[ADDR:]=BYTES` writes a byte
-  range from a string or byte list.
+- `--data[ADDR]=VALUE` writes one word and pins it across iterations, including
+  inside the randomized stack and heap regions; `--data[ADDR:]=BYTES` writes a
+  byte range from a string or byte list.
 - Harness-owned registers (`rsp`, `rip`, `r8`–`r10`, `flags`) cannot be set.
 - `--setup`/`--teardown` run once before/after the measurement loop:
   `FILE:SYMBOL` of the benchmarked file, or an asm snippet for a snippet
@@ -179,8 +180,8 @@ Defaults live in `etc/perfconfig`; the accepted keys are documented in
 | `icache`, `dtlb`, `itlb`   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                      |
 | `code.align`               | Measured-code alignment for asm snippets and labels (power of two)                                                |
 | `func.align`, `func.order` | Function alignment power of two and `native`/`random` order for binaries                                          |
-| `stack`                    | `size` (`auto` or bytes), `align` (`auto` or power of two), `mode` (`random`, `zero`, `fixed`)                    |
-| `heap`                     | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                      |
+| `stack`                    | `size` (`auto` or bytes), `align` (`auto` or power of two)                                                         |
+| `heap`                     | `size` (`auto` or bytes)                                                                                          |
 | `thread`                   | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs                   |
 
 Cache/TLB semantics worth knowing before interpreting numbers:

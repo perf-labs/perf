@@ -1455,15 +1455,20 @@ class TestSolverDataModels(unittest.TestCase):
         buf, _meta = _per_iter_data(models, 200, None, False, random.Random(7))
         self.assertEqual(set(buf[0, 1:201]), {3, 15})
 
-    def test_per_iter_heap_modes(self):
+    def test_per_iter_heap_randomizes_generated_and_pins_explicit(self):
 
-        from perf.bench import _per_iter_data
+        from perf.bench import _HeapValue, _per_iter_data
 
         heap = 0x41000000000
+        pinned = 0x41000000100
         other = 0x42000000000
         data = {
-            "mem": {f"0x{heap:x}": 7, f"0x{other:x}": 9},
-            "heap": {f"0x{heap:x}": 8},
+            "mem": {
+                f"0x{heap:x}": _HeapValue(7),
+                f"0x{pinned:x}": 11,
+                f"0x{other:x}": 9,
+            },
+            "heap": {f"0x{heap:x}": 0x200},
         }
         buf, meta = _per_iter_data(
             [],
@@ -1472,35 +1477,16 @@ class TestSolverDataModels(unittest.TestCase):
             True,
             random.Random(1),
             explicit=data,
-            heap_mode="random",
         )
         heap_vals = [int(v) for v in buf[meta["val_col"][heap], 1:17]]
+        pinned_vals = [int(v) for v in buf[meta["val_col"][pinned], 1:17]]
         other_vals = [int(v) for v in buf[meta["val_col"][other], 1:17]]
         self.assertGreater(len(set(heap_vals)), 1)
+        self.assertEqual(set(pinned_vals), {11})
         self.assertEqual(set(other_vals), {9})
-
-        zero, zero_meta = _per_iter_data(
-            [],
-            16,
-            None,
-            True,
-            random.Random(1),
-            explicit=data,
-            heap_mode="zero",
-        )
-        self.assertEqual(set(zero[zero_meta["val_col"][heap], 1:17]), {0})
-
-        _fixed, fixed_meta = _per_iter_data(
-            [],
-            16,
-            None,
-            True,
-            random.Random(1),
-            explicit=data,
-            heap_mode="fixed",
-        )
-        self.assertIn(heap, fixed_meta["mem_addrs"])
-        self.assertNotIn(heap, fixed_meta["write_addrs"])
+        self.assertIn(heap, meta["write_addrs"])
+        self.assertIn(pinned, meta["mem_addrs"])
+        self.assertIn(pinned, meta["write_addrs"])
 
     def test_harness_regs_excluded(self):
 
@@ -3157,7 +3143,7 @@ class TestConfigPruning(unittest.TestCase):
                 "/tmp/a.out",
                 ("a", "b"),
                 None,
-                {"stack": {"size": 256, "align": 16, "mode": "random"}},
+                {"stack": {"size": 256, "align": 16}},
                 {"regs": {}, "mem": {}},
             )
         self.assertEqual(features, {"branches": True, "memory": True})
@@ -3269,24 +3255,12 @@ class TestProjectCacheKey(unittest.TestCase):
             _project_cache_id("a.out", {"func": {"order": "random"}}),
         )
 
-    def test_fixed_stack_seed_is_not_shared(self):
+    def test_stack_seed_is_not_shared(self):
         from perf.mca import _project_cache_id
 
         self.assertNotEqual(
-            _project_cache_id(
-                "a.out", {"backend": {"seed": 1}, "stack": {"mode": "fixed"}}
-            ),
-            _project_cache_id(
-                "a.out", {"backend": {"seed": 2}, "stack": {"mode": "fixed"}}
-            ),
-        )
-        self.assertEqual(
-            _project_cache_id(
-                "a.out", {"backend": {"seed": 1}, "stack": {"mode": "random"}}
-            ),
-            _project_cache_id(
-                "a.out", {"backend": {"seed": 2}, "stack": {"mode": "random"}}
-            ),
+            _project_cache_id("a.out", {"backend": {"seed": 1}}),
+            _project_cache_id("a.out", {"backend": {"seed": 2}}),
         )
 
     def test_external_output_settings_are_not_shared(self):
@@ -4344,13 +4318,13 @@ class TestBenchProjectCache(unittest.TestCase):
             first = bench._bench_project(
                 "/tmp/a.out",
                 {},
-                {"size": 0x1000, "align": 16, "mode": "random"},
+                {"size": 0x1000, "align": 16},
                 {"align": 16, "order": "native"},
             )
             second = bench._bench_project(
                 "/tmp/a.out",
                 {},
-                {"size": 0x1000, "align": 16, "mode": "random"},
+                {"size": 0x1000, "align": 16},
                 {"align": 16, "order": "native"},
             )
         self.assertIs(first, second)
@@ -4359,7 +4333,6 @@ class TestBenchProjectCache(unittest.TestCase):
         obj.setup_stack.assert_called_once_with(
             size=0x1000,
             align=16,
-            mode="random",
             seed=None,
         )
         self.assertIs(mca_mod._bench_project, bench._bench_project)
@@ -10367,35 +10340,27 @@ class TestHeapConfig(unittest.TestCase):
             },
         )
 
-    def test_heap_defaults_to_random(self):
+    def test_heap_defaults_to_auto(self):
         from perf.bench import _container, _heap_settings
 
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
-            [{"size": "auto", "mode": "random"}],
+            [{"size": "auto"}],
         )
         self.assertEqual(
-            _container({"heap": {"size": "auto", "mode": "random"}}, "heap"),
-            {"size": "auto", "mode": "random"},
+            _container({"heap": {"size": "auto"}}, "heap"),
+            {"size": "auto"},
         )
-        self.assertEqual(_heap_settings({}), ("auto", "random"))
-        self.assertEqual(
-            _heap_settings({"heap": {"size": "auto", "mode": "zero"}}),
-            ("auto", "zero"),
-        )
-        self.assertEqual(
-            _heap_settings({"heap": {"size": 64, "mode": "fixed"}}),
-            (64, "fixed"),
-        )
+        self.assertEqual(_heap_settings({}), "auto")
+        self.assertEqual(_heap_settings({"heap": {"size": 64}}), 64)
 
     def test_heap_validation(self):
         from perf.bench import _merge_config
 
         for value in (
-            {"size": "auto", "mode": "random"},
-            {"size": "auto", "mode": "zero"},
-            {"size": 64, "mode": "random"},
-            {"mode": "zero"},
+            {"size": "auto"},
+            {"size": 64},
+            {"size": "0x1000"},
         ):
             self.assertEqual(_merge_config({"heap": value})["heap"], [value])
         for value in (
@@ -10409,10 +10374,10 @@ class TestHeapConfig(unittest.TestCase):
             "8192",
             "0x1000",
             {"bogus": 1},
-            {"size": "bogus", "mode": "random"},
-            {"size": 4, "mode": "random"},
-            {"size": "auto", "mode": "bogus"},
-            {"size": "auto", "mode": True},
+            {"size": "bogus"},
+            {"size": 4},
+            {"size": "auto", "mode": "random"},
+            {"mode": "zero"},
             [],
         ):
             with self.assertRaises(ValueError):
@@ -10423,9 +10388,7 @@ class TestHeapConfig(unittest.TestCase):
         from perf.core import _FALLBACK_DATA_BASE
 
         data = self._data()
-        out = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
-        )
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         base = _FALLBACK_DATA_BASE
         size = 10 * 4
         self.assertEqual(out["regs"]["rdi"], base)
@@ -10445,6 +10408,36 @@ class TestHeapConfig(unittest.TestCase):
         self.assertIn("data.0x4200000000", cols)
         self.assertFalse(any(str(col).startswith("data.0x5200") for col in cols))
 
+    def test_heap_pins_explicit_memory_within_heap_buffer(self):
+        from perf.bench import (
+            _apply_heap_data,
+            _per_iter_data,
+            data_param_columns,
+        )
+        from perf.core import _FALLBACK_DATA_BASE
+
+        data = self._data()
+        base = _FALLBACK_DATA_BASE
+        pinned = base + 8
+        key = f"0x{pinned:x}"
+        data["mem"][key] = 0x1234
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
+        self.assertEqual(out["mem"][key], 0x1234)
+        cols = data_param_columns(out)
+        self.assertEqual(cols[f"data.{key}"], 0x1234)
+        buf, meta = _per_iter_data(
+            [],
+            16,
+            None,
+            False,
+            random.Random(1),
+            explicit=out,
+        )
+        pinned_vals = [int(v) for v in buf[meta["val_col"][pinned], 1:17]]
+        generated_vals = [int(v) for v in buf[meta["val_col"][base], 1:17]]
+        self.assertEqual(set(pinned_vals), {0x1234})
+        self.assertGreater(len(set(generated_vals)), 1)
+
     def test_heap_helpers_cover_edge_forms(self):
         from perf.bench import _apply_heap_data, _heap_arg_regs, _heap_covers, _heap_rng
         from perf.core import _FALLBACK_DATA_BASE
@@ -10458,7 +10451,7 @@ class TestHeapConfig(unittest.TestCase):
         self.assertNotEqual(a, b)
         out = _apply_heap_data(
             data,
-            {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+            {"backend": {"seed": 7}, "heap": {"size": "auto"}},
             debug=True,
         )
         self.assertEqual(out["regs"]["rdi"], _FALLBACK_DATA_BASE)
@@ -10469,12 +10462,15 @@ class TestHeapConfig(unittest.TestCase):
         for value in ("random", "zero", "off", "none", True, False, 8, []):
             with self.assertRaises(ValueError):
                 _heap_settings({"heap": value})
-        with self.assertRaises(ValueError):
-            _heap_settings({"heap": {"size": "bogus", "mode": "random"}})
-        with self.assertRaises(ValueError):
-            _heap_settings({"heap": {"size": "auto", "mode": "bogus"}})
-        with self.assertRaises(ValueError):
-            _heap_settings({"heap": {"size": "auto", "mode": True}})
+        for value in (
+            {"size": "bogus"},
+            {"size": "auto", "mode": "random"},
+            {"size": "auto", "mode": "zero"},
+            {"size": "auto", "mode": "bogus"},
+            {"mode": "zero"},
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                _heap_settings({"heap": value})
 
     def test_heap_size_hint_uses_explicit_bounds_only(self):
         from perf.bench import _heap_size_hint
@@ -10540,9 +10536,7 @@ class TestHeapConfig(unittest.TestCase):
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
-        out = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
-        )
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         self.assertEqual(
             [out["regs"]["rdi"], out["regs"]["rsi"]],
             [_FALLBACK_DATA_BASE, _FALLBACK_DATA_BASE + _FALLBACK_DATA_STRIDE],
@@ -10555,12 +10549,12 @@ class TestHeapConfig(unittest.TestCase):
 
         out = _apply_heap_data(
             self._data(),
-            {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+            {"backend": {"seed": 7}, "heap": {"size": "auto"}},
         )
         self.assertIs(
             _apply_heap_data(
                 out,
-                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": "auto"}},
             ),
             out,
         )
@@ -10625,7 +10619,7 @@ class TestHeapConfig(unittest.TestCase):
         with patch("perf.bench._debug_log") as log:
             _apply_heap_data(
                 self._data(),
-                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": "auto"}},
                 debug=True,
             )
         messages = [str(call.args[0]) for call in log.call_args_list]
@@ -10644,7 +10638,7 @@ class TestHeapConfig(unittest.TestCase):
                     data,
                     {
                         "backend": {"seed": 7},
-                        "heap": {"size": "auto", "mode": "random"},
+                        "heap": {"size": "auto"},
                     },
                     debug=True,
                 ),
@@ -10658,7 +10652,7 @@ class TestHeapConfig(unittest.TestCase):
         self.assertIsNone(
             _apply_heap_data(
                 None,
-                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": "auto"}},
             )
         )
 
@@ -10666,15 +10660,9 @@ class TestHeapConfig(unittest.TestCase):
         from perf.bench import _apply_heap_data
 
         data = self._data()
-        a = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
-        )
-        b = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
-        )
-        c = _apply_heap_data(
-            data, {"backend": {"seed": 8}, "heap": {"size": "auto", "mode": "random"}}
-        )
+        a = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
+        b = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
+        c = _apply_heap_data(data, {"backend": {"seed": 8}, "heap": {"size": "auto"}})
         self.assertEqual(a["mem"], b["mem"])
         self.assertNotEqual(a["mem"], c["mem"])
 
@@ -10687,22 +10675,24 @@ class TestHeapConfig(unittest.TestCase):
         merged = _merge_data(out, {"heap": {"0x5300000000": 32}})
         self.assertEqual(merged["heap"], {"0x5200000000": 64, "0x5300000000": 32})
 
-    def test_heap_zero_allocates_a_zeroed_buffer(self):
+    def test_heap_always_random_and_rejects_mode_keys(self):
         from perf.bench import _apply_heap_data, _heap_covers
 
         data = self._data()
-        out = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "zero"}}
-        )
-        self.assertIn("rdi", out["regs"])
-        self.assertIn("heap", out)
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         added = {
             int(addr, 0): value
             for addr, value in out["mem"].items()
             if _heap_covers(out, addr)
         }
         self.assertTrue(added)
-        self.assertEqual(set(added.values()), {0})
+        self.assertGreater(len(set(added.values())), 1)
+        for mode in ("random", "zero", "fixed"):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                _apply_heap_data(
+                    data,
+                    {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": mode}},
+                )
         with self.assertRaises(ValueError):
             _apply_heap_data(data, {"backend": {"seed": 7}, "heap": False})
 
@@ -10716,9 +10706,7 @@ class TestHeapConfig(unittest.TestCase):
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
-        out = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
-        )
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         self.assertEqual(next(iter(out["heap"].values())), 8000)
         self.assertLessEqual(8000, _HEAP_RANDOM_LIMIT_MAX)
 
@@ -10735,7 +10723,7 @@ class TestHeapConfig(unittest.TestCase):
         self.assertIs(
             _apply_heap_data(
                 data,
-                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": "auto"}},
             ),
             data,
         )
@@ -10746,9 +10734,7 @@ class TestHeapConfig(unittest.TestCase):
         data = self._data()
         key = f"0x{_FALLBACK_DATA_BASE:x}"
         data["mem"][key] = 1234
-        out = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}}
-        )
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         self.assertEqual(out["mem"][key], 1234)
 
     def test_heap_does_not_fill_explicit_pointers(self):
@@ -10769,7 +10755,7 @@ class TestHeapConfig(unittest.TestCase):
         self.assertIs(
             _apply_heap_data(
                 data,
-                {"backend": {"seed": 7}, "heap": {"size": "auto", "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": "auto"}},
             ),
             data,
         )
@@ -10781,7 +10767,7 @@ class TestHeapConfig(unittest.TestCase):
             name="heap",
             mode=["latency"],
             config={
-                "heap": {"size": "auto", "mode": "random"},
+                "heap": {"size": "auto"},
                 "backend": {"seed": 7, "iterations": 1, "samples": 1},
                 "branch": "predictable",
                 "code": {"align": 16},
@@ -10800,10 +10786,10 @@ class TestStackConfig(unittest.TestCase):
 
         self.assertEqual(
             _container(
-                {"stack": {"size": "auto", "align": "auto", "mode": "zero"}},
+                {"stack": {"size": "auto", "align": "auto"}},
                 "stack",
             ),
-            {"size": _DEFAULT_STACK_SIZE, "align": 16, "mode": "zero"},
+            {"size": _DEFAULT_STACK_SIZE, "align": 16},
         )
 
     def test_explicit_stack_settings(self):
@@ -10811,14 +10797,14 @@ class TestStackConfig(unittest.TestCase):
 
         self.assertEqual(
             _container(
-                {"stack": {"size": 0x4000, "align": 64, "mode": "zero"}},
+                {"stack": {"size": 0x4000, "align": 64}},
                 "stack",
             ),
-            {"size": 0x4000, "align": 64, "mode": "zero"},
+            {"size": 0x4000, "align": 64},
         )
         self.assertEqual(
             _container(
-                {"stack": {"align": 32, "mode": "random"}},
+                {"stack": {"align": 32}},
                 "stack",
             )["align"],
             32,
@@ -10833,6 +10819,9 @@ class TestStackConfig(unittest.TestCase):
             {"size": "bad"},
             {"align": 3},
             {"align": "bad"},
+            {"mode": "random"},
+            {"mode": "zero"},
+            {"mode": "fixed"},
             {"mode": "off"},
             {"mode": "none"},
             {"mode": True},
@@ -10841,7 +10830,7 @@ class TestStackConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _merge_config({"stack": value})
 
-    def test_prepare_stack_info_refreshes_random_and_zero(self):
+    def test_prepare_stack_info_refreshes_random(self):
 
         from perf.bench import _prepare_stack_info
 
@@ -10849,21 +10838,13 @@ class TestStackConfig(unittest.TestCase):
             "base": 0x700000,
             "top": 0x800000,
             "size": 0x10000,
-            "mode": "random",
             "frame": {"save": 0x700000, "sp": 0x800000},
         }
         out = _prepare_stack_info(info, 10, "latency", random.Random(1))
         self.assertIsNotNone(out)
         self.assertGreater(out["src"], 0)
         self.assertEqual(out["_buffer"].shape, (10, out["size"]))
-        fixed = _prepare_stack_info(
-            {**info, "mode": "fixed"}, 10, "latency", random.Random(1)
-        )
-        self.assertNotIn("src", fixed)
-        zero = _prepare_stack_info(
-            {**info, "mode": "zero"}, 10, "latency", random.Random(1)
-        )
-        self.assertNotIn("src", zero)
+        self.assertNotIn("mode", out)
         self.assertIsNone(_prepare_stack_info(info, 10, "throughput", random.Random(1)))
 
     def test_prepare_stack_info_window_does_not_depend_on_iterations(self):
@@ -10874,7 +10855,6 @@ class TestStackConfig(unittest.TestCase):
             "base": 0x700000,
             "top": 0x800000,
             "size": 0x10000,
-            "mode": "random",
             "frame": {"save": 0x700000, "sp": 0x800000},
         }
         small = _prepare_stack_info(info, 100, "latency", random.Random(1))
@@ -10896,7 +10876,6 @@ class TestStackConfig(unittest.TestCase):
             "base": 0x700000,
             "top": 0x800000,
             "size": 0x10000,
-            "mode": "random",
             "frame": {"save": 0x700000, "sp": 0x800000},
         }
         with patch("perf.bench._STACK_REFRESH_BYTES_MAX", 4096):
@@ -10909,8 +10888,8 @@ class TestStackConfig(unittest.TestCase):
         from perf.bench import _heap_settings
 
         self.assertEqual(
-            _heap_settings({"heap": [{"size": 64, "mode": "random"}]}),
-            (64, "random"),
+            _heap_settings({"heap": [{"size": 64}]}),
+            64,
         )
         for bad in (
             {"heap": [{"size": 64}, {"size": 128}]},
@@ -10919,7 +10898,7 @@ class TestStackConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _heap_settings(bad)
 
-    def test_heap_fixed_size_limit_falls_back_to_zeroed_buffer(self):
+    def test_heap_fixed_size_limit_falls_back(self):
 
         from perf.bench import _apply_heap_data, _merge_data
 
@@ -10930,15 +10909,13 @@ class TestStackConfig(unittest.TestCase):
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
-        out = _apply_heap_data(
-            data, {"backend": {"seed": 7}, "heap": {"size": 64, "mode": "random"}}
-        )
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": 64}})
         self.assertIs(out, data)
         self.assertNotIn("heap", out)
         with patch("perf.bench._debug_log") as log:
             out = _apply_heap_data(
                 data,
-                {"backend": {"seed": 7}, "heap": {"size": 64, "mode": "random"}},
+                {"backend": {"seed": 7}, "heap": {"size": 64}},
                 debug=True,
             )
         self.assertIs(out, data)
@@ -10961,11 +10938,11 @@ class TestDefaultBench(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
-            [{"size": 2097152, "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto"}],
         )
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
-            [{"size": "auto", "mode": "random"}],
+            [{"size": "auto"}],
         )
         self.assertNotIn("external", _DEFAULT_BENCH)
         self.assertEqual(
@@ -11480,11 +11457,11 @@ class TestContainerConfigFormat(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
-            [{"size": 2097152, "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto"}],
         )
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
-            [{"size": "auto", "mode": "random"}],
+            [{"size": "auto"}],
         )
 
     def test_shorthands_normalize_to_the_list_form(self):
@@ -11498,8 +11475,8 @@ class TestContainerConfigFormat(unittest.TestCase):
             [{"size": 4096, "align": 16}],
         )
         self.assertEqual(
-            normalize_container("heap", {"size": "auto", "mode": "zero"}),
-            [{"size": "auto", "mode": "zero"}],
+            normalize_container("heap", {"size": "auto"}),
+            [{"size": "auto"}],
         )
         self.assertEqual(
             normalize_container("thread", {"affinity": 1}), [[{"affinity": 1}]]
@@ -11596,6 +11573,10 @@ class TestContainerConfigFormat(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_spec({"stack": [{"bogus": 1}]})
         with self.assertRaises(ValueError):
+            validate_spec({"stack": [{"mode": "zero"}]})
+        with self.assertRaises(ValueError):
+            validate_spec({"heap": [{"mode": "zero"}]})
+        with self.assertRaises(ValueError):
             validate_spec({"code": []})
 
     def test_single_element_list_leaf_kept_in_the_spec(self):
@@ -11621,8 +11602,8 @@ class TestContainerConfigFormat(unittest.TestCase):
 
         cols = config_param_columns(
             {
-                "stack": [{"size": "auto", "align": "auto", "mode": "random"}],
-                "heap": [{"size": "auto", "mode": "random"}],
+                "stack": [{"size": "auto", "align": "auto"}],
+                "heap": [{"size": "auto"}],
             }
         )
         self.assertEqual(cols["config.stack.size"], [_DEFAULT_STACK_SIZE])
@@ -13625,19 +13606,6 @@ class TestBenchPure(unittest.TestCase):
         rng2 = b._make_rng({"backend": {"seed": 5}})
         self.assertIsInstance(rng2, random.Random)
 
-    def test_resolve_mode(self):
-        from perf.bench import _resolve_mode
-
-        self.assertEqual(_resolve_mode(None, "stack.mode"), "random")
-        self.assertEqual(_resolve_mode(None, "heap.mode"), "random")
-        with self.assertRaises(ValueError):
-            _resolve_mode(None, "x")
-        self.assertEqual(_resolve_mode("ZERO", "x"), "zero")
-        with self.assertRaises(ValueError):
-            _resolve_mode("bad", "x")
-        with self.assertRaises(ValueError):
-            _resolve_mode(123, "x")
-
 
 class TestBenchConstColumns(unittest.TestCase):
     def test_immutable_broadcast(self):
@@ -13810,18 +13778,9 @@ class TestPerfconfigHelpers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _config_backend_value("loop", "count")
 
-    def test_resolve_mode_missing_perfconfig_raises(self):
-        from perf.bench import _resolve_mode
+    def test_stack_align_fallbacks(self):
+        from perf.bench import _stack_align
 
-        with patch.object(bench._cfg, "perfconfig_value", return_value=None):
-            with self.assertRaises(ValueError):
-                _resolve_mode(None, "stack.mode")
-
-    def test_stack_mode_and_align_fallbacks(self):
-        from perf.bench import _stack_align, _stack_mode
-
-        self.assertEqual(_stack_mode({"stack": {"mode": "bogus"}}), "random")
-        self.assertEqual(_stack_mode({"stack": {}}), "random")
         self.assertEqual(_stack_align({"stack": {"align": "bogus"}}), 16)
 
 

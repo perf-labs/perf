@@ -127,10 +127,6 @@ def _stack_align(spec):
     return _bench._stack_align(spec)
 
 
-def _stack_mode(spec):
-    return _bench._stack_mode(spec)
-
-
 def _project_cache_id(file, config):
     return _bench._project_cache_id(file, config)
 
@@ -291,7 +287,6 @@ def __getattr__(name):
     if name in (
         "_stack_size",
         "_stack_align",
-        "_stack_mode",
         "_project_cache_id",
         "_bench_project",
     ):
@@ -2421,7 +2416,7 @@ def _explored_asm_addrs(
             arch=arch,
             stack_size=stack_size,
             stack_align=stack_align,
-            stack_mode=_bench._stack_mode(config),
+            stack_mode="random",
             stack_seed=_bench._config_seed_int(config),
             teardown_asm=teardown,
             errors=True,
@@ -2670,7 +2665,6 @@ def _explored_binary_addrs(
     cache_id = _bench._project_cache_id(path, spec)
     stack_size = _bench._stack_size(spec)
     stack_align = _bench._stack_align(spec)
-    stack_mode = _bench._stack_mode(spec)
     stack_seed = _bench._config_seed_int(spec)
 
     def _run(setup_asm_value):
@@ -2686,7 +2680,7 @@ def _explored_binary_addrs(
             prototype,
             stack_size,
             stack_align,
-            stack_mode,
+            "random",
             stack_seed,
             config=spec,
             debug=debug,
@@ -4422,11 +4416,7 @@ def _bench_project(*args, **kwargs):
 def _target_features(file, target, code, config, data, setup=None, debug=False):
     _validate_explore(config)
     stack = _bench._container(config, "stack")
-    size, align, mode = (
-        stack["size"],
-        stack["align"],
-        stack["mode"],
-    )
+    size, align = stack["size"], stack["align"]
     seed = _bench._config_seed_int(config)
     if code:
         arch = get_arch()
@@ -4442,7 +4432,7 @@ def _target_features(file, target, code, config, data, setup=None, debug=False):
             arch,
             size,
             align,
-            mode,
+            "random",
             seed,
             config=config,
             debug=debug,
@@ -4477,7 +4467,7 @@ def _target_features(file, target, code, config, data, setup=None, debug=False):
                     proto,
                     size,
                     align,
-                    mode,
+                    "random",
                     seed,
                     config=config,
                     debug=debug,
@@ -4516,7 +4506,7 @@ def _target_features(file, target, code, config, data, setup=None, debug=False):
             proto,
             size,
             align,
-            mode,
+            "random",
             seed,
             config=config,
             debug=debug,

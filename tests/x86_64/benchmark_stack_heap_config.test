@@ -1,17 +1,25 @@
 # REQUIRES: x86_64, pandoc
-# RUN: perf benchmark 'nop' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=1 --config.stack.size=4096 --config.stack.align=64 --config.stack.mode=zero --config.heap.mode=zero --debug 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=EXPLICIT
+# RUN: perf benchmark 'nop' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=1 --config.stack.size=4096 --config.stack.align=64 --debug 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=EXPLICIT
 # EXPLICIT-NOT: Traceback
 # EXPLICIT-NOT: faulted
-# EXPLICIT: stack: size=0x1000 align=0x40 mode=zero
-# EXPLICIT: config.heap.mode
+# EXPLICIT: stack: size=0x1000 align=0x40
+# EXPLICIT: config.heap.size
 # EXPLICIT: config.stack.align
-# EXPLICIT: config.stack.mode
 # EXPLICIT: config.stack.size
+# EXPLICIT-NOT: config.heap.mode
+# EXPLICIT-NOT: config.stack.mode
 # RUN: perf benchmark 'nop' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=1 --debug 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s --check-prefix=AUTO
 # AUTO-NOT: Traceback
 # AUTO-NOT: faulted
-# AUTO: stack: size=0x200000 align=0x10 mode=random
-# AUTO: config.heap.mode
+# AUTO: stack: size=0x200000 align=0x10
+# AUTO: config.heap.size
 # AUTO: config.stack.align
-# AUTO: config.stack.mode
 # AUTO: config.stack.size
+# AUTO-NOT: config.heap.mode
+# AUTO-NOT: config.stack.mode
+# RUN: not perf benchmark 'nop' -m latency -e duration_time --config.stack.mode=zero > %t.stack.err 2>&1
+# RUN: %FileCheck %s --check-prefix=REJECT-STACK < %t.stack.err
+# REJECT-STACK: error: unknown argument: --config.stack.mode
+# RUN: not perf benchmark 'nop' -m latency -e duration_time --config.heap.mode=zero > %t.heap.err 2>&1
+# RUN: %FileCheck %s --check-prefix=REJECT-HEAP < %t.heap.err
+# REJECT-HEAP: error: unknown argument: --config.heap.mode

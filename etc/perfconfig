@@ -53,7 +53,7 @@
 @asm = assembly-intel
 @asm-intel = assembly-intel
 @asm-att = assembly-att
-@config = config.branch,config.code.align,config.dcache,config.icache,config.dtlb,config.itlb,config.func.align,config.func.order,config.heap.mode,config.heap.size,config.stack.align,config.stack.mode,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
+@config = config.branch,config.code.align,config.dcache,config.icache,config.dtlb,config.itlb,config.func.align,config.func.order,config.heap.size,config.stack.align,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
 
 [profile]
 buffer-size = 65536
@@ -76,8 +76,8 @@ dtlb = [hot,cold]
 itlb = [hot,cold]
 code = [{align:1},{align:16}]
 func = [{align:16,order:native}]
-stack = [{size:2097152,align:auto,mode:random}]
-heap = [{size:auto,mode:random}]
+stack = [{size:2097152,align:auto}]
+heap = [{size:auto}]
 thread = [[{numa:null,affinity:null,priority:normal}]]
 backend.loop.count = 16
 backend.loop.probes = 3
@@ -109,8 +109,8 @@ icache = [hot,cold]
 dtlb = [hot,cold]
 itlb = [hot,cold]
 code = [{align:1},{align:16}]
-stack = [{size:2097152,align:auto,mode:random}]
-heap = [{size:auto,mode:random}]
+stack = [{size:2097152,align:auto}]
+heap = [{size:auto}]
 func = [{align:16,order:native}]
 thread = [[{numa:null,affinity:null,priority:normal}]]
 backend.seed = 0

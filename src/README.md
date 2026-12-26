@@ -316,8 +316,8 @@ and syntax. The `config` dict accepts these keys (or a subset as overrides):
 | `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides                                                                                                                                                                       |
 | `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                                                                                                                                                        |
 | `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                                                                                                                                                                                                |
-| `stack`                  | `size` (`auto` = perfconfig default, or bytes), `align` (`auto` = perfconfig default, or power of two), `mode` (`random`, `zero`, `fixed`)                                                                                                                                          |
-| `heap`                   | `size` (`auto` or bytes), `mode` (`random`, `zero`, `fixed`)                                                                                                                                                                                                                        |
+| `stack`                  | `size` (`auto` = perfconfig default, or bytes), `align` (`auto` = perfconfig default, or power of two)                                                                                                                                                                               |
+| `heap`                   | `size` (`auto` or bytes)                                                                                                                                                                                                                                                               |
 | `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                                                                                                                                                                                        |
 | `backend`                | `loop`/`unroll`, a per-mode map, options `count`, `probes`, `runs`, `target`, and settings `seed` (integer or `random`), `samples`, `iterations` (pinned count or `{"min", "max"}`), `external` (`lib` for model shared libraries, `stdout`/`stderr` for target output passthrough) |
 
@@ -642,7 +642,7 @@ callee-saved registers and aligns `rsp`.
     {setup}               ; setup calls / argv frame / initial data
 .perfloop:
     {data}                ; per-trip values + cache/TLB steering
-    {stack_refresh}       ; binary stack reset (random/zero modes)
+    {stack_refresh}       ; binary stack reset (random)
     {t0}                  ; read start counters
     {data2}               ; reload model, explicit and argv registers
     {code}                ; snippet, or binary call wrapper
@@ -732,6 +732,8 @@ Models and explicit data become one 64-bit column per trip; `r8` counts down thr
 - Values are sampled per trip: predictable cycles the list in order, unpredictable picks randomly
   from the seeded RNG and refreshes the table on every run.
 - `setup`/`teardown`, argv, heap buffers, and explicit scalar memory are written before the loop.
+- Stack and heap are always initialized with random bytes; explicit `--data[addr]=...` values
+  inside either region are pinned and preserved across per-trip refreshes.
 - In throughput, static memory values are written once before `t0`; `data_iter` still reloads
   registers each trip and rewrites memory values when they vary.
 

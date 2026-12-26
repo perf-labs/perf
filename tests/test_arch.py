@@ -495,6 +495,15 @@ class TestStackRefreshAsm(unittest.TestCase):
         asm = x86_64.stack_refresh_asm(0x7000, 16, src=0x8000, iterations=64, rows=0)
         self.assertNotIn("and r14", asm)
 
+    def test_random_refresh_restores_pinned_values(self):
+        asm = x86_64.stack_refresh_asm(
+            0x7000, 16, src=0x8000, iterations=4, restores=[(0x7008, 0x9000)]
+        )
+        self.assertIn("movabs r14, 0x9000", asm)
+        self.assertIn("movabs rdi, 0x7008", asm)
+        self.assertIn("mov [rdi], r15", asm)
+        self.assertTrue(x86_64.assemble(asm))
+
     def test_argv_asm_minimal_frame(self):
         enter, leave, load = x86_64.argv_asm({"save": 0x1000, "sp": 0x7000})
         self.assertIn("mov rsp", enter)

@@ -261,15 +261,6 @@ _ISOLATED_PROCESS = False
 
 def _project_cache_id(file, config):
     container = config or {}
-    orders = [
-        str(_entry("func", alt).get("order") or "").strip().lower()
-        for alt in _entry_alternatives("func", container.get("func"))
-    ]
-    stack_modes = [
-        str(_entry("stack", alt).get("mode") or "").strip().lower()
-        for alt in _entry_alternatives("stack", container.get("stack"))
-    ]
-    seeded = _FUNC_ORDERS[1] in orders or any(mode == "fixed" for mode in stack_modes)
     try:
         stamp = _exec_stamp(str(file))
     except (OSError, TypeError, ValueError):
@@ -281,7 +272,7 @@ def _project_cache_id(file, config):
         _resolve_lib(config),
         _entry_signature("stack", container.get("stack")),
         _entry_signature("func", container.get("func")),
-        _config_seed_int(config) if seeded else None,
+        _config_seed_int(config),
         outputs,
     )
 
@@ -310,7 +301,6 @@ def _bench_project(file, config, stack, func):
     obj.setup_stack(
         size=stack["size"],
         align=stack["align"],
-        mode=_resolve_mode(stack.get("mode"), "stack.mode"),
         seed=_config_seed_int(config),
     )
 
@@ -406,15 +396,6 @@ def _stack_align(spec):
         return _cfg.default_align()
 
 
-def _stack_mode(spec):
-    value = _stack_entry(spec).get("mode")
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("random", "zero", "fixed"):
-            return text
-    return _resolve_mode(None, "stack.mode")
-
-
 def normalize_container(key, value):
     if value is None:
         return None
@@ -438,8 +419,9 @@ def normalize_container(key, value):
 
 
 def data_param_columns(data, include_mem=True):
+    pinned = _pinned_mem(data)
     try:
-        key = (_stable(data), bool(include_mem))
+        key = (_stable(data), tuple(sorted(pinned)), bool(include_mem))
     except Exception:
         key = None
     if key is not None:
@@ -466,7 +448,7 @@ def data_param_columns(data, include_mem=True):
             v = _param_columns_value(val)
             if v is None:
                 continue
-            if _heap_covers(data, addr):
+            if _hidden_heap_addr(data, addr, pinned):
                 continue
 
             if f"data.{addr}" not in cols:
@@ -1236,9 +1218,7 @@ def _validate_list_entry_values(key, entry):
                 f"config {key}.{name} must be a single value, got {value!r}; "
                 f"sweep via multiple {key} alternatives instead"
             )
-        if name == "mode":
-            _resolve_mode(value, f"{key}.mode")
-        elif name == "size":
+        if name == "size":
             if key == "heap":
                 _resolve_heap_size(value)
             else:
@@ -1381,20 +1361,6 @@ def _resolve_align_value(value, where):
     return align
 
 
-def _resolve_mode(value, where):
-    if value is None:
-        top = str(where).split(".", 1)[0]
-        mode = _cfg.benchmark_entry(top).get("mode")
-        if mode is None:
-            raise ValueError(f"missing {top}.mode in perfconfig")
-        return _resolve_mode(mode, where)
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("random", "zero", "fixed"):
-            return text
-    raise ValueError(f"{where} mode must be 'random', 'zero' or 'fixed', got {value!r}")
-
-
 def _resolve_stack_size(value):
     if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
         return _cfg.default_stack_size()
@@ -1453,7 +1419,9 @@ def _entry(key, value):
             f"unknown {key} config {value!r}; expected a dict like "
             f"{_cfg.list_hint(key)}"
         )
-    return {**_cfg.benchmark_entry(key), **entry}
+    merged = {**_cfg.benchmark_entry(key), **entry}
+    _check_list_entry(key, merged)
+    return merged
 
 
 @_locked
@@ -1482,10 +1450,8 @@ def _container(config, key):
     if key == "stack":
         entry["size"] = _resolve_stack_size(entry.get("size"))
         entry["align"] = _resolve_stack_align(entry.get("align"))
-        entry["mode"] = _resolve_mode(entry.get("mode"), "stack.mode")
     elif key == "heap":
         entry["size"] = _resolve_heap_size(entry.get("size"))
-        entry["mode"] = _resolve_mode(entry.get("mode"), "heap.mode")
     else:
         entry["align"] = _resolve_align_value(entry.get("align"), key)
         if "order" in entry:
@@ -1545,10 +1511,8 @@ def _config_output_resolvers(data=None):
         "func.order": lambda value: _resolve_func_order(
             value if value is not None else _FUNC_ORDERS[0]
         ),
-        "heap.mode": lambda value: _resolve_mode(value, "heap.mode"),
         "heap.size": _heap_size,
         "stack.align": _resolve_stack_align,
-        "stack.mode": lambda value: _resolve_mode(value, "stack.mode"),
         "stack.size": _resolve_stack_size,
     }
 
@@ -1590,6 +1554,8 @@ def _mem_entries(addr_str, val):
         return
     if isinstance(val, (list, tuple)):
         yield f"0x{base:x}", [_to_u64(item) for item in val]
+    elif isinstance(val, _HeapValue):
+        yield f"0x{base:x}", val
     else:
         yield f"0x{base:x}", _to_u64(val)
 
@@ -2083,9 +2049,7 @@ def _heap_settings(config):
             f"heap config must be a single entry like {_cfg.list_hint('heap')}, "
             f"got {raw!r}"
         )
-    size = _resolve_heap_size(entry.get("size"))
-    mode = _resolve_mode(entry.get("mode"), "heap.mode")
-    return size, mode
+    return _resolve_heap_size(entry.get("size"))
 
 
 def _heap_base(value):
@@ -2094,6 +2058,40 @@ def _heap_base(value):
         return int(text, 0)
     except (TypeError, ValueError):
         return None
+
+
+class _HeapValue(int):
+    pass
+
+
+def _pinned_mem(data):
+    out = set()
+    for key, value in ((data or {}).get("mem") or {}).items():
+        if isinstance(value, _HeapValue):
+            continue
+        text = str(key).strip()
+        if text.endswith(":"):
+            text = text[:-1].strip()
+        try:
+            out.add(int(text, 0))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _hidden_heap_addr(data, addr, pinned=None):
+    if not _heap_covers(data, addr):
+        return False
+    text = str(addr).strip()
+    if text.endswith(":"):
+        text = text[:-1].strip()
+    try:
+        value = int(text, 0)
+    except (TypeError, ValueError):
+        return True
+    if pinned is None:
+        pinned = _pinned_mem(data)
+    return value not in pinned
 
 
 def _heap_covers(data, addr):
@@ -2216,7 +2214,7 @@ def _exploration_data(data):
 
 
 def _apply_heap_data(data, config, debug=False):
-    size, mode = _heap_settings(config)
+    size = _heap_settings(config)
     arch = get_arch()
     needed = _heap_size_hint(data, arch)
     limit = _HEAP_RANDOM_LIMIT if size == "auto" else int(size)
@@ -2263,17 +2261,15 @@ def _apply_heap_data(data, config, debug=False):
             idx = len(order)
         base = _FALLBACK_DATA_BASE + idx * _FALLBACK_DATA_STRIDE
         base &= ~(page_size - 1)
-        rng = _heap_rng(config, idx) if mode != "zero" else None
+        rng = _heap_rng(config, idx)
         for offset in range(0, limit, 8):
             key = f"0x{base + offset:x}"
             if key not in mem:
-                mem[key] = 0 if rng is None else rng.getrandbits(64)
+                mem[key] = _HeapValue(rng.getrandbits(64))
         regs[reg] = base
         heap[f"0x{base:x}"] = int(limit)
         if debug:
-            _debug_log(
-                f"heap buffer for {reg}: base=0x{base:x} size=0x{limit:x} mode={mode}"
-            )
+            _debug_log(f"heap buffer for {reg}: base=0x{base:x} size=0x{limit:x}")
     out = _code_data({"regs": regs, "mem": mem}, code)
     if data and data.get("chars"):
         out["chars"] = list(data["chars"])
@@ -2354,9 +2350,9 @@ def _augment_data_with_fallback(
         regs[reg] = base
         if size <= _FALLBACK_STEER_MAX:
             for p in pages_list:
-                mem.setdefault(f"0x{p:x}", 0)
+                mem.setdefault(f"0x{p:x}", _HeapValue(0))
         else:
-            mem.setdefault(f"0x{base:x}", 0)
+            mem.setdefault(f"0x{base:x}", _HeapValue(0))
         if debug:
             _debug_log(
                 f"fallback buffer for {reg}: base=0x{base:x} size=0x{size:x} "
@@ -2819,7 +2815,7 @@ def _fill_dynamic(
     predictable,
     rng,
     heap_ranges=None,
-    heap_mode=None,
+    pinned_mem=None,
 ):
     mask = 0xFFFFFFFFFFFFFFFF
     n = int(iterations)
@@ -2919,15 +2915,12 @@ def _fill_dynamic(
             vals = [int(value) & mask] * n
         buf[reg_col[name], 1 : n + 1] = vals[::-1]
 
+    pinned_mem = set(pinned_mem or ())
     for a, value in explicit_mem.items():
         if a not in val_col:
             continue
-        if heap_mode in ("random", "zero") and _addr_in_ranges(a, heap_ranges):
-            vals = (
-                np.zeros(n, dtype=np.uint64)
-                if heap_mode == "zero"
-                else _random_u64(rng, n)
-            )
+        if _addr_in_ranges(a, heap_ranges) and a not in pinned_mem:
+            vals = _random_u64(rng, n)
             buf[val_col[a], 1 : n + 1] = vals[::-1]
             continue
         if isinstance(value, (list, tuple)):
@@ -2962,7 +2955,6 @@ def _per_iter_data(
     mem_levels=None,
     extra_addrs=None,
     tlb_levels=None,
-    heap_mode=None,
 ):
     if arch is None:
         arch = get_arch()
@@ -3015,6 +3007,7 @@ def _per_iter_data(
             continue
         if base is not None and size > 0:
             heap_ranges.append((base, base + size))
+    pinned_mem = _pinned_mem(explicit)
 
     mem_levels = _resolve_reg_levels(mem_levels, models, explicit_regs, explicit_mem)
 
@@ -3079,12 +3072,7 @@ def _per_iter_data(
         )
         - l1i_set
     )
-    write_addrs = [
-        a
-        for a in mem_addrs
-        if (a in model_mem or a in explicit_mem)
-        and not (heap_mode == "fixed" and _addr_in_ranges(a, heap_ranges))
-    ]
+    write_addrs = [a for a in mem_addrs if (a in model_mem or a in explicit_mem)]
 
     reg_col = {name: i for i, name in enumerate(reg_names)}
     val_col = {}
@@ -3102,10 +3090,17 @@ def _per_iter_data(
     total_cols = ncols + 2 * naddr + 2 * nwrite
     buf = np.zeros((total_cols, cols), dtype=np.uint64)
 
+    heap_dynamic = bool(
+        heap_ranges
+        and any(
+            _addr_in_ranges(addr, heap_ranges) and addr not in pinned_mem
+            for addr in write_addrs
+        )
+    )
     static = (
         len(models) == 1
         and predictable
-        and heap_mode not in ("random", "zero")
+        and not heap_dynamic
         and not mem_cfg
         and not regs_cfg
         and not any(isinstance(v, (list, tuple)) for v in list(explicit_regs.values()))
@@ -3145,7 +3140,7 @@ def _per_iter_data(
             predictable=predictable,
             rng=rng,
             heap_ranges=heap_ranges,
-            heap_mode=heap_mode,
+            pinned_mem=pinned_mem,
         )
 
     code_pages = set()
@@ -3155,11 +3150,6 @@ def _per_iter_data(
         except (TypeError, ValueError):
             continue
     target_writes = any(m.get("writes") for m in models)
-    heap_dynamic = bool(
-        heap_mode in ("random", "zero")
-        and heap_ranges
-        and any(lo <= addr < hi for addr in write_addrs for lo, hi in heap_ranges)
-    )
     values_static = bool(
         predictable
         and not heap_dynamic
@@ -3196,6 +3186,7 @@ def _per_iter_data(
         "pin_mem": pin_mem,
         "model0_mem": model0_mem,
         "heap_ranges": heap_ranges,
+        "pinned_mem": sorted(pinned_mem),
     }
     return buf, meta
 
@@ -3236,7 +3227,6 @@ def _refresh_per_iter_data(
     mem_levels=None,
     extra_addrs=None,
     tlb_levels=None,
-    heap_mode=None,
 ):
     if buf is None or meta is None or predictable:
         return
@@ -3261,7 +3251,7 @@ def _refresh_per_iter_data(
             predictable=predictable,
             rng=rng,
             heap_ranges=meta.get("heap_ranges") or [],
-            heap_mode=heap_mode,
+            pinned_mem=meta.get("pinned_mem") or [],
         )
         _fill_evict_tables(buf, meta, buf.ctypes.data)
         return
@@ -3280,7 +3270,6 @@ def _refresh_per_iter_data(
             mem_levels=mem_levels,
             extra_addrs=_static_extra_addrs(extra_addrs),
             tlb_levels=tlb_levels,
-            heap_mode=heap_mode,
         )
     except Exception:
         return
@@ -4224,12 +4213,13 @@ def _slot_columns(buf, meta, models, data, indices=None):
     if not reg_col and not val_col:
         return None
     l1i_set = set(meta.get("l1i_addrs") or ())
+    pinned = _pinned_mem(data)
     wanted_mem = set()
     try:
         wanted_mem |= {
             addr
             for addr in _collect_mem_addrs(models or [])
-            if not _heap_covers(data, addr)
+            if not _hidden_heap_addr(data, addr, pinned)
         }
     except Exception:
         pass
@@ -4239,7 +4229,7 @@ def _slot_columns(buf, meta, models, data, indices=None):
             if s.endswith(":"):
                 s = s[:-1].strip()
             addr = int(s, 0)
-            if not _heap_covers(data, addr):
+            if not _hidden_heap_addr(data, addr, pinned):
                 wanted_mem.add(addr)
     except (TypeError, ValueError):
         pass
@@ -4748,10 +4738,6 @@ def _collect(
     asm_indices = timed_indices if timed_events else [None]
     n_events = len(all_events)
     n_timed = len(timed_events)
-    try:
-        _heap_size, heap_mode = _heap_settings(config)
-    except Exception:
-        heap_mode = None
     sequence_keys = _explicit_sequence_keys(data)
     track_sequence = bool(sequence_keys) and not predictable and mode != "throughput"
     stack_info = _prepare_stack_info(stack_info, iterations, mode, rng)
@@ -4775,7 +4761,6 @@ def _collect(
             extra_addrs=extra_addrs,
             tlb_levels=tlb_levels,
             argv_frame=argv_frame,
-            heap_mode=heap_mode,
             stack_info=stack_info,
             force_guard=force_guard,
             repeat=repeat,
@@ -4839,7 +4824,6 @@ def _collect(
                 stack_key = (
                     stack_info.get("base"),
                     stack_info.get("size"),
-                    str(stack_info.get("mode") or ""),
                     stack_info.get("src"),
                     _stable(stack_info.get("frame")),
                 )
@@ -4862,7 +4846,6 @@ def _collect(
                 _stable(branch_cfg),
                 _stable(argv_frame),
                 stack_key,
-                str(heap_mode or ""),
                 str(map_name or ""),
                 int(repeat),
             ),
@@ -4897,7 +4880,6 @@ def _collect(
                         mem_levels=mem_levels,
                         extra_addrs=extra_addrs,
                         tlb_levels=tlb_levels,
-                        heap_mode=heap_mode,
                     )
                     if memory_events:
                         core.reset_memory_peaks(memory_events)
@@ -4974,7 +4956,6 @@ def _collect(
                     mem_levels=mem_levels,
                     extra_addrs=extra_addrs,
                     tlb_levels=tlb_levels,
-                    heap_mode=heap_mode,
                 )
                 if track_sequence:
                     try:
@@ -6266,6 +6247,34 @@ def _bench(*args, **kwargs):
     )
 
 
+def _map_measurement_data(data, stack_info):
+    if not data:
+        return
+    if not stack_info:
+        _map_data_pages(data)
+        return
+    try:
+        stack_base = int(stack_info.get("base"))
+        stack_end = stack_base + int(stack_info.get("size"))
+    except (TypeError, ValueError):
+        _map_data_pages(data)
+        return
+    mem = {}
+    for key, value in (data.get("mem") or {}).items():
+        text = str(key).strip()
+        is_range = text.endswith(":")
+        base_text = text[:-1].strip() if is_range else text
+        try:
+            addr = int(base_text, 0)
+        except (TypeError, ValueError):
+            addr = None
+        if addr is not None and stack_base <= addr < stack_end:
+            continue
+        mem[key] = value
+    if mem:
+        _map_data_pages({"mem": mem})
+
+
 def _bench_measure(
     config,
     mode,
@@ -6319,10 +6328,6 @@ def _bench_measure(
             memory_baseline = core.read_memory_baseline(_event_list)
     except Exception:
         memory_baseline = {}
-    try:
-        _heap_size, heap_mode = _heap_settings(config)
-    except Exception:
-        heap_mode = None
     branch_cfg = _branch_config(config)
     predictable = (
         config.get("branch", "unpredictable") == "predictable"
@@ -6348,7 +6353,7 @@ def _bench_measure(
 
     models = []
     if data:
-        _map_data_pages(data)
+        _map_measurement_data(data, stack_info)
     if debug:
         _debug_json("measurement config", config)
         _debug_log(
@@ -6466,7 +6471,6 @@ def _bench_measure(
                 extra_addrs=extra_addrs,
                 tlb_levels=tlb_levels,
                 argv_frame=argv_frame,
-                heap_mode=heap_mode,
                 repeat=repeat,
             )
             code_bytes = arch.assemble(full_asm)
@@ -6521,7 +6525,7 @@ def _bench_measure(
                         pass
 
     if data:
-        _map_data_pages(data)
+        _map_measurement_data(data, stack_info)
         data_setup = arch.data_setup_asm(data)
         setup = data_setup + ("\n" + setup if setup else "\n")
 
@@ -7605,7 +7609,6 @@ def _bench_one(**kwargs):
         config["stack"]["size"],
         config["stack"]["align"],
     )
-    stack_mode = config["stack"]["mode"]
     _resolved_align = config["func"]["align"]
     _code_align = config["code"]["align"]
     _all_solutions = []
@@ -7613,9 +7616,7 @@ def _bench_one(**kwargs):
     if debug:
         _debug_json("effective config", config)
         _debug_json("input data", data)
-        _debug_log(
-            f"stack: size=0x{stack_size:x} align=0x{stack_align:x} mode={stack_mode}"
-        )
+        _debug_log(f"stack: size=0x{stack_size:x} align=0x{stack_align:x}")
 
     groups = _normalize_groups(event)
     requested_groups = [list(g) for g in groups]
@@ -7698,7 +7699,7 @@ def _bench_one(**kwargs):
                 arch,
                 stack_size,
                 stack_align,
-                stack_mode,
+                "random",
                 _config_seed_int(config),
                 config=config,
                 debug=debug,
@@ -7932,7 +7933,7 @@ def _bench_one(**kwargs):
                         proto,
                         stack_size,
                         stack_align,
-                        stack_mode,
+                        "random",
                         _config_seed_int(config),
                         config=config,
                         debug=debug,
@@ -7999,7 +8000,7 @@ def _bench_one(**kwargs):
                         proto,
                         stack_size,
                         stack_align,
-                        stack_mode,
+                        "random",
                         _config_seed_int(config),
                         config=config,
                         debug=debug,
@@ -8094,28 +8095,24 @@ def _bench_one(**kwargs):
             except (TypeError, ValueError):
                 _code_addrs = []
             stack_info = None
-            if mode == "latency":
-                try:
-                    stack_info = {
-                        "base": int(obj.stack_base),
-                        "top": (
-                            int(argv_frame["sp"])
-                            if argv_frame
-                            else int(obj.stack_top) - 8
-                        ),
-                        "size": int(obj.stack_top) - int(obj.stack_base),
-                        "mode": stack_mode,
-                        "frame": (
-                            None
-                            if argv_frame
-                            else {
-                                "save": int(obj.stack_base),
-                                "sp": int(obj.stack_top) - 8,
-                            }
-                        ),
-                    }
-                except (AttributeError, TypeError, ValueError):
-                    stack_info = None
+            try:
+                stack_info = {
+                    "base": int(obj.stack_base),
+                    "top": (
+                        int(argv_frame["sp"]) if argv_frame else int(obj.stack_top) - 8
+                    ),
+                    "size": int(obj.stack_top) - int(obj.stack_base),
+                    "frame": (
+                        None
+                        if argv_frame
+                        else {
+                            "save": int(obj.stack_base),
+                            "sp": int(obj.stack_top) - 8,
+                        }
+                    ),
+                }
+            except (AttributeError, TypeError, ValueError):
+                stack_info = None
             extra = {
                 "addr_range": addr_range,
                 "extra_addrs": list(_static_addrs or []),
@@ -8920,7 +8917,6 @@ def _build_loop_asm(
     extra_addrs=None,
     tlb_levels=None,
     argv_frame=None,
-    heap_mode=None,
     stack_info=None,
     force_guard=False,
     repeat=1,
@@ -8963,7 +8959,6 @@ def _build_loop_asm(
             mem_levels=mem_levels,
             extra_addrs=_extra_set,
             tlb_levels=tlb_levels,
-            heap_mode=heap_mode,
         )
         per_iter_buf = buf
         if meta["reg_col"] or meta["mem_addrs"] or meta.get("l1i_addrs"):
@@ -9043,19 +9038,31 @@ def _build_loop_asm(
         teardown = _join_asm(argv_leave, teardown)
     stack_refresh = ""
     if stack_info:
+        restores = []
         try:
-            stack_mode = str(stack_info.get("mode") or "").strip().lower()
-        except Exception:
-            stack_mode = ""
-        if stack_mode in ("random", "zero"):
-            stack_refresh = arch.stack_refresh_asm(
-                stack_info.get("base"),
-                stack_info.get("size"),
-                src=stack_info.get("src"),
-                iterations=iterations,
-                zero=stack_mode == "zero",
-                rows=stack_info.get("rows"),
-            )
+            window_base = int(stack_info.get("base"))
+            window_end = window_base + int(stack_info.get("size"))
+            val_col = (meta or {}).get("val_col") or {}
+            cols = int((meta or {}).get("K") or 0)
+            if per_iter_buf is not None and cols:
+                data_ptr = int(per_iter_buf.ctypes.data)
+                for addr in sorted(_pinned_mem(data or {})):
+                    if addr not in val_col:
+                        continue
+                    if int(addr) < window_base or int(addr) >= window_end:
+                        continue
+                    row = int(val_col[addr])
+                    restores.append((int(addr), data_ptr + row * cols * 8))
+        except (TypeError, ValueError):
+            restores = []
+        stack_refresh = arch.stack_refresh_asm(
+            stack_info.get("base"),
+            stack_info.get("size"),
+            src=stack_info.get("src"),
+            iterations=iterations,
+            rows=stack_info.get("rows"),
+            restores=restores,
+        )
         _frame = stack_info.get("frame")
         if _frame and not argv_frame:
             _enter, _leave, _ = arch.argv_asm(_frame)
@@ -9380,13 +9387,7 @@ def _runtable_models(
 def _prepare_stack_info(info, iterations, mode, rng):
     if not info or mode != "latency":
         return None
-    try:
-        stack_mode = str(info.get("mode") or "").strip().lower()
-    except Exception:
-        return None
     out = dict(info)
-    if stack_mode not in ("random", "zero", "fixed"):
-        return None
     frame = out.get("frame")
     top = out.get("sp")
     if top is None and isinstance(frame, dict):
@@ -9418,24 +9419,23 @@ def _prepare_stack_info(info, iterations, mode, rng):
     else:
         rows = 1 << (max_rows.bit_length() - 1)
     out["rows"] = rows
-    if stack_mode == "random":
-        try:
-            payload = rng.randbytes(int(rows) * int(out["size"]))
-            buffer = (
-                np.frombuffer(payload, dtype=np.uint8)
-                .reshape(int(rows), int(out["size"]))
-                .copy()
-            )
-        except Exception:
-            buffer = np.asarray(
-                [
-                    [rng.getrandbits(8) for _ in range(int(out["size"]))]
-                    for _ in range(int(rows))
-                ],
-                dtype=np.uint8,
-            )
-        out["_buffer"] = buffer
-        out["src"] = int(buffer.ctypes.data)
+    try:
+        payload = rng.randbytes(int(rows) * int(out["size"]))
+        buffer = (
+            np.frombuffer(payload, dtype=np.uint8)
+            .reshape(int(rows), int(out["size"]))
+            .copy()
+        )
+    except Exception:
+        buffer = np.asarray(
+            [
+                [rng.getrandbits(8) for _ in range(int(out["size"]))]
+                for _ in range(int(rows))
+            ],
+            dtype=np.uint8,
+        )
+    out["_buffer"] = buffer
+    out["src"] = int(buffer.ctypes.data)
     return out
 
 
@@ -9633,7 +9633,6 @@ def _topdown_group(events):
 for _name in (
     "_stack_size",
     "_stack_align",
-    "_stack_mode",
     "_project_cache_id",
     "_bench_project",
 ):
