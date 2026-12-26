@@ -24,6 +24,7 @@ import builtins
 import contextlib
 import copy
 import functools
+import inspect
 import math
 import os
 import re
@@ -516,6 +517,14 @@ class PlotConfig:
     def __init__(self):
         self._params = _plot_cfg(None)
         self._raw = None
+        self.__name__ = "plot"
+        self.__qualname__ = "plot"
+        self.__module__ = __name__
+        target = globals().get("plot")
+        if target is not None:
+            self.__doc__ = target.__doc__
+            self.__wrapped__ = target
+            self.__signature__ = inspect.signature(target)
 
     def __call__(self, *args, **kwargs):
         if "config" not in kwargs and len(args) <= 6:
@@ -689,6 +698,8 @@ def plot(
     output=None,
     filter=None,
 ):
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError("plot expects a pandas DataFrame")
     if filter:
         df = _data.query(df, filter)
     event = _data.expand_aliases(event)
@@ -1807,7 +1818,7 @@ def _nonnegative_sd(values):
     return (low, max(low, mean + sd))
 
 
-def _plot_cfg(config=None):
+def _apply_plot_config(config=None):
     flat, style = _split_config(config)
     params = dict(flat)
     if style:
@@ -1818,12 +1829,12 @@ def _plot_cfg(config=None):
     return params
 
 
+def _plot_cfg(config=None):
+    return _apply_plot_config(config)
+
+
 def _plot_options(config=None):
-    flat, style = _split_config(config)
-    params = dict(flat)
-    if style:
-        _plt.style.use(style)
-    _set_rcparams(params)
+    _apply_plot_config(config)
     return _cfg.plot_flag(config, "logx"), _cfg.plot_flag(config, "logy")
 
 

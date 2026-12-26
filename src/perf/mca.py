@@ -25,6 +25,7 @@ import contextlib
 import copy
 import functools
 import importlib
+import inspect
 import logging
 import math
 import mmap
@@ -48,10 +49,13 @@ from .core import (
     _iter_mem_addrs,
     _LazyModule,
     _locked,
+    _split_groups,
     _stable,
     _to_int_or,
     _to_u64,
+    concrete_int,
     dumps_json,
+    eval_int,
     eval_ints,
     min_ints,
 )
@@ -384,6 +388,12 @@ def _validate_explore(config):
         explore_cfg["time_budget"] = _parse_explore_time_budget(timeout)
 
 
+def _validated_explore_config(config):
+    config = copy.deepcopy(config) if config is not None else None
+    _validate_explore(config)
+    return config
+
+
 def _fmt_explore_value(key, value):
     if key == "time_budget":
         try:
@@ -397,7 +407,6 @@ def _fmt_explore_value(key, value):
 def _explore_effective_budget(
     config=None, timeout=None, steps=None, states=None, branches=None
 ):
-    """Effective budgets, mirroring `_explore_states` argument precedence."""
 
     def _int_or(fallback, value):
         try:
@@ -446,8 +455,6 @@ def _explore_effective_budget(
 
 
 def _explore_budget_hint(exhausted=(), budget=None):
-    """Actionable fix for a budget-exhausted exploration: raise the named
-    budget, or concretize inputs to need less of it."""
     budget = budget if isinstance(budget, dict) else {}
     parts = []
     seen = []
@@ -722,7 +729,7 @@ def explore(
     debug=False,
     _deadline=None,
 ):
-    _validate_explore(config)
+    config = _validated_explore_config(config)
     explore_timeout = _resolve_timeout(config, timeout)
     deadline = _explore_deadline(explore_timeout, _deadline)
     if funcs is None:
@@ -856,7 +863,7 @@ def explore_asm(
     debug=False,
     _deadline=None,
 ):
-    _validate_explore(config)
+    config = _validated_explore_config(config)
     explore_timeout = _resolve_timeout(config, timeout)
     deadline = _explore_deadline(explore_timeout, _deadline)
     if arch is None:
@@ -1169,7 +1176,7 @@ def prove(
     debug=False,
     _deadline=None,
 ):
-    _validate_explore(config)
+    config = _validated_explore_config(config)
     if arch is None:
         arch = get_arch()
     timeout = _resolve_timeout(config, timeout)
@@ -1582,15 +1589,196 @@ def _prove_counterexample(solver, diff, sym_regs):
     return {"regs": regs}
 
 
+class _ModelEvaluator:
+    def __init__(self, prune_bounds=False):
+        self._leaf_cache = {}
+        self._component_cache = {}
+        self._pruned_cache = {}
+        self._prune_bounds = bool(prune_bounds)
+
+    def _pruned_constraint(self, constraint, bounds):
+        if not self._prune_bounds or id(constraint) not in bounds:
+            return constraint
+        key = id(constraint)
+        cached = self._pruned_cache.get(key)
+        if cached is not None:
+            return cached
+        args = list(getattr(constraint, "args", ()) or ())
+        if len(args) > 8:
+            try:
+                constraint = _claripy.And(*args[:8])
+            except Exception:
+                pass
+        self._pruned_cache[key] = constraint
+        return constraint
+
+    @staticmethod
+    def _var_key(node):
+        try:
+            name = node.args[0]
+            if not isinstance(name, str):
+                name = str(node)
+        except Exception:
+            name = str(node)
+        try:
+            size = int(node.size())
+        except Exception:
+            size = 0
+        return (name, size)
+
+    def leaves(self, ast):
+        key = id(ast)
+        cached = self._leaf_cache.get(key)
+        if cached is not None:
+            return cached
+        found = []
+        seen = set()
+        stack = [ast]
+        while stack:
+            node = stack.pop()
+            if getattr(node, "op", None) == "BVS":
+                var_key = self._var_key(node)
+                if var_key not in seen:
+                    seen.add(var_key)
+                    found.append((var_key, node))
+                continue
+            try:
+                args = node.args
+            except Exception:
+                continue
+            for arg in args:
+                if hasattr(arg, "op"):
+                    stack.append(arg)
+        result = tuple(found)
+        self._leaf_cache[key] = result
+        return result
+
+    def assignments(self, state, needed=None):
+        try:
+            constraints = list(state.solver.constraints)
+        except Exception:
+            return None
+        if not constraints:
+            return None
+        try:
+            bounds = set(state.globals.get("_printable_bounds") or ())
+        except Exception:
+            bounds = set()
+        constraint_leaves = []
+        var_to_constraints = {}
+        for index, constraint in enumerate(constraints):
+            leaves = self.leaves(constraint)
+            constraint_leaves.append(leaves)
+            for var_key, _node in leaves:
+                var_to_constraints.setdefault(var_key, []).append(index)
+        seen = set()
+        assignment = {}
+        for index in range(len(constraints)):
+            if index in seen:
+                continue
+            stack = [index]
+            seen.add(index)
+            component = []
+            component_vars = {}
+            while stack:
+                current = stack.pop()
+                component.append(current)
+                for var_key, node in constraint_leaves[current]:
+                    component_vars.setdefault(var_key, node)
+                    for other in var_to_constraints.get(var_key, ()):
+                        if other not in seen:
+                            seen.add(other)
+                            stack.append(other)
+            if not component_vars:
+                continue
+            if needed is not None and not any(
+                var_key in needed for var_key in component_vars
+            ):
+                continue
+            cache_key = frozenset(id(constraints[i]) for i in component)
+            cached = self._component_cache.get(cache_key)
+            if cached is not None:
+                assignment.update(cached)
+                continue
+            solver = _claripy.Solver()
+            solver.add(
+                [self._pruned_constraint(constraints[i], bounds) for i in component]
+            )
+            keys = list(component_vars)
+            nodes = [component_vars[key] for key in keys]
+            values = {}
+            try:
+                rows = solver.batch_eval(nodes, 1)
+                row = rows[0] if rows else ()
+                for key, value in zip(keys, row):
+                    values[key] = int(value) if value is not None else None
+            except Exception:
+                for key, node in component_vars.items():
+                    try:
+                        values[key] = int(solver.eval(node, 1)[0])
+                    except Exception:
+                        values[key] = None
+            self._component_cache[cache_key] = values
+            assignment.update(values)
+        return assignment
+
+    def value(self, state, expr, assignment):
+        if expr is None:
+            return None
+        value = concrete_int(expr)
+        if value is not None:
+            return value
+        if isinstance(expr, int):
+            return expr
+        leaves = self.leaves(expr)
+        if not leaves:
+            return eval_int(state, expr)
+        if len(leaves) == 1 and getattr(expr, "op", None) == "BVS":
+            var_value = assignment.get(leaves[0][0])
+            if var_value is not None:
+                return var_value
+            return eval_int(state, expr)
+        replacements = []
+        for var_key, node in leaves:
+            var_value = assignment.get(var_key)
+            if var_value is None:
+                return eval_int(state, expr)
+            replacements.append((node, var_value))
+        try:
+            resolved = expr
+            for node, var_value in replacements:
+                resolved = _claripy.replace(
+                    resolved,
+                    node,
+                    _claripy.BVV(var_value, node.size()),
+                )
+            resolved = _claripy.simplify(resolved)
+        except Exception:
+            return eval_int(state, expr)
+        value = concrete_int(resolved)
+        if value is not None:
+            return value
+        return eval_int(state, expr)
+
+
 def solve(solutions, branch_cfg=None, arch=None):
     if not solutions:
         return []
 
     pinned_addrs = _pinned_branch_addrs(branch_cfg)
+    evaluator = _ModelEvaluator(prune_bounds=True)
 
     models = []
     for solution in solutions:
         state = solution["state"]
+        needed = set()
+        for accesses in (solution["reads"], solution["writes"]):
+            for entry in accesses or ():
+                for expr in entry:
+                    if expr is None:
+                        continue
+                    for var_key, _node in evaluator.leaves(expr):
+                        needed.add(var_key)
 
         ret_sym = _return_sym(state)
         ret_values = _return_values(ret_sym) if ret_sym is not None else []
@@ -1608,6 +1796,7 @@ def solve(solutions, branch_cfg=None, arch=None):
             for name, value in zip(list(inputs), min_ints(st, list(inputs.values()))):
                 if value is not None:
                     regs[name] = value
+            assignment = evaluator.assignments(st, needed)
 
             reads, writes = [], []
             read_index, write_index = {}, {}
@@ -1618,7 +1807,10 @@ def solve(solutions, branch_cfg=None, arch=None):
                 if not accesses:
                     continue
                 flat = [expr for entry in accesses for expr in entry]
-                resolved = eval_ints(st, flat)
+                if assignment is not None:
+                    resolved = [evaluator.value(st, expr, assignment) for expr in flat]
+                else:
+                    resolved = eval_ints(st, flat)
                 for i in range(len(accesses)):
                     entry = resolved[3 * i : 3 * i + 3]
                     if len(entry) != 3:
@@ -1691,16 +1883,17 @@ def explored_data_dict(solutions=None, models=None):
 def _event_groups(event):
     if event is None:
         return []
-    values = [event] if isinstance(event, str) else list(event)
+    if not isinstance(event, (list, tuple)) and not str(event).strip():
+        return []
     groups = []
-    for value in values:
-        group = []
-        for name in str(value or "").split(","):
-            name = name.strip()
-            if name and name not in group:
-                group.append(name)
-        if group:
-            groups.append(group)
+    for group in _split_groups(event, [], expand=False):
+        names = []
+        for name in group:
+            text = str(name).strip()
+            if text and text not in names:
+                names.append(text)
+        if names:
+            groups.append(names)
     return groups
 
 
@@ -1813,7 +2006,7 @@ def _record_regs(records, solution, addrs, harness):
             records.setdefault(insn, {}).setdefault(column, set()).add(value)
 
 
-def _record_memory(records, solution, addrs, image):
+def _record_memory(records, solution, addrs, image, _evaluator=None):
     state = solution.get("state")
     data_addrs = set(solution.get("data_addrs") or ())
     accesses = [
@@ -1821,9 +2014,20 @@ def _record_memory(records, solution, addrs, image):
     ]
     if not accesses:
         return
-    resolved = eval_ints(
-        state, [expr for entry in accesses for expr in (entry[0], entry[3])]
-    )
+    exprs = [expr for entry in accesses for expr in (entry[0], entry[3])]
+    resolved = None
+    if _evaluator is not None:
+        needed = set()
+        for expr in exprs:
+            if expr is None:
+                continue
+            for var_key, _node in _evaluator.leaves(expr):
+                needed.add(var_key)
+        assignment = _evaluator.assignments(state, needed)
+        if assignment is not None:
+            resolved = [_evaluator.value(state, expr, assignment) for expr in exprs]
+    if resolved is None:
+        resolved = eval_ints(state, exprs)
     for i, (_addr_sym, insn, kind, _value_sym) in enumerate(accesses):
         addr, value = resolved[2 * i], resolved[2 * i + 1]
         if addr is None or addr not in data_addrs:
@@ -1848,11 +2052,12 @@ def _data_records(arch, solutions, executed, data=None):
         harness = set()
     seed = _memory_image(data)
     records = {}
+    evaluator = _ModelEvaluator()
     for solution, addrs in zip(solutions or (), executed or ()):
         if not addrs:
             continue
         _record_regs(records, solution, addrs, harness)
-        _record_memory(records, solution, addrs, dict(seed))
+        _record_memory(records, solution, addrs, dict(seed), _evaluator=evaluator)
     return records
 
 
@@ -4984,7 +5189,16 @@ def _bound_unknown(state, addr, expr):
                     )
                 )
             if parts:
-                state.solver.add(_claripy.And(*parts))
+                constraint = _claripy.And(*parts)
+                state.solver.add(constraint)
+                try:
+                    bounds = state.globals.get("_printable_bounds")
+                    if bounds is None:
+                        bounds = set()
+                        state.globals["_printable_bounds"] = bounds
+                    bounds.add(id(constraint))
+                except Exception:
+                    pass
             return
     except Exception:
         pass
@@ -5414,3 +5628,18 @@ def _drop_empty_columns(df):
     if len(columns) == len(df.columns):
         return df
     return df[columns]
+
+
+def _hide_private_parameters(*callables):
+    for callable_obj in callables:
+        signature = inspect.signature(callable_obj)
+        callable_obj.__signature__ = signature.replace(
+            parameters=[
+                parameter
+                for parameter in signature.parameters.values()
+                if not parameter.name.startswith("_")
+            ]
+        )
+
+
+_hide_private_parameters(explore, explore_asm, prove)

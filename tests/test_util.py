@@ -250,6 +250,38 @@ class TestProgress(unittest.TestCase):
         self.assertEqual(seen["begins"], ["disassemble"])
         self.assertEqual(seen["advances"], 1)
 
+    def test_with_progress_suppresses_for_debug_and_quiet(self):
+        seen = []
+
+        class FakeProgress:
+            def __init__(self, total=None, description="", *, quiet=False):
+                seen.append((total, description, quiet))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        @util.with_progress(None, "work")
+        def run(debug=False, quiet=False):  # pylint: disable=unused-argument
+            return "ok"
+
+        with patch.object(util, "Progress", FakeProgress):
+            self.assertEqual(run(), "ok")
+            self.assertEqual(run(quiet=True), "ok")
+            self.assertEqual(run(debug=True), "ok")
+            self.assertEqual(run(debug=True, quiet=False), "ok")
+        self.assertEqual(
+            seen,
+            [
+                (None, "work", False),
+                (None, "work", True),
+                (None, "work", True),
+                (None, "work", True),
+            ],
+        )
+
     def test_analyze_reports_required_stages(self):
         from perf import mca
 

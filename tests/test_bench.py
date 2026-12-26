@@ -557,6 +557,8 @@ class TestCodeSpec(unittest.TestCase):
         )
         self.assertEqual(parse_code(["a.out"]), ("a.out", None, None))
         self.assertEqual(parse_code([]), (None, None, None))
+        with self.assertRaises(ValueError):
+            parse_code(["a.out", "foo", "extra"])
 
     def test_parse_code_bad_region(self):
         for bad in ("a.out:a..", "a.out:..b", "a.out:.."):
@@ -572,6 +574,8 @@ class TestCodeSpec(unittest.TestCase):
         self.assertEqual(region(" a ", " b "), ("a", "b"))
         with self.assertRaises(ValueError):
             region("a", " ")
+        with self.assertRaises(ValueError):
+            region(("a", "b", "c"))
 
     def _one(self, mock_one):
         mock_one.side_effect = lambda **kw: pd.DataFrame([{"mode": kw["mode"]}])
@@ -13819,6 +13823,33 @@ class TestPerfconfigHelpers(unittest.TestCase):
         self.assertEqual(_stack_mode({"stack": {"mode": "bogus"}}), "random")
         self.assertEqual(_stack_mode({"stack": {}}), "random")
         self.assertEqual(_stack_align({"stack": {"align": "bogus"}}), 16)
+
+
+class TestBenchComboBackend(unittest.TestCase):
+    def test_resolve_combo_backend_preserves_backend_modes_and_settings(self):
+        from perf.bench import _resolve_combo_backend
+
+        combo, backend = _resolve_combo_backend(
+            {"backend": "unroll"}, "latency", None, {}
+        )
+        self.assertEqual(backend, "unroll")
+        self.assertIn("loop", combo["backend"])
+        combo, backend = _resolve_combo_backend(
+            {"backend": {"latency": "loop", "samples": 3}}, "latency", None, {}
+        )
+        self.assertEqual(backend, "loop")
+        self.assertEqual(combo["backend"]["samples"], 3)
+        combo, backend = _resolve_combo_backend(
+            {"backend": None}, "throughput", None, {"throughput": "unroll"}
+        )
+        self.assertEqual(backend, "unroll")
+        self.assertEqual(combo["backend"]["seed"], 0)
+        combo, backend = _resolve_combo_backend(
+            {"backend": {"loop": {"count": 2}}}, "latency", "loop", {}
+        )
+        self.assertEqual(backend, "loop")
+        self.assertEqual(combo["backend"]["loop"], {"count": 2})
+        self.assertEqual(combo["backend"]["samples"], 100)
 
 
 if __name__ == "__main__":

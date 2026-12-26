@@ -220,12 +220,10 @@ def assert_rows_within(rows, ranges, names):
         )
 
 
-# plain: no calls or branches -> one straight-line solution.
 (plain_stats, plain_rows, _), _, _ = run_pair(BINARY, "plain", want=expected(1, 0, 1))
 plain_ranges, plain_syms = ranges_for(BINARY, plain_rows, "plain")
 assert_rows_within(plain_rows, plain_ranges, ("plain",))
 
-# branchy: symbolic branch -> both outcomes, concrete override -> one outcome.
 (branch_stats, branch_rows, _), _, branch_err = run_pair(
     BINARY, "branchy", want=expected(2, 1, 3)
 )
@@ -244,7 +242,6 @@ assert row_values(override_rows, "mov eax, 1") == {1}
 assert row_values(override_rows, "mov eax, 2") == set()
 assert synth_regs(override_err, "rdi") == {1}
 
-# leaf: two sequential branches -> three constrained paths.
 (_, leaf_rows, _), _, leaf_err = run_pair(BINARY, "leaf", want=expected(3, 2, 4))
 assert row_values(leaf_rows, "mov eax, 0xa") == {0}
 assert row_values(leaf_rows, "mov eax, 0x14") == {1}
@@ -252,8 +249,6 @@ assert row_values(leaf_rows, "mov eax, 0x1e") == {2}
 assert synth_regs(leaf_err, "rdi") == {0, 1, 2}
 assert_rows_within(leaf_rows, plain_ranges, ("leaf",))
 
-# outer -> middle -> leaf and outer -> branchy: nested calls must share the
-# same symbolic argument and yield four feasible combined paths, not 6.
 (_, outer_rows, _), _, outer_err = run_pair(BINARY, "outer", want=expected(4, 3, 12))
 assert row_values(outer_rows, "mov eax, 0xa") == {0}
 assert row_values(outer_rows, "mov eax, 0x14") == {1}
@@ -267,7 +262,6 @@ assert_rows_within(
     ("outer", "middle", "leaf", "branchy"),
 )
 
-# memory loop with explicit bounded count -> one concrete path with data.
 (_, loop_rows, _), _, loop_err = run_pair(
     BINARY,
     "mem_loop",
@@ -280,7 +274,6 @@ assert 1 in loop_mem.values()
 assert 2**64 - 2 in loop_mem.values()
 assert_rows_within(loop_rows, plain_ranges, ("mem_loop",))
 
-# memory load branch: both signs select different return paths.
 (_, choose_rows, _), _, choose_err = run_pair(
     BINARY,
     "mem_choose",
@@ -302,7 +295,6 @@ assert row_values(choose_neg_rows, "mov eax, 1") == set()
 assert row_values(choose_neg_rows, "mov eax, 2") == {0x41000000000}
 assert parse_synth(choose_neg_err)["mem"]["0x41000000000"] == 0xFFFFFFFFFFFFFFFF
 
-# memory store then reload: the stored value drives the branch and data map.
 (_, store_rows, _), _, store_err = run_pair(
     BINARY,
     "mem_store",
@@ -320,14 +312,12 @@ store_synth = parse_synth(store_err)
 assert as_set(store_synth["mem"]["0x41000000000"]) == {7}
 assert as_set(store_synth["regs"]["rsi"]) == {7}
 
-# libc call: known strlen branch remains concrete and follows the true path.
 (_, libc_branch_rows, _), _, _ = run_pair(BINARY, "libc_branch", want=expected(1, 0, 5))
 assert any(
     str(row.get("assembly-intel", "")).startswith("call ") for row in libc_branch_rows
 )
 assert_rows_within(libc_branch_rows, plain_ranges, ("libc_branch",))
 
-# libc call with explicit string memory: strchr result picks the expected path.
 (_, libc_true_rows, _), _, libc_true_err = run_pair(
     BINARY,
     "libc_ptr",
@@ -347,8 +337,6 @@ assert synth_regs(libc_true_err, "rdi") == {0x41000000000}
 assert row_values(libc_false_rows, "mov eax, 1") == set()
 assert row_values(libc_false_rows, "mov eax, 2") == {0x41000000000}
 
-# entry main: both analyze and benchmark synthesize argv/env data; explicit
-# data overrides the synthetic argc and selects the other path.
 (_, main_rows, _), _, main_err = run_pair(BINARY, "main", want=expected(1, 0, 4))
 main_synth = parse_synth(main_err)
 assert as_set(main_synth["regs"]["rdi"]) == {1}
@@ -368,8 +356,6 @@ assert synth_regs(main_override_err, "rdi") == {2}
 assert row_values(main_override_rows, "mov eax, 1") == {2}
 assert row_values(main_override_rows, "mov eax, 2") == set()
 
-# inline: an always_inline helper has no symbol of its own; its branch and
-# both paths must still be explored and attributed to the caller.
 (_, inline_rows, _), _, inline_err = run_pair(
     INLINE, "inline_caller", want=expected(2, 1, 2)
 )
@@ -380,7 +366,6 @@ inline_ranges, inline_syms = ranges_for(INLINE, inline_rows, "inline_caller")
 assert "inline_step" not in inline_syms
 assert_rows_within(inline_rows, inline_ranges, ("inline_caller",))
 
-# snippet memory: analyze and benchmark share synthetic heap/data preparation.
 (_, snippet_rows, _), _, snippet_err = run_pair(
     None,
     None,

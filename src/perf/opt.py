@@ -290,8 +290,7 @@ def merge_config(config=None):
     }
 
 
-def plan(config=None, opt=None):
-    merged = merge_config(config)
+def _plan_from(merged, opt=None):
     if opt is not None:
         merged = {**merged, "opt": _parse_opt(opt)}
     selected = list(merged["opt"])
@@ -299,6 +298,10 @@ def plan(config=None, opt=None):
         selected = [*selected, "layout"]
     ordered = [p for p in _PASSES if p in selected]
     return ordered, merged["layout"]["align"], merged["layout"]["order"]
+
+
+def plan(config=None, opt=None):
+    return _plan_from(merge_config(config), opt)
 
 
 def _fmt_timeout(value):
@@ -321,7 +324,7 @@ def optimize(
     quiet=False,  # pylint: disable=unused-argument
 ):
     merged_cfg = merge_config(config)
-    selected, align, order = plan(merged_cfg, opt)
+    selected, align, order = _plan_from(merged_cfg, opt)
     explore_cfg = _cfg.explore_config(merged_cfg, "optimize")
     if debug:
         _debug_log(f"optimize config: {merged_cfg!r}")
