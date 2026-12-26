@@ -121,8 +121,8 @@ _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
 _INSN_COLUMNS = ("address", "encoding", "size")
-_INTEL_COLUMN = "assembly-intel"
-_ATT_COLUMN = "assembly-att"
+_INTEL_COLUMN = get_arch()._ASM_INTEL_COLUMN
+_ATT_COLUMN = get_arch()._ASM_ATT_COLUMN
 _DEPTH_COLUMN = "depth"
 _TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
@@ -156,6 +156,9 @@ _NONDET_BASE = _ASM_SCRATCH_BASE
 _NONDET_SIZE = 0x10000
 _UNKNOWN_MAX = 0xFF
 _ADDRESS_WINDOW = (_NONDET_BASE, _NONDET_BASE + _NONDET_SIZE)
+_DEFAULT_ARCH = get_arch()
+_DEFAULT_STACK_ADDR = _DEFAULT_ARCH._STACK_ADDR
+_DEFAULT_STACK_SIZE = _DEFAULT_ARCH._STACK_SIZE
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 _HEXDIGITS = set("0123456789abcdefABCDEF")
 _ALWAYS_DISPLAY_COLUMNS = frozenset(
@@ -168,27 +171,20 @@ _ALWAYS_DISPLAY_COLUMNS = frozenset(
         "uops",
         "ports",
         "depth",
-        "assembly-intel",
-        "assembly-att",
+        _INTEL_COLUMN,
+        _ATT_COLUMN,
     }
 )
 
-_ASM_DISPLAY_HEADERS = {
-    "assembly-intel": ".intel_syntax",
-    "assembly-att": ".att_syntax",
-}
+_ASM_DISPLAY_HEADERS = dict(_DEFAULT_ARCH._ASM_SYNTAX_HEADERS)
 
-_ASM_HEADER_COLUMNS = {
-    ".intel_syntax": "assembly-intel",
-    ".att_syntax": "assembly-att",
-}
+_ASM_HEADER_COLUMNS = dict(_DEFAULT_ARCH._ASM_HEADER_COLUMNS)
 
 _ANALYZE_MARKER_COLUMNS = frozenset(
     {
-        "assembly-intel",
-        "assembly-att",
-        ".intel_syntax",
-        ".att_syntax",
+        _INTEL_COLUMN,
+        _ATT_COLUMN,
+        *_ASM_HEADER_COLUMNS,
         "encoding",
         "uops",
         "ports",
@@ -207,7 +203,6 @@ _ANALYZE_MARKER_COLUMNS = frozenset(
 _PRUNE_KEYS = ("branch", "dcache", "dtlb")
 _IFUNC_TARGETS = {}
 _IFUNC_LOCK = threading.RLock()
-_IFUNC_EXPLORE_WINDOW = 0x4000
 
 _angr = _LazyModule("angr")
 _claripy = _LazyModule("angr", ("claripy",))
@@ -1237,7 +1232,7 @@ def _project_cache_id(file, config):
     return _bench._project_cache_id(file, config)
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _fast_region_identifier():
     from angr.analyses.decompiler.region_identifier import RegionIdentifier
 
@@ -1452,9 +1447,10 @@ def _explore_budget_hint(exhausted=(), budget=None):
         )
     if not seen:
         parts.append("increase backend.explore.steps/states/branches/timeout")
+    arg_reg = get_arch().argument_register(0)
     parts.append(
-        "or concretize inputs (e.g. data={'regs': {'rdi': 1}} / "
-        "--data.rdi=1, plus explicit memory values) to limit the "
+        f"or concretize inputs (e.g. data={{'regs': {{'{arg_reg}': 1}}}} / "
+        f"--data.{arg_reg}=1, plus explicit memory values) to limit the "
         "explored solution space"
     )
     return "; ".join(parts)
@@ -1659,7 +1655,7 @@ def _prove_pair(left, right, reg_names, *, flags=False, vectors=(), memory=True)
 
     names = list(reg_names)
     if flags:
-        names.append("eflags")
+        names.append(get_arch().flag_register())
     names.extend(vectors)
     seen = set()
     for name in names:
@@ -2268,7 +2264,7 @@ def _block_addrs(arch, blob, base, start):
 
 def _state_rip(state):
     try:
-        return int(state.solver.eval(state.regs.rip))
+        return int(state.solver.eval(get_arch().get_ip(state)))
     except Exception:
         return None
 
@@ -2350,7 +2346,7 @@ def _block_insn_addrs(project, addrs, start, end, ranges=None, probe=None):
                         out.add(kept)
                 continue
         try:
-            insns = list(project.factory.block(addr).capstone.insns)
+            insns = get_arch().block_insns(project.factory.block(addr))
         except Exception:
             continue
         for insn in insns:
@@ -4022,8 +4018,8 @@ def _warn_exploration(target, ex):
 
 def _data_touches_stack(data, arch, stack_size=None):
     try:
-        lo = int(getattr(arch, "_STACK_ADDR", 0x7FFF00000000))
-        size = int(stack_size or getattr(arch, "_STACK_SIZE", 0x100000))
+        lo = int(getattr(arch, "_STACK_ADDR", _DEFAULT_STACK_ADDR))
+        size = int(stack_size or getattr(arch, "_STACK_SIZE", _DEFAULT_STACK_SIZE))
     except (TypeError, ValueError):  # pragma: no cover
         return True
     hi = lo + max(size, 0)
@@ -4261,59 +4257,50 @@ def _ifunc_end(project, start):
     try:
         start = int(start)
         obj = project.loader.main_object
-        end = min(int(obj.max_addr), start + _IFUNC_EXPLORE_WINDOW)
+        end = int(obj.max_addr)
         segment = obj.find_segment_containing(start)
         if segment is not None:
             end = min(end, int(segment.vaddr) + int(segment.memsize))
         arch = get_arch(project)
         blob = project.loader.memory.load(start, max(1, end - start))
-        insns = list(arch.disassembler().disasm(bytes(blob), start))
-        targets = {
-            int(target)
-            for insn in insns
-            for target in arch.branch_imm_targets(insn)
-            if start <= int(target) < end
-        }
 
         def _padding(insn):
-            if str(insn.mnemonic).startswith(("nop", "int3")):
-                return True
-            try:
-                return set(insn.bytes) <= {
-                    0x00,
-                    0x0F,
-                    0x1F,
-                    0x2E,
-                    0x66,
-                    0x90,
-                    0xCC,
-                }
-            except Exception:
-                return False
+            return arch.is_padding_insn(insn)
 
+        targets = set()
         last_ret = None
-        for index, insn in enumerate(insns):
-            if not arch.is_return_mnemonic(insn.mnemonic):
-                continue
-            last_ret = int(insn.address) + int(insn.size)
-            follow = None
-            padding = 0
-            for nxt in insns[index + 1 :]:
-                if _padding(nxt):
-                    padding += int(nxt.size)
+        pending = None
+        for insn in arch.disassembler().disasm(bytes(blob), start):
+            addr = int(insn.address)
+            size = int(insn.size)
+            if pending is not None:
+                if _padding(insn):
+                    pending[1] += size
                     continue
-                follow = int(nxt.address)
-                break
-            if padding < 8:
-                continue
-            if follow is not None and follow in targets:
-                continue
-            return last_ret
+                ret_end, padding = pending
+                pending = None
+                if padding >= 8 and addr not in targets:
+                    return ret_end
+                last_ret = ret_end
+            for target in arch.branch_imm_targets(insn):
+                try:
+                    value = int(target)
+                except (TypeError, ValueError):
+                    continue
+                if start <= value < end:
+                    targets.add(value)
+            if arch.is_return_mnemonic(insn.mnemonic):
+                pending = [addr + size, 0]
+        if pending is not None:
+            ret_end, padding = pending
+            if padding >= 8:
+                return ret_end
+            last_ret = ret_end
         if last_ret is not None:
             return last_ret
         return max(start + 1, end)
     except Exception:  # pragma: no cover
-        return int(start) + _IFUNC_EXPLORE_WINDOW
+        return int(start) + 1
 
 
 def _ifunc_impl_cached(
@@ -4397,7 +4384,7 @@ def _ifunc_impl_cached(
     for solution in solutions or ():
         state = solution.get("state")
         try:
-            target = state.regs.rax
+            target = get_arch().get_return(state)
             if state.solver.symbolic(target):
                 continue
             address = int(state.solver.eval(target))
@@ -4450,9 +4437,9 @@ def _concrete_addr_value(addr):
 
 def _memory_seen(solutions):
     try:
-        stack_base = int(getattr(get_arch(), "_STACK_ADDR", 0x7FFF00000000))
+        stack_base = int(getattr(get_arch(), "_STACK_ADDR", _DEFAULT_STACK_ADDR))
     except (AttributeError, TypeError, ValueError):
-        stack_base = 0x7FFF00000000
+        stack_base = _DEFAULT_STACK_ADDR
     for sol in solutions or ():
         accesses = list(sol.get("reads") or []) + list(sol.get("writes") or [])
         for entry in accesses:
@@ -4768,7 +4755,10 @@ def _ret_addrs_at(proj, arch, start, end, starts, seen):
         for f in proj.kb.functions.values():
             if f.addr == start:
                 for b in f.blocks:
-                    for insn in b.capstone.insns:
+                    block_insns = (
+                        getattr(arch, "block_insns", None) or _DEFAULT_ARCH.block_insns
+                    )
+                    for insn in block_insns(b):
                         if arch.is_return_mnemonic(insn.mnemonic):
                             addrs.add(insn.address)
                 break
@@ -4937,7 +4927,7 @@ def _branch_deps(state, model, pinned_addrs, arch=None):
     for addr in pinned_addrs:
         try:
             block = project.factory.block(addr)
-            insns = list(block.capstone.insns)
+            insns = arch.block_insns(block)
         except Exception:
             continue
         if not insns or not _is_branch_mnemonic(insns[-1].mnemonic):
@@ -5091,7 +5081,7 @@ def _symbolic_options(state):
 
 
 @_locked
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _address_window_class():
     class _AddressWindow(_concretization_strategies.SimConcretizationStrategy):
         def _concretize(self, memory, addr, extra_constraints=None, **_kwargs):
@@ -5133,7 +5123,7 @@ def _symbolic_regs(proj, state, prefix="", explicit_names=False):
 
 
 def _symbolic_flags(state, prefix="", explicit_names=False):
-    for name in ("cc_dep1", "cc_dep2", "cc_ndep"):
+    for name in get_arch().flag_part_registers():
         try:
             state.registers.store(
                 name,
@@ -5146,7 +5136,7 @@ def _symbolic_flags(state, prefix="", explicit_names=False):
 def _symbolic_vectors(proj, state, prefix="", explicit_names=False):
     syms = {}
     for reg in proj.arch.register_list:
-        if not str(reg.name).startswith(("xmm", "ymm", "zmm")):
+        if not get_arch().is_vector_register(reg.name):
             continue
         try:
             sym = _claripy.BVS(

@@ -4,7 +4,7 @@
 # CHECK-NOT: ERROR
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: endbr64
-# CHECK: call .L422450 1.000 3.000 1p06+1p237+1*p4
+# CHECK: call .L{{[0-9a-f]+}} 1.000 3.000 1p06+1p237+1*p4
 # CHECK: ret 15.690 6.000 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback
 # CHECK-NOT: ERROR

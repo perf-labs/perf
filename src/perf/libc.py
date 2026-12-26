@@ -20,12 +20,17 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+from .arch import arch as get_arch
 from .core import _LazyModule
 
 __all__ = []
 
 _angr = _LazyModule("angr")
 _claripy = _LazyModule("angr", ("claripy",))
+
+
+def _entry_reg(state, index):
+    return getattr(state.regs, get_arch().argument_register(index))
 
 
 def _readable_pointer(state, expr):
@@ -129,18 +134,20 @@ def _init_libc_state(state):
         return
     try:
         if getattr(posix, "argc", None) is None:
-            posix.argc = state.regs.rdi
+            posix.argc = _entry_reg(state, 0)
     except Exception:
         pass
     try:
         if getattr(posix, "argv", None) is None:
-            argv = _readable_pointer(state, state.regs.rsi)
-            posix.argv = argv if argv is not None else state.regs.rsi
+            value = _entry_reg(state, 1)
+            argv = _readable_pointer(state, value)
+            posix.argv = argv if argv is not None else value
     except Exception:
         pass
     try:
         if getattr(posix, "environ", None) is None:
-            environ = _readable_pointer(state, state.regs.rdx)
+            value = _entry_reg(state, 2)
+            environ = _readable_pointer(state, value)
             posix.environ = environ if environ is not None else _null_environment(state)
     except Exception:
         pass

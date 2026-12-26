@@ -246,7 +246,13 @@ _MEASURE_BARRIER_TIMEOUT = 30
 _MEASURE_JOIN_TIMEOUT = 3600
 _RUNTABLE_MODELS_MAX = 16
 _RUNTABLE_MODELS = {}
-_LABEL_DEF = re.compile(r"(?m)(?:^|;)\s*([A-Za-z_.$][\w.$]*)\s*:")
+_LABEL_DEF = get_arch().asm_label_def_regex()
+_ARCH_DEFAULTS = get_arch()
+_DEFAULT_STACK_ADDR = _ARCH_DEFAULTS._STACK_ADDR
+_DEFAULT_ARG_REGS = tuple(_ARCH_DEFAULTS._ARG_REGS)
+_DEFAULT_HARNESS_LOOP_REGS = tuple(_ARCH_DEFAULTS._HARNESS_LOOP_REGS)
+_DEFAULT_ASM_EXAMPLE = _ARCH_DEFAULTS._ASM_EXAMPLE
+_DEFAULT_SHORT_ASM_EXAMPLE = _ARCH_DEFAULTS._SHORT_ASM_EXAMPLE
 _BENCH_PROJECTS = {}
 _BENCH_PROJECTS_MAX = 16
 _SAFE_INPUTS = {}
@@ -779,9 +785,9 @@ def mark_model_chars(data, models, label):
     if not data or not _is_char_target(label):
         return data
     try:
-        stack_base = int(getattr(get_arch(), "_STACK_ADDR", 0x7FFF00000000))
+        stack_base = int(getattr(get_arch(), "_STACK_ADDR", _DEFAULT_STACK_ADDR))
     except (TypeError, ValueError):
-        stack_base = 0x7FFF00000000
+        stack_base = _DEFAULT_STACK_ADDR
     try:
         min_addr = _min_mmap_addr()
     except Exception:
@@ -2034,7 +2040,7 @@ def _safe_arg_regs(arch=None):
     try:
         names = list(getattr(arch, "_ARG_REGS", ()) or ())
     except Exception:
-        names = ["rdi", "rsi", "rdx", "rcx"]
+        names = list(_DEFAULT_ARG_REGS)
     try:
         harness = set(getattr(arch, "_HARNESS_REGS", ()) or ())
     except Exception:
@@ -4270,10 +4276,11 @@ def _target_parts(target):
 def _resolve_target(target=None, name=None):
     if target is None:
         raise TypeError(
-            "pass target= as a dict such as {'asm': 'mov eax, 42'}, "
+            f"pass target= as a dict such as {{'asm': {_DEFAULT_ASM_EXAMPLE!r}}}, "
             "{'file': 'a.out', 'symbol': 'main'}, or "
             "{'file': 'a.out', 'region': ['hot_begin', 'hot_end']}; "
-            "short strings also work, e.g. target='rdtsc' or target='a.out:main'"
+            "short strings also work, e.g. "
+            f"target={_DEFAULT_SHORT_ASM_EXAMPLE!r} or target='a.out:main'"
         )
     raw = target
     file, resolved, code = _target_parts(target)
@@ -6511,9 +6518,9 @@ def _bench_measure(
                 pass
         if models:
             try:
-                stack_base = int(getattr(arch, "_STACK_ADDR", 0x7FFF00000000))
+                stack_base = int(getattr(arch, "_STACK_ADDR", _DEFAULT_STACK_ADDR))
             except (TypeError, ValueError):
-                stack_base = 0x7FFF00000000
+                stack_base = _DEFAULT_STACK_ADDR
             min_addr = _min_mmap_addr()
 
             def _keep_addr(a):
@@ -7432,7 +7439,7 @@ def _measure_group_impl(
         error = next((ex for ex in _errors if ex is not None), None)
         timeout = TimeoutError(
             f"measurement threads did not finish within "
-            f"{_MEASURE_JOIN_TIMEOUT}s; a thread may be blocked on a "
+            f"{_MEASURE_JOIN_TIMEOUT:g}s; a thread may be blocked on a "
             "process-wide resource"
         )
         if error is not None:
@@ -8309,7 +8316,9 @@ def _bench_one(**kwargs):
                         _poke_locked = True
                         _patch_addr = _candidate
                         _saved_byte = ctypes.c_ubyte.from_address(_patch_addr).value
-                        ctypes.c_ubyte.from_address(_patch_addr).value = 0xC3
+                        ctypes.c_ubyte.from_address(
+                            _patch_addr
+                        ).value = get_arch().ret_byte()
                 except Exception:  # pragma: no cover
                     if _poke_locked:
                         try:
@@ -8632,7 +8641,7 @@ def _bench_one(**kwargs):
     return df
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _cpu_info_dict():
     return dict(cpuinfo(list(_CPUINFO_FIELDS)).iloc[0].to_dict())
 
@@ -8640,7 +8649,7 @@ def _cpu_info_dict():
 def _needs_guard(arch, *chunks):
     reserved = {
         arch.canonical_register(reg)
-        for reg in getattr(arch, "_HARNESS_LOOP_REGS", ("r8", "r9", "r10"))
+        for reg in getattr(arch, "_HARNESS_LOOP_REGS", _DEFAULT_HARNESS_LOOP_REGS)
     }
     used = set()
     for chunk in chunks:
@@ -8727,7 +8736,7 @@ def _repeat_code_asm(code, count, between=""):
     return "\n".join([*prefix, inner]) if prefix else inner
 
 
-@functools.lru_cache(maxsize=256)
+@functools.cache
 def _takes_data_ptr(fn):
     try:
         params = list(inspect.signature(fn).parameters.values())
@@ -9259,7 +9268,7 @@ def _build_loop_asm(
     may_call = _contains_call(body)
     harness_regs = {
         arch.canonical_register(reg)
-        for reg in getattr(arch, "_HARNESS_LOOP_REGS", ("r8", "r9", "r10"))
+        for reg in getattr(arch, "_HARNESS_LOOP_REGS", _DEFAULT_HARNESS_LOOP_REGS)
     }
     needs_guard = bool(force_guard or may_call or (avoid & harness_regs))
     timing_avoid = avoid

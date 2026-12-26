@@ -43,6 +43,8 @@ from perf import prof
 from perf.arch.x86_64 import (
     _JMP_OP,
     _PATCH_SIZE,
+    _PTRACE_GETREGS,
+    _PTRACE_SETREGS,
     _TRACK_RING_HDR_SIZE as RING_HDR_SIZE,
     _TRACK_RING_MAGIC as RING_MAGIC,
     build_profile_detour as build_trampoline,
@@ -51,10 +53,11 @@ from perf.arch.x86_64 import (
 )
 from perf.cfg import perfconfig_value as _perfconfig_value
 from perf.core import (
-    _PTRACE_GETREGS,
+    _PTRACE_CONT,
+    _PTRACE_DETACH,
     _PTRACE_PEEKTEXT,
     _PTRACE_POKETEXT,
-    _PTRACE_SETREGS,
+    _PTRACE_TRACEME,
     UserRegs,
     _libc_handle,
     _split_list as split_events,
@@ -65,9 +68,6 @@ from perf.core import (
 )
 from perf.data import region
 from perf.prof import (
-    _PTRACE_CONT,
-    _PTRACE_DETACH,
-    _PTRACE_TRACEME,
     RingReader,
     _resolve_single_side,
     getregs,

@@ -39,19 +39,26 @@ import meteorjson as orjson
 __all__ = [
     "COLUMNS",
     "Unrelocatable",
+    "UserRegs",
     "align_directive",
     "arg_alias",
+    "argument_register",
     "argv_asm",
     "argv_regs",
     "asm_error_hint",
     "asm_features",
+    "asm_label_def_regex",
+    "asm_labels",
+    "asm_name_regex",
     "asm_syntax",
     "assemble",
     "assembler",
     "att_disassembler",
+    "block_insns",
     "branch_function",
     "branch_imm_targets",
     "branch_label",
+    "branch_stats",
     "branch_target",
     "build_profile_detour",
     "build_profile_detour_raw",
@@ -82,8 +89,14 @@ __all__ = [
     "detour_patch_len",
     "differential_safe",
     "disassembler",
+    "elf_relocation_constants",
     "entry_sp",
     "evict",
+    "fill_bytes",
+    "flag_part_registers",
+    "flag_register",
+    "get_ip",
+    "get_return",
     "guard_asm",
     "has_cldemote",
     "has_jump_table",
@@ -94,15 +107,21 @@ __all__ = [
     "instruction_cache_levels",
     "instruction_operands",
     "instruction_tlb_levels",
+    "is_asm_source",
     "is_branch",
     "is_branch_mnemonic",
     "is_call",
     "is_control_flow",
+    "is_fill_bytes",
     "is_flow",
+    "is_immediate_operand",
     "is_jump",
+    "is_padding_insn",
     "is_return_mnemonic",
+    "is_stopping_mnemonic",
     "is_terminator",
     "is_unconditional_jump",
+    "is_vector_register",
     "jump_asm",
     "latency_sink_asm",
     "layout_hazard",
@@ -116,6 +135,7 @@ __all__ = [
     "move_source",
     "native_align",
     "nop_asm",
+    "nop_bytes",
     "normalize_asm",
     "normalize_cache_spec",
     "optimal_nops",
@@ -124,6 +144,7 @@ __all__ = [
     "patch_branch",
     "patch_jmp",
     "peephole_function",
+    "peephole_stats",
     "per_iter_asm",
     "pick_baselines",
     "preserve_steer_asm",
@@ -137,10 +158,17 @@ __all__ = [
     "range_jump_targets",
     "range_prune_features",
     "reachable_addresses",
+    "read_ip",
+    "read_pointer_at",
+    "read_thread_pointer",
     "register_name",
+    "relative_relocation_type",
     "relocate_code",
     "relocate_code_stretch",
     "relocate_detour_bytes",
+    "relocation_kind",
+    "remote_mmap",
+    "remote_syscall",
     "repeat_safe_blob",
     "repeat_safe_info_blob",
     "repeat_safe_info_range",
@@ -148,12 +176,14 @@ __all__ = [
     "reset",
     "resolve_mem_cache",
     "restore_values_asm",
+    "ret_byte",
     "return_stub_bytes",
     "rip_relative",
     "set_ip",
     "set_stack_pointer",
     "settle_asm",
     "setup_jump_asm",
+    "signed_rax",
     "stack_pointer",
     "stack_refresh_asm",
     "steer_asm",
@@ -170,8 +200,11 @@ __all__ = [
     "uses_rdpmc",
     "uses_stack",
     "validate_cache_key",
+    "validate_elf",
     "verify_text",
     "wrap_preserve_asm",
+    "write_ip",
+    "write_pointer_at",
 ]
 
 COLUMNS = ("latency", "throughput", "uops", "ports")
@@ -535,6 +568,12 @@ _USER_REGS_FIELDS = (
     "fs",
     "gs",
 )
+
+
+class UserRegs(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_ulonglong) for n in _USER_REGS_FIELDS]
+
+
 _TRACK_SLOT_EVENTS_OFF = 16
 _TRACK_SLOT_SEQ_OFF = 8
 _TRACK_SLOT_TID_OFF = 4
@@ -551,9 +590,48 @@ _JMP_OP = 0xE9
 _PATCH_SIZE = 5
 _NR_PERF_EVENT_OPEN = 298
 _NR_MMAP = 9
+_NR_SET_MEMPOLICY = 238
+_NR_GET_MEMPOLICY = 239
 _PERF_SYSCALL_NR = _NR_PERF_EVENT_OPEN
+_PTRACE_GETREGS = 12
+_PTRACE_SETREGS = 13
+_IP_REGISTER = "rip"
+_SP_REGISTER = "rsp"
+_FLAGS_REGISTER = "eflags"
+_FLAG_PART_REGISTERS = ("cc_dep1", "cc_dep2", "cc_ndep")
+_THREAD_POINTER_REGISTER = "fs_base"
+_SYSCALL_NR_REGISTER = "rax"
+_RETURN_REGISTER = "rax"
+_SYSCALL_ARG_REGS = ("rdi", "rsi", "rdx", "r10", "r8", "r9")
+_TLS_TID_OFF_DEFAULT = 0x2D0
+_ELF_MACHINE = "EM_X86_64"
+_ELF_CLASS = "ELFCLASS64"
+_ELF_ARCH_LABEL = "64-bit x86-64"
+_RELATIVE_FIXUP_KEY = "rip"
+_RELATIVE_FIXUP_LABEL = "RIP-relative"
+_RDPMC_SYSFS_PATH = "/sys/devices/*/rdpmc"
+_ASM_EXAMPLE = "mov eax, 42"
+_SHORT_ASM_EXAMPLE = "rdtsc"
+_ASM_SOURCE_SUFFIXES = (".s", ".asm")
+_ASM_INTEL_COLUMN = "assembly-intel"
+_ASM_ATT_COLUMN = "assembly-att"
+_ASM_SYNTAX_HEADERS = {
+    "assembly-intel": ".intel_syntax",
+    "assembly-att": ".att_syntax",
+}
+_ASM_HEADER_COLUMNS = {
+    ".intel_syntax": "assembly-intel",
+    ".att_syntax": "assembly-att",
+}
+_ASM_NAME_PATTERN = re.compile(r"[.\w$@]+")
+_ASM_LABEL_PATTERN = re.compile(r"^([.\w$@]+):", re.M)
+_ASM_LABEL_DEF = re.compile(r"(?m)(?:^|;)\s*([A-Za-z_.$][\w.$]*)\s*:")
 _INT3_OP = b"\xcc"
 _SYSCALL_OP = b"\x0f\x05"
+_NOP_OP = b"\x90"
+_RET_OP = b"\xc3"
+_SYSCALL_TRAP_TAIL = b"\x90" * 5
+_SYSCALL_TRAP_SIZE = 8
 _TSC_READER_ASM = "rdtsc\nshl rdx, 32\nor rax, rdx\nret"
 _CPUID_TSC_CODE = (
     b"\x53\x89\xf8\x0f\xa2\x89\x06\x89\x5e\x04\x89\x4e\x08\x89\x56\x0c\x5b\xc3"
@@ -575,6 +653,7 @@ _R_X86_64_IRELATIVE = 37
 _POINTER_SIZE = 8
 _ADDR_MASK = 0xFFFFFFFFFFFFFFFF
 _FILL_BYTE = 0xCC
+_PADDING_BYTES = frozenset({0x00, 0x0F, 0x1F, 0x2E, 0x66, 0x90, 0xCC})
 _BRANCH_REACH = 2**31
 _STACK_ENTRY_ALIGN = 16
 _NATIVE_ALIGN = {"stack": _STACK_ENTRY_ALIGN, "code": 16}
@@ -607,6 +686,19 @@ _MAX_NOP = max(_NOP_PATTERNS)
 _TERMINATOR_MNEMONICS = frozenset(
     {"ret", "retf", "retq", "iret", "iretq", "hlt", "ud1", "ud2", "int3"}
 )
+_FALLTHROUGH_TERMINATORS = frozenset(
+    {"ret", "retf", "retq", "iret", "iretq", "jmp", "ljmp", "hlt", "ud1", "ud2"}
+)
+_PEEPHOLE_STAT_KEYS = (
+    "mov_self",
+    "movabs",
+    "nop_norm",
+    "lea_self",
+    "xchg_self",
+    "shift_zero",
+    "push_pop",
+)
+_BRANCH_STAT_KEYS = ("jmp_next", "jcc_next", "jmp_fold", "jcc_fold", "jcc_invert")
 _ASM_CALL = re.compile(r"(?<![\w.])call(?:q|l|w)?(?![\w.])", re.I)
 _STATEFUL_MNEMONICS = frozenset(
     {
@@ -1831,6 +1923,10 @@ def return_stub_bytes():
     return assemble("ret")
 
 
+def ret_byte():
+    return _RET_OP[0]
+
+
 def repeat_safe_info_blob(blob, base=0):
     out = {"safe": False, "inputs": []}
     try:
@@ -2171,6 +2267,30 @@ def asm_syntax(syntax="intel"):
     return ".intel_syntax"
 
 
+def is_asm_source(path):
+    return str(path).lower().endswith(_ASM_SOURCE_SUFFIXES)
+
+
+def asm_name_regex():
+    return _ASM_NAME_PATTERN
+
+
+def asm_label_def_regex():
+    return _ASM_LABEL_DEF
+
+
+def asm_labels(text):
+    text = str(text or "")
+    found = [
+        (m.group(1), m.start(), m.end()) for m in _ASM_LABEL_PATTERN.finditer(text)
+    ]
+    out = []
+    for index, (name, _start, position) in enumerate(found):
+        stop = found[index + 1][1] if index + 1 < len(found) else len(text)
+        out.append((name, position, stop - position))
+    return out
+
+
 def uses_rdpmc(code):
     return "rdpmc" in str(code or "").lower()
 
@@ -2388,8 +2508,52 @@ def uses_stack(code, addr=0):
     return seen < len(raw)
 
 
+def read_ip(regs):
+    return getattr(regs, _IP_REGISTER)
+
+
+def write_ip(regs, addr):
+    setattr(regs, _IP_REGISTER, addr)
+
+
+def get_ip(state):
+    return read_ip(state.regs)
+
+
 def set_ip(state, addr):
-    state.regs.rip = addr
+    write_ip(state.regs, addr)
+
+
+def read_thread_pointer(regs):
+    return getattr(regs, _THREAD_POINTER_REGISTER)
+
+
+def get_return(state):
+    return getattr(state.regs, _RETURN_REGISTER)
+
+
+def argument_register(index):
+    return _ARG_REGS[int(index)]
+
+
+def flag_register():
+    return _FLAGS_REGISTER
+
+
+def flag_part_registers():
+    return _FLAG_PART_REGISTERS
+
+
+def is_vector_register(name):
+    return _reg_class(str(name or "")) in ("xmm", "ymm", "zmm")
+
+
+def is_stopping_mnemonic(mnemonic):
+    return is_return_mnemonic(mnemonic) or _mnemonic(mnemonic) in (
+        "hlt",
+        "ud2",
+        "int3",
+    )
 
 
 def validate_cache_key(key, value):
@@ -3633,6 +3797,149 @@ def unpack_pointer(data, at=0):
     return int.from_bytes(bytes(data)[int(at) : int(at) + _POINTER_SIZE], "little")
 
 
+def read_pointer_at(address):
+    return ctypes.c_uint64.from_address(int(address)).value
+
+
+def write_pointer_at(address, value):
+    ctypes.c_uint64.from_address(int(address)).value = int(value) & _ADDR_MASK
+
+
+def elf_relocation_constants():
+    return {
+        "R_X86_64_64": _R_X86_64_64,
+        "R_X86_64_COPY": _R_X86_64_COPY,
+        "R_X86_64_GLOB_DAT": _R_X86_64_GLOB_DAT,
+        "R_X86_64_JUMP_SLOT": _R_X86_64_JUMP_SLOT,
+        "R_X86_64_RELATIVE": _R_X86_64_RELATIVE,
+        "R_X86_64_IRELATIVE": _R_X86_64_IRELATIVE,
+    }
+
+
+def relative_relocation_type():
+    return _R_X86_64_RELATIVE
+
+
+def relocation_kind(rel_type):
+    try:
+        rel_type = int(rel_type)
+    except (TypeError, ValueError):
+        return None
+    if rel_type == _R_X86_64_RELATIVE:
+        return "relative"
+    if rel_type in (_R_X86_64_64, _R_X86_64_GLOB_DAT, _R_X86_64_JUMP_SLOT):
+        return "absolute"
+    if rel_type == _R_X86_64_COPY:
+        return "copy"
+    if rel_type == _R_X86_64_IRELATIVE:
+        return "irelative"
+    return None
+
+
+def validate_elf(header, path):
+    machine = str(header["e_machine"])
+    elf_class = str(header["e_ident"]["EI_CLASS"])
+    if machine != _ELF_MACHINE or elf_class != _ELF_CLASS:
+        raise ValueError(
+            f"unsupported ELF architecture {machine}/{elf_class} in {path!r}; "
+            f"perf optimize supports {_ELF_ARCH_LABEL} ELF binaries only"
+        )
+
+
+def signed_rax(rax):
+    rax = int(rax) & _ADDR_MASK
+    return rax - (1 << 64) if rax >= (1 << 63) else rax
+
+
+def _syscall_trap_bytes():
+    return _SYSCALL_OP + _INT3_OP + _SYSCALL_TRAP_TAIL
+
+
+def _set_syscall_regs(regs, nr, args):
+    setattr(regs, _SYSCALL_NR_REGISTER, int(nr) & _ADDR_MASK)
+    for name, value in zip(_SYSCALL_ARG_REGS, args):
+        setattr(regs, name, int(value) & _ADDR_MASK)
+
+
+def remote_syscall(
+    pid,
+    nr,
+    rdi=0,
+    rsi=0,
+    rdx=0,
+    r10=0,
+    r8=0,
+    r9=0,
+    anchor=None,
+    *,
+    getregs,
+    setregs,
+    read_mem,
+    write_mem,
+    cont,
+    waitpid,
+):
+    regs = getregs(pid)
+    saved_regs = UserRegs()
+    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
+    scratch = int(anchor) if anchor is not None else int(read_ip(regs))
+    saved_code = read_mem(pid, scratch, _SYSCALL_TRAP_SIZE)
+    write_mem(pid, scratch, _syscall_trap_bytes())
+    _set_syscall_regs(regs, nr, (rdi, rsi, rdx, r10, r8, r9))
+    write_ip(regs, scratch)
+    setregs(pid, regs)
+    cont(pid)
+    waitpid(pid)
+    out = getregs(pid)
+    rax = int(getattr(out, _SYSCALL_NR_REGISTER))
+    write_mem(pid, scratch, saved_code)
+    setregs(pid, saved_regs)
+    return rax
+
+
+def remote_mmap(
+    pid,
+    size,
+    fd=-1,
+    shared=False,
+    hint=0,
+    anchor=None,
+    *,
+    getregs,
+    setregs,
+    read_mem,
+    write_mem,
+    cont,
+    waitpid,
+):
+    size = int((int(size) + 0xFFF) & ~0xFFF)
+    regs = getregs(pid)
+    saved_regs = UserRegs()
+    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
+    scratch = int(anchor) if anchor is not None else int(read_ip(regs))
+    saved_code = read_mem(pid, scratch, _SYSCALL_TRAP_SIZE)
+    write_mem(pid, scratch, _syscall_trap_bytes())
+    prot = mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC
+    flags = (mmap.MAP_SHARED if shared else mmap.MAP_PRIVATE) | mmap.MAP_ANONYMOUS
+    if shared and int(fd) >= 0:
+        flags = mmap.MAP_SHARED
+        r8 = int(fd)
+    else:
+        r8 = _ADDR_MASK
+    _set_syscall_regs(regs, _NR_MMAP, (int(hint), size, prot, flags, r8, 0))
+    write_ip(regs, scratch)
+    setregs(pid, regs)
+    cont(pid)
+    waitpid(pid)
+    out = getregs(pid)
+    addr = int(getattr(out, _SYSCALL_NR_REGISTER))
+    write_mem(pid, scratch, saved_code)
+    setregs(pid, saved_regs)
+    if addr <= 0 or addr > 0xFFFFFFFFFFFF:
+        raise OSError(f"remote mmap failed: {addr:#x}")
+    return addr
+
+
 def process_stack_top(base, size, align=_STACK_ENTRY_ALIGN):
     align = int(align)
     if align < 1 or (align & (align - 1)):
@@ -3938,6 +4245,31 @@ def optimal_nops(size):
     return bytes(out)
 
 
+def nop_bytes(size):
+    return _NOP_OP * max(int(size), 0)
+
+
+def fill_bytes(size):
+    return bytes([_FILL_BYTE]) * max(int(size), 0)
+
+
+def is_fill_bytes(raw):
+    raw = bytes(raw or b"")
+    return bool(raw) and raw == bytes([_FILL_BYTE]) * len(raw)
+
+
+def is_padding_insn(insn):
+    try:
+        if str(getattr(insn, "mnemonic", "") or "").startswith(("nop", "int3")):
+            return True
+    except Exception:
+        pass
+    try:
+        return set(bytes(insn.bytes)) <= _PADDING_BYTES
+    except Exception:
+        return False
+
+
 def detailed_disassembler():
     md = disassembler()
     try:
@@ -3945,6 +4277,10 @@ def detailed_disassembler():
     except Exception:
         pass
     return md
+
+
+def block_insns(block):
+    return list(block.capstone.insns)
 
 
 def is_call(insn):
@@ -4226,6 +4562,13 @@ def range_jump_targets(project, start, end):
     return tuple(range_features(project, start, end).get("jump_targets") or ())
 
 
+def is_immediate_operand(operand):
+    try:
+        return operand.type == capstone.x86.X86_OP_IMM
+    except Exception:
+        return False
+
+
 def immediate_target(insn):
     if not is_control_flow(insn):
         return None
@@ -4348,6 +4691,14 @@ def reachable_addresses(blob, base):
     return _reachable_insn_addrs(insns, base, len(blob))
 
 
+def peephole_stats():
+    return dict.fromkeys(_PEEPHOLE_STAT_KEYS, 0)
+
+
+def branch_stats():
+    return dict.fromkeys(_BRANCH_STAT_KEYS, 0)
+
+
 def peephole_function(blob, base, protected=None):
     insns = list(detailed_disassembler().disasm(bytes(blob), int(base)))
     out = bytearray(blob)
@@ -4393,15 +4744,7 @@ def peephole_function(blob, base, protected=None):
             except (TypeError, ValueError):
                 continue
     guarded = _interior_targets(insns, auto_targets)
-    stats = {
-        "mov_self": 0,
-        "movabs": 0,
-        "nop_norm": 0,
-        "lea_self": 0,
-        "xchg_self": 0,
-        "shift_zero": 0,
-        "push_pop": 0,
-    }
+    stats = peephole_stats()
     for insn in insns:
         addr = int(insn.address)
         off = addr - int(base)
@@ -4657,13 +5000,7 @@ def branch_function(blob, base, protected=None):
         protected_targets.update(order)
     guarded = _interior_targets(insns, protected_targets)
     out = bytearray(blob)
-    stats = {
-        "jmp_next": 0,
-        "jcc_next": 0,
-        "jmp_fold": 0,
-        "jcc_fold": 0,
-        "jcc_invert": 0,
-    }
+    stats = branch_stats()
     jmp_targets = {}
     for insn in insns:
         addr = int(insn.address)

@@ -167,13 +167,10 @@ _FIELD_PATTERNS = {
 _METRIC_COLUMNS_CACHE = {}
 _METRIC_COLUMNS_CACHE_MAX = 256
 _METRIC_COLUMNS_CACHE_LOCK = threading.RLock()
-_JSON_NODE_LIMIT = 2000
 _TABLE_EMPTY = frozenset({"", "nan", "none", "nat", "null"})
 _DURATION_SCALE = {"ns": 1.0, "us": 1e3, "ms": 1e6, "s": 1e9}
 _DURATION_RE = re.compile(r"^([-+]?(\d+(?:\.\d*)?|\.\d+))(ns|us|ms|s)$")
 _DURATION_SCORE_RE = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:ns|us|ms|s)")
-_LAYOUT_SAMPLE = 512
-_KIND_SAMPLE = 256
 _MARKDOWN_ESCAPES = str.maketrans(
     {
         "\\": "\\\\",
@@ -294,7 +291,7 @@ def json_frame(payload):
             if len(lengths) > 1:
                 return pd.DataFrame()
         found = []
-        _json_tables(payload, found, [_JSON_NODE_LIMIT])
+        _json_tables(payload, found)
         for table in found:
             try:
                 frame = pd.DataFrame(table)
@@ -302,13 +299,12 @@ def json_frame(payload):
                 continue
             if not frame.empty:
                 return frame
-        if _json_size(payload) < _JSON_NODE_LIMIT:
-            try:
-                frame = pd.json_normalize(payload)
-            except Exception:
-                frame = None
-            if frame is not None and not frame.empty:
-                return frame
+        try:
+            frame = pd.json_normalize(payload)
+        except Exception:
+            frame = None
+        if frame is not None and not frame.empty:
+            return frame
         try:
             return pd.DataFrame([payload])
         except Exception:
@@ -1194,34 +1190,16 @@ def _nested_key(prefix, node, buckets):
         return None
 
 
-def _json_size(node, limit=_JSON_NODE_LIMIT):
-    size = 0
-    stack = [node]
-    while stack:
-        if size >= limit:
-            return limit
-        current = stack.pop()
-        size += 1
-        if isinstance(current, dict):
-            stack.extend(current.values())
-        elif isinstance(current, (list, tuple)):
-            stack.extend(current)
-    return size
-
-
-def _json_tables(node, out, budget):
-    if budget[0] <= 0:
-        return
-    budget[0] -= 1
+def _json_tables(node, out):
     if isinstance(node, dict):
         for value in node.values():
-            _json_tables(value, out, budget)
+            _json_tables(value, out)
     elif isinstance(node, list):
         if node and all(isinstance(item, dict) for item in node):
             out.append(node)
             return
         for value in node:
-            _json_tables(value, out, budget)
+            _json_tables(value, out)
 
 
 def _json_split_frame(payload):
@@ -1274,10 +1252,9 @@ def _json_dict_frame(payload):
             first = values[0]
             if any(len(value) != len(first) for value in values[1:]):
                 return None
-            if len(first) <= _JSON_NODE_LIMIT:
-                keys = frozenset(first)
-                if any(frozenset(value) != keys for value in values[1:]):
-                    return None
+            keys = frozenset(first)
+            if any(frozenset(value) != keys for value in values[1:]):
+                return None
             return pd.DataFrame(payload)
         except Exception:
             return None
@@ -1370,7 +1347,7 @@ def _memberships(df, expr):
     return "".join(out), local
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _norm_event(name):
     parts = name.split("/")
     base = parts[-2] if len(parts) >= 3 else name
@@ -1657,7 +1634,7 @@ def _read_fixed(lines, header):
     elif right is None:
         spans, columns = left, left_cols
     else:
-        sample_lines = _sample_rows(data, _LAYOUT_SAMPLE)
+        sample_lines = data
         right_rows = [_spans_row(line, right) for line in sample_lines]
         left_rows = [_spans_row(line, left) for line in sample_lines]
         right_dropped = _layout_dropped(sample_lines, right)
@@ -1675,9 +1652,7 @@ def _read_fixed(lines, header):
         else:
             spans, columns, sample = right, right_cols, right_rows
     if sample is None:
-        sample = [
-            _spans_row(line, spans) for line in _sample_rows(data, _LAYOUT_SAMPLE)
-        ]
+        sample = [_spans_row(line, spans) for line in data]
     durations = [is_duration_col(column) for column in columns]
     kinds = [
         _classify((row[index] for row in sample), durations[index])
@@ -1704,16 +1679,6 @@ def _right_spans(tokens):
 def _left_spans(tokens):
     starts = [0] + [start for start, _ in tokens[1:]]
     return list(zip(starts, [*starts[1:], None]))
-
-
-def _sample_rows(rows, limit):
-    if len(rows) <= limit:
-        return rows
-    step = max(1, len(rows) // limit)
-    sample = rows[::step][:limit]
-    if sample and sample[-1] != rows[-1]:
-        sample.append(rows[-1])
-    return sample
 
 
 def _spans_row(line, spans):
@@ -1855,14 +1820,10 @@ def _classify(series, duration):
 
 
 def _sample_values(series):
-    try:
-        length = len(series)
-    except TypeError:
-        return list(series)
-    if length <= _KIND_SAMPLE:
-        return series.tolist()
-    step = max(1, length // _KIND_SAMPLE)
-    return series.iloc[::step].iloc[:_KIND_SAMPLE].tolist()
+    tolist = getattr(series, "tolist", None)
+    if callable(tolist):
+        return tolist()
+    return list(series)
 
 
 def _is_empty(value):
@@ -2106,7 +2067,7 @@ def _write_frame(frame):
             print(str(frame), flush=True)
 
 
-@functools.lru_cache(maxsize=1024)
+@functools.cache
 def _match(pattern, text):
     return (
         re.fullmatch(

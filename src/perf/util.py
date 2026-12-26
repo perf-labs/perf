@@ -27,7 +27,6 @@ import functools
 import inspect
 import math
 import os
-import re
 import sys
 
 import pandas as pd
@@ -44,13 +43,15 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
-# pylint: disable-next=unused-import
-from .cfg import (  # noqa: F401
-    _parse_atom,
-    _parse_scalar,
-    _split_seq,
-    _split_top_level,
-    _unquote,
+from .arch import arch as get_arch
+
+# pylint: disable-next=unused-import,useless-import-alias
+from .cfg import (
+    _parse_atom as _parse_atom,
+    _parse_scalar as _parse_scalar,
+    _split_seq as _split_seq,
+    _split_top_level as _split_top_level,
+    _unquote as _unquote,
     parse_value,
 )
 from .core import _split_list
@@ -78,7 +79,7 @@ __all__ = [
 ]
 
 _active_progress = contextvars.ContextVar("perf_progress", default=None)
-_ASM_NAME_RE = re.compile(r"[.\w$@]+")
+_ASM_NAME_RE = get_arch().asm_name_regex()
 
 _ASM_LABEL = _ASM_NAME_RE
 _DOTTED_KEYS = ("config.", "data.")
@@ -409,12 +410,10 @@ def parse_target_args(
     def _module(name):
         return import_module(f"{__package__}.{name}")
 
-    arch_module = _module("arch")
     bench_module = _module("bench")
     cfg_module = _module("cfg")
     core_module = _module("core")
     data_module = _module("data")
-    get_arch = arch_module.arch
     backends = bench_module._BACKENDS
     branch_choices = bench_module._BRANCH_CHOICES
     cache_keys = bench_module._CACHE_KEYS
@@ -471,6 +470,7 @@ def parse_target_args(
             data["mem"][k] = v
 
     def _apply_data_override(rest, value):
+        arg_reg = get_arch().argument_register(0)
         bracket = rest.find("[")
         if bracket != -1 and rest.endswith("]"):
             ns = rest[:bracket]
@@ -478,7 +478,7 @@ def parse_target_args(
             if ns:
                 parser.error(
                     f"unknown data key: --data{rest} "
-                    "(use --data.rdi=.., --data.0x1000=.., --data[0x1000]=..)"
+                    f"(use --data.{arg_reg}=.., --data.0x1000=.., --data[0x1000]=..)"
                 )
                 return
             if _is_mem_addr_key(inner):
@@ -489,7 +489,7 @@ def parse_target_args(
         if "." in rest:
             parser.error(
                 f"unknown data key: --data.{rest} "
-                "(use --data.rdi=.., --data.0x1000=.., --data[0x1000]=..)"
+                f"(use --data.{arg_reg}=.., --data.0x1000=.., --data[0x1000]=..)"
             )
             return
         if _is_mem_addr_key(rest):
@@ -745,9 +745,10 @@ def parse_target_args(
         if not isinstance(loaded, dict):
             parser.error("config file must contain a JSON object")
         if "data" in loaded:
+            arg_reg = get_arch().argument_register(0)
             parser.error(
                 "config file must not contain 'data'; use --data instead (e.g. "
-                "--data.rdi=15 or --data '{\"rdi\": 15}')"
+                f"--data.{arg_reg}=15 or --data '{{\"{arg_reg}\": 15}}')"
             )
         explicit.update(loaded.keys())
         merged = _deep_merge(config, loaded)

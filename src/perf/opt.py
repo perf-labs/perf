@@ -50,6 +50,11 @@ __all__ = [
     "report_json",
 ]
 
+_ARCH = get_arch()
+_FILL_BYTES = bytes([_ARCH._FILL_BYTE])
+_RELATIVE_FIXUP_KEY = _ARCH._RELATIVE_FIXUP_KEY
+_RELATIVE_FIXUP_LABEL = _ARCH._RELATIVE_FIXUP_LABEL
+_FALLTHROUGH_TERMINATORS = frozenset(_ARCH._FALLTHROUGH_TERMINATORS)
 _PASSES = ("peephole", "branch", "layout", "align")
 _VALID_OPTIMIZE_KEYS = frozenset(_cfg.optimize_config().keys())
 _VALID_LAYOUT_KEYS = frozenset(_cfg.perfconfig_keys("optimize", "layout"))
@@ -366,22 +371,8 @@ def optimize(
         lo = start - text_lo
         blobs[name] = bytes(text_bytes[lo : lo + (end - start)])
     original_blobs = dict(blobs)
-    peephole_stats = {
-        "mov_self": 0,
-        "movabs": 0,
-        "nop_norm": 0,
-        "lea_self": 0,
-        "xchg_self": 0,
-        "shift_zero": 0,
-        "push_pop": 0,
-    }
-    branch_stats = {
-        "jmp_next": 0,
-        "jcc_next": 0,
-        "jmp_fold": 0,
-        "jcc_fold": 0,
-        "jcc_invert": 0,
-    }
+    peephole_stats = get_arch().peephole_stats()
+    branch_stats = get_arch().branch_stats()
     proof_stats = {"checked": 0, "proven": 0, "failed": 0, "skipped": 0}
 
     def _apply_verified(name, before, after):
@@ -548,7 +539,7 @@ def optimize(
         return text, mapping
 
     def _layout_text():
-        text = bytearray(b"\xcc" * len(text_bytes))
+        text = bytearray(_FILL_BYTES * len(text_bytes))
         mapping = {}
         for name in sorted(new_layout, key=lambda n: new_layout[n]):
             start = new_layout[name]
@@ -580,7 +571,7 @@ def optimize(
 
     fixup_stats = {
         "rel32": 0,
-        "rip": 0,
+        _RELATIVE_FIXUP_KEY: 0,
         "rela": 0,
         "relr": 0,
         "eh_frame": 0,
@@ -806,17 +797,10 @@ def _parse_opt(value):
 def _validate_arch(path):
     try:
         with open(path, "rb") as fh:
-            elf = ELFFile(fh)
-            header = elf.header
-            machine = str(header["e_machine"])
-            elf_class = str(header["e_ident"]["EI_CLASS"])
+            header = ELFFile(fh).header
     except Exception:
         return
-    if machine != "EM_X86_64" or elf_class != "ELFCLASS64":
-        raise ValueError(
-            f"unsupported ELF architecture {machine}/{elf_class} in {path!r}; "
-            "perf optimize supports 64-bit x86-64 ELF binaries only"
-        )
+    get_arch().validate_elf(header, path)
 
 
 def _is_pie_elf(path):
@@ -1322,24 +1306,19 @@ def _has_fallthrough(all_funcs, blobs):
             mnemonic = str(last.mnemonic or "").strip().lower()
         except Exception:
             return True
-        if mnemonic in (
-            "ret",
-            "retf",
-            "retq",
-            "iret",
-            "iretq",
-            "jmp",
-            "ljmp",
-            "hlt",
-            "ud1",
-            "ud2",
-        ):
+        try:
+            terminators = getattr(arch, "_FALLTHROUGH_TERMINATORS", None)
+            if not isinstance(terminators, (set, frozenset, tuple, list)):
+                terminators = _FALLTHROUGH_TERMINATORS
+        except Exception:
+            terminators = _FALLTHROUGH_TERMINATORS
+        if mnemonic in terminators:
             continue
         try:
             raw = bytes(last.bytes)
         except Exception:
             raw = b""
-        if raw == b"\xcc" * len(raw) and raw:
+        if raw == _FILL_BYTES * len(raw) and raw:
             continue
         return True
     return False
@@ -1888,7 +1867,7 @@ def _fixup_layout_image(
             e_entry = None
     new_image = bytearray(original_image)
 
-    new_text = bytearray(b"\xcc" * text_sec["size"])
+    new_text = bytearray(_FILL_BYTES * text_sec["size"])
     range_to_blob = {
         (start, end): blobs.get(name, b"") for name, (start, end) in funcs.items()
     }
@@ -1950,7 +1929,7 @@ def _fixup_layout_image(
                     new_disp = new_target - (new_addr + size)
                     if not -(2**31) <= new_disp < 2**31:
                         raise ValueError(
-                            "RIP-relative target out of range after layout"
+                            f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
                         )
                     try:
                         struct.pack_into(
@@ -1959,10 +1938,10 @@ def _fixup_layout_image(
                             new_off + int(disp_off),
                             int(new_disp),
                         )
-                        fixup_stats["rip"] += 1
+                        fixup_stats[_RELATIVE_FIXUP_KEY] += 1
                     except struct.error as ex:
                         raise ValueError(
-                            "RIP-relative target out of range after layout"
+                            f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
                         ) from ex
         else:
             blob = bytes(new_image[sec_off : sec_off + sec_size])
@@ -2004,14 +1983,16 @@ def _fixup_layout_image(
                     continue
                 new_disp = mapped - (int(insn.address) + size)
                 if not -(2**31) <= new_disp < 2**31:
-                    raise ValueError("RIP-relative target out of range after layout")
+                    raise ValueError(
+                        f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
+                    )
                 try:
                     struct.pack_into("<i", patched, ioff + int(disp_off), int(new_disp))
-                    fixup_stats["rip"] += 1
+                    fixup_stats[_RELATIVE_FIXUP_KEY] += 1
                     changed = True
                 except struct.error as ex:
                     raise ValueError(
-                        "RIP-relative target out of range after layout"
+                        f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
                     ) from ex
             if changed:
                 new_image[sec_off : sec_off + sec_size] = bytes(patched)

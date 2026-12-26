@@ -37,7 +37,6 @@ import sys
 import tempfile
 import threading
 
-import capstone
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
@@ -100,14 +99,12 @@ _exec_locked = serialized(_EXEC_LOCK)
 
 
 class ElfConst:  # pylint: disable=too-few-public-methods
-    R_X86_64_64 = _ARCH._R_X86_64_64
-    R_X86_64_COPY = _ARCH._R_X86_64_COPY
-    R_X86_64_GLOB_DAT = _ARCH._R_X86_64_GLOB_DAT
-    R_X86_64_JUMP_SLOT = _ARCH._R_X86_64_JUMP_SLOT
-    R_X86_64_RELATIVE = _ARCH._R_X86_64_RELATIVE
-    R_X86_64_IRELATIVE = _ARCH._R_X86_64_IRELATIVE
     ASLR_DISABLED = 0x40000
     PAGE_SIZE = mmap.PAGESIZE
+
+
+for _rel_name, _rel_value in _ARCH.elf_relocation_constants().items():
+    setattr(ElfConst, _rel_name, _rel_value)
 
 
 class Elf:
@@ -463,13 +460,10 @@ class Elf:
                     "addend": int(rel_addend),
                 }
 
-                if rel_type == ElfConst.R_X86_64_RELATIVE:
+                kind = _ARCH.relocation_kind(rel_type)
+                if kind == "relative":
                     value = base + rel_addend if is_pie else rel_addend
-                elif rel_type in (
-                    ElfConst.R_X86_64_GLOB_DAT,
-                    ElfConst.R_X86_64_JUMP_SLOT,
-                    ElfConst.R_X86_64_64,
-                ):
+                elif kind == "absolute":
                     if rec.get("undef"):
                         _ext = _resolve_external(sym.name if sym is not None else None)
                         if _ext:
@@ -478,18 +472,18 @@ class Elf:
                             value = rel_addend
                     else:
                         value = sym_value + rel_addend
-                elif rel_type == ElfConst.R_X86_64_COPY:
+                elif kind == "copy":
                     self.applied_relocs.append(rec)
                     self._apply_copy(rel_place, sym)
                     continue
-                elif rel_type == ElfConst.R_X86_64_IRELATIVE:
+                elif kind == "irelative":
                     resolver = base + rel_addend if is_pie else rel_addend
                     value = self._resolve_ifunc_at(rel_addend, resolver)
                 else:
                     self.applied_relocs.append(rec)
                     continue
 
-                ctypes.c_uint64.from_address(rel_place).value = value
+                _ARCH.write_pointer_at(rel_place, value)
                 self.applied_relocs.append(rec)
 
         for section in elffile.iter_sections():
@@ -509,18 +503,18 @@ class Elf:
             for target in targets:
                 try:
                     rel_place = base + int(target) if is_pie else int(target)
-                    addend = ctypes.c_uint64.from_address(rel_place).value
+                    addend = _ARCH.read_pointer_at(rel_place)
                 except Exception:
                     continue
                 value = base + addend if is_pie else addend
                 try:
-                    ctypes.c_uint64.from_address(rel_place).value = value
+                    _ARCH.write_pointer_at(rel_place, value)
                 except Exception:
                     continue
                 self.applied_relocs.append(
                     {
                         "offset": int(target),
-                        "type": ElfConst.R_X86_64_RELATIVE,
+                        "type": _ARCH.relative_relocation_type(),
                         "sym": None,
                         "value": int(target),
                         "undef": False,
@@ -1031,7 +1025,7 @@ class Elf:
                 f"{sym.name if sym is not None else '?'}",
                 file=sys.stderr,
             )
-            ctypes.c_uint64.from_address(place).value = 0
+            _ARCH.write_pointer_at(place, 0)
             return
         try:
             ctypes.memmove(place, src, size)
@@ -1041,7 +1035,7 @@ class Elf:
                 f"from 0x{src:x}",
                 file=sys.stderr,
             )
-            ctypes.c_uint64.from_address(place).value = 0
+            _ARCH.write_pointer_at(place, 0)
 
     def _offset_to_vaddr(self, offset):
         for seg in self.loader.main_object.segments:
@@ -1162,14 +1156,12 @@ class Elf:
                 )
             max_end = max(max_end, end)
             mnemonic = str(insn.mnemonic or "").lower()
-            if is_ret(mnemonic) or mnemonic in ("hlt", "ud2", "int3"):
+            if is_ret(mnemonic) or _ARCH.is_stopping_mnemonic(mnemonic):
                 continue
             if is_call(insn) or is_jump(insn):
                 try:
                     operands = list(insn.operands or ())
-                    direct = (
-                        bool(operands) and operands[0].type == capstone.x86.X86_OP_IMM
-                    )
+                    direct = bool(operands) and _ARCH.is_immediate_operand(operands[0])
                 except Exception:
                     operands = []
                     direct = False
@@ -1191,7 +1183,6 @@ class Elf:
                 elif is_call(insn):
                     if end < limit:
                         pending.append(end)
-                # indirect non-call jumps have no statically known target
             else:
                 if end < limit:
                     pending.append(end)
@@ -1279,7 +1270,7 @@ class Elf:
                 f"{align}-byte alignment: {ex}"
             ) from ex
         if terminate:
-            fixed += b"\xc3"
+            fixed += _ARCH.return_stub_bytes()
         self.write_memory(new_base, fixed)
         self.relocated_units = getattr(self, "relocated_units", {}) or {}
         self.relocated_units[key] = int(new_base)
@@ -1316,13 +1307,10 @@ class Elf:
                 continue
             rtype = int(rec["type"])
             try:
-                if rtype == ElfConst.R_X86_64_RELATIVE:
+                kind = _ARCH.relocation_kind(rtype)
+                if kind == "relative":
                     new_val = target_runtime(int(rec["addend"]))
-                elif rtype in (
-                    ElfConst.R_X86_64_64,
-                    ElfConst.R_X86_64_GLOB_DAT,
-                    ElfConst.R_X86_64_JUMP_SLOT,
-                ):
+                elif kind == "absolute":
                     if rec.get("undef") or rec.get("value") is None:
                         continue
                     new_val = target_runtime(int(rec["value"])) + int(rec["addend"])
@@ -1372,13 +1360,10 @@ class Elf:
                 continue
             rtype = int(rec["type"])
             try:
-                if rtype == ElfConst.R_X86_64_RELATIVE:
+                kind = _ARCH.relocation_kind(rtype)
+                if kind == "relative":
                     new_val = target_runtime(int(rec["addend"]))
-                elif rtype in (
-                    ElfConst.R_X86_64_64,
-                    ElfConst.R_X86_64_GLOB_DAT,
-                    ElfConst.R_X86_64_JUMP_SLOT,
-                ):
+                elif kind == "absolute":
                     if rec.get("undef") or rec.get("value") is None:
                         continue
                     new_val = target_runtime(int(rec["value"])) + int(rec["addend"])
@@ -1692,7 +1677,7 @@ def host_symbol(path, name):
     return None
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def host_symbol_offset(path, name):
     if not path:
         return None
@@ -1948,7 +1933,7 @@ def _ifunc_symbols(binary):
     return out
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _short_symbol(name):
     text = str(name or "").strip()
     head = text.split("(", maxsplit=1)[0].strip()
@@ -2018,7 +2003,7 @@ def _elf_function_bounds(exec_path):
     return sorted(set(bounds))
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _resolve_external(name):
     if not name:
         return None
@@ -2059,7 +2044,7 @@ def _module_ranges(path):
     return tuple(ranges)
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _dlsym_entry():
     try:
         dlsym = Elf.libc.dlsym

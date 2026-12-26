@@ -107,6 +107,7 @@ __all__ = [
 ]
 
 _ARCH = get_arch()
+_RDPMC_SYSFS = _ARCH._RDPMC_SYSFS_PATH
 _DURATION_TIME = "duration_time"
 _PLACEMENT_LOCK = threading.RLock()
 _PERF_TYPE_HARDWARE = 0
@@ -205,8 +206,8 @@ _SYSFS_EVENT_SOURCES = "/sys/bus/event_source/devices"
 _LEADER_FOR_PREFIX = {"topdown-": "slots"}
 _RETRY_ERRNOS = (2, 19, 22, 95)
 _SYSFS_NODES = "/sys/devices/system/node"
-_NR_SET_MEMPOLICY = 238
-_NR_GET_MEMPOLICY = 239
+_NR_SET_MEMPOLICY = _ARCH._NR_SET_MEMPOLICY
+_NR_GET_MEMPOLICY = _ARCH._NR_GET_MEMPOLICY
 _MPOL_DEFAULT = 0
 _MPOL_BIND = 2
 _PATTERN_GLOB = "*?["
@@ -282,8 +283,6 @@ _PTRACE_TRACEME = 0
 _PTRACE_PEEKTEXT = 2
 _PTRACE_POKETEXT = 4
 _PTRACE_CONT = 7
-_PTRACE_GETREGS = 12
-_PTRACE_SETREGS = 13
 _PTRACE_DETACH = 17
 _PTRACE_SETOPTIONS = 0x4200
 _PTRACE_O_TRACEEXEC = 0x10
@@ -459,7 +458,7 @@ class PerfCounter:
             raise RuntimeError(
                 "Kernel did not expose an RDPMC index "
                 "(event not scheduled or user-space rdpmc is disabled; run "
-                "`perf system tune` or write 1 or 2 to /sys/devices/*/rdpmc)"
+                f"`perf system tune` or write 1 or 2 to {_RDPMC_SYSFS})"
             )
 
         return self.meta.index - 1
@@ -587,7 +586,7 @@ def min_ints(state, exprs, cap=_MIN_VALUE_CAP):
     return out
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def demangle(name):
     if not name:
         return name
@@ -971,7 +970,7 @@ def open_counters(events, force_typ=None, group=False, pid=0, require_indices=Tr
                     f"kernel did not expose an RDPMC index for event {ev!r}; "
                     "the event may not be scheduled or user-space rdpmc is "
                     "disabled (run `perf system tune` or write 1 or 2 to "
-                    "/sys/devices/*/rdpmc)"
+                    f"{_RDPMC_SYSFS})"
                 )
         assert_rdpmc_unique(events, indices)
     except Exception:
@@ -1021,7 +1020,7 @@ def refresh_indices(counters, events, indices=None):
                 f"kernel did not expose an RDPMC index for event {ev!r}; "
                 "the event may not be scheduled or user-space rdpmc is "
                 "disabled (run `perf system tune` or write 1 or 2 to "
-                "/sys/devices/*/rdpmc)"
+                f"{_RDPMC_SYSFS})"
             )
     assert_rdpmc_unique(events, out)
     return out
@@ -1232,8 +1231,7 @@ def reset_memory_peaks(events=None):
         return False
 
 
-class UserRegs(ctypes.Structure):
-    _fields_ = [(n, ctypes.c_ulonglong) for n in _ARCH._USER_REGS_FIELDS]
+UserRegs = _ARCH.UserRegs
 
 
 def ptrace(req, pid, addr=0, data=0):
@@ -1306,12 +1304,12 @@ def write_mem(pid, addr, data):
 
 def getregs(pid):
     regs = UserRegs()
-    ptrace(_PTRACE_GETREGS, pid, 0, ctypes.addressof(regs))
+    ptrace(_ARCH._PTRACE_GETREGS, pid, 0, ctypes.addressof(regs))
     return regs
 
 
 def setregs(pid, regs):
-    ptrace(_PTRACE_SETREGS, pid, 0, ctypes.addressof(regs))
+    ptrace(_ARCH._PTRACE_SETREGS, pid, 0, ctypes.addressof(regs))
 
 
 def waitpid(pid):
@@ -1329,67 +1327,42 @@ def waitpid(pid):
     return status
 
 
-def signed_rax(rax):
-    rax &= 0xFFFFFFFFFFFFFFFF
-    return rax - (1 << 64) if rax >= (1 << 63) else rax
+def signed_rax(value):
+    return _ARCH.signed_rax(value)
 
 
-def remote_syscall(pid, nr, rdi=0, rsi=0, rdx=0, r10=0, r8=0, r9=0, anchor=None):
-    regs = getregs(pid)
-    saved_regs = UserRegs()
-    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
-    scratch = int(anchor) if anchor is not None else int(regs.rip)
-    saved_code = read_mem(pid, scratch, 8)
-    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
-    regs.rax = int(nr)
-    regs.rdi = int(rdi) & 0xFFFFFFFFFFFFFFFF
-    regs.rsi = int(rsi) & 0xFFFFFFFFFFFFFFFF
-    regs.rdx = int(rdx) & 0xFFFFFFFFFFFFFFFF
-    regs.r10 = int(r10) & 0xFFFFFFFFFFFFFFFF
-    regs.r8 = int(r8) & 0xFFFFFFFFFFFFFFFF
-    regs.r9 = int(r9) & 0xFFFFFFFFFFFFFFFF
-    regs.rip = scratch
-    setregs(pid, regs)
-    ptrace(_PTRACE_CONT, pid, 0, 0)
-    waitpid(pid)
-    out = getregs(pid)
-    rax = int(out.rax)
-    write_mem(pid, scratch, saved_code)
-    setregs(pid, saved_regs)
-    return rax
+def _ptrace_cont(pid):
+    return ptrace(_PTRACE_CONT, pid, 0, 0)
 
 
-def remote_mmap(pid, size, fd=-1, shared=False, hint=0, anchor=None):
-    size = int((int(size) + 0xFFF) & ~0xFFF)
-    regs = getregs(pid)
-    saved_regs = UserRegs()
-    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
-    scratch = int(anchor) if anchor is not None else int(regs.rip)
-    saved_code = read_mem(pid, scratch, 8)
-    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
-    regs.rax = _ARCH._NR_MMAP
-    regs.rdi = int(hint)
-    regs.rsi = size
-    regs.rdx = mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC
-    regs.r10 = (mmap.MAP_SHARED if shared else mmap.MAP_PRIVATE) | mmap.MAP_ANONYMOUS
-    if shared and int(fd) >= 0:
-        regs.r10 = mmap.MAP_SHARED
-        regs.r8 = int(fd)
-        regs.r9 = 0
-    else:
-        regs.r8 = 0xFFFFFFFFFFFFFFFF
-        regs.r9 = 0
-    regs.rip = scratch
-    setregs(pid, regs)
-    ptrace(_PTRACE_CONT, pid, 0, 0)
-    waitpid(pid)
-    out = getregs(pid)
-    addr = int(out.rax)
-    write_mem(pid, scratch, saved_code)
-    setregs(pid, saved_regs)
-    if addr <= 0 or addr > 0xFFFFFFFFFFFF:
-        raise OSError(f"remote mmap failed: {addr:#x}")
-    return addr
+def remote_syscall(pid, nr, *args, **kwargs):
+    return _ARCH.remote_syscall(
+        pid,
+        nr,
+        *args,
+        getregs=getregs,
+        setregs=setregs,
+        read_mem=read_mem,
+        write_mem=write_mem,
+        cont=_ptrace_cont,
+        waitpid=waitpid,
+        **kwargs,
+    )
+
+
+def remote_mmap(pid, size, *args, **kwargs):
+    return _ARCH.remote_mmap(
+        pid,
+        size,
+        *args,
+        getregs=getregs,
+        setregs=setregs,
+        read_mem=read_mem,
+        write_mem=write_mem,
+        cont=_ptrace_cont,
+        waitpid=waitpid,
+        **kwargs,
+    )
 
 
 def remote_open_self_counters(pid, ev_list, force_typ, group, anchor):
@@ -1450,17 +1423,16 @@ def remote_open_self_counters(pid, ev_list, force_typ, group, anchor):
                 flags &= ~_PINNED
             blob = perf_attr_bytes(typ, config, flags)
             write_mem(pid, scratch, blob)
-            rax = remote_syscall(
-                pid,
-                _arch._NR_PERF_EVENT_OPEN,
-                rdi=scratch,
-                rsi=0,
-                rdx=(1 << 64) - 1,
-                r10=group_fd,
-                r8=0,
-                anchor=anchor,
+            args = dict(
+                zip(
+                    _arch._SYSCALL_ARG_REGS,
+                    (scratch, 0, (1 << 64) - 1, group_fd, 0, 0),
+                )
             )
-            signed = signed_rax(rax)
+            result = remote_syscall(
+                pid, _arch._NR_PERF_EVENT_OPEN, anchor=anchor, **args
+            )
+            signed = signed_rax(result)
             if signed >= 0:
                 opened = signed
                 break
@@ -1645,7 +1617,7 @@ def _func_prototype(proto, data=None):
     return SimTypeFunction([SimTypeNum(64, False)] * n, SimTypeNum(64, False))
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _split_modifiers(name):
     if ":" not in name:
         return name.strip(), ""
@@ -1653,7 +1625,7 @@ def _split_modifiers(name):
     return head.strip(), rest.replace(":", "")
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _modifier_flags(mods):
     flags = _DEFAULT_FLAGS
     precise = 0
@@ -1679,7 +1651,7 @@ def _modifier_flags(mods):
     return flags
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _parse_spec(spec):
     attrs = {}
     for part in spec.split(","):
@@ -1691,7 +1663,7 @@ def _parse_spec(spec):
     return attrs
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _parse_bitspec(spec):
     out = []
     for part in spec.split(","):
@@ -1800,12 +1772,12 @@ def _sysfs_pmus():
     return pmus
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _norm(name):
     return str(name).replace("_", "-").strip()
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _event_base(event):
     if isinstance(event, int):
         return ""
@@ -1820,7 +1792,7 @@ def _event_base(event):
     return name.strip()
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _explicit_pmu(event):
     if not isinstance(event, str):
         return None
@@ -1847,7 +1819,7 @@ def _pmu_has(dev, event_name):
     return False
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _leader_for(base):
     base = _norm(base)
     for prefix, leader in _LEADER_FOR_PREFIX.items():
@@ -1867,7 +1839,7 @@ def _sysfs_event_config(events, name):
     return False, None
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _candidates(event):
     if isinstance(event, bool):
         raise ValueError(f"invalid event spec {event!r}")
@@ -1952,7 +1924,7 @@ def _make_counter(config, typ, flags, pid=0, group_fd=-1):
     return PerfCounter(config, type=typ, flags=flags, pid=pid, group_fd=group_fd)
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _parse_range_list(s, err=None):
     cpus = set()
     for part in str(s).split(","):
@@ -1978,7 +1950,7 @@ def _parse_range_list(s, err=None):
     return cpus
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _parse_cpu_list_cached(s):
     return tuple(sorted(_parse_range_list(s)))
 
@@ -1987,7 +1959,7 @@ def _parse_cpu_list(s):
     return list(_parse_cpu_list_cached(s))
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _parse_cpu_bitmap_cached(s):
     cpus = set()
     words = [word.strip() for word in str(s).split(",") if word.strip()]
@@ -2069,7 +2041,7 @@ def _node_mask(node):
     return mask, node + 1
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _libc_syscall():
     try:
         libc = ctypes.CDLL(None, use_errno=True)
@@ -2116,7 +2088,7 @@ def _split_pattern_suffix(name):
     return head, f"/{tail}"
 
 
-@functools.lru_cache(maxsize=512)
+@functools.cache
 def _match_events(pattern):
     regex = None
     if any(c in pattern for c in _PATTERN_REGEX) and not any(
@@ -2442,7 +2414,7 @@ def _stable(value):
             return repr(value)
 
 
-@functools.lru_cache(maxsize=256)
+@functools.cache
 def _hashed_content(path, _mtime_ns, _size):
     h = hashlib.sha256()
     with open(path, "rb") as fh:

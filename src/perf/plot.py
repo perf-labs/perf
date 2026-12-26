@@ -154,12 +154,15 @@ _DA1_RE = re.compile(rb"\x1b\[\?([0-9;]*)c")
 _UNSET = object()
 _PLOT_LOCK = threading.RLock()
 _serialized = serialized(_PLOT_LOCK)
+_DEFAULT_ARCH = get_arch()
+_INTEL_COLUMN = _DEFAULT_ARCH._ASM_INTEL_COLUMN
+_ATT_COLUMN = _DEFAULT_ARCH._ASM_ATT_COLUMN
 _ASM_COLUMNS = (
-    "assembly-intel",
-    "assembly-att",
-    ".intel_syntax",
-    ".att_syntax",
+    _INTEL_COLUMN,
+    _ATT_COLUMN,
+    *_DEFAULT_ARCH._ASM_HEADER_COLUMNS,
 )
+_ASM_COLUMNS_LABEL = f"{_INTEL_COLUMN}/{_ATT_COLUMN}"
 _sns = _LazyModule("seaborn")
 _plt = _LazyModule("matplotlib.pyplot")
 
@@ -218,8 +221,7 @@ def flow_graph(source):
     if isinstance(source, pd.DataFrame):
         return _flow_from_frame(source)
     raise ValueError(
-        "cfg requires a DataFrame with address, size, and "
-        "assembly-intel/assembly-att columns"
+        f"cfg requires a DataFrame with address, size, and {_ASM_COLUMNS_LABEL} columns"
     )
 
 
@@ -570,7 +572,7 @@ def _chart_help():
             "available plot types:",
             "  auto: picks cfg for analyze rows with address, size, and "
             "assembly columns, line with -x, ecdf otherwise",
-            "  cfg: requires address, size, and assembly-intel/assembly-att columns",
+            f"  cfg: requires address, size, and {_ASM_COLUMNS_LABEL} columns",
             f"  {metric}:",
             "    requires a metric column (e.g. cycles, duration_time) or -e EXPR",
             "combine types with '+' (same axes), ',' (same row, separate axes),",
@@ -1014,13 +1016,13 @@ def _missing_flow_columns(df):
     try:
         address, size, assembly = _flow_columns(df)
     except Exception:
-        return ["address", "size", "assembly-intel/assembly-att"]
+        return ["address", "size", _ASM_COLUMNS_LABEL]
     return [
         name
         for name, column in (
             ("address", address),
             ("size", size),
-            ("assembly-intel/assembly-att", assembly),
+            (_ASM_COLUMNS_LABEL, assembly),
         )
         if column is None
     ]
@@ -1720,8 +1722,8 @@ def _plot_flow_groups(df, type_groups, output, ascii_backend):
         if not _has_flow_columns(df):
             raise ValueError(
                 "no control flow data: cfg needs address, size, and "
-                "assembly-intel/assembly-att columns (use `perf analyze -e "
-                "address,size,assembly-intel`)\n"
+                f"{_ASM_COLUMNS_LABEL} columns (use `perf analyze -e "
+                f"address,size,{_INTEL_COLUMN}`)\n"
                 f"{_chart_help()}"
             )
     saved = []

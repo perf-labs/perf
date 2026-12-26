@@ -60,6 +60,8 @@ _FREQ_MIN = "/sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq"
 _TURBO_PATH = "/sys/devices/system/cpu/intel_pstate/no_turbo"
 _MSR_ENABLE = 0x1A0
 _MSR_TURBO_BIT = 38
+_COMMAND_TIMEOUT = 10
+_ACTION_TIMEOUT = 30
 _READONLY_KINDS = ("power", "kernel_arg")
 _TUNABLE = (
     "aslr",
@@ -122,7 +124,7 @@ _SETTINGS = {
         "kind": "bool",
     },
     "rdpmc": {
-        "path": "/sys/devices/*/rdpmc",
+        "path": get_arch()._RDPMC_SYSFS_PATH,
         "kind": "rdpmc",
     },
     "smt": {
@@ -854,7 +856,7 @@ class Tuner:
                     [systemctl, "show", "--property=LoadState", "--value", service],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=_COMMAND_TIMEOUT,
                     check=False,
                 )
             except (OSError, subprocess.SubprocessError):
@@ -876,7 +878,7 @@ class Tuner:
                             ],
                             capture_output=True,
                             text=True,
-                            timeout=10,
+                            timeout=_COMMAND_TIMEOUT,
                             check=False,
                         )
                     except (OSError, subprocess.SubprocessError):
@@ -901,7 +903,7 @@ class Tuner:
                     [service_cmd, service, "status"],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=_COMMAND_TIMEOUT,
                     check=False,
                 )
             except (OSError, subprocess.SubprocessError):
@@ -933,7 +935,7 @@ class Tuner:
                     [systemctl, action, service],
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=_ACTION_TIMEOUT,
                     check=False,
                 )
             except (OSError, subprocess.SubprocessError) as ex:
@@ -950,7 +952,7 @@ class Tuner:
                     [service_cmd, service, action],
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=_ACTION_TIMEOUT,
                     check=False,
                 )
             except (OSError, subprocess.SubprocessError) as ex:  # pragma: no cover

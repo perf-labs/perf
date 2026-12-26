@@ -92,9 +92,9 @@ _TRACK_KINDS = ("label", "func")
 _TRACK_KIND_LABEL = "label"
 _TRACK_KIND_FUNC = "func"
 _PROFILE_LOCK = threading.RLock()
-_TLS_TID_OFF_DEFAULT = 0x2D0
 _TLS_TID_SCAN_MAX = 0x1000
 _ARCH = get_arch()
+_TLS_TID_OFF_DEFAULT = _ARCH._TLS_TID_OFF_DEFAULT
 _serialized = serialized(_PROFILE_LOCK)
 _fork_serialized = serialized(_FORK_LOCK)
 
@@ -329,17 +329,17 @@ def profile(
         ptrace(_PTRACE_SETOPTIONS, pid, 0, _PTRACE_O_TRACEEXEC)
         ptrace(_PTRACE_CONT, pid, 0, 0)
         waitpid(pid)
-        entry = int(getregs(pid).rip)
+        entry = int(_ARCH.read_ip(getregs(pid)))
         saved_entry = read_mem(pid, entry, 8)
         write_mem(pid, entry, _ARCH._INT3_OP)
         ptrace(_PTRACE_CONT, pid, 0, 0)
         waitpid(pid)
         frozen = getregs(pid)
-        frozen.rip = entry
+        _ARCH.write_ip(frozen, entry)
         setregs(pid, frozen)
         bias = load_bias(pid, exec_path)
         try:
-            _tid_off = _tls_tid_offset(pid, int(frozen.fs_base), pid)
+            _tid_off = _tls_tid_offset(pid, int(_ARCH.read_thread_pointer(frozen)), pid)
         except Exception:
             _tid_off = None
         if _tid_off is None and all(
@@ -592,7 +592,7 @@ def profile(
                     write_mem(
                         pid,
                         rt + _ARCH._PATCH_SIZE,
-                        b"\x90" * (plen - _ARCH._PATCH_SIZE),
+                        get_arch().nop_bytes(plen - _ARCH._PATCH_SIZE),
                     )
             setregs(pid, frozen)
             end_stage()
@@ -1479,14 +1479,14 @@ def _build_label_calibration(
     pad = addr1 - (stub_addr + stub_len)
     if pad < 0:
         raise RuntimeError("calibration layout did not converge")
-    return b0 + stub + b"\x90" * pad + b1 + b"\xc3"
+    return b0 + stub + get_arch().nop_bytes(pad) + b1 + get_arch().return_stub_bytes()
 
 
 def _build_func_calibration(
     ev_list, indices, ring_addr, exec_addr, layout, shadow_top, tid_off=None
 ):
     stub_len = _ARCH._PATCH_SIZE
-    nops = b"\x90" * stub_len
+    nops = get_arch().nop_bytes(stub_len)
     site_addr, resume, exit_addr = exec_addr, exec_addr, exec_addr
     entry, exit_ = b"", b""
     for _ in range(4):
@@ -1526,7 +1526,13 @@ def _build_func_calibration(
     pad = exit_addr - (resume + 1)
     if pad < 0:
         raise RuntimeError("calibration layout did not converge")
-    return entry + nops + b"\xc3" + b"\x90" * pad + exit_
+    return (
+        entry
+        + nops
+        + get_arch().return_stub_bytes()
+        + get_arch().nop_bytes(pad)
+        + exit_
+    )
 
 
 def _calibrate_overhead(

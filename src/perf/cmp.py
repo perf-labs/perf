@@ -76,7 +76,7 @@ def z_critical(alpha=None):
     return _ndtri(1.0 - alpha / 2.0)
 
 
-@functools.lru_cache(maxsize=512)
+@functools.cache
 def t_critical(alpha=None, df=float("inf")):
     alpha = _cfg.alpha_value(alpha)
     if not 0.0 < alpha < 1.0:
@@ -1067,7 +1067,7 @@ def _safe_alpha(alpha):
     return alpha if 0.0 < alpha < 1.0 else _cfg.alpha_value()
 
 
-@functools.lru_cache(maxsize=64)
+@functools.cache
 def _min_n_for_alpha(alpha=None):
     alpha = _safe_alpha(alpha)
     n = _MIN_SAMPLES

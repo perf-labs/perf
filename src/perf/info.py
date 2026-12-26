@@ -95,10 +95,8 @@ _FUNCTIONS_MEMO = {}
 _FUNCTIONS_MEMO_MAX = 8
 _FUNCTIONS_LOCK = threading.RLock()
 _METADATA_ADDRESS_COLUMNS = ("begin", "end")
-_ASM_SUFFIXES = (".s", ".asm")
 _SYNTHETIC_PREFIX = "Unresolvable"
 _FUNCTION_TYPES = ("STT_FUNC", "STT_GNU_IFUNC", "STT_LOOS")
-_ASM_LABEL = re.compile(r"^([.\w$@]+):", re.M)
 _SIZE_RE = re.compile(r"([\d.]+)\s*([KMGT]?i?(?:[Bb])?)", re.IGNORECASE)
 _ANGR_MAIN_BASE = 0x400000
 _CLONE_SUFFIXES = frozenset(
@@ -382,17 +380,11 @@ def hex_addresses(df, columns=_METADATA_ADDRESS_COLUMNS):
 
 
 def is_asm_source(path):
-    return str(path).lower().endswith(_ASM_SUFFIXES)
+    return get_arch().is_asm_source(path)
 
 
 def asm_labels(file):
-    text = _asm_read(file)
-    found = [(m.group(1), m.start(), m.end()) for m in _ASM_LABEL.finditer(text)]
-    out = []
-    for index, (name, _start, position) in enumerate(found):
-        stop = found[index + 1][1] if index + 1 < len(found) else len(text)
-        out.append((name, position, stop - position))
-    return out
+    return get_arch().asm_labels(_asm_read(file))
 
 
 def cpuinfo(event=None):
@@ -413,7 +405,7 @@ def cpuinfo(event=None):
     return frame[spec] if spec else frame
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def hostname():
     try:
         return socket.gethostname()
@@ -421,7 +413,7 @@ def hostname():
         return None
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def format_hz(hz):
     try:
         hz = int(hz)
@@ -710,7 +702,7 @@ def _cpuinfo_rows():
     return _compute_cpuinfo_rows()
 
 
-@functools.lru_cache(maxsize=8)
+@functools.cache
 def _cpuinfo_rows_cached(_key):
     return _compute_cpuinfo_rows()
 
@@ -878,7 +870,7 @@ def _os_cpu_cur_hz(cpu):
     return hz if hz and hz > 0 else None
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _tsc_hz():
     for probe in (
         lambda: get_arch().cpuid_tsc_hz(),
@@ -893,7 +885,7 @@ def _tsc_hz():
     return None
 
 
-@functools.lru_cache(maxsize=512)
+@functools.cache
 def _cpu_freq(cpu=None):
     resolved = _resolve_cpu(cpu)
     for probe in (
@@ -910,7 +902,7 @@ def _cpu_freq(cpu=None):
     return None
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _format_bytes(n):
     try:
         f = float(n)
@@ -931,7 +923,7 @@ def _format_bytes(n):
     return f"{f:g}b"
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _format_size(v):
     if v is None:
         return None
@@ -993,7 +985,7 @@ def _format_size(v):
     return _format_bytes(n)
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _cpuinfo():
     out = dict(_proc_cpuinfo())
     if out.get("brand_raw"):
@@ -1001,7 +993,7 @@ def _cpuinfo():
     return out
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _proc_cpuinfo():
     out = {}
     processor_count = 0
@@ -1030,7 +1022,7 @@ def _proc_cpuinfo():
     return out
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _online_cpus():
     txt = _read_text("/sys/devices/system/cpu/online")
     cpus = _parse_cpu_list(txt) if txt else []
@@ -1235,7 +1227,7 @@ def _symtab_only_functions(project, symtab=None):
     return found, {}
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _parse_region_addr(expr):
     return _to_int_or(str(expr).strip() if expr is not None else expr, None)
 

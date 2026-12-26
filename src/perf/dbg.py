@@ -26,7 +26,7 @@ import bisect
 import io
 import os
 import re
-from functools import lru_cache
+from functools import cache as _cached
 
 from elftools.dwarf.descriptions import describe_form_class
 from elftools.dwarf.dwarf_expr import DWARFExprParser
@@ -308,7 +308,7 @@ def debug_rows(addresses, table):
     return out
 
 
-@lru_cache(maxsize=8)
+@_cached
 def _field_index(path, bias):
     try:
         return _FieldIndex(path, bias)
