@@ -3269,3 +3269,18 @@ class TestProfAuditRegressions(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "benchmark-only"),
         ):
             profile(["/bin/true"], event=["peak-rss"])
+
+
+class TestProfileApiConsistency(unittest.TestCase):
+    def test_profile_rejects_fractional_buffer_size(self):
+        with self.assertRaises(ValueError):
+            profile(["/bin/true"], buffer_size=2.5)
+
+    def test_profile_accepts_path_command(self):
+        with (
+            patch("perf.prof.resolve_exec", return_value="/tmp/a.out"),
+            patch("perf.prof.is_shared_library", return_value=False),
+            patch("perf.prof._resolve_track_points", return_value=[]),
+            self.assertRaises(SystemExit),
+        ):
+            profile(Path("/tmp/a.out"), event=["duration_time"])

@@ -226,7 +226,9 @@ def with_progress(total=None, description="", *, quiet=None):
         def wrapper(*args, **kwargs):
             if quiet is None:
                 bound = _bound_arguments(fn, args, kwargs)
-                enabled_quiet = bool(bound.get("quiet", False))
+                enabled_quiet = bool(bound.get("quiet", False)) or bool(
+                    bound.get("debug", False)
+                )
             elif callable(quiet):
                 enabled_quiet = bool(quiet(_bound_arguments(fn, args, kwargs)))
             else:
@@ -301,6 +303,8 @@ def region(target, end=None):
             raise ValueError(f"invalid region {target!r}..{end!r}")
         return (begin, end)
     if isinstance(target, (list, tuple)):
+        if len(target) != 2:
+            raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
         begin, end = (str(part).strip() for part in target)
         if not begin or not end:
             raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
@@ -333,6 +337,8 @@ def parse_code(code):
         parts = list(code)
         if not parts:
             return None, None, None
+        if len(parts) > 2:
+            raise ValueError(f"invalid target {code!r}; expected FILE or FILE:TARGET")
         file = str(parts[0]).strip()
         if len(parts) == 1:
             return (file or None), None, None

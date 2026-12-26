@@ -218,6 +218,10 @@ def profile(
 ):
     if isinstance(cmd, str):
         cmd = shlex.split(cmd)
+    elif isinstance(cmd, (bytes, bytearray)):
+        cmd = [os.fsdecode(bytes(cmd))]
+    elif isinstance(cmd, os.PathLike):
+        cmd = [os.fspath(cmd)]
     cmd = [str(c) for c in cmd]
     if not cmd:
         raise ValueError("no command to track")
@@ -231,6 +235,8 @@ def profile(
     set_label(cmd[0])
     if isinstance(buffer_size, bool):
         raise ValueError("buffer_size must be an integer >= 2")
+    if isinstance(buffer_size, float) and not buffer_size.is_integer():
+        raise ValueError("buffer_size must be an integer")
     try:
         buffer_size = int(buffer_size)
     except (TypeError, ValueError) as e:

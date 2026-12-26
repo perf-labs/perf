@@ -118,7 +118,7 @@ _sys.modules[__name__].__class__ = _PerfModule
 
 
 def __dir__():
-    return sorted(set(globals()) | set(__all__))
+    return sorted(set(globals()) | set(__all__) | set(_SUBMODULES))
 
 
 # pylint: disable=undefined-all-variable

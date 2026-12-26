@@ -5191,3 +5191,7 @@ class TestPlotAuditRegressions(unittest.TestCase):
         params = config.config
         self.assertEqual(params["figure.figsize"], (25, 20))
         self.assertTrue(params["axes.grid"])
+
+    def test_plot_requires_a_dataframe(self):
+        with self.assertRaisesRegex(ValueError, "pandas DataFrame"):
+            pl.plot(None)

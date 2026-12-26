@@ -1842,38 +1842,42 @@ def _split_list(values, expand=True):
     return expand_event_aliases(out) if expand else out
 
 
-def _split_groups(value, default, expand=True):
+def _split_groups(value, default, expand=True, *, single_group=False):
     def _names(names):
         return expand_event_aliases(names) if expand else list(names)
+
+    def _entries(items):
+        names = []
+        for sub in items:
+            if sub is None:
+                continue
+            if isinstance(sub, str):
+                names.extend(_split_commas(sub))
+            elif isinstance(sub, int) and not isinstance(sub, bool):
+                names.append(sub)
+            elif str(sub).strip():
+                names.append(str(sub).strip())
+        return _names(names)
 
     if value is None:
         return [list(default)]
     if isinstance(value, str):
-        parts = _split_commas(value)
-        parts = _names(parts)
+        parts = _names(_split_commas(value))
         return [parts] if parts else [list(default)]
     if isinstance(value, (list, tuple)):
+        if single_group and not any(isinstance(item, (list, tuple)) for item in value):
+            names = _entries(value)
+            return [names] if names else [list(default)]
         groups = []
         for item in value:
             if item is None:
                 continue
             if isinstance(item, (list, tuple)):
-                names = []
-                for sub in item:
-                    if sub is None:
-                        continue
-                    if isinstance(sub, str):
-                        names.extend(_split_commas(sub))
-                    elif isinstance(sub, int) and not isinstance(sub, bool):
-                        names.append(sub)
-                    elif str(sub).strip():
-                        names.append(str(sub).strip())
-                names = _names(names)
+                names = _entries(item)
                 if names:
                     groups.append(names)
             elif isinstance(item, str):
-                parts = _split_commas(item)
-                parts = _names(parts)
+                parts = _names(_split_commas(item))
                 if parts:
                     groups.append(parts)
             elif isinstance(item, int) and not isinstance(item, bool):

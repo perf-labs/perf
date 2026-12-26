@@ -114,6 +114,7 @@ from .core import (
     _run_memory,
     _set_mempolicy,
     _set_simulated_ranges,
+    _split_groups,
     _split_list,
     _stable,
     _text,
@@ -3849,9 +3850,7 @@ def _resolve_target(target=None, name=None):
     return file, resolved, code, name, raw
 
 
-@with_progress(
-    None, "benchmarking", quiet=lambda bound: bound.get("quiet") or bound.get("debug")
-)
+@with_progress(None, "benchmarking")
 def benchmark(
     target=None,
     name=None,
@@ -3937,27 +3936,7 @@ def benchmark(
     for m in modes:
         begin_stage(m)
         for combo in combos:
-            combo = copy.deepcopy(combo)
-            combo_backend = per_mode.get(m, None) if per_mode else backend
-            raw_backend = combo.get("backend")
-            if combo_backend is None and isinstance(raw_backend, str):
-                combo_backend = raw_backend
-            if isinstance(raw_backend, str) or raw_backend is None:
-                combo["backend"] = copy.deepcopy(_cfg.benchmark_config()["backend"])
-            else:
-                mode_map = _backend_mode_map(raw_backend)
-                if mode_map:
-                    if combo_backend is None:
-                        combo_backend = mode_map.get(m)
-                    merged_backend = copy.deepcopy(_cfg.benchmark_config()["backend"])
-                    for key in _BACKEND_SETTINGS:
-                        if key in raw_backend:
-                            merged_backend[key] = copy.deepcopy(raw_backend[key])
-                    combo["backend"] = merged_backend
-                defaults = _cfg.benchmark_config()["backend"]
-                for key in _BACKEND_SETTINGS:
-                    if key not in combo["backend"] and key in defaults:
-                        combo["backend"][key] = copy.deepcopy(defaults[key])
+            combo, combo_backend = _resolve_combo_backend(combo, m, backend, per_mode)
 
             def _measure(
                 input_data,
@@ -5395,26 +5374,11 @@ def _normalize_groups(event):
     default = [list(configured)] if configured else []
     if event is None:
         return default
-    if isinstance(event, str):
-        parts = _split_list(event)
-        return [parts] if parts else default
-    if isinstance(event, (list, tuple)):
-        if len(event) == 0:
-            return default
-        if any(isinstance(g, (list, tuple)) for g in event):
-            groups = []
-            for group in event:
-                if isinstance(group, (list, tuple)):
-                    names = _split_list(group)
-                    if names:
-                        groups.append(names)
-                else:
-                    parts = _split_list(group)
-                    if parts:
-                        groups.append(parts)
-            return groups or default
-        names = _split_list(event)
-        return [names] if names else default
+    if isinstance(event, (str, list, tuple)):
+        groups = [
+            group for group in _split_groups(event, [], single_group=True) if group
+        ]
+        return groups or default
     s = str(event).strip()
     return [[s]] if s else default
 
@@ -7527,6 +7491,31 @@ def _measure_group_single(
     finally:
         _measure_threads_exit()
     return result, iterations
+
+
+def _resolve_combo_backend(combo, mode, backend, per_mode):
+    combo = copy.deepcopy(combo)
+    raw = combo.get("backend")
+    combo_backend = per_mode.get(mode, None) if per_mode else backend
+    if combo_backend is None and isinstance(raw, str):
+        combo_backend = raw
+    defaults = _cfg.benchmark_config()["backend"]
+    if isinstance(raw, str) or raw is None:
+        combo["backend"] = copy.deepcopy(defaults)
+    else:
+        mode_map = _backend_mode_map(raw)
+        if mode_map:
+            if combo_backend is None:
+                combo_backend = mode_map.get(mode)
+            merged_backend = copy.deepcopy(defaults)
+            for key in _BACKEND_SETTINGS:
+                if key in raw:
+                    merged_backend[key] = copy.deepcopy(raw[key])
+            combo["backend"] = merged_backend
+        for key in _BACKEND_SETTINGS:
+            if key not in combo["backend"] and key in defaults:
+                combo["backend"][key] = copy.deepcopy(defaults[key])
+    return combo, combo_backend
 
 
 def _prepare_backend_config(config, mode, backend_arg):

@@ -1,0 +1,6 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O0 -fPIE -pie -o %t %S/analyze_many_paths.c
+# RUN: perf analyze %t:many_paths --config.mode=explore -e assembly-intel,data.rdi --json %t.json 2> %t.err
+# RUN: python3 -c "import json; rows=json.load(open('%t.json'))['output']; vals=set(); [vals.update((r.get('data') or {}).get('rdi') or []) for r in rows]; assert set(range(33)) <= vals, sorted(vals); print('MANY_PATHS_DATA_OK')" 2>&1 | %FileCheck %s --check-prefix=DATA
+# RUN: not grep -q -e Traceback -e faulted %t.err
+# DATA: MANY_PATHS_DATA_OK

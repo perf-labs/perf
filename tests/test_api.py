@@ -24,6 +24,7 @@
 
 import ast
 import importlib
+import inspect
 import unittest
 from pathlib import Path
 
@@ -73,6 +74,23 @@ class TestModuleExports(unittest.TestCase):
                         name == "__version__" or not name.startswith("_"), name
                     )
                     self.assertTrue(hasattr(module, name), name)
+
+    def test_public_signatures_hide_private_parameters(self):
+        for path in _source_files():
+            module_name = _module_name(path)
+            module = importlib.import_module(module_name)
+            for name in getattr(module, "__all__", ()):
+                obj = getattr(module, name)
+                if not callable(obj):
+                    continue
+                try:
+                    parameters = inspect.signature(obj).parameters
+                except (TypeError, ValueError):
+                    continue
+                with self.subTest(module=module_name, name=name):
+                    self.assertEqual(
+                        [name for name in parameters if name.startswith("_")], []
+                    )
 
     def test_internal_definitions_stay_private(self):
         for path in _source_files():
@@ -128,6 +146,22 @@ class TestPublicPackage(unittest.TestCase):
 
         names = set(dir(perf))
         self.assertTrue(set(perf.__all__) <= names)
+
+    def test_plot_facade_exposes_plot_metadata(self):
+        import perf
+        import perf.plot as plot_module
+
+        facade = getattr(perf, "plot")
+        self.assertEqual(getattr(facade, "__name__"), "plot")
+        self.assertEqual(getattr(facade, "__module__"), "perf.plot")
+        self.assertEqual(getattr(facade, "__doc__"), plot_module.plot.__doc__)
+        self.assertEqual(inspect.signature(facade), inspect.signature(plot_module.plot))
+
+    def test_dir_includes_lazy_submodules(self):
+        import perf
+
+        names = set(dir(perf))
+        self.assertTrue({"data", "info", "plot", "system"} <= names)
 
     def test_unknown_attribute_is_rejected(self):
         import perf

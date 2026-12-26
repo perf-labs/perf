@@ -4042,3 +4042,23 @@ class TestAuditRegressions(unittest.TestCase):
         self.assertEqual(len(args), 6)
         self.assertEqual(args[0], core._NR_GET_MEMPOLICY)
         self.assertEqual(args[2:], (None, 0, 0, 0))
+
+
+class TestSplitGroupsSingleGroup(unittest.TestCase):
+    def test_flat_list_stays_one_group(self):
+        self.assertEqual(
+            core._split_groups(["a", "b"], ["x"], single_group=True),
+            [["a", "b"]],
+        )
+        self.assertEqual(
+            core._split_groups(["a,b", ""], ["x"], single_group=True),
+            [["a", "b"]],
+        )
+        self.assertEqual(
+            core._split_groups([["a"], ["b"]], ["x"], single_group=True),
+            [["a"], ["b"]],
+        )
+        self.assertEqual(
+            core._split_groups("", ["x"], single_group=True),
+            [["x"]],
+        )

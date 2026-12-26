@@ -3651,6 +3651,52 @@ class TestSolveReturnValueSplit(unittest.TestCase):
         self.assertEqual(models[0]["reads"], [])
 
 
+class TestModelEvaluator(unittest.TestCase):
+    def setUp(self):
+        import angr
+
+        self.project = angr.load_shellcode(b"\x90", arch="x86_64", load_address=0x1000)
+
+    def test_components_are_cached_across_state_copies(self):
+        from angr import claripy
+
+        from perf.mca import _ModelEvaluator
+
+        state = self.project.factory.blank_state(addr=0x1000)
+        x = claripy.BVS("eval_cached_reg", 64)
+        state.solver.add(x + 1 == 7)
+        evaluator = _ModelEvaluator()
+        key = evaluator._var_key(x)
+        self.assertEqual(evaluator.assignments(state)[key], 6)
+        copied = state.copy()
+        self.assertEqual(evaluator.assignments(copied)[key], 6)
+        self.assertEqual(len(evaluator._component_cache), 1)
+
+    def test_value_evaluates_expressions_and_prunes_wide_bounds(self):
+        from angr import claripy
+
+        from perf.mca import _bound_unknown, _ModelEvaluator
+
+        state = self.project.factory.blank_state(addr=0x1000)
+        x = claripy.BVS("eval_value_reg", 64)
+        state.solver.add(x == 5)
+        wide = claripy.BVS("eval_value_wide", 256, explicit_name=True)
+        _bound_unknown(state, 0x4100010000, wide)
+        evaluator = _ModelEvaluator(prune_bounds=True)
+        assignment = evaluator.assignments(state)
+        self.assertEqual(evaluator.value(state, None, assignment), None)
+        self.assertEqual(evaluator.value(state, 7, assignment), 7)
+        self.assertEqual(evaluator.value(state, x, assignment), 5)
+        self.assertEqual(evaluator.value(state, x + 1, assignment), 6)
+        constraint = next(c for c in state.solver.constraints if "<= 126" in str(c))
+        bounds = set(state.globals.get("_printable_bounds") or ())
+        self.assertEqual(
+            len(_ModelEvaluator()._pruned_constraint(constraint, bounds).args), 32
+        )
+        pruned = evaluator._pruned_constraint(constraint, bounds)
+        self.assertEqual(len(pruned.args), 8)
+
+
 class TestExploreAsm(unittest.TestCase):
     def test_solver_maps_scratch_without_data(self):
         from perf.mca import explore_asm, solve
@@ -5774,4 +5820,32 @@ class TestMcAAuditRegressions(unittest.TestCase):
             _faulted_on_unmapped(
                 SimpleNamespace(errored=[SimpleNamespace(error="non-readable")])
             )
+        )
+
+
+class TestMcAApiConsistency(unittest.TestCase):
+    def test_analyze_accepts_nested_event_groups(self):
+        df = perf.analyze(
+            target={"asm": "nop"},
+            event=[["assembly-intel"], ["assembly-att"]],
+        )
+        self.assertEqual(df.columns.tolist(), ["assembly-intel", "assembly-att"])
+
+    def test_explore_asm_does_not_mutate_config(self):
+        from perf.mca import explore_asm
+
+        config = {"backend": {"explore": {"time_budget": "5"}}}
+        records = explore_asm(
+            "nop", config=config, pin=False, stack_mode="zero", timeout=2
+        )
+        self.assertTrue(records)
+        self.assertEqual(config, {"backend": {"explore": {"time_budget": "5"}}})
+
+    def test_prove_does_not_mutate_config(self):
+        config = {"backend": {"explore": {"time_budget": "5", "steps": "1"}}}
+        result = mca_mod.prove("nop", "nop", config=config)
+        self.assertTrue(result)
+        self.assertEqual(
+            config,
+            {"backend": {"explore": {"time_budget": "5", "steps": "1"}}},
         )

@@ -346,6 +346,48 @@ def _configured_events(df):
     return None
 
 
+def _inconclusive_row(match, extra, event, baseline, challenger, mode, alpha):
+    return {
+        **match,
+        **(extra or {}),
+        "event": event,
+        "baseline": baseline,
+        "challenger": challenger,
+        "mode": mode,
+        "ci_low": float("nan"),
+        "ci_high": float("nan"),
+        "p_value": float("nan"),
+        "p_adjusted": float("nan"),
+        "alpha": alpha,
+        "significant": False,
+        "n_a": float("nan"),
+        "n_b": float("nan"),
+        "n_required": float("nan"),
+        "diff": float("nan"),
+    }
+
+
+def _comparison_row(match, extra, event, baseline, challenger, mode, result, alpha):
+    return {
+        **match,
+        **(extra or {}),
+        "event": event,
+        "baseline": baseline,
+        "challenger": challenger,
+        "mode": mode,
+        "ci_low": result["ci_low"],
+        "ci_high": result["ci_high"],
+        "p_value": result["p_value"],
+        "p_adjusted": float("nan"),
+        "alpha": alpha,
+        "significant": bool(result["significant"]),
+        "n_a": result.get("n_a", float("nan")),
+        "n_b": result.get("n_b", float("nan")),
+        "n_required": result.get("n_required", float("nan")),
+        "diff": result["diff"],
+    }
+
+
 @with_progress(3, "comparing")
 def compare(
     df,
@@ -459,24 +501,9 @@ def compare(
 
     def _inconclusive(match, event, baseline, challenger, mode_out, extra=None):
         rows.append(
-            {
-                **match,
-                **(extra or {}),
-                "event": event,
-                "baseline": baseline,
-                "challenger": challenger,
-                "mode": mode_out,
-                "ci_low": float("nan"),
-                "ci_high": float("nan"),
-                "p_value": float("nan"),
-                "p_adjusted": float("nan"),
-                "alpha": alpha,
-                "significant": False,
-                "n_a": float("nan"),
-                "n_b": float("nan"),
-                "n_required": float("nan"),
-                "diff": float("nan"),
-            }
+            _inconclusive_row(
+                match, extra, event, baseline, challenger, mode_out, alpha
+            )
         )
 
     def _baseline_rows(sub, match, variants):
@@ -620,23 +647,16 @@ def compare(
                         _inconclusive(match, event_name, group_base, label, mode_out)
                         continue
                     rows.append(
-                        {
-                            **match,
-                            "event": event_name,
-                            "baseline": group_base,
-                            "challenger": label,
-                            "mode": mode_out,
-                            "ci_low": r["ci_low"],
-                            "ci_high": r["ci_high"],
-                            "p_value": r["p_value"],
-                            "p_adjusted": float("nan"),
-                            "alpha": alpha,
-                            "significant": bool(r["significant"]),
-                            "n_a": r.get("n_a", float("nan")),
-                            "n_b": r.get("n_b", float("nan")),
-                            "n_required": r.get("n_required", float("nan")),
-                            "diff": r["diff"],
-                        }
+                        _comparison_row(
+                            match,
+                            None,
+                            event_name,
+                            group_base,
+                            label,
+                            mode_out,
+                            r,
+                            alpha,
+                        )
                     )
                     for data_vals, b_sub, f_sub in strata:
                         extra = dict(data_vals)
@@ -677,24 +697,16 @@ def compare(
                             )
                             continue
                         rows.append(
-                            {
-                                **match,
-                                **extra,
-                                "event": event_name,
-                                "baseline": group_base,
-                                "challenger": label,
-                                "mode": mode_out,
-                                "ci_low": rd["ci_low"],
-                                "ci_high": rd["ci_high"],
-                                "p_value": rd["p_value"],
-                                "p_adjusted": float("nan"),
-                                "alpha": alpha,
-                                "significant": bool(rd["significant"]),
-                                "n_a": rd.get("n_a", float("nan")),
-                                "n_b": rd.get("n_b", float("nan")),
-                                "n_required": rd.get("n_required", float("nan")),
-                                "diff": rd["diff"],
-                            }
+                            _comparison_row(
+                                match,
+                                extra,
+                                event_name,
+                                group_base,
+                                label,
+                                mode_out,
+                                rd,
+                                alpha,
+                            )
                         )
         if len(rows) == group_rows:
             _baseline_rows(sub, match, variants)

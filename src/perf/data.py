@@ -751,7 +751,6 @@ def _expression_like(name):
 
 
 def expand_aliases(value):
-    """Expand perfconfig ``@aliases`` in a string or nested list/tuple/set."""
     if isinstance(value, str):
         return _cfg.expand_perfconfig_aliases(value) if "@" in value else value
     if isinstance(value, tuple):
