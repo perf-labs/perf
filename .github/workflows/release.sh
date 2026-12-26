@@ -212,6 +212,62 @@ preflight() {
     git log "$prev_tag"..HEAD --pretty=format:'- %s (%h)' >"$work/changelog"
 }
 
+collect_examples() {
+    python - "$version" "$(repo_url)" "$work/examples.json" "$work/examples" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+version, repo, results_path, output_path = sys.argv[1:5]
+try:
+    with Path(results_path).open(encoding="utf-8") as file:
+        results = json.load(file)
+except (OSError, json.JSONDecodeError) as error:
+    raise SystemExit(f"cannot read examples lit results: {error}") from error
+
+labels = {
+    "PASS": "pass",
+    "FLAKYPASS": "pass",
+    "UNSUPPORTED": "unsupported",
+    "XFAIL": "expected failure",
+}
+statuses = {}
+for test in results.get("tests", []):
+    code = test.get("code", "")
+    rel = test.get("name", "").split(" :: ", 1)[-1]
+    statuses[f"examples/{rel}"] = labels.get(code, "fail" if code else "unknown")
+
+suffixes = {".c", ".cpp", ".rs", ".s"}
+examples = sorted(
+    str(path)
+    for path in Path("examples").rglob("*")
+    if path.is_file() and not path.is_symlink() and path.suffix in suffixes
+)
+lines = []
+for example in examples:
+    status = statuses.get(example, "unknown")
+    lines.append(f"- [{example}]({repo}/blob/v{version}/{example}): {status}")
+Path(output_path).write_text(
+    "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
+)
+PY
+}
+
+execute_system() {
+    run "system info" system-info perf system info
+    run "system info -e cpu,core,L1d" system-info-columns \
+        perf system info -e cpu,core,L1d
+    grep -q 'cpu.*core.*L1d' "$work/system-info-columns" ||
+        die "system info -e cpu,core,L1d" "$work/system-info-columns"
+    run "system tune latency --dry-run" system-tune-latency \
+        perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=max --dry-run
+    run "system tune throughput --dry-run" system-tune-throughput \
+        perf system tune --profile=throughput --dry-run
+    run "system tune" system-tune perf system tune
+    run "system status" system-status perf system status
+    run "system test" system-test perf system test
+}
+
 execute_notebooks() {
     local notebook
     : >"$work/notebooks"
@@ -242,14 +298,24 @@ write_report() {
             "$blob" "${coverage_summary:-n/a}"
         printf -- '- [lit](%s/tests/x86_64): pass\n\n' "$tree"
         printf '### examples\n\n'
-        printf -- '- [examples](%s/examples/README.md): pass\n\n' "$blob"
-        printf '### notebooks\n\n'
+        if [ -s "$work/examples" ]; then
+            cat "$work/examples"
+        else
+            echo "n/a"
+        fi
+        printf '\n### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
             cat "$work/notebooks"
         else
             echo "n/a"
         fi
         printf '\n---\n'
+        printf '\n### perf system info\n\n'
+        cat "$work/system-info" 2>/dev/null || true
+        printf '\n### perf system status\n\n'
+        cat "$work/system-status" 2>/dev/null || true
+        printf '\n### perf system test\n\n'
+        cat "$work/system-test" 2>/dev/null || true
         printf '\n### audit\n\n'
         cat "$work/audit" 2>/dev/null || true
         printf '\n### licenses\n\n'
@@ -354,7 +420,9 @@ run "pytest" pytest python -m pytest --cov -q
 run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90
 run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
-run "examples" examples lit -v -j2 --timeout 600 examples
+run "examples" examples lit -v -j2 --timeout 600 -o "$work/examples.json" examples
+collect_examples
+execute_system
 say "audit"
 if ! "$script_dir/audit.sh" >"$work/audit" 2>"$work/audit-log"; then
     cat "$work/audit" >&2
