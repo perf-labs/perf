@@ -517,7 +517,7 @@ def _build_parser():
         "--config.branch=predictable|unpredictable, "
         "--config.func.align=32, "
         "--config.stack.size=auto|<size-in-bytes>, "
-        "--config.stack.align=auto|<power-of-two>, "
+        "--config.stack.align=native|<power-of-two>, "
         "--config.backend.iterations=100, "
         "--config.backend.iterations.max=10000, "
         "--config.backend=loop|unroll, --config.backend.unroll.count=4, "

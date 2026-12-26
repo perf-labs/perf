@@ -180,7 +180,7 @@ Defaults live in `etc/perfconfig`; the accepted keys are documented in
 | `icache`, `dtlb`, `itlb`   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                      |
 | `code.align`               | Measured-code alignment for asm snippets and labels (power of two)                                                |
 | `func.align`, `func.order` | Function alignment power of two and `native`/`random` order for binaries                                          |
-| `stack`                    | `size` (`auto` or bytes), `align` (`auto` or power of two)                                                         |
+| `stack`                    | `size` (`auto` or bytes), `align` (`native` or power of two)                                                       |
 | `heap`                     | `size` (`auto` or bytes)                                                                                          |
 | `thread`                   | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs                   |
 

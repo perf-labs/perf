@@ -396,7 +396,7 @@ class TestGenericConfig(unittest.TestCase):
 
     def test_resolve_config_applies_path_resolvers_to_leaves_and_sweeps(self):
         config = {
-            "stack": [{"size": "auto", "align": "auto"}],
+            "stack": [{"size": "auto", "align": "native"}],
             "name": "auto",
             "bad": "auto",
         }
@@ -417,6 +417,7 @@ class TestGenericConfig(unittest.TestCase):
             },
         )
         self.assertEqual(config["stack"][0]["size"], "auto")
+        self.assertEqual(config["stack"][0]["align"], "native")
         self.assertIsNot(out, config)
         self.assertEqual(cg.resolve_config(config), config)
         self.assertIsNot(cg.resolve_config(config), config)
@@ -719,7 +720,7 @@ class TestPerfconfigLayering(unittest.TestCase):
     def test_bundled_defaults_are_available(self):
         self.assertEqual(
             cg.perfconfig_value("benchmark", "stack"),
-            [{"size": 2097152, "align": "auto"}],
+            [{"size": 2097152, "align": "native"}],
         )
         self.assertIsNone(cg.perfconfig_value("benchmark", "stack-auto-size"))
         self.assertEqual(
@@ -963,7 +964,7 @@ class TestPerfconfigLayering(unittest.TestCase):
             self.assertEqual(cfg["code"], [{"align": 32}])
             self.assertEqual(
                 cfg["stack"],
-                [{"size": 4096, "align": "auto"}],
+                [{"size": 4096, "align": "native"}],
             )
             self.assertEqual(
                 cfg["thread"],

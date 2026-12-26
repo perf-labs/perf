@@ -1678,7 +1678,7 @@ class TestSetupStackUnit(unittest.TestCase):
 
         def fake_auto(section, key, default=None, path=None):
             if key == "stack":
-                return [{"size": "auto", "align": "auto"}]
+                return [{"size": "auto", "align": "native"}]
             return None
 
         with patch.object(cfg_mod, "perfconfig_value", side_effect=fake_auto):

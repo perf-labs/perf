@@ -1376,9 +1376,19 @@ def _resolve_stack_size(value):
 
 
 def _resolve_stack_align(value):
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
+    if value is None or (isinstance(value, str) and value.strip().lower() == "native"):
         return _cfg.default_align()
-    return _resolve_align_value(value, "stack")
+    try:
+        align = int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError) as e:
+        raise ValueError(
+            f"stack align must be 'native' or an integer, got {value!r}"
+        ) from e
+    if align < 1 or (align & (align - 1)):
+        raise ValueError(
+            f"stack align must be 'native' or a power of two >= 1, got {value!r}"
+        )
+    return align
 
 
 def _resolve_heap_size(value):
