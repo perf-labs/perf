@@ -53,7 +53,7 @@ from perf.data import region
 
 _DEFAULT_BENCH = _benchmark_config()
 _DEFAULT_STACK_SIZE = bench._cfg.default_stack_size()
-_DEFAULT_ALIGN = bench._cfg.default_align()
+_DEFAULT_ALIGN = bench.get_arch().native_align("stack")
 
 
 def _forget_current_measure_thread():
@@ -125,7 +125,7 @@ class TestModes(unittest.TestCase):
             },
         )
         self.assertEqual(sorted(result["mode"].unique()), ["latency", "throughput"])
-        self.assertEqual(sorted(result["align"].unique()), [1, 32])
+        self.assertEqual(set(result["align"].unique()), {1, 32})
         self.assertEqual(len(mock_one.call_args_list), 4)
 
     @patch("perf.bench._bench_one")
@@ -686,9 +686,9 @@ class TestBenchCodePath(unittest.TestCase):
             cfg["backend"]["iterations"], _DEFAULT_BENCH["backend"]["iterations"]["min"]
         )
         self.assertIsInstance(cfg["backend"]["seed"], int)
-        self.assertEqual(cfg["thread"][0]["affinity"], 0)
+        self.assertEqual(cfg["thread"][0]["affinity"], 1)
         self.assertEqual(cfg["thread"][0]["priority"], "normal")
-        self.assertEqual(cfg["func"]["order"], "native")
+        self.assertEqual(cfg["func"]["order"], "original")
         self.assertIsInstance(cfg["backend"]["iterations"], int)
 
         spec = result.attrs["config"]
@@ -1117,7 +1117,7 @@ class TestSolverDataModels(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["icache"], ["hot", "cold"])
         self.assertEqual(_DEFAULT_BENCH["dtlb"], ["hot", "cold"])
         self.assertEqual(_DEFAULT_BENCH["itlb"], ["hot", "cold"])
-        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
+        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}])
         self.assertEqual(
             _DEFAULT_BENCH["backend"]["external"],
             {"lib": True, "stdout": False, "stderr": False},
@@ -2220,7 +2220,10 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
             patch.object(core, "_current_affinity_list", return_value=[6, 7, 8, 9]),
         ):
             result = benchmark(
-                config={"backend": {"iterations": 8}},
+                config={
+                    "backend": {"iterations": 8},
+                    "thread": {"affinity": "none"},
+                },
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -2237,7 +2240,10 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
             patch.object(core, "_current_affinity_list", return_value=[2, 3]),
         ):
             benchmark(
-                config={"backend": {"iterations": 8}},
+                config={
+                    "backend": {"iterations": 8},
+                    "thread": {"affinity": "none"},
+                },
                 mode=["latency"],
                 target={"asm": "nop"},
                 name="t",
@@ -3251,7 +3257,7 @@ class TestProjectCacheKey(unittest.TestCase):
             _project_cache_id("a.out", {"stack": {"size": 0x2000}}),
         )
         self.assertNotEqual(
-            _project_cache_id("a.out", {"func": {"order": "native"}}),
+            _project_cache_id("a.out", {"func": {"order": "original"}}),
             _project_cache_id("a.out", {"func": {"order": "random"}}),
         )
 
@@ -4021,13 +4027,13 @@ class TestThreads(unittest.TestCase):
     def test_validate_examples(self):
         from perf.bench import validate_spec
 
-        ex1 = {"thread": [[{"numa": None, "affinity": None, "priority": "normal"}]]}
+        ex1 = {"thread": [[{"numa": "none", "affinity": "none", "priority": "normal"}]]}
         ex2 = {
             "thread": [
-                [{"numa": None, "affinity": None, "priority": "normal"}],
+                [{"numa": "none", "affinity": "none", "priority": "normal"}],
                 [
-                    {"numa": None, "affinity": 1, "priority": "normal"},
-                    {"numa": None, "affinity": 2, "priority": "normal"},
+                    {"numa": "none", "affinity": 1, "priority": "normal"},
+                    {"numa": "none", "affinity": 2, "priority": "normal"},
                 ],
             ]
         }
@@ -4050,10 +4056,10 @@ class TestThreads(unittest.TestCase):
 
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            [{"numa": None, "affinity": None, "priority": "normal"}],
+            [{"numa": "none", "affinity": "none", "priority": "normal"}],
             [
-                {"numa": None, "affinity": 1, "priority": "normal"},
-                {"numa": None, "affinity": 2, "priority": "normal"},
+                {"numa": "none", "affinity": 1, "priority": "normal"},
+                {"numa": "none", "affinity": 2, "priority": "normal"},
             ],
         ]
         _, combos = _concrete_configs(cfg)
@@ -4105,8 +4111,8 @@ class TestThreads(unittest.TestCase):
         try:
             cfg = dict(self._pinned())
             cfg["thread"] = [
-                {"affinity": None, "priority": "normal"},
-                {"affinity": None, "priority": "normal"},
+                {"affinity": "none", "priority": "normal"},
+                {"affinity": "none", "priority": "normal"},
             ]
             res, it = _measure_group(
                 cfg,
@@ -4319,13 +4325,13 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "native"},
+                {"align": 16, "order": "original"},
             )
             second = bench._bench_project(
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "native"},
+                {"align": 16, "order": "original"},
             )
         self.assertIs(first, second)
         self.assertEqual(mk.call_count, 1)
@@ -4353,13 +4359,13 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "native"},
+                {"align": 16, "order": "original"},
             )
             bench._bench_project(
                 "/tmp/b.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "native"},
+                {"align": 16, "order": "original"},
             )
         self.assertEqual(mk.call_count, 2)
 
@@ -4399,7 +4405,7 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "native"},
+                {"align": 16, "order": "original"},
             )
         obj.randomize_layout.assert_not_called()
 
@@ -4420,7 +4426,7 @@ class TestBenchProjectCache(unittest.TestCase):
                 "/tmp/a.out",
                 {},
                 {"size": 0x1000, "align": 16},
-                {"align": 16, "order": "native"},
+                {"align": 16, "order": "original"},
             )
         self.assertIs(out[1], obj)
 
@@ -4429,7 +4435,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
     def _pinned(self):
         return {
             "backend": {"seed": 0},
-            "thread": [[{"numa": None, "affinity": None, "priority": "normal"}]],
+            "thread": [[{"numa": "none", "affinity": "none", "priority": "normal"}]],
             "branch": "predictable",
             "dcache": "hot",
             "dtlb": "hot",
@@ -4437,7 +4443,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             "itlb": "hot",
             "code": [{"align": 1}],
             "stack": [{"size": 2097152, "align": 16}],
-            "func": [{"align": 16, "order": "native"}],
+            "func": [{"align": 16, "order": "original"}],
         }
 
     def _install_fake_single(self, behavior):
@@ -4478,8 +4484,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
         slots_out = []
         res, it = _measure_group(
@@ -4570,8 +4576,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
         with self.assertRaises(RuntimeError):
             _measure_group(
@@ -4600,8 +4606,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(broken_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
         start = _time.monotonic()
         with self.assertRaises(RuntimeError):
@@ -4636,8 +4642,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(hung_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
         released = {"ok": False}
 
@@ -4690,8 +4696,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(mixed_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
 
         def teardown():
@@ -4751,8 +4757,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
         base_data = {"regs": {}, "mem": {}}
         res, _it = _measure_group(
@@ -4794,8 +4800,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "low"},
-            {"affinity": None, "priority": "high"},
+            {"affinity": "none", "priority": "low"},
+            {"affinity": "none", "priority": "high"},
         ]
         tracker = []
         res, it = _measure_group(
@@ -4829,8 +4835,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "low"},
-            {"affinity": None, "priority": "high"},
+            {"affinity": "none", "priority": "low"},
+            {"affinity": "none", "priority": "high"},
         ]
         slots_out = []
         res, _it = _measure_group(
@@ -4918,8 +4924,8 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
         self._install_fake_single(fake_single)
         cfg = dict(self._pinned())
         cfg["thread"] = [
-            {"affinity": None, "priority": "normal"},
-            {"affinity": None, "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
+            {"affinity": "none", "priority": "normal"},
         ]
         res, _it = _measure_group(
             cfg,
@@ -5033,7 +5039,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
             **{
                 "extra": [7] * 40,
                 "config.samples": [10] * 40,
-                "config.code.align": [1 if i % 2 else 16 for i in range(40)],
+                "config.code.align": [0 if i % 2 else 16 for i in range(40)],
                 "config.code.order": ["as-is"] * 40,
                 "data.rdi": [3] * 40,
                 "data.rcx": list(range(40)),
@@ -5050,7 +5056,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         first = env["output"][0]
         self.assertEqual(first["config"]["code"]["align"], 16)
         self.assertEqual(first["data"]["rcx"], 0)
-        self.assertEqual(env["output"][1]["config"]["code"]["align"], 1)
+        self.assertEqual(env["output"][1]["config"]["code"]["align"], 0)
 
     def test_varying_nested_columns_stay_with_the_rows(self):
         from perf.bench import _record_envelope
@@ -5492,8 +5498,8 @@ class TestDefaultThreadCpus(unittest.TestCase):
 
         entries = [
             {"affinity": 0},
-            {"affinity": None},
-            {"affinity": None},
+            {"affinity": "none"},
+            {"affinity": "none"},
             "not an entry",
         ]
         with patch.object(core, "allowed_cpus", return_value=[0, 1, 2]):
@@ -5504,16 +5510,16 @@ class TestDefaultThreadCpus(unittest.TestCase):
     def test_numa_and_allowed_cpu_errors_leave_the_entry_alone(self):
         from perf.bench import _default_thread_cpus
 
-        entries = [{"affinity": None}]
+        entries = [{"affinity": "none"}]
         with patch.object(bench, "_parse_numa", side_effect=ValueError("bad")):
             with patch.object(core, "allowed_cpus", return_value=[1]):
                 _default_thread_cpus(entries, None)
         self.assertEqual(entries[0]["affinity"], 1)
 
-        entries = [{"affinity": None}]
+        entries = [{"affinity": "none"}]
         with patch.object(core, "allowed_cpus", return_value=[]):
             _default_thread_cpus(entries, None)
-        self.assertIsNone(entries[0]["affinity"])
+        self.assertEqual(entries[0]["affinity"], "none")
 
     def test_thread_alternatives_accepts_all_documented_forms(self):
         from perf.bench import _thread_alternatives
@@ -6761,6 +6767,119 @@ class TestBenchHelpers(unittest.TestCase):
         with patch.object(mca_mod, "_target_features", return_value={}):
             out = mca_mod._prune_for_target(None, None, "nop", combos, {})
         self.assertEqual(len(out), 1)
+
+    def test_mark_model_chars_parses_model_ranges(self):
+        data = {"chars": [1]}
+        models = [
+            [
+                {
+                    "reads": [
+                        (0x400000, 4, 0),
+                        ("bad", 1, 0),
+                        (0x400010, "x", 0),
+                        (0x7FFF00000001, 8, 0),
+                    ],
+                    "writes": [(0x400030, 0, 0), (0x400030, 2, 0)],
+                },
+                {"reads": []},
+            ],
+            [None],
+            None,
+        ]
+        with patch.object(
+            bench, "get_arch", return_value=SimpleNamespace(_STACK_ADDR="bad")
+        ):
+            out = bench.mark_model_chars(data, models, "strlen")
+        self.assertIn(0x400000, out["chars"])
+        self.assertIn(0x400003, out["chars"])
+        self.assertIn(0x400031, out["chars"])
+        self.assertEqual(out["char_widths"], {"0x400000": 4, "0x400030": 2})
+
+        with patch.object(bench, "_min_mmap_addr", side_effect=RuntimeError("bad")):
+            out = bench.mark_model_chars(
+                {"chars": []}, [[{"reads": [(0x400000, 2, 0)]}]], "strlen"
+            )
+        self.assertEqual(out["char_widths"], {"0x400000": 2})
+        self.assertEqual(
+            bench.mark_model_chars({"chars": []}, [[{"reads": []}]], "strlen"),
+            {"chars": []},
+        )
+
+    def test_throughput_fallback_by_sample(self):
+        import warnings
+
+        diffs = np.full((2, 2), np.nan)
+        raw = np.array([[100.0, 5.0], [90.0, 3.0]])
+        overhead = [15.0]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            bench._throughput_fallback_by_sample(
+                diffs,
+                raw,
+                overhead,
+                ["cycles", "instructions"],
+                2,
+                debug=True,
+            )
+        self.assertTrue(caught)
+        self.assertEqual(diffs[:, 0].tolist(), [75.0, 75.0])
+
+        diffs = np.array([[np.nan]])
+        raw = np.array([[10.0]])
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            bench._throughput_fallback_by_sample(diffs, raw, [object()], ["cycles"], 1)
+        self.assertEqual(diffs[0, 0], 10.0)
+
+        diffs = np.array([[np.nan]])
+        raw = np.array([[10.0]])
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            bench._throughput_fallback_by_sample(
+                diffs, raw, [float("nan")], ["cycles"], 1
+            )
+        self.assertEqual(diffs[0, 0], 10.0)
+        self.assertIsNone(bench._throughput_fallback_by_sample(None, None, [], [], 1))
+        self.assertIsNone(
+            bench._throughput_fallback_by_sample(
+                np.zeros((1, 1)), np.zeros((1, 1)), [], [], "bad"
+            )
+        )
+        self.assertIsNone(
+            bench._throughput_fallback_by_sample(
+                np.zeros((1, 1)), np.zeros((1, 1)), [], [], 2
+            )
+        )
+
+    def test_binary_repeat_info_variants(self):
+        class InfoArch:
+            def repeat_safe_info_range(self, _project, _start, _end):
+                return {"safe": True, "inputs": ["rdi"]}
+
+        class BadInfoArch:
+            def repeat_safe_info_range(self, _project, _start, _end):
+                raise RuntimeError("bad")
+
+        class FallbackArch:
+            def repeat_safe_range(self, _project, _start, _end):
+                return True
+
+        self.assertEqual(
+            bench._binary_repeat_info(InfoArch(), None, 1, 2),
+            {"safe": True, "inputs": ["rdi"]},
+        )
+        self.assertEqual(
+            bench._binary_repeat_info(BadInfoArch(), None, 1, 2),
+            {"safe": False, "inputs": []},
+        )
+        self.assertEqual(
+            bench._binary_repeat_info(FallbackArch(), None, 1, 2),
+            {"safe": True, "inputs": []},
+        )
+        self.assertEqual(
+            bench._binary_repeat_info(object(), None, 1, 2),
+            {"safe": False, "inputs": []},
+        )
 
 
 class TestRecordsMissingEventRegression(unittest.TestCase):
@@ -9729,14 +9848,14 @@ class TestFunctionOrder(unittest.TestCase):
     def test_resolve_orders(self):
         from perf.bench import _container
 
-        self.assertEqual(_container({}, "func")["order"], "native")
-        self.assertEqual(_container(None, "func")["order"], "native")
+        self.assertEqual(_container({}, "func")["order"], "original")
+        self.assertEqual(_container(None, "func")["order"], "original")
         self.assertEqual(
             _container({"func": {"order": "random"}}, "func")["order"], "random"
         )
         self.assertEqual(_container({"func": "random"}, "func")["order"], "random")
         self.assertEqual(
-            _container({"func": {"order": "native"}}, "func")["order"], "native"
+            _container({"func": {"order": "original"}}, "func")["order"], "original"
         )
         with self.assertRaises(ValueError):
             _container({"func": {"order": "bogus"}}, "func")
@@ -9988,22 +10107,22 @@ class TestCodeAlign(unittest.TestCase):
             with self.subTest(align=align):
                 self.assertEqual(self._offset(align) % align, 0)
 
-    def test_align_one_is_the_unpadded_native_offset(self):
+    def test_align_one_is_the_unpadded_offset(self):
         prefix_len = self._offset(1)
-        self.assertEqual(prefix_len, self._offset(1))
         self.assertNotEqual(prefix_len % 16, 0)
 
-    def test_default_sweeps_one_and_sixteen(self):
+    def test_default_sweeps_one(self):
         from perf.bench import _container
 
-        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
+        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}])
         self.assertEqual(_container({"code": {"align": 1}}, "code")["align"], 1)
         self.assertEqual(_container({"code": {"align": 16}}, "code")["align"], 16)
+        self.assertEqual(_container({"code": {"align": "native"}}, "code")["align"], 16)
 
-    def test_align_must_be_power_of_two(self):
+    def test_align_must_be_native_or_power_of_two(self):
         from perf.bench import _container
 
-        for bad in (0, 3, 24, -1):
+        for bad in (0, 3, 24, -1, "auto", "none"):
             with self.assertRaises(ValueError):
                 _container({"code": {"align": bad}}, "code")
 
@@ -10633,18 +10752,22 @@ class TestHeapConfig(unittest.TestCase):
             },
         )
         with patch("perf.bench._debug_log") as log:
-            self.assertIs(
-                _apply_heap_data(
-                    data,
-                    {
-                        "backend": {"seed": 7},
-                        "heap": {"size": "auto"},
-                    },
-                    debug=True,
-                ),
+            out = _apply_heap_data(
                 data,
+                {
+                    "backend": {"seed": 7},
+                    "heap": {"size": "auto"},
+                },
+                debug=True,
             )
-        self.assertIn("above the", str(log.call_args_list[0].args[0]))
+        self.assertIsNot(out, data)
+        self.assertEqual(next(iter(out["heap"].values())), 400000)
+        self.assertTrue(
+            any(
+                "heap buffer for rdi" in str(call.args[0])
+                for call in log.call_args_list
+            )
+        )
 
     def test_heap_does_not_touch_unknown_data(self):
         from perf.bench import _apply_heap_data
@@ -10697,7 +10820,7 @@ class TestHeapConfig(unittest.TestCase):
             _apply_heap_data(data, {"backend": {"seed": 7}, "heap": False})
 
     def test_heap_grows_to_fit_leading_bounds(self):
-        from perf.bench import _HEAP_RANDOM_LIMIT_MAX, _apply_heap_data, _merge_data
+        from perf.bench import _apply_heap_data, _merge_data
 
         data = _merge_data(
             None,
@@ -10708,9 +10831,8 @@ class TestHeapConfig(unittest.TestCase):
         )
         out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         self.assertEqual(next(iter(out["heap"].values())), 8000)
-        self.assertLessEqual(8000, _HEAP_RANDOM_LIMIT_MAX)
 
-    def test_heap_skips_bounds_beyond_the_limit(self):
+    def test_heap_auto_grows_without_a_limit(self):
         from perf.bench import _apply_heap_data, _merge_data
 
         data = _merge_data(
@@ -10720,13 +10842,75 @@ class TestHeapConfig(unittest.TestCase):
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
-        self.assertIs(
-            _apply_heap_data(
-                data,
-                {"backend": {"seed": 7}, "heap": {"size": "auto"}},
-            ),
-            data,
+        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
+        self.assertIsNot(out, data)
+        self.assertEqual(next(iter(out["heap"].values())), 400000)
+        self.assertEqual(len(out["mem"]), 50001)
+
+    def test_augment_data_with_fallback_records_heap_size(self):
+        import mmap
+
+        from perf.bench import (
+            _augment_data_with_fallback,
+            _heap_output_size,
         )
+
+        out = _augment_data_with_fallback(
+            {"regs": {"rcx": 100}, "mem": {}},
+            pages=2,
+        )
+        size = 2 * int(mmap.PAGESIZE)
+        self.assertEqual(set(out["heap"].values()), {size})
+        self.assertEqual(_heap_output_size(out), size)
+
+    def test_grow_fallback_records_max_heap_size(self):
+        import mmap
+
+        from perf.bench import (
+            _apply_heap_data,
+            _config_output_resolvers,
+            _grow_fallback_data,
+            _heap_output_size,
+            _merge_data,
+            _merge_fallback_data,
+        )
+
+        data = _apply_heap_data(
+            _merge_data(None, {"regs": {"rsi": 1}}),
+            {"backend": {"seed": 7}, "heap": {"size": "auto"}},
+        )
+        self.assertEqual(next(iter(data["heap"].values())), 8)
+        target = 2 * int(mmap.PAGESIZE)
+
+        def probe(augmented):
+            if max(augmented["heap"].values()) < target:
+                raise ValueError("faulted with a segmentation fault (SIGSEGV)")
+
+        grown = _grow_fallback_data(data, None, probe)
+        merged = _merge_fallback_data(data, [grown])
+        self.assertEqual(_heap_output_size(merged), target)
+        self.assertEqual(
+            _config_output_resolvers(merged)["heap.size"]("auto"),
+            target,
+        )
+
+    @patch("perf.bench._bench", return_value=pd.Series([10]))
+    def test_output_reports_max_heap_size_for_grown_heap(self, mock_bench):
+        from perf.bench import to_json
+
+        df = benchmark(
+            target={"asm": "nop"},
+            mode=["latency"],
+            event=["duration_time"],
+            data={"regs": {"rsi": 2000, "rdx": 4}},
+            config={
+                "backend": {"iterations": 1, "samples": 1},
+                "heap": {"size": "auto"},
+            },
+        )
+        self.assertEqual(set(df["config.heap.size"]), {8000})
+        row = json.loads(to_json(df))["output"][0]
+        self.assertEqual(row["config"]["heap"]["size"], 8000)
 
     def test_heap_does_not_overwrite_explicit_memory(self):
         from perf.bench import _FALLBACK_DATA_BASE, _apply_heap_data
@@ -10786,11 +10970,13 @@ class TestStackConfig(unittest.TestCase):
 
         self.assertEqual(
             _container(
-                {"stack": {"size": "auto", "align": "native"}},
+                {"stack": {"align": "native"}},
                 "stack",
             ),
             {"size": _DEFAULT_STACK_SIZE, "align": 16},
         )
+        with self.assertRaises(ValueError):
+            _container({"stack": {"size": "auto", "align": "native"}}, "stack")
 
     def test_explicit_stack_settings(self):
         from perf.bench import _container
@@ -10899,7 +11085,7 @@ class TestStackConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _heap_settings(bad)
 
-    def test_heap_fixed_size_limit_falls_back(self):
+    def test_heap_fixed_size_too_small_errors(self):
 
         from perf.bench import _apply_heap_data, _merge_data
 
@@ -10910,17 +11096,8 @@ class TestStackConfig(unittest.TestCase):
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
-        out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": 64}})
-        self.assertIs(out, data)
-        self.assertNotIn("heap", out)
-        with patch("perf.bench._debug_log") as log:
-            out = _apply_heap_data(
-                data,
-                {"backend": {"seed": 7}, "heap": {"size": 64}},
-                debug=True,
-            )
-        self.assertIs(out, data)
-        self.assertIn("above the", str(log.call_args_list[0].args[0]))
+        with self.assertRaises(ValueError):
+            _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": 64}})
 
 
 class TestDefaultBench(unittest.TestCase):
@@ -10929,14 +11106,14 @@ class TestDefaultBench(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["backend"]["seed"], 0)
         self.assertEqual(
             _DEFAULT_BENCH["thread"],
-            [[{"numa": None, "affinity": None, "priority": "normal"}]],
+            [[{"affinity": 1, "priority": "normal", "numa": "none"}]],
         )
         self.assertEqual(_DEFAULT_BENCH["branch"], ["predictable", "unpredictable"])
         self.assertEqual(_DEFAULT_BENCH["dcache"], ["hot", "warm", "cool", "cold"])
         self.assertEqual(_DEFAULT_BENCH["icache"], ["hot", "cold"])
         self.assertEqual(_DEFAULT_BENCH["dtlb"], ["hot", "cold"])
         self.assertEqual(_DEFAULT_BENCH["itlb"], ["hot", "cold"])
-        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
+        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
             [{"size": 2097152, "align": "native"}],
@@ -10950,7 +11127,7 @@ class TestDefaultBench(unittest.TestCase):
             _DEFAULT_BENCH["backend"]["external"],
             {"lib": True, "stdout": False, "stderr": False},
         )
-        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
+        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "original"}])
         self.assertEqual(
             _DEFAULT_BENCH["backend"],
             {
@@ -11452,10 +11629,10 @@ class TestContainerConfigFormat(unittest.TestCase):
 
         self.assertEqual(
             _DEFAULT_BENCH["thread"],
-            [[{"numa": None, "affinity": None, "priority": "normal"}]],
+            [[{"affinity": 1, "priority": "normal", "numa": "none"}]],
         )
-        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
-        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
+        self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}])
+        self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "original"}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
             [{"size": 2097152, "align": "native"}],
@@ -11514,7 +11691,7 @@ class TestContainerConfigFormat(unittest.TestCase):
         _spec, combos = _concrete_configs(None)
         self.assertEqual(
             combos[0]["thread"],
-            [{"numa": None, "affinity": None, "priority": "normal"}],
+            [{"affinity": 1, "priority": "normal", "numa": "none"}],
         )
 
     def test_list_leaves_of_an_entry_still_sweep(self):
@@ -11538,13 +11715,11 @@ class TestContainerConfigFormat(unittest.TestCase):
         )
         self.assertEqual(len(combos), 3 * 2 * 2)
         self.assertEqual(
-            sorted(
-                {
-                    (c["code"]["align"], c["stack"]["size"], c["stack"]["align"])
-                    for c in combos
-                }
-            ),
-            [
+            {
+                (c["code"]["align"], c["stack"]["size"], c["stack"]["align"])
+                for c in combos
+            },
+            {
                 (1, 0x1000, 8),
                 (1, 0x1000, 16),
                 (1, 0x2000, 8),
@@ -11557,7 +11732,7 @@ class TestContainerConfigFormat(unittest.TestCase):
                 (32, 0x1000, 16),
                 (32, 0x2000, 8),
                 (32, 0x2000, 16),
-            ],
+            },
         )
 
     def test_multiple_threads_per_run_rejected(self):
@@ -11603,7 +11778,7 @@ class TestContainerConfigFormat(unittest.TestCase):
 
         cols = config_param_columns(
             {
-                "stack": [{"size": "auto", "align": "native"}],
+                "stack": [{"size": _DEFAULT_STACK_SIZE, "align": "native"}],
                 "heap": [{"size": "auto"}],
             }
         )
@@ -11625,7 +11800,7 @@ class TestContainerConfigFormat(unittest.TestCase):
                     "samples": 1,
                     "external": {"lib": True},
                 },
-                "arch": "auto",
+                "arch": "native",
             },
         )
         columns = [
@@ -13208,7 +13383,7 @@ class TestByteRangeRegression(unittest.TestCase):
         with patch("perf.bench.host_symbol", return_value=page):
             self.assertEqual(
                 _call_target(
-                    {"func": [{"align": 16, "order": "native"}]},
+                    {"func": [{"align": 16, "order": "original"}]},
                     "libc.so.6",
                     "qsort",
                 ),
@@ -13224,8 +13399,8 @@ class TestByteRangeRegression(unittest.TestCase):
                 _call_target(
                     {
                         "func": [
-                            {"align": 16, "order": "native"},
-                            {"align": 16, "order": "native"},
+                            {"align": 16, "order": "original"},
+                            {"align": 16, "order": "original"},
                         ]
                     },
                     "libc.so.6",
@@ -13666,10 +13841,17 @@ class TestBenchConfigAndLookupHelpers(unittest.TestCase):
         self.assertTrue(_set_backend_setting(config, "samples", 2))
         self.assertEqual(config, {"backend": {"samples": 2}})
 
-    def test_resolve_align_value_defaults_to_default_align(self):
+    def test_resolve_align_value_defaults_to_perfconfig_and_native(self):
         from perf.bench import _resolve_align_value
 
-        self.assertEqual(_resolve_align_value(None, "code"), _DEFAULT_ALIGN)
+        self.assertEqual(_resolve_align_value(None, "code"), 1)
+        self.assertEqual(_resolve_align_value(None, "func"), 16)
+        self.assertEqual(_resolve_align_value(1, "code"), 1)
+        self.assertEqual(_resolve_align_value("native", "code"), 16)
+        with self.assertRaises(ValueError):
+            _resolve_align_value("none", "code")
+        with self.assertRaises(ValueError):
+            _resolve_align_value("native", "func")
 
     def test_entry_alternatives_returns_single_value_and_rejects_empty(self):
         from perf.bench import _entry_alternatives
@@ -13761,15 +13943,13 @@ class TestPerfconfigHelpers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _config_stack_size()
 
-    def test_config_align_missing_raises(self):
-        from perf.cfg import default_align as _config_align
+    def test_native_align_comes_from_arch(self):
+        from perf.bench import _native_align
 
-        self.assertEqual(_config_align(), 16)
-        with patch.object(
-            bench._cfg, "perfconfig_value", return_value=[{"align": "native"}]
-        ):
-            with self.assertRaises(ValueError):
-                _config_align()
+        self.assertEqual(_native_align("stack"), 16)
+        self.assertEqual(_native_align("code"), 16)
+        with self.assertRaises(ValueError):
+            _native_align("bogus")
 
     def test_config_backend_value_missing_raises(self):
         from perf.cfg import backend_value as _config_backend_value

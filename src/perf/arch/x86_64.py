@@ -114,6 +114,7 @@ __all__ = [
     "model_reg_asm",
     "mov_assembles",
     "move_source",
+    "native_align",
     "nop_asm",
     "normalize_asm",
     "normalize_cache_spec",
@@ -138,6 +139,7 @@ __all__ = [
     "reachable_addresses",
     "register_name",
     "relocate_code",
+    "relocate_code_stretch",
     "relocate_detour_bytes",
     "repeat_safe_blob",
     "repeat_safe_info_blob",
@@ -176,7 +178,7 @@ COLUMNS = ("latency", "throughput", "uops", "ports")
 _MISSING = (float("nan"), float("nan"), float("nan"), None)
 _CACHE_VERSION = 1
 _OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
-_NATIVE = frozenset({"", "auto", "host", "native"})
+_NATIVE = frozenset({"", "native"})
 _DATA_TIERS = ("L1d", "L2", "L3")
 _TLB_TIERS = ("TLBd", "TLBi")
 _CACHE_TIER_TAGS = {tier: tier for tier in (*_TLB_TIERS, "L1i", *_DATA_TIERS, "DRAM")}
@@ -575,6 +577,7 @@ _ADDR_MASK = 0xFFFFFFFFFFFFFFFF
 _FILL_BYTE = 0xCC
 _BRANCH_REACH = 2**31
 _STACK_ENTRY_ALIGN = 16
+_NATIVE_ALIGN = {"stack": _STACK_ENTRY_ALIGN, "code": 16}
 _ABS_MOV_OPCODES = (b"\xa0", b"\xa1", b"\xa2", b"\xa3")
 _INSTRUCTION_PREFIXES = frozenset(
     (0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0, 0xF2, 0xF3)
@@ -2206,6 +2209,17 @@ def loop_asm(code):
     return "; ".join(out) + ";" if out else ""
 
 
+def native_align(kind):
+    key = str(kind).strip().lower()
+    try:
+        return _NATIVE_ALIGN[key]
+    except KeyError as ex:
+        raise ValueError(
+            f"architecture x86_64 has no native {key or kind!r} alignment; "
+            f"supported: {', '.join(sorted(_NATIVE_ALIGN))}"
+        ) from ex
+
+
 def align_directive(align):
     try:
         align = int(align)
@@ -3773,6 +3787,141 @@ def relocate_code(code, base, orig_base, resolve, span=None, md=None):
                 else:
                     raise Unrelocatable()
     return bytes(out)
+
+
+def _pack_rel32(value):
+    try:
+        return struct.pack("<i", int(value))
+    except struct.error as e:
+        raise Unrelocatable() from e
+
+
+def relocate_code_stretch(code, base, orig_base, resolve, span=None, md=None):
+    md = md or disassembler()
+    try:
+        md.detail = True
+    except Exception:
+        pass
+    base = int(base)
+    orig_base = int(orig_base)
+    fs, fe = span if span else (0, 0)
+    raw_code = bytes(code or b"")
+    insns = list(md.disasm(raw_code, orig_base))
+    if not insns:
+        raise Unrelocatable()
+    covered = 0
+    for insn in insns:
+        covered += int(insn.size)
+    if covered != len(raw_code):
+        raise Unrelocatable()
+    encodings = []
+    new_sizes = []
+    for insn in insns:
+        raw = bytes(insn.bytes)
+        flow = is_control_flow(insn)
+        op = None
+        direct = False
+        if flow:
+            try:
+                operands = list(insn.operands or ())
+                op = operands[0] if operands else None
+                direct = op is not None and op.type == capstone.x86.X86_OP_IMM
+            except Exception:
+                direct = False
+        expand = None
+        new_size = len(raw)
+        if flow and direct and len(raw) == 2:
+            if raw[0] == 0xEB:
+                expand = "jmp"
+                new_size = 5
+            elif 0x70 <= raw[0] <= 0x7F:
+                expand = "jcc"
+                new_size = 6
+        elif flow and direct and len(raw) in (5, 6):
+            new_size = len(raw)
+        elif flow and direct and len(raw) == 2 and 0xE0 <= raw[0] <= 0xE3:
+            pass
+        elif flow and direct:
+            raise Unrelocatable()
+        encodings.append((raw, expand, flow, direct, op))
+        new_sizes.append(new_size)
+    new_offsets = []
+    cursor = 0
+    for size in new_sizes:
+        new_offsets.append(cursor)
+        cursor += size
+    out = bytearray(cursor)
+    offsets = [0] * len(raw_code)
+    for index, insn in enumerate(insns):
+        old_off = int(insn.address - orig_base)
+        new_off = new_offsets[index]
+        raw, _expand, _flow, _direct, _op = encodings[index]
+        new_off_len = new_sizes[index]
+        out[new_off : new_off + min(len(raw), new_off_len)] = raw[:new_off_len]
+        for j in range(len(raw)):
+            if 0 <= old_off + j < len(offsets):
+                offsets[old_off + j] = new_off + min(j, new_off_len - 1)
+
+    def target_runtime(target_old_rt):
+        target_old_rt = int(target_old_rt)
+        target_file = target_old_rt - orig_base + fs
+        old_off = target_old_rt - orig_base
+        if fs <= target_file < fe and 0 <= old_off < len(offsets):
+            return base + offsets[old_off]
+        try:
+            return int(resolve(target_file))
+        except Exception as e:
+            raise Unrelocatable() from e
+
+    for index, insn in enumerate(insns):
+        old_off = int(insn.address - orig_base)
+        new_off = new_offsets[index]
+        raw, expand, flow, direct, op = encodings[index]
+        new_len = new_sizes[index]
+        try:
+            rel = rip_relative(insn)
+        except Exception:
+            rel = None
+        if rel is not None:
+            disp_off, disp_size, disp = rel
+            if disp_size != 4 or disp_off < 0 or disp_off + 4 > new_len:
+                raise Unrelocatable()
+            try:
+                target_old_rt = int(insn.address) + int(insn.size) + int(disp)
+                new_target = target_runtime(target_old_rt)
+                new_disp = new_target - (base + new_off + new_len)
+                out[new_off + disp_off : new_off + disp_off + 4] = _pack_rel32(new_disp)
+            except Unrelocatable:
+                raise
+            except Exception as e:
+                raise Unrelocatable() from e
+        if not (flow and direct and op is not None):
+            continue
+        try:
+            target_old_rt = int(op.imm)
+        except Exception as e:
+            raise Unrelocatable() from e
+        new_target = target_runtime(target_old_rt)
+        if expand == "jcc":
+            cc = raw[0] & 0x0F
+            out[new_off : new_off + 2] = bytes((0x0F, 0x80 + cc))
+            new_disp = new_target - (base + new_off + 6)
+            out[new_off + 2 : new_off + 6] = _pack_rel32(new_disp)
+        elif expand == "jmp":
+            out[new_off] = 0xE9
+            new_disp = new_target - (base + new_off + 5)
+            out[new_off + 1 : new_off + 5] = _pack_rel32(new_disp)
+        elif len(raw) == 2:
+            new_disp = new_target - (base + new_off + 2)
+            if not -128 <= new_disp <= 127:
+                raise Unrelocatable()
+            out[new_off + 1] = new_disp & 0xFF
+        elif len(raw) in (5, 6):
+            new_disp = new_target - (base + new_off + new_len)
+            out[new_off + new_len - 4 : new_off + new_len] = _pack_rel32(new_disp)
+        else:
+            raise Unrelocatable()
+    return bytes(out), offsets
 
 
 def optimal_nops(size):

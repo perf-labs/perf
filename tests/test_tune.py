@@ -2031,9 +2031,15 @@ class TestSystemTest(unittest.TestCase):
             body
             or (
                 "import pandas as pd\n"
-                "def st_test(*, cpu=None, iterations=20, samples=1):\n"
-                "    df = pd.DataFrame({'cpu': [cpu], 'iterations': [iterations],"
-                " 'samples': [samples]})\n"
+                "from perf.cfg import perfconfig_scalar\n"
+                "def st_test(*, cpu=None):\n"
+                "    if cpu is None:\n"
+                "        cpu = perfconfig_scalar('system', 'cpu')\n"
+                "    if isinstance(cpu, (list, tuple)):\n"
+                "        cpus = list(cpu)\n"
+                "    else:\n"
+                "        cpus = str(cpu).split(',')\n"
+                "    df = pd.DataFrame({'cpu': [int(c) for c in cpus]})\n"
                 "    df.attrs['ok'] = True\n"
                 "    return df\n"
             )
@@ -2043,31 +2049,38 @@ class TestSystemTest(unittest.TestCase):
     def test_runs_arch_script(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = self._write_script(tmp)
-            with patch.object(tune_mod, "_system_test_script", return_value=script):
-                out = tune_mod.test(cpu=2, iterations=3, samples=4)
-        self.assertEqual(out["cpu"].tolist(), [2])
-        self.assertEqual(out["iterations"].tolist(), [3])
-        self.assertEqual(out["samples"].tolist(), [4])
-        self.assertTrue(out.attrs["ok"])
-
-    def test_defaults_come_from_perfconfig(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            script = self._write_script(tmp)
             Path(tmp, ".perfconfig").write_text(
-                "[system]\niterations = 3\nsamples = 2\n", encoding="utf-8"
+                "[system]\ncpu = 0\n",
+                encoding="utf-8",
             )
             old = os.getcwd()
             os.chdir(tmp)
             self.addCleanup(os.chdir, old)
             with patch.object(tune_mod, "_system_test_script", return_value=script):
-                out = tune_mod.test(cpu=1)
-        self.assertEqual(out["iterations"].tolist(), [3])
-        self.assertEqual(out["samples"].tolist(), [2])
+                out = tune_mod.test()
+                multi = tune_mod.test(cpu="0,1,2")
+        self.assertEqual(out["cpu"].tolist(), [0])
+        self.assertEqual(multi["cpu"].tolist(), [0, 1, 2])
+        self.assertTrue(out.attrs["ok"])
 
-    def test_rejects_small_counts(self):
-        with self.assertRaises(ValueError):
+    def test_cpu_default_comes_from_perfconfig(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = self._write_script(tmp)
+            Path(tmp, ".perfconfig").write_text(
+                "[system]\ncpu = 1\n",
+                encoding="utf-8",
+            )
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            with patch.object(tune_mod, "_system_test_script", return_value=script):
+                out = tune_mod.test()
+        self.assertEqual(out["cpu"].tolist(), [1])
+
+    def test_rejects_count_overrides(self):
+        with self.assertRaises(TypeError):
             tune_mod.test(iterations=0)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(TypeError):
             tune_mod.test(samples=0)
 
     def test_prefers_path_script(self):
@@ -2159,7 +2172,7 @@ class TestSystemTestBranch(unittest.TestCase):
             }
         )
         with patch.object(module, "_st_bench", return_value=frame) as bench:
-            med = module._st_nop_bench(768, "test-ipc", 0, 20, 1)
+            med = module._st_nop_bench(768, "test-ipc", 0)
         self.assertEqual(bench.call_args.args[0], "nop\n" * 768)
         self.assertEqual(med["cycles"], 128.0)
         self.assertEqual(med["instructions"], 768.0)
@@ -2172,7 +2185,7 @@ class TestSystemTestBranch(unittest.TestCase):
         )
         with patch.object(module, "_st_bench", return_value=frame):
             with self.assertRaises(RuntimeError):
-                module._st_nop_bench(768, "test-ipc", 0, 20, 1)
+                module._st_nop_bench(768, "test-ipc", 0)
 
     def test_branch_penalty_divides_by_branch_count(self):
         module = _system_test()
@@ -2213,7 +2226,7 @@ class TestSystemTestBranch(unittest.TestCase):
             return frame
 
         with patch.object(module, "_st_bench", side_effect=fake_bench) as bench:
-            metrics = module._st_measure_branch(cpu=0, iterations=20, samples=1)
+            metrics = module._st_measure_branch(cpu=0)
         self.assertEqual(bench.call_count, 2)
         self.assertAlmostEqual(metrics["penalty"], (100.0 - 4.0) / 8.0)
         self.assertAlmostEqual(metrics["accuracy"], 87.5)
@@ -2241,41 +2254,82 @@ class TestSystemTestConfig(unittest.TestCase):
         import inspect
 
         module = _system_test()
-        self.assertEqual(module._CONFIG_KEYS, {"cpu", "iterations", "samples"})
-        self.assertEqual(
-            module._perfconfig_config(),
-            {"cpu": None, "iterations": 20, "samples": 1},
-        )
         params = inspect.signature(module.st_test).parameters
-        self.assertIsNone(params["iterations"].default)
-        self.assertIsNone(params["samples"].default)
+        self.assertEqual(list(params), ["cpu"])
+        self.assertIsNone(params["cpu"].default)
+        self.assertFalse(hasattr(module, "_CONFIG_KEYS"))
+        self.assertFalse(hasattr(module, "_perfconfig_config"))
         self.assertFalse(hasattr(module, "_CONFIG_DEFAULTS"))
 
-    def test_perfconfig_config_ignores_prefixed_keys(self):
+    def test_cpu_parsing_and_config_options(self):
         module = _system_test()
-        with patch.object(
-            module, "perfconfig_entries", return_value={"config.cpu": "1"}
+        self.assertEqual(module._st_cpu_values(0), [0])
+        self.assertEqual(module._st_cpu_values("0"), [0])
+        self.assertEqual(module._st_cpu_values("0,1,2"), [0, 1, 2])
+        self.assertEqual(module._st_cpu_values(["0,1", "2"]), [0, 1, 2])
+        self.assertEqual(module._st_cpu_values("0-2"), [0, 1, 2])
+        with patch.object(module, "perfconfig_value", return_value=["0", "1"]):
+            self.assertEqual(module._st_cpu_spec(), [0, 1])
+        with patch.object(module, "perfconfig_value", return_value="0,1,2"):
+            self.assertEqual(module._st_cpu_spec(), [0, 1, 2])
+        with patch.object(module, "perfconfig_value", return_value=None):
+            with self.assertRaises(ValueError):
+                module._st_cpu_spec()
+        with self.assertRaises(ValueError):
+            module._st_cpu_values("")
+        with self.assertRaises(ValueError):
+            module._st_cpu_values("bad")
+        with self.assertRaises(ValueError):
+            module._st_cpu_values(-1)
+        parser = module._build_parser()
+        self.assertEqual(parser.parse_args(["--cpu", "0,1,2"]).cpu, ["0,1,2"])
+        for arg in (
+            "--config.cpu=0",
+            "--config.iterations=1",
+            "--config.samples=1",
         ):
-            self.assertEqual(module._perfconfig_config(), {})
+            with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                module.main([arg])
 
-    def test_st_counts_reads_perfconfig_defaults(self):
+    def test_multiple_cpus_are_measured_and_tagged(self):
         module = _system_test()
-        values = {"iterations": "5", "samples": "3"}
-        with patch.object(
-            module,
-            "perfconfig_scalar",
-            side_effect=lambda _section, key: values.get(key),
+        with (
+            patch.object(
+                module,
+                "_st_measure",
+                side_effect=lambda cpu: {"cpu": cpu, "info": {}, "errors": {}},
+            ),
+            patch.object(
+                module,
+                "_st_collect",
+                side_effect=lambda result: pd.DataFrame(
+                    [{"property": "cpu", "status": "ok", "cpu": result["cpu"]}]
+                ),
+            ),
         ):
-            self.assertEqual(module._st_counts(), (5, 3))
-        with patch.object(module, "perfconfig_scalar", return_value=None):
-            with self.assertRaises(ValueError):
-                module._st_counts()
-        with patch.object(module, "perfconfig_scalar", side_effect=[0, 1]):
-            with self.assertRaises(ValueError):
-                module._st_counts()
-        with patch.object(module, "perfconfig_scalar", side_effect=[1, 0]):
-            with self.assertRaises(ValueError):
-                module._st_counts()
+            frame = module.st_test(cpu="0,1,2")
+        self.assertEqual(frame["cpu"].tolist(), [0, 1, 2])
+        self.assertTrue(frame.attrs["ok"])
+        self.assertEqual(frame.attrs["cpu"], [0, 1, 2])
+
+    def test_st_bench_leaves_count_config_to_the_benchmark_defaults(self):
+        module = _system_test()
+        frame = pd.DataFrame(
+            {
+                "cycles": [1.0],
+                "instructions": [1.0],
+                "duration_time": [1.0],
+            }
+        )
+        with patch.object(module.perf, "benchmark", return_value=frame) as bench:
+            module._st_bench(
+                "mov eax, 42",
+                ("cycles",),
+                name="test",
+                backend="loop",
+            )
+        config = bench.call_args.kwargs["config"]
+        self.assertNotIn("backend", config)
 
 
 class TestSystemTestExit(unittest.TestCase):
@@ -2283,17 +2337,17 @@ class TestSystemTestExit(unittest.TestCase):
         module = _system_test()
         measured = {"clock": 1.0, "documented_clock": 100.0}
         with patch.object(module, "_st_measure", return_value=measured):
-            frame = module.st_test(iterations=1, samples=1)
+            frame = module.st_test()
         self.assertFalse(frame.attrs["ok"])
         clock = frame.loc[frame["property"] == "Clock"].iloc[0]
         self.assertEqual(clock["status"], "fail")
 
         failed = pd.DataFrame([{"property": "Clock", "status": "fail"}])
         failed.attrs["ok"] = False
-        args = SimpleNamespace(cpu=None, json=False, interactive=False)
+        args = SimpleNamespace(json=False, interactive=False)
         with patch.object(module, "st_test", return_value=failed):
             with self.assertRaises(SystemExit) as error:
-                module._run(args, {"iterations": 1, "samples": 1})
+                module._run(args)
         self.assertEqual(error.exception.code, 1)
 
     def test_compare_uses_a_documented_range(self):

@@ -54,6 +54,7 @@ __all__ = [
 ]
 
 FIELD_COLUMNS = ("field-name", "field-offset", "field-size")
+
 _FIELD = (None, None, None)
 _RETURN_LINE = re.compile(r"\breturn\b")
 
@@ -90,6 +91,221 @@ def field_rows(path, insns, bias=0):
         return [_FIELD] * len(insns or ())
     index.reset()
     return [index.resolve(insn) for insn in insns or ()]
+
+
+def has_embedded_debug_info(path):
+    try:
+        with open(path, "rb") as handle:
+            elf = ELFFile(handle)
+            return any(
+                elf.get_section_by_name(name) is not None
+                for name in (".debug_info", ".debug_line")
+            )
+    except Exception:
+        return False
+
+
+def debug_units(project):
+    try:
+        obj = project.loader.main_object
+        units = list(obj.compilation_units or ())
+    except Exception:
+        return []
+    try:
+        base = int(getattr(obj, "mapped_base", 0) or 0)
+    except (TypeError, ValueError):
+        base = 0
+    out = []
+    for unit in units:
+        try:
+            path = getattr(unit, "file_path", None) or getattr(unit, "name", None)
+        except Exception:
+            path = None
+        if not path:
+            continue
+        path = str(path)
+        if not os.path.isabs(path):
+            try:
+                comp_dir = getattr(unit, "comp_dir", None)
+            except Exception:
+                comp_dir = None
+            if comp_dir:
+                path = os.path.join(str(comp_dir), path)
+        try:
+            lo, hi = int(unit.min_addr), int(unit.max_addr)
+        except (TypeError, ValueError):
+            lo = hi = 0
+        if hi <= lo:
+            try:
+                ranges = [(int(lo), int(hi)) for lo, hi in unit.ranges]
+            except Exception:
+                ranges = []
+            if base:
+                ranges = [
+                    (lo + base, hi + base) if hi <= base else (lo, hi)
+                    for lo, hi in ranges
+                ]
+            for lo, hi in ranges:
+                if hi > lo:
+                    out.append((lo, hi, path))
+        else:
+            out.append((lo, hi, path))
+    return sorted(out)
+
+
+def debug_sources_available(table, addresses):
+    paths = set()
+    for address in addresses or ():
+        try:
+            entry = (table or {}).get(int(address))
+        except (TypeError, ValueError):
+            continue
+        if not entry:
+            continue
+        try:
+            paths.add(str(entry[0]))
+        except Exception:
+            continue
+    if not paths:
+        return False
+    return all(os.path.isfile(path) for path in paths)
+
+
+def debug_entries(project):
+    try:
+        table = project.loader.main_object.addr_to_line
+    except Exception:
+        return {}
+    try:
+        items = list(table.items())
+    except Exception:
+        return {}
+    units = debug_units(project)
+    starts = [lo for lo, _hi, _path in units]
+    max_ends = []
+    reach = 0
+    for _lo, hi, _path in units:
+        reach = max(reach, hi)
+        max_ends.append(reach)
+
+    def _unit_path(at):
+        index = bisect.bisect_right(starts, at) - 1
+        while index >= 0 and max_ends[index] > at:
+            lo, hi, path = units[index]
+            if lo <= at < hi:
+                return path
+            index -= 1
+        return None
+
+    entries_by_addr = {}
+    cache = {}
+    for addr, entries in items:
+        try:
+            at = int(addr)
+        except Exception:
+            continue
+        try:
+            candidates = sorted(entries, key=lambda entry: int(entry[1]))
+        except Exception:
+            continue
+        picked = candidates[0] if candidates else None
+        for candidate in candidates or ():
+            text = source_text(candidate[0], candidate[1], cache).strip()
+            if text not in ("}", "};"):
+                picked = candidate
+                break
+        if picked is None:
+            continue
+        try:
+            src = _unit_path(at) or str(picked[0])
+            num = int(picked[1])
+        except Exception:
+            continue
+        entries_by_addr[at] = (src, num, source_text(src, num, cache))
+
+    out = {}
+    previous_return = None
+    anchor = None
+    for at in sorted(entries_by_addr):
+        src, num, text = entries_by_addr[at]
+        key = (src, num)
+        is_return = bool(_RETURN_LINE.search(text))
+        if is_return and previous_return is not None and key != previous_return:
+            if anchor is not None:
+                out[at] = anchor
+                continue
+        out[at] = key
+        if is_return:
+            previous_return = key
+            continue
+        previous_return = None
+        line = text.strip()
+        if line and line not in ("}", "};"):
+            anchor = key
+    return out
+
+
+def source_lines(path, cache):
+    lines = cache.get(path)
+    if lines is None:
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as fh:
+                lines = fh.read().splitlines()
+        except Exception:
+            lines = []
+        cache[path] = lines
+    return lines or []
+
+
+def source_text(path, number, cache):
+    try:
+        num = int(number)
+    except Exception:
+        return ""
+    if num <= 0:
+        return ""
+    lines = source_lines(path, cache)
+    try:
+        return lines[num - 1].rstrip()
+    except Exception:
+        return ""
+
+
+def source_code(path, number, cache, fallback=""):
+    if fallback:
+        return str(fallback).rstrip()
+    try:
+        at = int(number)
+    except Exception:
+        return ""
+    if at <= 0:
+        return ""
+    lines = source_lines(path, cache)
+    try:
+        return str(lines[at - 1]).rstrip()
+    except Exception:
+        return ""
+
+
+def debug_rows(addresses, table):
+    cache = {}
+    out = []
+    for addr in addresses or ():
+        try:
+            at = int(addr)
+        except Exception:
+            out.append(None)
+            continue
+        entry = (table or {}).get(at)
+        if entry is None:
+            out.append(None)
+            continue
+        try:
+            src, num = entry
+            out.append((str(src), int(num), source_text(src, num, cache)))
+        except Exception:
+            out.append(None)
+    return out
 
 
 @lru_cache(maxsize=8)
@@ -859,218 +1075,3 @@ class _FieldIndex:
                 text += part
                 first = False
         return text
-
-
-def has_embedded_debug_info(path):
-    try:
-        with open(path, "rb") as handle:
-            elf = ELFFile(handle)
-            return any(
-                elf.get_section_by_name(name) is not None
-                for name in (".debug_info", ".debug_line")
-            )
-    except Exception:
-        return False
-
-
-def debug_units(project):
-    try:
-        obj = project.loader.main_object
-        units = list(obj.compilation_units or ())
-    except Exception:
-        return []
-    try:
-        base = int(getattr(obj, "mapped_base", 0) or 0)
-    except (TypeError, ValueError):
-        base = 0
-    out = []
-    for unit in units:
-        try:
-            path = getattr(unit, "file_path", None) or getattr(unit, "name", None)
-        except Exception:
-            path = None
-        if not path:
-            continue
-        path = str(path)
-        if not os.path.isabs(path):
-            try:
-                comp_dir = getattr(unit, "comp_dir", None)
-            except Exception:
-                comp_dir = None
-            if comp_dir:
-                path = os.path.join(str(comp_dir), path)
-        try:
-            lo, hi = int(unit.min_addr), int(unit.max_addr)
-        except (TypeError, ValueError):
-            lo = hi = 0
-        if hi <= lo:
-            try:
-                ranges = [(int(lo), int(hi)) for lo, hi in unit.ranges]
-            except Exception:
-                ranges = []
-            if base:
-                ranges = [
-                    (lo + base, hi + base) if hi <= base else (lo, hi)
-                    for lo, hi in ranges
-                ]
-            for lo, hi in ranges:
-                if hi > lo:
-                    out.append((lo, hi, path))
-        else:
-            out.append((lo, hi, path))
-    return sorted(out)
-
-
-def debug_sources_available(table, addresses):
-    paths = set()
-    for address in addresses or ():
-        try:
-            entry = (table or {}).get(int(address))
-        except (TypeError, ValueError):
-            continue
-        if not entry:
-            continue
-        try:
-            paths.add(str(entry[0]))
-        except Exception:
-            continue
-    if not paths:
-        return False
-    return all(os.path.isfile(path) for path in paths)
-
-
-def debug_entries(project):
-    try:
-        table = project.loader.main_object.addr_to_line
-    except Exception:
-        return {}
-    try:
-        items = list(table.items())
-    except Exception:
-        return {}
-    units = debug_units(project)
-    starts = [lo for lo, _hi, _path in units]
-    max_ends = []
-    reach = 0
-    for _lo, hi, _path in units:
-        reach = max(reach, hi)
-        max_ends.append(reach)
-
-    def _unit_path(at):
-        index = bisect.bisect_right(starts, at) - 1
-        while index >= 0 and max_ends[index] > at:
-            lo, hi, path = units[index]
-            if lo <= at < hi:
-                return path
-            index -= 1
-        return None
-
-    entries_by_addr = {}
-    cache = {}
-    for addr, entries in items:
-        try:
-            at = int(addr)
-        except Exception:
-            continue
-        try:
-            candidates = sorted(entries, key=lambda entry: int(entry[1]))
-        except Exception:
-            continue
-        picked = candidates[0] if candidates else None
-        for candidate in candidates or ():
-            text = source_text(candidate[0], candidate[1], cache).strip()
-            if text not in ("}", "};"):
-                picked = candidate
-                break
-        if picked is None:
-            continue
-        try:
-            src = _unit_path(at) or str(picked[0])
-            num = int(picked[1])
-        except Exception:
-            continue
-        entries_by_addr[at] = (src, num, source_text(src, num, cache))
-
-    out = {}
-    previous_return = None
-    anchor = None
-    for at in sorted(entries_by_addr):
-        src, num, text = entries_by_addr[at]
-        key = (src, num)
-        is_return = bool(_RETURN_LINE.search(text))
-        if is_return and previous_return is not None and key != previous_return:
-            if anchor is not None:
-                out[at] = anchor
-                continue
-        out[at] = key
-        if is_return:
-            previous_return = key
-            continue
-        previous_return = None
-        line = text.strip()
-        if line and line not in ("}", "};"):
-            anchor = key
-    return out
-
-
-def source_lines(path, cache):
-    lines = cache.get(path)
-    if lines is None:
-        try:
-            with open(path, encoding="utf-8", errors="ignore") as fh:
-                lines = fh.read().splitlines()
-        except Exception:
-            lines = []
-        cache[path] = lines
-    return lines or []
-
-
-def source_text(path, number, cache):
-    try:
-        num = int(number)
-    except Exception:
-        return ""
-    if num <= 0:
-        return ""
-    lines = source_lines(path, cache)
-    try:
-        return lines[num - 1].rstrip()
-    except Exception:
-        return ""
-
-
-def source_code(path, number, cache, fallback=""):
-    if fallback:
-        return str(fallback).rstrip()
-    try:
-        at = int(number)
-    except Exception:
-        return ""
-    if at <= 0:
-        return ""
-    lines = source_lines(path, cache)
-    try:
-        return str(lines[at - 1]).rstrip()
-    except Exception:
-        return ""
-
-
-def debug_rows(addresses, table):
-    cache = {}
-    out = []
-    for addr in addresses or ():
-        try:
-            at = int(addr)
-        except Exception:
-            out.append(None)
-            continue
-        entry = (table or {}).get(at)
-        if entry is None:
-            out.append(None)
-            continue
-        try:
-            src, num = entry
-            out.append((str(src), int(num), source_text(src, num, cache)))
-        except Exception:
-            out.append(None)
-    return out

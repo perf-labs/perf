@@ -3,7 +3,7 @@
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: endbr64
-# CHECK: mov eax, edi 0 0.31 0
-# CHECK: neg eax 1 0.3 1 1*p0156
-# CHECK: ret 15.69 6 3p015+1p06+3p23+1p4
+# CHECK: mov eax, edi 0.000 0.310 0.000
+# CHECK: neg eax 1.000 0.300 1.000 1*p0156
+# CHECK: ret 15.690 6.000 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback

@@ -2572,6 +2572,32 @@ class TestOptimizeGuards(unittest.TestCase):
                 {"backend": {"explore": {"time_budget": 7.5}}},
             )
 
+    def test_fmt_timeout_and_prove_rewrite_debug(self):
+        from perf.opt import _fmt_timeout, _prove_rewrite
+
+        self.assertEqual(_fmt_timeout(2.0), "2")
+        self.assertEqual(_fmt_timeout(2.5), "2.5")
+        self.assertEqual(_fmt_timeout("bad"), "bad")
+        with patch("perf.mca.prove", return_value={"status": "ok"}) as prove:
+            result = _prove_rewrite(
+                b"\xc3",
+                b"\xc3",
+                0x1000,
+                config={
+                    "backend": {
+                        "explore": {
+                            "steps": 2,
+                            "states": 3,
+                            "branches": 4,
+                            "time_budget": 1.0,
+                        }
+                    }
+                },
+                debug=True,
+            )
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(prove.call_args.kwargs["steps"], 2)
+
     def test_no_functions_is_an_error(self):
         from perf.opt import optimize
 

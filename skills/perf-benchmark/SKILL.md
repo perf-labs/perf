@@ -142,7 +142,7 @@ PIN=(
   --config.itlb=hot
   --config.code.align=16
   --config.func.align=16
-  --config.func.order=native
+  --config.func.order=original
   --config.thread.affinity=0
 )
 
@@ -178,10 +178,10 @@ Defaults live in `etc/perfconfig`; the accepted keys are documented in
 | `branch`                   | `predictable`, `unpredictable`, bool, or dict with prediction and per-memory/register overrides                   |
 | `dcache`                   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3` and address/register overrides      |
 | `icache`, `dtlb`, `itlb`   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                      |
-| `code.align`               | Measured-code alignment for asm snippets and labels (power of two)                                                |
-| `func.align`, `func.order` | Function alignment power of two and `native`/`random` order for binaries                                          |
-| `stack`                    | `size` (`auto` or bytes), `align` (`native` or power of two)                                                       |
-| `heap`                     | `size` (`auto` or bytes)                                                                                          |
+| `code.align`               | Measured-code alignment for snippets, labels, binary functions, and binary regions (`native` or explicit power of two >= 1; `1` emits no padding) |
+| `func.align`, `func.order` | Function alignment power of two >= 1 and `original`/`random` order for binaries                                      |
+| `stack`                    | `size` (bytes), `align` (`native` or power of two >= 1)                                                             |
+| `heap`                     | `size` (`auto` grows to fit inferred input bounds, or bytes >= 8)                                                 |
 | `thread`                   | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs                   |
 
 Cache/TLB semantics worth knowing before interpreting numbers:
@@ -295,7 +295,7 @@ AXES=(
   --config.itlb=hot
   --config.code.align=16
   --config.func.align=16
-  --config.func.order=native
+  --config.func.order=original
   --config.thread.affinity=0
 )
 ```
@@ -354,7 +354,7 @@ config and `perf compare` for a code change.
 | Column                         | Meaning                                                                                   |
 | ------------------------------ | ----------------------------------------------------------------------------------------- |
 | `file`/`name`/`mode`           | Identity of the run                                                                       |
-| `config.*`                     | Every non-backend config parameter that produced the row, with `auto` expanded            |
+| `config.*`                     | Every non-backend config parameter that produced the row, fully resolved to scalar values |
 | `data.*`                       | Scalar/explored inputs; latency rows carry the slot input                                 |
 | `operations`                   | Denominator for every ratio; `1` in a latency row, loop factor in throughput              |
 | `cycles`, `instructions`, ...  | Measured counters; `null` means unread, not zero                                          |

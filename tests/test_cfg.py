@@ -729,9 +729,9 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertEqual(cg.perfconfig_value("benchmark", "backend.explore.steps"), 0)
         self.assertEqual(cg.perfconfig_scalar("compare", "alpha"), 0.05)
         self.assertEqual(cg.perfconfig_scalar("compare", "correction"), "holm")
-        self.assertEqual(cg.perfconfig_scalar("system", "iterations"), 20)
-        self.assertEqual(cg.perfconfig_scalar("system", "samples"), 1)
-        self.assertIsNone(cg.perfconfig_value("system", "cpu"))
+        self.assertIsNone(cg.perfconfig_value("system", "iterations"))
+        self.assertIsNone(cg.perfconfig_value("system", "samples"))
+        self.assertEqual(cg.perfconfig_value("system", "cpu"), 1)
         self.assertEqual(
             cg.perfconfig_list("benchmark", "mode"), ["latency", "throughput"]
         )
@@ -867,13 +867,31 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertIs(overridden["logx"], False)
         self.assertEqual(overridden["figure.figsize"], (25, 20))
 
-    def test_tuple_and_null_values(self):
+    def test_line_continuations(self):
+        path = self._write(
+            "@long = config.branch,\\\n"
+            "        config.dcache,\\\n"
+            "        config.icache\n"
+            "[view]\ngroup-by = @long\n"
+        )
+        self.assertEqual(
+            cg.perfconfig_aliases(path)["long"],
+            "config.branch, config.dcache, config.icache",
+        )
+        self.assertEqual(
+            cg.groupby_default("view", path=path),
+            ["config.branch", "config.dcache", "config.icache"],
+        )
+
+    def test_tuple_and_string_values(self):
         path = self._write("[plot]\nfigure.figsize = (25, 20)\n")
         self.assertEqual(
             cg.perfconfig_value("plot", "figure.figsize", path=path), (25, 20)
         )
         path = self._write("[system]\ncpu = null\n")
-        self.assertIsNone(cg.perfconfig_value("system", "cpu", path=path))
+        self.assertEqual(cg.perfconfig_value("system", "cpu", path=path), "null")
+        path = self._write("[system]\ncpu = none\n")
+        self.assertEqual(cg.perfconfig_value("system", "cpu", path=path), "none")
 
     def test_protect_and_restore_option_spaces(self):
         argv = ["--config.branch=predictable, unpredictable", "plain arg"]
@@ -968,7 +986,7 @@ class TestPerfconfigLayering(unittest.TestCase):
             )
             self.assertEqual(
                 cfg["thread"],
-                [[{"numa": None, "affinity": 0, "priority": "normal"}]],
+                [[{"numa": "none", "affinity": 0, "priority": "normal"}]],
             )
             self.assertEqual(cfg["backend"]["loop"]["count"], 3)
             self.assertEqual(cfg["backend"]["loop"]["runs"], 10)
@@ -987,11 +1005,21 @@ class TestPerfconfigLayering(unittest.TestCase):
                 "aslr": True,
                 "swappiness": 7,
                 "label": "custom",
-                "nullable": None,
+                "nullable": "null",
                 "repeated": 2,
             },
         )
         self.assertEqual(cg.system_profile_overrides("/does/not/exist"), {})
+
+    def test_system_profile_repeated_and_bad_overrides(self):
+        path = self._write(
+            "[system]\nprofile = one\nprofile = two\n"
+            "profile. = x\nprofile.bad = {bad\nprofile.good = 1\n"
+        )
+        self.assertEqual(cg.system_profile(path), "two")
+        overrides = cg.system_profile_overrides(path)
+        self.assertEqual(overrides["good"], 1)
+        self.assertEqual(overrides["bad"], "{bad")
 
     def test_explore_value_helpers_handle_invalid_values(self):
         from perf.cfg import (
@@ -1051,7 +1079,7 @@ class TestPerfconfigLayering(unittest.TestCase):
     def test_perfconfig_keys_unwraps_nested_lists(self):
         self.assertEqual(
             cg.perfconfig_keys("benchmark", "thread"),
-            ("numa", "affinity", "priority"),
+            ("affinity", "priority", "numa"),
         )
         self.assertEqual(
             cg.perfconfig_keys("benchmark", "backend.explore"),
@@ -1103,7 +1131,7 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertEqual(cg.parse_value("[[1, 2], [3]]"), [[1, 2], [3]])
         self.assertEqual(cg.parse_value("['a,b', c]"), ["a,b", "c"])
         self.assertEqual(cg.parse_value("'quoted'"), "quoted")
-        self.assertIsNone(cg.parse_value("null"))
+        self.assertEqual(cg.parse_value("null"), "null")
         self.assertIs(cg.parse_value("true"), True)
         self.assertEqual(cg.parse_value("0x10"), 16)
         self.assertEqual(cg._split_top_level("'a,b',c"), ["'a,b'", "c"])

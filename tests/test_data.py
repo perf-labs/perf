@@ -1329,8 +1329,8 @@ class TestParsingAndListHelpers(unittest.TestCase):
         self.assertEqual(pr.parse_option_value('"quoted"'), "quoted")
         self.assertEqual(pr.parse_option_value("0x10"), 16)
         self.assertEqual(pr.parse_option_value("2.5"), 2.5)
-        self.assertIsNone(pr.parse_option_value("null"))
-        self.assertIsNone(pr.parse_option_value("NULL"))
+        self.assertEqual(pr.parse_option_value("null"), "null")
+        self.assertEqual(pr.parse_option_value("NULL"), "NULL")
         self.assertEqual(pr.parse_option_value("nan"), "nan")
         self.assertEqual(pr.parse_option_value(""), "")
 

@@ -3,7 +3,7 @@
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: endbr64
-# CHECK: mov rax, rdi 0 0.31 0
+# CHECK: mov rax, rdi 0.000 0.310 0.000
 # CHECK: {{(v?movdqu|v?movups|v?movdqa|v?movaps|rep movs)}}
-# CHECK: ret 15.69 6 3p015+1p06+3p23+1p4
+# CHECK: ret 15.690 6.000 3p015+1p06+3p23+1p4
 # CHECK-NOT: Traceback

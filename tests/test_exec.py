@@ -1632,7 +1632,9 @@ class TestSetupStackUnit(unittest.TestCase):
         self.addCleanup(obj.close)
         for mode in ("random", "zero", "fixed"):
             with self.subTest(mode=mode), self.assertRaises(TypeError):
-                obj.setup_stack(size="0x4000", align="16", mode=mode)
+                obj.setup_stack(  # pylint: disable=unexpected-keyword-arg
+                    size="0x4000", align="16", mode=mode
+                )
 
     def test_random_init_without_seed_uses_os_urandom(self):
 
@@ -1661,11 +1663,11 @@ class TestSetupStackUnit(unittest.TestCase):
         obj.setup_stack()
         self.assertEqual(obj.mapped_regions[0][1], 2097152)
 
-    def test_default_stack_helpers_read_perfconfig(self):
+    def test_default_stack_helper_reads_perfconfig(self):
         from perf import cfg as cfg_mod
 
         self.assertEqual(cfg_mod.default_stack_size(), 2097152)
-        self.assertEqual(cfg_mod.default_align(), 16)
+        self.assertFalse(hasattr(cfg_mod, "default_align"))
 
         def fake(section, key, default=None, path=None):
             if key == "stack":
@@ -1674,7 +1676,6 @@ class TestSetupStackUnit(unittest.TestCase):
 
         with patch.object(cfg_mod, "perfconfig_value", side_effect=fake):
             self.assertEqual(cfg_mod.default_stack_size(), 4096)
-            self.assertEqual(cfg_mod.default_align(), 32)
 
         def fake_auto(section, key, default=None, path=None):
             if key == "stack":
@@ -1684,13 +1685,9 @@ class TestSetupStackUnit(unittest.TestCase):
         with patch.object(cfg_mod, "perfconfig_value", side_effect=fake_auto):
             with self.assertRaises(ValueError):
                 cfg_mod.default_stack_size()
-            with self.assertRaises(ValueError):
-                cfg_mod.default_align()
         with patch.object(cfg_mod, "perfconfig_value", return_value=None):
             with self.assertRaises(ValueError):
                 cfg_mod.default_stack_size()
-            with self.assertRaises(ValueError):
-                cfg_mod.default_align()
 
 
 class TestElfAuxvUnit(unittest.TestCase):

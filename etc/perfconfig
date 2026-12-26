@@ -75,7 +75,20 @@
 @asm = assembly-intel
 @asm-intel = assembly-intel
 @asm-att = assembly-att
-@config = config.branch,config.code.align,config.dcache,config.icache,config.dtlb,config.itlb,config.func.align,config.func.order,config.heap.size,config.stack.align,config.stack.size,config.thread.affinity,config.thread.numa,config.thread.priority
+@config = config.branch,\
+          config.code.align,\
+          config.dcache,\
+          config.icache,\
+          config.dtlb,\
+          config.itlb,\
+          config.func.align,\
+          config.func.order,\
+          config.heap.size,\
+          config.stack.align,\
+          config.stack.size,\
+          config.thread.affinity,\
+          config.thread.numa,\
+          config.thread.priority
 
 [profile]
 buffer-size = 65536
@@ -84,23 +97,21 @@ filter = [main]
 
 [system]
 test = {arch}/perf-system-test
-cpu = null
-iterations = 20
-samples = 1
+cpu = 1
 
 [benchmark]
 event = [duration_time]
-mode = [latency,throughput]
-branch = [predictable,unpredictable]
-dcache = [hot,warm,cool,cold]
-icache = [hot,cold]
-dtlb = [hot,cold]
-itlb = [hot,cold]
-code = [{align:1},{align:16}]
-func = [{align:16,order:native}]
-stack = [{size:2097152,align:native}]
-heap = [{size:auto}]
-thread = [[{numa:null,affinity:null,priority:normal}]]
+mode = [latency,throughput] # latency|throughput
+branch = [predictable,unpredictable] # predictable|unpredictable
+dcache = [hot,warm,cool,cold] # hot|warm|cool|cold
+icache = [hot,cold] # hot|warm|cool|cold
+dtlb = [hot,cold] # hot|warm|cool|cold
+itlb = [hot,cold] # hot|warm|cool|cold
+code = [{align:1}] # align: native|power-of-two
+func = [{align:16,order:original}] # align: power-of-two; order: original|random
+stack = [{size:2097152,align:native}] # align: native|power-of-two
+heap = [{size:auto}] # size: auto|bytes
+thread = [[{affinity:1,priority:normal,numa:none}]] # affinity: none|cpu; priority: lowest|low|normal|high|highest; numa: none|node
 backend.loop.count = 16
 backend.loop.probes = 3
 backend.loop.runs = 10
@@ -109,84 +120,63 @@ backend.unroll.count = 5
 backend.unroll.probes = 3
 backend.unroll.runs = 10
 backend.unroll.target = 0.01
-backend.seed = 0
+backend.seed = 0 # <integer>|random
 backend.samples = 100
 backend.iterations.min = 100
 backend.iterations.max = 1000000
 backend.external.lib = true
 backend.external.stdout = false
 backend.external.stderr = false
-backend.explore.steps = 0 # 0 -> unlimited, N -> max count
-backend.explore.states = 0 # 0 -> unlimited, N -> max count
-backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
-backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
+backend.explore.steps = 0 # 0=unlimited|<max-count>
+backend.explore.states = 0 # 0=unlimited|<max-count>
+backend.explore.branches = 0 # 0=unlimited|<max-depth>
+backend.explore.time_budget = 30.0 # 0=unlimited|<seconds>
 
 [analyze]
-mode = auto
-arch = native
+mode = auto # auto|disassemble|trace|explore
+arch = native # native|<uops.info arch or brand>
 event = [address,encoding,size,latency,throughput,uops,ports,assembly-intel,data.*,field.*,source]
-branch = [predictable,unpredictable]
-dcache = [hot,warm,cool,cold]
-icache = [hot,cold]
-dtlb = [hot,cold]
-itlb = [hot,cold]
-code = [{align:1},{align:16}]
-stack = [{size:2097152,align:native}]
-heap = [{size:auto}]
-func = [{align:16,order:native}]
-thread = [[{numa:null,affinity:null,priority:normal}]]
-backend.seed = 0
-backend.samples = 100
-backend.iterations.min = 100
-backend.iterations.max = 1000000
+stack = [{size:2097152,align:native}] # align: native|power-of-two
+heap = [{size:auto}] # size: auto|bytes
+backend.seed = 0 # <integer>|random
 backend.external.lib = true
-backend.external.stdout = false
-backend.external.stderr = false
-backend.explore.steps = 0 # 0 -> unlimited, N -> max count
-backend.explore.states = 0 # 0 -> unlimited, N -> max count
-backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
-backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
-backend.loop.count = 16
-backend.loop.probes = 3
-backend.loop.runs = 10
-backend.loop.target = 0.01
-backend.unroll.count = 5
-backend.unroll.probes = 3
-backend.unroll.runs = 10
-backend.unroll.target = 0.01
+backend.explore.steps = 0 # 0=unlimited|<max-count>
+backend.explore.states = 0 # 0=unlimited|<max-count>
+backend.explore.branches = 0 # 0=unlimited|<max-depth>
+backend.explore.time_budget = 30.0 # 0=unlimited|<seconds>
 
 [compare]
 event = [duration_time/operations]
 group-by = [mode,@config,data.*]
 on = [mode]
 alpha = 0.05
-correction = holm
+correction = holm # holm|bh|none
 power = 0.8
 resamples = 2000
 permutations = 2000
-backend.explore.steps = 0 # 0 -> unlimited, N -> max count
-backend.explore.states = 0 # 0 -> unlimited, N -> max count
-backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
-backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
+backend.explore.steps = 0 # 0=unlimited|<max-count>
+backend.explore.states = 0 # 0=unlimited|<max-count>
+backend.explore.branches = 0 # 0=unlimited|<max-depth>
+backend.explore.time_budget = 30.0 # 0=unlimited|<seconds>
 
 [optimize]
-opt = [peephole,branch,layout,align]
-layout.align = 16
-layout.order = hot-first
-backend.explore.steps = 0 # 0 -> unlimited, N -> max count
-backend.explore.states = 0 # 0 -> unlimited, N -> max count
-backend.explore.branches = 0 # 0 -> unlimited, N -> max branch depth
-backend.explore.time_budget = 30.0 # 0 -> unlimited, N -> timeout in seconds
+opt = [peephole,branch,layout,align] # peephole|branch|layout|align
+layout.align = 16 # 1..4096 power-of-two
+layout.order = hot-first # hot-first|as-is
+backend.explore.steps = 0 # 0=unlimited|<max-count>
+backend.explore.states = 0 # 0=unlimited|<max-count>
+backend.explore.branches = 0 # 0=unlimited|<max-depth>
+backend.explore.time_budget = 30.0 # 0=unlimited|<seconds>
 
 [view]
 event = [time,file,name,mode,operations,duration_time/operations]
 group-by = [file,name,mode,@config,data.*]
-stat = [min,median,p10,p50,p90,p99,max]
+stat = [min,median,p10,p50,p90,p99,max] # p0..p100|<pandas stat>
 
 [plot]
-type = [auto]
+type = [auto] # auto|ecdf|hist|kde|rug|box|boxen|violin|strip|swarm|bar|point|scatter|line|cfg
 group-by = [file,name,mode,@config,data.*]
-backend = auto
+backend = auto # auto|ascii|sixel|window|agg
 style = dark_background
 figure.figsize = (25, 20)
 axes.spines.top = false

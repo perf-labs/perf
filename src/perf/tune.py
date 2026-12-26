@@ -37,7 +37,6 @@ import pandas as pd
 from .arch import arch as get_arch
 from .cfg import (
     perfconfig_entries,
-    perfconfig_scalar,
     system_profile,
     system_profile_overrides,
 )
@@ -1437,29 +1436,13 @@ def status(profile=None, *, overrides=None, user=False):
     return _status(profile=profile, overrides=overrides, user=user)
 
 
-def test(cpu=None, iterations=None, samples=None):
-    if iterations is None:
-        iterations = perfconfig_scalar("system", "iterations")
-    if samples is None:
-        samples = perfconfig_scalar("system", "samples")
-    if iterations is None:
-        raise ValueError("missing iterations in perfconfig [system]")
-    if samples is None:
-        raise ValueError("missing samples in perfconfig [system]")
-    if int(iterations) < 1:
-        raise ValueError("iterations must be at least 1")
-    if int(samples) < 1:
-        raise ValueError("samples must be at least 1")
+def test(cpu=None):
     path = _system_test_script()
     loader = importlib.machinery.SourceFileLoader("perf_system_test", str(path))
     spec = importlib.util.spec_from_loader("perf_system_test", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    return module.st_test(
-        cpu=cpu,
-        iterations=int(iterations),
-        samples=int(samples),
-    )
+    return module.st_test(cpu=cpu)
 
 
 @_serialized

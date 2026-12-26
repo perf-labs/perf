@@ -332,62 +332,6 @@ def clt_test(a, b, alpha=None):
     return out
 
 
-def _configured_events(df):
-    expr_list = _cfg.perfconfig_list("compare", "event")
-    if not expr_list:
-        return None
-    refs = set()
-    for expr in expr_list:
-        refs.update(
-            re.findall(r"(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()", str(expr))
-        )
-    if refs and refs <= set(df.columns):
-        return expr_list
-    return None
-
-
-def _inconclusive_row(match, extra, event, baseline, challenger, mode, alpha):
-    return {
-        **match,
-        **(extra or {}),
-        "event": event,
-        "baseline": baseline,
-        "challenger": challenger,
-        "mode": mode,
-        "ci_low": float("nan"),
-        "ci_high": float("nan"),
-        "p_value": float("nan"),
-        "p_adjusted": float("nan"),
-        "alpha": alpha,
-        "significant": False,
-        "n_a": float("nan"),
-        "n_b": float("nan"),
-        "n_required": float("nan"),
-        "diff": float("nan"),
-    }
-
-
-def _comparison_row(match, extra, event, baseline, challenger, mode, result, alpha):
-    return {
-        **match,
-        **(extra or {}),
-        "event": event,
-        "baseline": baseline,
-        "challenger": challenger,
-        "mode": mode,
-        "ci_low": result["ci_low"],
-        "ci_high": result["ci_high"],
-        "p_value": result["p_value"],
-        "p_adjusted": float("nan"),
-        "alpha": alpha,
-        "significant": bool(result["significant"]),
-        "n_a": result.get("n_a", float("nan")),
-        "n_b": result.get("n_b", float("nan")),
-        "n_required": result.get("n_required", float("nan")),
-        "diff": result["diff"],
-    }
-
-
 @with_progress(3, "comparing")
 def compare(
     df,
@@ -849,6 +793,62 @@ def compare(
     out.attrs["correction"] = correction
     end_stage()
     return out
+
+
+def _configured_events(df):
+    expr_list = _cfg.perfconfig_list("compare", "event")
+    if not expr_list:
+        return None
+    refs = set()
+    for expr in expr_list:
+        refs.update(
+            re.findall(r"(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()", str(expr))
+        )
+    if refs and refs <= set(df.columns):
+        return expr_list
+    return None
+
+
+def _inconclusive_row(match, extra, event, baseline, challenger, mode, alpha):
+    return {
+        **match,
+        **(extra or {}),
+        "event": event,
+        "baseline": baseline,
+        "challenger": challenger,
+        "mode": mode,
+        "ci_low": float("nan"),
+        "ci_high": float("nan"),
+        "p_value": float("nan"),
+        "p_adjusted": float("nan"),
+        "alpha": alpha,
+        "significant": False,
+        "n_a": float("nan"),
+        "n_b": float("nan"),
+        "n_required": float("nan"),
+        "diff": float("nan"),
+    }
+
+
+def _comparison_row(match, extra, event, baseline, challenger, mode, result, alpha):
+    return {
+        **match,
+        **(extra or {}),
+        "event": event,
+        "baseline": baseline,
+        "challenger": challenger,
+        "mode": mode,
+        "ci_low": result["ci_low"],
+        "ci_high": result["ci_high"],
+        "p_value": result["p_value"],
+        "p_adjusted": float("nan"),
+        "alpha": alpha,
+        "significant": bool(result["significant"]),
+        "n_a": result.get("n_a", float("nan")),
+        "n_b": result.get("n_b", float("nan")),
+        "n_required": result.get("n_required", float("nan")),
+        "diff": result["diff"],
+    }
 
 
 def _group_frames(df, keys):

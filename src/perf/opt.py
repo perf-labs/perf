@@ -290,26 +290,8 @@ def merge_config(config=None):
     }
 
 
-def _plan_from(merged, opt=None):
-    if opt is not None:
-        merged = {**merged, "opt": _parse_opt(opt)}
-    selected = list(merged["opt"])
-    if "align" in selected and "layout" not in selected:
-        selected = [*selected, "layout"]
-    ordered = [p for p in _PASSES if p in selected]
-    return ordered, merged["layout"]["align"], merged["layout"]["order"]
-
-
 def plan(config=None, opt=None):
     return _plan_from(merge_config(config), opt)
-
-
-def _fmt_timeout(value):
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return str(value)
-    return str(int(number)) if number.is_integer() else str(number)
 
 
 @with_progress(None, "optimizing")
@@ -765,6 +747,24 @@ def describe(plan_result):
         except Exception:
             continue
     return "\n".join(lines)
+
+
+def _plan_from(merged, opt=None):
+    if opt is not None:
+        merged = {**merged, "opt": _parse_opt(opt)}
+    selected = list(merged["opt"])
+    if "align" in selected and "layout" not in selected:
+        selected = [*selected, "layout"]
+    ordered = [p for p in _PASSES if p in selected]
+    return ordered, merged["layout"]["align"], merged["layout"]["order"]
+
+
+def _fmt_timeout(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return str(int(number)) if number.is_integer() else str(number)
 
 
 def _same_file(left, right):

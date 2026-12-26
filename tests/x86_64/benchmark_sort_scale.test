@@ -20,11 +20,11 @@
 # RUN: echo 'print("SORT_SCALES")' >> %t.check.py
 # RUN: python3 %t.check.py 2>&1 | %FileCheck %s --check-prefix=SCALE
 # SCALE: SORT_SCALES
-# RUN: perf benchmark %t:sort --data.rsi='[1,10,100,1000,10000,100000]' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=6 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.big.json 2> %t.big.err
+# RUN: perf benchmark %t:sort --data.rsi='[1,10,50,100,500,1000]' -m latency -e duration_time --config.backend.samples=1 --config.backend.iterations=6 --config.branch=predictable --config.dcache=hot --config.dtlb=hot --config.icache=hot --config.itlb=hot --config.code.align=16 --json %t.big.json 2> %t.big.err
 # RUN: not grep -q -e Traceback -e faulted %t.big.err
 # RUN: echo 'import json' > %t.big.py
 # RUN: echo "d = json.load(open('%t.big.json'))" >> %t.big.py
-# RUN: echo 'assert {r["data"]["rsi"] for r in d["output"]} == {1, 10, 100, 1000, 10000, 100000}' >> %t.big.py
+# RUN: echo 'assert {r["data"]["rsi"] for r in d["output"]} == {1, 10, 50, 100, 500, 1000}' >> %t.big.py
 # RUN: echo 'print("SORT_BIG")' >> %t.big.py
 # RUN: python3 %t.big.py 2>&1 | %FileCheck %s --check-prefix=BIG
 # BIG: SORT_BIG

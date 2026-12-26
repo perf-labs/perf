@@ -1701,7 +1701,7 @@ class TestConfigArgShorthand(unittest.TestCase):
         self.assertEqual(out, argv)
         self.assertIsNot(out, argv)
 
-    def test_system_test_shorthand(self):
+    def test_system_test_cpu_option_and_removed_options(self):
         path = (
             Path(__file__).resolve().parent.parent
             / "bin"
@@ -1713,14 +1713,20 @@ class TestConfigArgShorthand(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         loader.exec_module(module)
         parser = module._build_parser()
-        argv = module.expand_config_args(
-            parser,
-            ["--iterations=50", "--samples=2", "--cpu=1"],
-            ("config.",),
+        self.assertEqual(parser.parse_args(["--cpu=1"]).cpu, ["1"])
+        self.assertEqual(
+            parser.parse_args(["--cpu", "0,1,2", "--cpu", "3"]).cpu,
+            ["0,1,2", "3"],
         )
-        overrides, rest = module.config_overrides(parser, argv)
-        self.assertEqual(overrides, {"iterations": 50, "samples": 2, "cpu": 1})
-        self.assertEqual(rest, [])
+        for arg in (
+            "--config.cpu=1",
+            "--iterations=50",
+            "--samples=2",
+            "--config.iterations=50",
+            "--config.samples=2",
+        ):
+            with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                module.main([arg])
 
 
 class TestDataOverridesParse(unittest.TestCase):
@@ -1797,10 +1803,10 @@ class TestDataOverridesParse(unittest.TestCase):
     def test_analyze_config_shorthand(self):
         args = cli.a.parse_target_args(
             cli.a._build_parser(),
-            ["--mode=auto", "--backend.samples=5"],
+            ["--mode=auto", "--backend.explore.steps=5"],
         )
         self.assertEqual(args.config["mode"], "auto")
-        self.assertEqual(args.config["backend"]["samples"], 5)
+        self.assertEqual(args.config["backend"]["explore"]["steps"], 5)
 
     def test_config_tracks_explicit_keys(self):
         args = self._parse()
@@ -1972,10 +1978,10 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({})
         self.assertEqual(
             args.config["thread"],
-            [[{"numa": None, "affinity": None, "priority": "normal"}]],
+            [[{"affinity": 1, "priority": "normal", "numa": "none"}]],
         )
-        self.assertEqual(args.config["code"], [{"align": 1}, {"align": 16}])
-        self.assertEqual(args.config["func"], [{"align": 16, "order": "native"}])
+        self.assertEqual(args.config["code"], [{"align": 1}])
+        self.assertEqual(args.config["func"], [{"align": 16, "order": "original"}])
         self.assertEqual(
             args.config["stack"],
             [{"size": 2097152, "align": "native"}],
@@ -2012,17 +2018,30 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({}, "--config.thread.priority=high")
         self.assertEqual(
             args.config["thread"],
-            [[{"numa": None, "affinity": None, "priority": "high"}]],
+            [[{"affinity": 1, "priority": "high", "numa": "none"}]],
         )
 
     def test_thread_numa_override(self):
         args = self._parse_config({}, "--config.thread.numa=1")
         self.assertEqual(
             args.config["thread"],
-            [[{"affinity": None, "numa": 1, "priority": "normal"}]],
+            [[{"affinity": 1, "priority": "normal", "numa": 1}]],
         )
         args = self._parse_config({"thread": {"numa": 0, "affinity": 4}})
         self.assertEqual(args.config["thread"], [[{"affinity": 4, "numa": 0}]])
+
+    def test_legacy_config_spellings_are_rejected(self):
+        for arg in (
+            "--config.code.align=none",
+            "--config.code.align=0",
+            "--config.func.order=native",
+            "--config.stack.size=auto",
+            "--config.stack.align=auto",
+            "--config.arch=auto",
+            "--config.arch=host",
+        ):
+            with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                self._parse_config({}, arg)
 
     def test_container_shorthand_override(self):
         args = self._parse_config({}, "--config.code=64")
@@ -2182,10 +2201,10 @@ class TestConfigFile(unittest.TestCase):
             ),
             (
                 "func",
-                ("--config.func.order=native,random", "--config.func.align=16,32"),
+                ("--config.func.order=original,random", "--config.func.align=16,32"),
                 {
-                    ("native", "16"),
-                    ("native", "32"),
+                    ("original", "16"),
+                    ("original", "32"),
                     ("random", "16"),
                     ("random", "32"),
                 },
@@ -3479,6 +3498,24 @@ class TestSystemTune(unittest.TestCase):
         args = parser.parse_args(["status", "--user"])
         self.assertEqual(args.command, "status")
         self.assertTrue(args.user)
+
+    def test_system_test_forwards_cpu_options(self):
+        with (
+            patch.object(cli.s, "_system_test_script", return_value=Path("/bin/true")),
+            patch.object(cli.s, "perfconfig_scalar", return_value=None),
+            patch.object(
+                cli.s.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=0),
+            ) as run,
+        ):
+            with self.assertRaises(SystemExit) as error:
+                cli.s._run_test(["--cpu", "0", "--cpu", "0,1,2"])
+        self.assertEqual(error.exception.code, 0)
+        self.assertEqual(
+            run.call_args.args[0],
+            ["/bin/true", "--cpu", "0", "--cpu", "0,1,2"],
+        )
 
     def test_tune_user_passes_user(self):
         df = pd.DataFrame(

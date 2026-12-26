@@ -29,7 +29,7 @@
 # CHECK: record.value
 # CHECK: record.pair.second
 # CHECK: assembly-intel field-name field-offset field-size
-# CHECK: movsd xmm0, qword ptr [rip + {{0x[0-9a-f]+}}] record.value 8 8
+# CHECK: movsd xmm0, qword ptr [rip + 0x2eac] record.value 8.000 8.000
 # CHECK-NOT: record.pair.second
 # CHECK: "field-name": "record.value"
 # CHECK-NOT: Traceback

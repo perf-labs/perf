@@ -563,7 +563,7 @@ perf.system.tune(profile="latency", dry_run=True)
 values. It needs user-space `rdpmc`, like every hardware event.
 
 ```sh
-perf system test --config.iterations=20 --config.samples=1
+perf system test
 ```
 
 | property                     | measured | documented | unit               | delta  | status | detail                                  | source    |
@@ -591,7 +591,7 @@ turbo disabled is checked against its non-turbo ceiling. It took about 90
 seconds. See [`perf system test`](bin/README.md#perf-system-test).
 
 ```py
-checks = perf.system.test(cpu=0, iterations=20, samples=1)
+checks = perf.system.test(cpu=0)
 checks.head()
 checks.attrs["ok"]  # True only if every check is within range
 ```
@@ -1385,7 +1385,7 @@ PIN=(
   --config.icache=hot
   --config.itlb=hot
   --config.func.align=16
-  --config.func.order=native
+  --config.func.order=original
   --config.thread.affinity=0
 )
 
@@ -1400,7 +1400,7 @@ PIN = {
     "dtlb": "hot",
     "icache": "hot",
     "itlb": "hot",
-    "func": {"align": 16, "order": "native"},
+    "func": {"align": 16, "order": "original"},
     "thread": {"affinity": 0},
 }
 
@@ -1570,7 +1570,7 @@ perf analyze fizz.s:fizz_buzz..fizz_end
 [uops.info](https://uops.info) for the detected microarchitecture, not
 counter readings. Set `--config.arch=SKX` (or another uops.info architecture such
 as `ADL-P` or `ZEN4`) to model a different target; brand aliases such as
-`haswell` or `alderlake` also work, and `auto`/`native` detects the host. The
+`haswell` or `alderlake` also work, and `native` selects the host. The
 XML is downloaded and cached on first use. Blank means the model has no entry or
 the XML is unavailable. The measured columns only appear when a counter source is
 joined.
@@ -2476,7 +2476,7 @@ PIN=(
   --config.backend=loop --config.backend.loop.runs=10
   --config.branch=predictable --config.dcache=hot --config.dtlb=hot
   --config.icache=hot --config.itlb=hot
-  --config.func.align=16 --config.func.order=native
+  --config.func.align=16 --config.func.order=original
   --config.thread.affinity=0
 )
 
@@ -2587,7 +2587,7 @@ PIN=(
   --config.backend=loop --config.backend.loop.runs=10
   --config.branch=predictable --config.dcache=hot --config.dtlb=hot
   --config.icache=hot --config.itlb=hot
-  --config.func.align=16 --config.func.order=native
+  --config.func.align=16 --config.func.order=original
   --config.thread.affinity=0
 )
 perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \

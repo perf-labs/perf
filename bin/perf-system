@@ -61,9 +61,7 @@ _COMMAND = "system"
 
 def apply_perfconfig(parser, argv, config_path=None):
     raw_argv = list(argv)
-    command = (
-        raw_argv[0].strip() if raw_argv and isinstance(raw_argv[0], str) else None
-    )
+    command = raw_argv[0].strip() if raw_argv and isinstance(raw_argv[0], str) else None
     if command == "test":
         return raw_argv
     sub = _subparser(parser, command)

@@ -397,8 +397,10 @@ class TestUopsInfo:
         monkeypatch.setattr(x86_64, "_cpu_info", lambda: {})
         assert x86_64._target_arch("ADL-P") == "ADL-P"
         assert x86_64._target_arch("off") is None
-        for name in ("auto", "native", "host", ""):
+        for name in ("native", ""):
             assert x86_64._target_arch(name) is None
+        assert x86_64._target_arch("auto") == "auto"
+        assert x86_64._target_arch("host") == "host"
 
     def test_arch_aliases_cover_brands_and_targets(self):
         for needle, target in x86_64._BRANDS:
@@ -418,7 +420,7 @@ class TestUopsInfo:
             "_cpu_info",
             lambda: {"vendor_id_raw": "GenuineIntel", "family": 6, "model": 0x9E},
         )
-        for name in ("native", "host", "auto", ""):
+        for name in ("native", ""):
             assert x86_64._target_arch(name) == "CFL"
 
     def test_register_classes(self):

@@ -19,7 +19,7 @@ config = bench._merge_config(
         "itlb": "hot",
         "code": {"align": 16},
         "stack": {"size": 2097152, "align": 16},
-        "func": {"align": 16, "order": "native"},
+        "func": {"align": 16, "order": "original"},
         "heap": {"size": "auto"},
     }
 )

@@ -98,7 +98,7 @@ perf system status --json current.json
 perf system tune
 perf system tune --dry-run --profile=powersave
 perf system tune --profile=current.json
-perf system test --cpu 0 --config.iterations=50
+perf system test
 ```
 
 ### perf system info
@@ -119,8 +119,12 @@ through sudo and shows only user-available settings).
 ### perf system test
 
 Runs architecture-specific known-answer checks; exits zero only when all pass.
-The clock check compares against the effective `scaling_max_freq`, so a host
-with turbo disabled is validated against its non-turbo ceiling.
+`--cpu CPU` selects a CPU id or comma-separated CPU ids (for example
+`--cpu 0` or `--cpu 0,1,2`; repeatable) and defaults to `[system] cpu = 0`.
+Iteration and sample counts are not set by `perf system test`; they use the
+benchmark defaults. The clock check compares against the effective
+`scaling_max_freq`, so a host with turbo disabled is validated against its
+non-turbo ceiling.
 
 ### Profiles
 
@@ -448,9 +452,9 @@ perf profile -f main -e 'topdown-*' -- ./a.out
 Every command supports `--json [FILE]`. Without `--json`, commands print tables and write
 no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optimize
 --output PATH` writes the optimized binary. JSON envelopes carry `config`, `data`, and
-`info` with every row; `config` includes every parameter that produced the run, with
-`auto` expanded to the effective value (for example, `stack.size` and `heap.size` are
-byte counts).
+`info` with every row; `config` includes every parameter that produced the run as
+resolved scalars (for example, `heap.size=auto` is a byte count and `native`
+alignments are byte values).
 
 ## linux-perf interop
 

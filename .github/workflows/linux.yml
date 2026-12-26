@@ -87,7 +87,7 @@ jobs:
 
       - name: selftest
         if: steps.pmu.outputs.available == 'true'
-        run: perf system test --config.iterations=5
+        run: perf system test
 
       - name: papermill
         if: steps.pmu.outputs.available == 'true'

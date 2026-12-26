@@ -20,7 +20,7 @@ perf system tune --dry-run --profile=latency
 perf system tune --user --dry-run             # user-available settings only
 perf system tune --profile=latency            # apply (may re-exec through sudo)
 perf system tune --profile=current.json       # restore captured profile
-perf system test --json selftest.json         # measured vs documented/model values
+perf system test --cpu 0 --json selftest.json   # measured vs documented/model values
 ```
 
 `perf system tune` writes system state. Always run `perf system status --json
@@ -130,15 +130,15 @@ perf list | grep -E 'cycles|instructions|topdown|slots' | head
 
 `perf.data` inputs require system `perf script`; analyze models support Intel
 Nehalem–Arrow Lake/Emerald Rapids and AMD Zen–Zen 5, selected with
-`config.arch=<name or brand>` or `native/auto`. A missing PMU or model leaves
+`config.arch=<name or brand>` or `native`. A missing PMU or model leaves
 model columns blank or fails the self-test; it never produces fabricated
 numbers.
 
 ## Session hygiene
 
 - Capture `perf system info --json env.json`, `perf system status --json
-  current.json`, and `perf system test --json selftest.json` in the experiment
-  directory.
+  current.json`, and `perf system test --cpu 0 --json selftest.json` in the
+  experiment directory.
 - Freeze and record one tuning profile for the whole experiment. Keep affinity,
   NUMA policy, and nice priority identical across baseline and candidate.
 - Restore the saved profile after tuning, clean up scratch binaries/data, and

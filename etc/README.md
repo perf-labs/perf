@@ -70,8 +70,8 @@ Value syntax:
 - `key = [a, b, c]` — list.
 - `key = (a, b)` — tuple.
 - `key = {a: 1, b: true}` — dict.
-- `true`/`false`, `null`, integers (including `0x...`), floats are parsed by
-  type.
+- `true`/`false`, integers (including `0x...`), and floats are parsed by type;
+  bare words are ordinary strings (`none` is a regular string).
 - `#` and `;` start comments.
 - A repeated key is injected repeatedly, like a repeated CLI flag.
 - Keys starting with `config.` are not special in config files; use unprefixed
@@ -118,19 +118,29 @@ when `KEY` is not a native option, so `--dtlb=hot` equals
 Keys below are the accepted names; default values live only in
 `etc/perfconfig`.
 
+- Lines ending with `\` continue on the next line; leading indentation on the
+  continuation is ignored. This keeps long aliases such as `@config` readable.
+
 - `[benchmark]`: `event`, `mode`, `dcache`, `icache`, `dtlb`, `itlb`, `branch`,
   `code`, `stack`, `heap`, `func`, `thread`, `backend.*`.
   `dcache`/`icache`/`dtlb`/`itlb` accept `hot`, `warm`, `cool`, `cold`, or a
-  hit-rate number. `stack` supports `size` (`auto` or bytes) and `align` (`native`
-  or a power of two). `heap` supports `size`. Both are initialized with random
+  hit-rate number. `code` supports `align` (`native` on architectures that
+  define one, or an explicit power of two >= 1; `1` emits no padding; applies to
+  snippets, labels, binary functions, and binary regions). `stack` supports
+  `size` (bytes) and `align` (`native` or a power of two >= 1). `heap` supports
+  `size` (`auto`, which grows to fit inferred input bounds with a 4 KiB
+  fallback, or explicit bytes). `func` supports `align` (power of two >= 1) and
+  `order` (`original`, `random`). Stack and heap are initialized with random
   data; explicit `--data[addr]=...` values in those regions are pinned.
-  `func` supports `align` and `order` (`native`, `random`).
-  `thread` lists concurrent thread placements per alternative. `backend` holds
+  Resolved `config.*` values are always scalars: native alignments become byte
+  values and `heap.size=auto` becomes the maximum heap bytes used.
+  `thread` lists concurrent thread placements per alternative; `none` leaves
+  `affinity` or `numa` unset. `backend` holds
   `loop.*`, `unroll.*`, `seed`, `samples`, `iterations.*`, `external.*`, and
   `explore.*`. Config keys a target cannot observe are pruned.
 - `[analyze]`: `event`, `mode` (`auto`, `disassemble`, `trace`, `explore`),
-  `arch` (`native` or a uops.info architecture/brand), plus the benchmark keys
-  above.
+  `arch` (`native` or a uops.info architecture/brand; no `auto`/`host` aliases),
+  plus the benchmark keys above.
 - `[compare]`: `event`, `group-by`, `on`, `alpha`, `correction` (`holm`, `bh`,
   `none`), `power`, `resamples`, `permutations`, and `backend.explore.*`.
 - `[optimize]`: `opt`, `layout.align`, `layout.order`, `backend.explore.*`.
@@ -139,8 +149,10 @@ Keys below are the accepted names; default values live only in
   `logy`, and matplotlib rcParams keys such as `axes.grid` and `grid.alpha`.
 - `[profile]`: `buffer-size`, `event`, `filter`.
 - `[system]`: `test` (path to the system test script, `{arch}` expands),
-  `cpu`, `iterations`, `samples`, `json`, `profile` (default tuning profile
-  name), and `profile.*` tuning overrides.
+  `cpu` (CPU id or comma-separated CPU ids; default `0`), `json`, `profile`
+  (default tuning profile name), and `profile.*` tuning overrides.
+  `perf system test` accepts `--cpu <cpu>` to override the CPU list; it leaves
+  the iteration and sample counts to the benchmark defaults.
 - `backend.explore.steps|states|branches|time_budget`: symbolic exploration
   bounds for `benchmark`, `analyze`, `optimize`, and `compare`; `0` steps, states,
   branches, or `time_budget` are unlimited, otherwise `time_budget` is a time

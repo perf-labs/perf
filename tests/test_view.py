@@ -561,7 +561,7 @@ class TestAnalyzeView(unittest.TestCase):
             computed = self._run(self._args([str(path)], event=["size/latency"]))
         self.assertTrue(selected.startswith(".intel_syntax\nmov eax, 0x2a\n"))
         self.assertIn("size/latency", computed)
-        self.assertIn("| 1 |            2 |", computed)
+        self.assertIn("| 1 |        2.000 |", computed)
         self.assertNotIn("assembly-intel", computed)
 
     def test_analyze_table_pipe_echoes_like_analyze(self):

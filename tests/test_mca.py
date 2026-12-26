@@ -691,7 +691,7 @@ class TestPerfConfig(unittest.TestCase):
         self.assertTrue(_known(sub, "event"))
         cfg = analyze_config()
         self.assertEqual(cfg["custom"], "analyze")
-        self.assertEqual(cfg["func"], [{"align": 32, "order": "native"}])
+        self.assertEqual(cfg["func"], {"align": 32})
 
     def test_given_flags_win_over_the_file(self):
         parser = self._subparser()
@@ -2442,12 +2442,12 @@ class TestMcaParsingHelpers(unittest.TestCase):
 
         self.assertEqual(_stack_size({"stack": {"size": "4096"}}), 4096)
         self.assertEqual(_stack_size({}), default_stack_size)
-        self.assertEqual(_stack_size({"stack": {"size": "auto"}}), default_stack_size)
+        self.assertIsNone(_stack_size({"stack": {"size": "auto"}}))
         self.assertIsNone(_stack_size({"stack": {"size": "bad"}}))
         self.assertEqual(_stack_align({"stack": {"align": "32"}}), 32)
         self.assertEqual(_stack_align({}), 16)
         self.assertEqual(_stack_align({"stack": {"align": "native"}}), 16)
-        self.assertEqual(_stack_align({"stack": {"align": "auto"}}), 16)
+        self.assertEqual(_stack_align({"stack": {"align": "bogus"}}), 16)
         self.assertEqual(_stack_align({"stack": {"align": "bad"}}), 16)
 
 
@@ -3539,7 +3539,7 @@ class TestStackConfigRegression(unittest.TestCase):
         self.assertEqual(_stack_align(config), 64)
         self.assertEqual(_stack_size({"stack": {"size": 4096}}), 4096)
         self.assertEqual(_stack_size({}), default_stack_size)
-        self.assertEqual(_stack_size({"stack": {"size": "auto"}}), default_stack_size)
+        self.assertIsNone(_stack_size({"stack": {"size": "auto"}}))
         self.assertEqual(_stack_align({}), 16)
 
 
@@ -5848,3 +5848,181 @@ class TestMcAApiConsistency(unittest.TestCase):
             config,
             {"backend": {"explore": {"time_budget": "5", "steps": "1"}}},
         )
+
+
+class _IfuncLoader:
+    def __init__(self, blob, executable_from=0x500000, segment=True):
+        self.main_object = SimpleNamespace(
+            max_addr=0x1100,
+            mapped_base=0x400000,
+            binary=object(),
+            find_segment_containing=self._find_segment,
+        )
+        self.memory = SimpleNamespace(load=lambda addr, size: blob[:size])
+        self._executable_from = executable_from
+        self._segment = segment
+
+    def _find_segment(self, addr):
+        if not self._segment:
+            return None
+        return SimpleNamespace(
+            vaddr=0x1000,
+            memsize=0x100,
+            is_executable=addr >= self._executable_from,
+        )
+
+
+def _ifunc_project(blob=b"", executable_from=0x500000, segment=True):
+    return SimpleNamespace(
+        loader=_IfuncLoader(blob, executable_from=executable_from, segment=segment)
+    )
+
+
+class _IfuncState:
+    def __init__(self, value):
+        self.regs = SimpleNamespace(rax=value)
+        self.solver = self
+
+    def symbolic(self, value):
+        return value is None
+
+    def eval(self, value):
+        return value
+
+
+class TestIfuncHelpers(unittest.TestCase):
+    def test_ifunc_end_covers_padding_and_targets(self):
+        from perf.arch import x86_64
+
+        with patch.object(mca_mod, "get_arch", lambda project=None: x86_64):
+            self.assertEqual(
+                mca_mod._ifunc_end(
+                    _ifunc_project(b"\x90" * 8 + b"\xc3" + b"\x90" * 8 + b"\x31\xc0"),
+                    0x1000,
+                ),
+                0x1009,
+            )
+            self.assertEqual(
+                mca_mod._ifunc_end(
+                    _ifunc_project(
+                        b"\x90" * 8 + b"\xc3" + b"\x00\x00" * 4 + b"\x31\xc0"
+                    ),
+                    0x1000,
+                ),
+                0x1009,
+            )
+            self.assertEqual(
+                mca_mod._ifunc_end(
+                    _ifunc_project(b"\xeb\x0a" + b"\xc3" + b"\x90" * 9 + b"\x31\xc0"),
+                    0x1000,
+                ),
+                0x1003,
+            )
+            self.assertEqual(
+                mca_mod._ifunc_end(_ifunc_project(b"\x90\x90\x90"), 0x1000),
+                0x1100,
+            )
+            self.assertEqual(
+                mca_mod._ifunc_end(
+                    _ifunc_project(
+                        b"\x90" * 8 + b"\xc3" + b"\x90" * 8,
+                        segment=False,
+                    ),
+                    0x1000,
+                ),
+                0x1009,
+            )
+
+    def test_ifunc_impl_cached_paths(self):
+        old = dict(mca_mod._IFUNC_TARGETS)
+        self.addCleanup(
+            lambda: (mca_mod._IFUNC_TARGETS.clear(), mca_mod._IFUNC_TARGETS.update(old))
+        )
+        project = _ifunc_project(b"\xc3" + b"\x90" * 8)
+        with (
+            patch.object(
+                mca_mod, "host_symbol_offset", return_value=0x100000
+            ) as symbol,
+            patch.object(mca_mod, "_ifunc_end", return_value=0x600000),
+        ):
+            first = mca_mod._ifunc_impl_cached(
+                project, "offset", "label", 0x400000, 0x400100, {}, {}, None, 0, 16
+            )
+            second = mca_mod._ifunc_impl_cached(
+                project, "offset", "label", 0x400000, 0x400100, {}, {}, None, 0, 16
+            )
+        self.assertEqual(first, (0x500000, 0x600000))
+        self.assertEqual(second, first)
+        self.assertEqual(symbol.call_count, 1)
+
+        solutions = [
+            {"state": None},
+            {"state": _IfuncState(None)},
+            {"state": _IfuncState(0x400100)},
+            {"state": _IfuncState(0x500001)},
+        ]
+        with (
+            patch.object(
+                mca_mod, "host_symbol_offset", side_effect=RuntimeError("bad")
+            ),
+            patch.object(mca_mod, "_explore_target", return_value=solutions),
+            patch.object(mca_mod, "_ifunc_end", return_value=0x500020),
+        ):
+            resolved = mca_mod._ifunc_impl_cached(
+                project, "explore", "label2", 0x400000, 0x400100, {}, {}, None, 0, 16
+            )
+        self.assertEqual(resolved, (0x500001, 0x500020))
+
+        with (
+            patch.object(mca_mod, "host_symbol_offset", return_value=None),
+            patch.object(mca_mod, "_explore_target", return_value=[]),
+        ):
+            unresolved = mca_mod._ifunc_impl_cached(
+                project, "empty", "label3", 0x400000, 0x400100, {}, {}, None, 0, 16
+            )
+        self.assertIsNone(unresolved)
+
+    def test_combo_and_range_helpers(self):
+        combos = [{"a": 1, "b": 2}, {"a": 1, "b": 2}, {"a": 2, "b": 2}]
+        self.assertEqual(mca_mod._dedupe_combos([], ["a"]), [])
+        self.assertEqual(mca_mod._dedupe_combos(combos, []), combos)
+        self.assertEqual(mca_mod._dedupe_combos(combos, ["b"]), combos)
+        self.assertEqual(mca_mod._dedupe_combos(combos, ["a"]), [{"a": 1, "b": 2}])
+        self.assertEqual(mca_mod._setup_ranges(None), ())
+        self.assertEqual(len(mca_mod._setup_ranges("nop")), 1)
+        self.assertEqual(mca_mod._setup_ranges("not valid ???"), ())
+        project = SimpleNamespace(
+            loader=SimpleNamespace(
+                main_object=SimpleNamespace(min_addr=0x100, max_addr=0x200)
+            )
+        )
+        self.assertEqual(
+            mca_mod._target_ranges(project, [(0x300, 0x10), ("bad", 1), (0x400, 0)]),
+            [(0x100, 0x200), (0x300, 0x310)],
+        )
+        self.assertEqual(
+            mca_mod._target_ranges(SimpleNamespace(), [(0x10, 4)]), [(0x10, 0x14)]
+        )
+        branch = {
+            "mem": {
+                0x1000: "predictable",
+                "bad": "predictable",
+                0x2000: "unpredictable",
+            }
+        }
+        self.assertEqual(mca_mod._pinned_branch_addrs(branch), {0x1000})
+        accesses = []
+        index = {}
+        mca_mod._collapse_access(accesses, index, 0x10, "bad", 1)
+        mca_mod._collapse_access(accesses, index, 0x10, 4, 0x12345678)
+        mca_mod._collapse_access(accesses, index, 0x10, 2, 0xFF)
+        mca_mod._collapse_access(accesses, index, 0x10, 1, 0xFF, last=True)
+        mca_mod._collapse_access(accesses, index, 0x20, 2, 0x1FF)
+        self.assertEqual(accesses, [(0x10, 1, 0xFF), (0x20, 2, 0x1FF)])
+        state = SimpleNamespace(globals={"branches": 5})
+        self.assertTrue(mca_mod._is_over_budget(state, 2))
+        self.assertFalse(mca_mod._is_over_budget(state, None))
+        self.assertFalse(mca_mod._is_over_budget(state, "bad"))
+        self.assertFalse(mca_mod._is_over_budget(SimpleNamespace(), 2))
+        self.assertEqual(mca_mod._state_addr(SimpleNamespace(addr=0x100)), 0x100)
+        self.assertIsNone(mca_mod._state_addr(SimpleNamespace(addr="bad")))

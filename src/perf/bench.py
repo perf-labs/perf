@@ -33,6 +33,7 @@ import mmap
 import numbers
 import os
 import pickle
+import platform
 import random
 import re
 import select
@@ -196,13 +197,12 @@ _BACKEND_SETTINGS = tuple(
 )
 _BACKEND_SETTING_KEYS = frozenset(_BACKEND_SETTINGS)
 
-
 _PROBE_GROUP_MIN = 64
 _LATENCY_CHAIN = 64
 _BINARY_CHAIN = 512
 _BINARY_LOW_SIGNAL_THRESHOLD = 10.0
 _MIN_GROUP_ITERATIONS = 512
-_FUNC_ORDERS = ("native", "random")
+_FUNC_ORDERS = ("original", "random")
 _MODES = ("latency", "throughput")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
 _SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
@@ -241,7 +241,6 @@ _STACK_REFRESH_WINDOW = 1024
 _STACK_REFRESH_BYTES_MAX = 4 << 20
 _REG_LEVEL_WINDOW = 0x1000
 _HEAP_RANDOM_LIMIT = 0x1000
-_HEAP_RANDOM_LIMIT_MAX = 0x10000
 _HEAP_SEED_SALT = 0x9E3779B97F4A7C15
 _MEASURE_BARRIER_TIMEOUT = 30
 _MEASURE_JOIN_TIMEOUT = 3600
@@ -257,143 +256,12 @@ _SAFE_MUTEX_KIND = 16
 _SAFE_MUTEX_RECURSIVE = 1
 _TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
 _ISOLATED_PROCESS = False
-
-
-def _project_cache_id(file, config):
-    container = config or {}
-    try:
-        stamp = _exec_stamp(str(file))
-    except (OSError, TypeError, ValueError):
-        stamp = None
-    outputs = (_fake_stdout(config), _fake_stderr(config))
-    return (
-        str(file),
-        stamp,
-        _resolve_lib(config),
-        _entry_signature("stack", container.get("stack")),
-        _entry_signature("func", container.get("func")),
-        _config_seed_int(config),
-        outputs,
-    )
-
-
-@_locked
-def _bench_project(file, config, stack, func):
-    key = (
-        *_project_cache_id(file, config),
-        _stable(stack),
-        _stable(func),
-    )
-    cached = _BENCH_PROJECTS.get(key)
-    if cached is not None:
-        return cached
-    import angr
-
-    resolved = resolve_exec(file)
-    project = angr.Project(
-        resolved,
-        auto_load_libs=_resolve_lib(config),
-        load_debug_info=False,
-    )
-    obj = Elf(project.loader)
-    obj.requested = file
-    obj.map_elf()
-    obj.setup_stack(
-        size=stack["size"],
-        align=stack["align"],
-        seed=_config_seed_int(config),
-    )
-
-    funcs, prototypes = functions(project)
-
-    if func["order"] == _FUNC_ORDERS[1]:
-        obj.randomize_layout(
-            dict(funcs),
-            seed=_config_seed_int(config),
-            align=func["align"],
-        )
-
-    try:
-        obj.run_initializers(output=_output_fakes(config))
-    except Exception as ex:
-        _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
-
-    entry = (project, obj, funcs, prototypes)
-    if len(_BENCH_PROJECTS) >= _BENCH_PROJECTS_MAX:
-        _BENCH_PROJECTS.pop(next(iter(_BENCH_PROJECTS)))
-    _BENCH_PROJECTS[key] = entry
-    return entry
-
-
-def _setup_names(setup):
-    names = setup if isinstance(setup, (list, tuple)) else [setup]
-    return [str(name).strip() for name in (names or ()) if name and str(name).strip()]
-
-
-def _angr_symbol_addr(project, obj, name):
-    candidates = [str(name).strip()]
-    try:
-        raw = obj.raw_symbol(name)
-    except Exception:
-        raw = None
-    if raw and raw not in candidates:
-        candidates.append(raw)
-    for candidate in candidates:
-        try:
-            sym = project.loader.find_symbol(candidate)
-        except Exception:
-            sym = None
-        if sym is not None:
-            try:
-                return int(sym.rebased_addr)
-            except Exception:
-                continue
-    return None
-
-
-def _call_seq_asm(obj, arch, names):
-    return "\n".join(arch.call_seq_asm(obj.get_symbol(name)) for name in names)
-
-
-def _left_align_asm(text):
-    out = []
-    for line in str(text or "").splitlines():
-        stripped = line.strip()
-        if not stripped:
-            out.append("")
-        else:
-            out.append(line.lstrip())
-    if not out:
-        return ""
-    return "\n".join(out) + "\n"
-
-
-def _stack_entry(spec):
-    stack = (spec or {}).get("stack") or {}
-    if isinstance(stack, (list, tuple)):
-        stack = next((entry for entry in stack if isinstance(entry, dict)), {})
-    return stack if isinstance(stack, dict) else {}
-
-
-def _stack_size(spec):
-    value = _stack_entry(spec).get("size")
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
-        return _cfg.default_stack_size()
-    if isinstance(value, bool):
-        return None
-    try:
-        size = int(value, 0) if isinstance(value, str) else int(value)
-    except (TypeError, ValueError):
-        return None
-    return size if size > 0 else None
-
-
-def _stack_align(spec):
-    value = _stack_entry(spec).get("align")
-    try:
-        return _resolve_stack_align(value)
-    except (TypeError, ValueError):
-        return _cfg.default_align()
+_BENCH_TRACKER_NAMES = (
+    "iterations_tracker",
+    "models_tracker",
+    "fallback_tracker",
+    "slots_out",
+)
 
 
 def normalize_container(key, value):
@@ -533,6 +401,18 @@ def validate_spec(config, allow_mode=True):
                 f"{', '.join(sorted(valid))}"
             )
     _mca._validate_explore(config)
+    arch_value = config.get("arch")
+    if arch_value is not None:
+        for item in _nonempty_values("arch", arch_value):
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(
+                    f"arch must be 'native' or an explicit target, got {item!r}"
+                )
+            if item.strip().lower() in ("auto", "host"):
+                raise ValueError(
+                    f"arch must be 'native' or an explicit target, got {item!r}; "
+                    "use 'native' for the host architecture"
+                )
     if config.get("thread") is not None:
         _validate_thread_top(config["thread"])
     for key in _LIST_TOPS:
@@ -657,6 +537,451 @@ def check_data(data, arch=None):
                 "a different register"
             )
     return data
+
+
+@with_progress(None, "benchmarking")
+def benchmark(
+    target=None,
+    name=None,
+    *,
+    mode=None,
+    config=None,
+    data=None,
+    event=None,
+    setup=None,
+    teardown=None,
+    argv=None,
+    env=None,
+    backend=None,
+    debug=False,
+    quiet=False,  # pylint: disable=unused-argument
+):
+    if config is None:
+        config = {}
+    elif isinstance(config, dict):
+        backend_cfg = config.get("backend")
+        if isinstance(backend_cfg, dict) and "seed" in backend_cfg:
+            seed = backend_cfg.get("seed")
+            if seed is None:
+                config = {**config, "backend": {**backend_cfg, "seed": 0}}
+            elif _is_random_seed(seed):
+                config = {
+                    **config,
+                    "backend": {**backend_cfg, "seed": _generate_seed()},
+                }
+    if isinstance(config, dict) and "mode" in config:
+        raise ValueError(
+            "config key 'mode' is analyze-only; use mode=... for benchmark"
+        )
+    file, resolved_target, code, name, _raw = _resolve_target(target, name)
+    call_file = file
+    if file:
+        try:
+            call_file = resolve_exec(file)
+        except Exception:
+            call_file = file
+
+    if mode is None:
+        mode = _cfg.perfconfig_list("benchmark", "mode")
+    modes = _modes(mode)
+    if event is None:
+        event = _cfg.event_defaults("benchmark")
+
+    if backend is None and isinstance(config, dict):
+        backend = _backend_mode_map(config.get("backend"))
+
+    events = _normalize_groups(event)
+
+    spec, combos = _concrete_configs(config)
+    _pin_default_affinity(spec, events)
+    simulated_ranges = _set_simulated_ranges(None)
+    _memory_reset()
+    if debug:
+        _debug_json("config spec", spec)
+        _debug_json("config combos", combos)
+    data = _merge_data(None, data)
+    check_data(data)
+    argv = _argv_words(file, argv)
+    env = _env_words(env)
+    _check_argv_regs(data, argv)
+    combos = _mca._prune_for_target(
+        file, resolved_target, code, combos, data, setup, debug
+    )
+    if debug:
+        _debug_json("effective config combos", combos)
+    frames = []
+    frame_combos = []
+    per_mode = _mode_backends(backend)
+    _total = len(combos) * len(modes)
+    _label = str(
+        name
+        or (resolved_target if isinstance(resolved_target, str) else None)
+        or code
+        or file
+        or "benchmarking"
+    )
+    set_label(_label)
+    set_total(_total)
+    for m in modes:
+        begin_stage(m)
+        for combo in combos:
+            combo, combo_backend = _resolve_combo_backend(combo, m, backend, per_mode)
+
+            def _measure(
+                input_data,
+                mode_name=m,
+                combo_config=combo,
+                backend_name=combo_backend,
+            ):
+                return _bench_one(
+                    file=file,
+                    target=resolved_target,
+                    code=code,
+                    name=name,
+                    mode=mode_name,
+                    config=copy.deepcopy(combo_config),
+                    data=input_data,
+                    event=events,
+                    setup=setup,
+                    teardown=teardown,
+                    argv=argv,
+                    env=env,
+                    backend=backend_name,
+                    debug=debug,
+                    simulated_ranges=simulated_ranges,
+                )
+
+            try:
+                df = _measure(data)
+            except ValueError as ex:
+                if (data.get("regs") or data.get("mem")) or not _is_harness_fault(ex):
+                    raise
+                call_addr = host_symbol(call_file, resolved_target)
+                safe = _safe_inputs(call_addr, None, combo) if call_addr else None
+                if safe is None:
+                    raise
+                df = _measure(_merge_data(None, safe))
+            frames.append(df)
+            frame_combos.append(combo)
+            end_stage()
+    if not frames:
+        raise ValueError("config expands to no combinations")
+
+    tagged = []
+    for combo, df in zip(frame_combos, frames):
+        resolved = (getattr(df, "attrs", {}) or {}).get("config")
+        df = _tag_config_columns(df, resolved if isinstance(resolved, dict) else combo)
+        try:
+            filtered = _filter_bench_columns(df)
+            try:
+                filtered.attrs.update(getattr(df, "attrs", {}) or {})
+            except Exception:
+                pass
+            tagged.append(filtered)
+        except Exception:
+            tagged.append(df)
+    frames = tagged
+    if len(frames) == 1:
+        try:
+            df = _order_bench_columns(frames[0])
+        except Exception:
+            df = frames[0]
+        return _benchmark_frame(df)
+
+    df = pd.concat(frames, axis=0)
+    first = frames[0]
+    _attrs = (
+        "info",
+        "file",
+        "data",
+        "data_chars",
+        "code",
+        "state",
+        "distribution",
+        "argv",
+        "env",
+    )
+    for attr in _attrs:
+        if attr in first.attrs:
+            df.attrs[attr] = first.attrs[attr]
+    frame_data = first.attrs.get("data", data)
+    spec = resolve_config(spec, _config_output_resolvers(frame_data))
+    df.attrs["config"] = spec
+    try:
+        binary = first.attrs.get("info", {}).get("binary")
+    except Exception:
+        binary = None
+    try:
+        df.attrs["id"] = _id_hash(frame_data, spec, binary)
+    except Exception:
+        pass
+    try:
+        df = _order_bench_columns(df)
+    except Exception:
+        pass
+    return _benchmark_frame(df)
+
+
+def to_json(df, indent=4):
+    env = _record_envelope(df)
+    return dumps_json(env, indent=indent)
+
+
+def add_param_columns(df, data):
+    if df is None or getattr(df, "empty", False):
+        return df
+    try:
+        cols = data_param_columns(data)
+    except Exception:
+        return df
+    new_cols = {c: v for c, v in cols.items() if c not in df.columns}
+    if not new_cols:
+        try:
+            return _order_bench_columns(df)
+        except Exception:
+            return df
+    try:
+        const = pd.DataFrame(
+            {
+                c: pd.Series(
+                    [v] * len(df)
+                    if isinstance(v, (str, int, float, bool, type(None)))
+                    else [copy.deepcopy(v) for _ in range(len(df))],
+                    index=df.index,
+                )
+                for c, v in new_cols.items()
+            }
+        )
+        if len(const.columns):
+            _ended = pd.concat([df, const], axis=1)
+            if len(_ended) == len(df):
+                df = _ended
+            else:
+                for c in list(const.columns):
+                    try:
+                        df[c] = const[c]
+                    except Exception:
+                        continue
+    except Exception:  # pragma: no cover
+        for col, val in new_cols.items():
+            try:
+                df[col] = val
+            except Exception:
+                continue
+    try:
+        df = _order_bench_columns(df)
+    except Exception:
+        pass
+    return df
+
+
+def mark_model_chars(data, models, label):
+    if not data or not _is_char_target(label):
+        return data
+    try:
+        stack_base = int(getattr(get_arch(), "_STACK_ADDR", 0x7FFF00000000))
+    except (TypeError, ValueError):
+        stack_base = 0x7FFF00000000
+    try:
+        min_addr = _min_mmap_addr()
+    except Exception:
+        min_addr = 0
+    widths = {}
+    for group in models or ():
+        for model in group or ():
+            for addr, length, _value in list((model or {}).get("reads") or ()) + list(
+                (model or {}).get("writes") or ()
+            ):
+                try:
+                    address = int(addr)
+                    length = int(length)
+                except (TypeError, ValueError):
+                    continue
+                if address < min_addr or address >= stack_base:
+                    continue
+                if length <= 0:
+                    continue
+                key = f"0x{address:x}"
+                widths[key] = max(widths.get(key, 0), min(length, 0x1000))
+    if not widths:
+        return data
+    chars = set(data.get("chars") or ())
+    for key, width in widths.items():
+        try:
+            address = int(key, 0)
+        except (TypeError, ValueError):
+            continue
+        chars.update(range(address, address + width))
+    data["chars"] = sorted(chars)
+    data["char_widths"] = widths
+    return data
+
+
+def format_char_columns(df, data):
+    if df is None or getattr(df, "empty", True):
+        return df
+    chars = set()
+    for value in (data or {}).get("chars") or ():
+        try:
+            chars.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    if not chars:
+        return df
+    for column in list(df.columns):
+        text = str(column)
+        if not text.startswith("data."):
+            continue
+        try:
+            address = int(text[len("data.") :], 0)
+        except (TypeError, ValueError):
+            continue
+        if address not in chars:
+            continue
+        try:
+            df[column] = df[column].map(_format_char)
+        except Exception:  # pragma: no cover
+            df[column] = [_format_char(value) for value in df[column]]
+    return df
+
+
+def _project_cache_id(file, config):
+    container = config or {}
+    try:
+        stamp = _exec_stamp(str(file))
+    except (OSError, TypeError, ValueError):
+        stamp = None
+    outputs = (_fake_stdout(config), _fake_stderr(config))
+    return (
+        str(file),
+        stamp,
+        _resolve_lib(config),
+        _entry_signature("stack", container.get("stack")),
+        _entry_signature("func", container.get("func")),
+        _config_seed_int(config),
+        outputs,
+    )
+
+
+@_locked
+def _bench_project(file, config, stack, func):
+    key = (
+        *_project_cache_id(file, config),
+        _stable(stack),
+        _stable(func),
+    )
+    cached = _BENCH_PROJECTS.get(key)
+    if cached is not None:
+        return cached
+    import angr
+
+    resolved = resolve_exec(file)
+    project = angr.Project(
+        resolved,
+        auto_load_libs=_resolve_lib(config),
+        load_debug_info=False,
+    )
+    obj = Elf(project.loader)
+    obj.requested = file
+    obj.map_elf()
+    obj.setup_stack(
+        size=stack["size"],
+        align=stack["align"],
+        seed=_config_seed_int(config),
+    )
+
+    funcs, prototypes = functions(project)
+
+    if func["order"] == _FUNC_ORDERS[1]:
+        obj.randomize_layout(
+            dict(funcs),
+            seed=_config_seed_int(config),
+            align=func["align"],
+        )
+
+    try:
+        obj.run_initializers(output=_output_fakes(config))
+    except Exception as ex:
+        _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
+
+    entry = (project, obj, funcs, prototypes)
+    if len(_BENCH_PROJECTS) >= _BENCH_PROJECTS_MAX:
+        _BENCH_PROJECTS.pop(next(iter(_BENCH_PROJECTS)))
+    _BENCH_PROJECTS[key] = entry
+    return entry
+
+
+def _setup_names(setup):
+    names = setup if isinstance(setup, (list, tuple)) else [setup]
+    return [str(name).strip() for name in (names or ()) if name and str(name).strip()]
+
+
+def _angr_symbol_addr(project, obj, name):
+    candidates = [str(name).strip()]
+    try:
+        raw = obj.raw_symbol(name)
+    except Exception:
+        raw = None
+    if raw and raw not in candidates:
+        candidates.append(raw)
+    for candidate in candidates:
+        try:
+            sym = project.loader.find_symbol(candidate)
+        except Exception:
+            sym = None
+        if sym is not None:
+            try:
+                return int(sym.rebased_addr)
+            except Exception:
+                continue
+    return None
+
+
+def _call_seq_asm(obj, arch, names):
+    return "\n".join(arch.call_seq_asm(obj.get_symbol(name)) for name in names)
+
+
+def _left_align_asm(text):
+    out = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            out.append("")
+        else:
+            out.append(line.lstrip())
+    if not out:
+        return ""
+    return "\n".join(out) + "\n"
+
+
+def _stack_entry(spec):
+    stack = (spec or {}).get("stack") or {}
+    if isinstance(stack, (list, tuple)):
+        stack = next((entry for entry in stack if isinstance(entry, dict)), {})
+    return stack if isinstance(stack, dict) else {}
+
+
+def _stack_size(spec):
+    value = _stack_entry(spec).get("size")
+    if value is None:
+        return _cfg.default_stack_size()
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str) and value.strip().lower() == "auto":
+        return None
+    try:
+        size = int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError):
+        return None
+    return size if size > 0 else None
+
+
+def _stack_align(spec):
+    value = _stack_entry(spec).get("align")
+    try:
+        return _resolve_stack_align(value)
+    except (TypeError, ValueError):
+        return _native_align("stack")
 
 
 def _is_mem_addr_key(key):
@@ -1270,6 +1595,11 @@ def _validate_thread_top(value):
 
 
 def _validate_thread_values(entry):
+    for field in ("affinity", "priority", "numa"):
+        if field in entry and entry[field] is None:
+            raise ValueError(
+                f"thread {field} must be 'none' or an explicit value, got None"
+            )
     _parse_affinity(entry.get("affinity"))
     _parse_priority(entry.get("priority"))
     _parse_numa(entry.get("numa"))
@@ -1349,21 +1679,94 @@ def _make_rng(config):
     return random.Random(seed_int)
 
 
+def _config_default_leaf(key, leaf):
+    try:
+        return _cfg.benchmark_entry(key).get(leaf)
+    except Exception:
+        return None
+
+
+def _native_align(kind):
+    arch = get_arch()
+    name = getattr(arch, "__name__", str(arch))
+    resolver = getattr(arch, "native_align", None)
+    if not callable(resolver):
+        raise ValueError(f"architecture {name} has no native {kind} alignment")
+    try:
+        align = int(resolver(kind))
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"architecture {name} has no native {kind} alignment") from e
+    if align < 1 or (align & (align - 1)):
+        raise ValueError(
+            f"architecture {name} native {kind} alignment must be a "
+            f"power of two >= 1, got {align!r}"
+        )
+    return align
+
+
 def _resolve_align_value(value, where):
     if value is None:
-        return _cfg.default_align()
-    try:
-        align = int(value, 0) if isinstance(value, str) else int(value)
-    except (TypeError, ValueError) as e:
-        raise ValueError(f"{where} align must be an integer, got {value!r}") from e
+        value = _config_default_leaf("code" if where == "code" else "func", "align")
+    if where == "code":
+        if isinstance(value, str):
+            token = value.strip().lower()
+            if token == "native":
+                return _native_align("code")
+            try:
+                align = int(value, 0)
+            except ValueError as e:
+                raise ValueError(
+                    f"code align must be 'native' or a power of two >= 1, got {value!r}"
+                ) from e
+        elif isinstance(value, bool):
+            raise ValueError(
+                f"code align must be 'native' or a power of two >= 1, got {value!r}"
+            )
+        else:
+            try:
+                align = int(value)
+            except (TypeError, ValueError) as e:
+                raise ValueError(
+                    f"code align must be 'native' or a power of two >= 1, got {value!r}"
+                ) from e
+        if align < 1 or (align & (align - 1)):
+            raise ValueError(
+                f"code align must be 'native' or a power of two >= 1, got {value!r}"
+            )
+        return align
+    if isinstance(value, bool):
+        raise ValueError(f"func align must be a power of two >= 1, got {value!r}")
+    if isinstance(value, str):
+        token = value.strip().lower()
+        if token == "native":
+            raise ValueError(f"func align must be a power of two >= 1, got {value!r}")
+        try:
+            align = int(value, 0)
+        except ValueError as e:
+            raise ValueError(
+                f"func align must be a power of two >= 1, got {value!r}"
+            ) from e
+    else:
+        try:
+            align = int(value)
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                f"func align must be a power of two >= 1, got {value!r}"
+            ) from e
     if align < 1 or (align & (align - 1)):
-        raise ValueError(f"{where} align must be a power of two >= 1, got {value!r}")
+        raise ValueError(f"func align must be a power of two >= 1, got {value!r}")
     return align
 
 
 def _resolve_stack_size(value):
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
+    if value is None:
         return _cfg.default_stack_size()
+    if isinstance(value, bool):
+        raise ValueError(f"stack size must be an integer, got {value!r}")
+    if isinstance(value, str) and value.strip().lower() == "auto":
+        raise ValueError(
+            f"stack size must be an integer, got {value!r}; 'auto' is not supported"
+        )
     try:
         size = int(value, 0) if isinstance(value, str) else int(value)
     except (TypeError, ValueError) as e:
@@ -1376,14 +1779,29 @@ def _resolve_stack_size(value):
 
 
 def _resolve_stack_align(value):
-    if value is None or (isinstance(value, str) and value.strip().lower() == "native"):
-        return _cfg.default_align()
-    try:
-        align = int(value, 0) if isinstance(value, str) else int(value)
-    except (TypeError, ValueError) as e:
+    if value is None:
+        value = _config_default_leaf("stack", "align")
+    if isinstance(value, str):
+        token = value.strip().lower()
+        if token == "native":
+            return _native_align("stack")
+        try:
+            align = int(value, 0)
+        except ValueError as e:
+            raise ValueError(
+                f"stack align must be 'native' or a power of two >= 1, got {value!r}"
+            ) from e
+    elif isinstance(value, bool):
         raise ValueError(
-            f"stack align must be 'native' or an integer, got {value!r}"
-        ) from e
+            f"stack align must be 'native' or a power of two >= 1, got {value!r}"
+        )
+    else:
+        try:
+            align = int(value)
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                f"stack align must be 'native' or a power of two >= 1, got {value!r}"
+            ) from e
     if align < 1 or (align & (align - 1)):
         raise ValueError(
             f"stack align must be 'native' or a power of two >= 1, got {value!r}"
@@ -1392,19 +1810,20 @@ def _resolve_stack_align(value):
 
 
 def _resolve_heap_size(value):
-    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
+    if value is None:
+        value = _config_default_leaf("heap", "size")
+    if isinstance(value, str) and value.strip().lower() == "auto":
         return "auto"
+    if isinstance(value, bool):
+        raise ValueError(f"heap size must be 'auto' or an integer >= 8, got {value!r}")
     try:
         size = int(value, 0) if isinstance(value, str) else int(value)
     except (TypeError, ValueError) as e:
         raise ValueError(
-            f"heap size must be 'auto' or an integer, got {value!r}"
+            f"heap size must be 'auto' or an integer >= 8, got {value!r}"
         ) from e
-    if size < 8 or size > _HEAP_RANDOM_LIMIT_MAX:
-        raise ValueError(
-            f"heap size must be 'auto' or between 8 and "
-            f"{_HEAP_RANDOM_LIMIT_MAX}, got {value!r}"
-        )
+    if size < 8:
+        raise ValueError(f"heap size must be 'auto' or an integer >= 8, got {value!r}")
     return size & ~7
 
 
@@ -1474,6 +1893,8 @@ def _entry_signature(key, value):
 
 
 def _resolve_func_order(value):
+    if value is None:
+        value = _config_default_leaf("func", "order")
     order = str(value).strip().lower()
     if order not in _FUNC_ORDERS:
         raise ValueError(
@@ -1496,16 +1917,41 @@ def _heap_output_size(data=None):
     return max(sizes) if sizes else _HEAP_RANDOM_LIMIT
 
 
+def _heap_record(heap, key, size):
+    try:
+        size = int(size)
+    except (TypeError, ValueError):
+        return
+    try:
+        current = int(heap.get(key, 0))
+    except (TypeError, ValueError):
+        current = 0
+    if size > current:
+        heap[key] = size
+
+
 def _resolve_output_arch(value):
-    text = "" if value is None else str(value).strip().lower()
-    if text in ("", "auto", "native", "host"):
-        target = getattr(get_arch(), "_target_arch", None)
+    text = "" if value is None else str(value).strip()
+    target = getattr(get_arch(), "_target_arch", None)
+    if not text or text.lower() == "native":
         try:
-            resolved = target(None) if target is not None else None
+            resolved = target(None) if callable(target) else None
         except Exception:
             resolved = None
-        return resolved or "native"
-    return value
+        if resolved:
+            return resolved
+        try:
+            return platform.machine() or "unknown"
+        except Exception:
+            return "unknown"
+    if callable(target):
+        try:
+            resolved = target(text)
+        except Exception:
+            resolved = None
+        if resolved:
+            return resolved
+    return text
 
 
 def _config_output_resolvers(data=None):
@@ -1851,9 +2297,11 @@ def _call_target(config, file, target_label, *target_names):
             func_cfg = func_cfg[0]
         if not isinstance(func_cfg, dict):
             return None
+        default_align = _resolve_align_value(None, "func")
         if (
-            func_cfg.get("order", _FUNC_ORDERS[0]) != _FUNC_ORDERS[0]
-            or int(func_cfg.get("align", _cfg.default_align())) != _cfg.default_align()
+            _resolve_func_order(func_cfg.get("order")) != _FUNC_ORDERS[0]
+            or _resolve_align_value(func_cfg.get("align", default_align), "func")
+            != default_align
         ):
             return None
         for name in dict.fromkeys((*target_names, target_label)):
@@ -2231,21 +2679,12 @@ def _apply_heap_data(data, config, debug=False):
     if needed is not None:
         needed = (int(needed) + 7) & ~7
         if size == "auto":
-            if needed > _HEAP_RANDOM_LIMIT_MAX:
-                if debug:
-                    _debug_log(
-                        f"heap input needs 0x{needed:x} bytes, above the "
-                        f"0x{_HEAP_RANDOM_LIMIT_MAX:x} limit; using the fallback"
-                    )
-                return data
             limit = needed
         elif needed > limit:
-            if debug:
-                _debug_log(
-                    f"heap input needs 0x{needed:x} bytes, above the "
-                    f"configured 0x{limit:x}; using the fallback"
-                )
-            return data
+            raise ValueError(
+                f"heap input needs 0x{needed:x} bytes, above the configured "
+                f"0x{limit:x}; raise --config.heap.size or use 'auto'"
+            )
     targets = _heap_arg_regs(data, arch)
     if not targets:
         return data
@@ -2277,7 +2716,7 @@ def _apply_heap_data(data, config, debug=False):
             if key not in mem:
                 mem[key] = _HeapValue(rng.getrandbits(64))
         regs[reg] = base
-        heap[f"0x{base:x}"] = int(limit)
+        _heap_record(heap, f"0x{base:x}", limit)
         if debug:
             _debug_log(f"heap buffer for {reg}: base=0x{base:x} size=0x{limit:x}")
     out = _code_data({"regs": regs, "mem": mem}, code)
@@ -2342,6 +2781,7 @@ def _augment_data_with_fallback(
     )
     regs = dict((data or {}).get("regs") or {})
     mem = dict((data or {}).get("mem") or {})
+    heap = dict((data or {}).get("heap") or {})
     code = list((data or {}).get("code") or ())
     for reg in missing:
         try:
@@ -2358,6 +2798,7 @@ def _augment_data_with_fallback(
                 _debug_log(f"fallback mapping for {reg} failed: {ex!r}")
             continue
         regs[reg] = base
+        _heap_record(heap, f"0x{base:x}", size)
         if size <= _FALLBACK_STEER_MAX:
             for p in pages_list:
                 mem.setdefault(f"0x{p:x}", _HeapValue(0))
@@ -2369,6 +2810,8 @@ def _augment_data_with_fallback(
                 f"pages={len(pages_list)}"
             )
     out = _code_data({"regs": regs, "mem": mem}, code)
+    if heap:
+        out["heap"] = heap
     if data and data.get("chars"):
         out["chars"] = list(data["chars"])
     return out
@@ -3658,7 +4101,8 @@ def _merge_data(base, override):
     for k, v in o["mem"].items():
         b["mem"][k] = v
     heap = dict(b.get("heap") or {})
-    heap.update(o.get("heap") or {})
+    for key, value in (o.get("heap") or {}).items():
+        _heap_record(heap, key, value)
     if heap:
         b["heap"] = heap
     chars = set(b.get("chars") or ()) | set(o.get("chars") or ())
@@ -3694,7 +4138,8 @@ def _merge_fallback_data(base, grown_list):
                 merged["regs"][k] = v
         for k, v in mem.items():
             merged["mem"].setdefault(k, v)
-        heap.update(grown_heap)
+        for key, value in grown_heap.items():
+            _heap_record(heap, key, value)
         code.update(pages)
         chars.update(grown_chars)
     if heap:
@@ -3849,242 +4294,6 @@ def _resolve_target(target=None, name=None):
     return file, resolved, code, name, raw
 
 
-@with_progress(None, "benchmarking")
-def benchmark(
-    target=None,
-    name=None,
-    *,
-    mode=None,
-    config=None,
-    data=None,
-    event=None,
-    setup=None,
-    teardown=None,
-    argv=None,
-    env=None,
-    backend=None,
-    debug=False,
-    quiet=False,  # pylint: disable=unused-argument
-):
-    if config is None:
-        config = {}
-    elif isinstance(config, dict):
-        backend_cfg = config.get("backend")
-        if isinstance(backend_cfg, dict) and "seed" in backend_cfg:
-            seed = backend_cfg.get("seed")
-            if seed is None:
-                config = {**config, "backend": {**backend_cfg, "seed": 0}}
-            elif _is_random_seed(seed):
-                config = {
-                    **config,
-                    "backend": {**backend_cfg, "seed": _generate_seed()},
-                }
-    if isinstance(config, dict) and "mode" in config:
-        raise ValueError(
-            "config key 'mode' is analyze-only; use mode=... for benchmark"
-        )
-    file, resolved_target, code, name, _raw = _resolve_target(target, name)
-    call_file = file
-    if file:
-        try:
-            call_file = resolve_exec(file)
-        except Exception:
-            call_file = file
-
-    if mode is None:
-        mode = _cfg.perfconfig_list("benchmark", "mode")
-    modes = _modes(mode)
-    if event is None:
-        event = _cfg.event_defaults("benchmark")
-
-    if backend is None and isinstance(config, dict):
-        backend = _backend_mode_map(config.get("backend"))
-
-    events = _normalize_groups(event)
-
-    spec, combos = _concrete_configs(config)
-    _pin_default_affinity(spec, events)
-    simulated_ranges = _set_simulated_ranges(None)
-    _memory_reset()
-    if debug:
-        _debug_json("config spec", spec)
-        _debug_json("config combos", combos)
-    data = _merge_data(None, data)
-    check_data(data)
-    argv = _argv_words(file, argv)
-    env = _env_words(env)
-    _check_argv_regs(data, argv)
-    combos = _mca._prune_for_target(
-        file, resolved_target, code, combos, data, setup, debug
-    )
-    if debug:
-        _debug_json("effective config combos", combos)
-    frames = []
-    frame_combos = []
-    per_mode = _mode_backends(backend)
-    _total = len(combos) * len(modes)
-    _label = str(
-        name
-        or (resolved_target if isinstance(resolved_target, str) else None)
-        or code
-        or file
-        or "benchmarking"
-    )
-    set_label(_label)
-    set_total(_total)
-    for m in modes:
-        begin_stage(m)
-        for combo in combos:
-            combo, combo_backend = _resolve_combo_backend(combo, m, backend, per_mode)
-
-            def _measure(
-                input_data,
-                mode_name=m,
-                combo_config=combo,
-                backend_name=combo_backend,
-            ):
-                return _bench_one(
-                    file=file,
-                    target=resolved_target,
-                    code=code,
-                    name=name,
-                    mode=mode_name,
-                    config=copy.deepcopy(combo_config),
-                    data=input_data,
-                    event=events,
-                    setup=setup,
-                    teardown=teardown,
-                    argv=argv,
-                    env=env,
-                    backend=backend_name,
-                    debug=debug,
-                    simulated_ranges=simulated_ranges,
-                )
-
-            try:
-                df = _measure(data)
-            except ValueError as ex:
-                if (data.get("regs") or data.get("mem")) or not _is_harness_fault(ex):
-                    raise
-                call_addr = host_symbol(call_file, resolved_target)
-                safe = _safe_inputs(call_addr, None, combo) if call_addr else None
-                if safe is None:
-                    raise
-                df = _measure(_merge_data(None, safe))
-            frames.append(df)
-            frame_combos.append(combo)
-            end_stage()
-    if not frames:
-        raise ValueError("config expands to no combinations")
-
-    tagged = []
-    for combo, df in zip(frame_combos, frames):
-        resolved = (getattr(df, "attrs", {}) or {}).get("config")
-        df = _tag_config_columns(df, resolved if isinstance(resolved, dict) else combo)
-        try:
-            filtered = _filter_bench_columns(df)
-            try:
-                filtered.attrs.update(getattr(df, "attrs", {}) or {})
-            except Exception:
-                pass
-            tagged.append(filtered)
-        except Exception:
-            tagged.append(df)
-    frames = tagged
-    if len(frames) == 1:
-        try:
-            df = _order_bench_columns(frames[0])
-        except Exception:
-            df = frames[0]
-        return _benchmark_frame(df)
-
-    df = pd.concat(frames, axis=0)
-    first = frames[0]
-    _attrs = (
-        "info",
-        "file",
-        "data",
-        "data_chars",
-        "code",
-        "state",
-        "distribution",
-        "argv",
-        "env",
-    )
-    for attr in _attrs:
-        if attr in first.attrs:
-            df.attrs[attr] = first.attrs[attr]
-    frame_data = first.attrs.get("data", data)
-    spec = resolve_config(spec, _config_output_resolvers(frame_data))
-    df.attrs["config"] = spec
-    try:
-        binary = first.attrs.get("info", {}).get("binary")
-    except Exception:
-        binary = None
-    try:
-        df.attrs["id"] = _id_hash(frame_data, spec, binary)
-    except Exception:
-        pass
-    try:
-        df = _order_bench_columns(df)
-    except Exception:
-        pass
-    return _benchmark_frame(df)
-
-
-def to_json(df, indent=4):
-    env = _record_envelope(df)
-    return dumps_json(env, indent=indent)
-
-
-def add_param_columns(df, data):
-    if df is None or getattr(df, "empty", False):
-        return df
-    try:
-        cols = data_param_columns(data)
-    except Exception:
-        return df
-    new_cols = {c: v for c, v in cols.items() if c not in df.columns}
-    if not new_cols:
-        try:
-            return _order_bench_columns(df)
-        except Exception:
-            return df
-    try:
-        const = pd.DataFrame(
-            {
-                c: pd.Series(
-                    [v] * len(df)
-                    if isinstance(v, (str, int, float, bool, type(None)))
-                    else [copy.deepcopy(v) for _ in range(len(df))],
-                    index=df.index,
-                )
-                for c, v in new_cols.items()
-            }
-        )
-        if len(const.columns):
-            _ended = pd.concat([df, const], axis=1)
-            if len(_ended) == len(df):
-                df = _ended
-            else:
-                for c in list(const.columns):
-                    try:
-                        df[c] = const[c]
-                    except Exception:
-                        continue
-    except Exception:  # pragma: no cover
-        for col, val in new_cols.items():
-            try:
-                df[col] = val
-            except Exception:
-                continue
-    try:
-        df = _order_bench_columns(df)
-    except Exception:
-        pass
-    return df
-
-
 def _is_char_target(label):
     name = (
         str(label or "")
@@ -4095,76 +4304,6 @@ def _is_char_target(label):
     )
     name = name.split("(", maxsplit=1)[0].strip()
     return name.startswith("str") or name in ("basename", "dirname")
-
-
-def mark_model_chars(data, models, label):
-    if not data or not _is_char_target(label):
-        return data
-    try:
-        stack_base = int(getattr(get_arch(), "_STACK_ADDR", 0x7FFF00000000))
-    except (TypeError, ValueError):
-        stack_base = 0x7FFF00000000
-    try:
-        min_addr = _min_mmap_addr()
-    except Exception:
-        min_addr = 0
-    widths = {}
-    for group in models or ():
-        for model in group or ():
-            for addr, length, _value in list((model or {}).get("reads") or ()) + list(
-                (model or {}).get("writes") or ()
-            ):
-                try:
-                    address = int(addr)
-                    length = int(length)
-                except (TypeError, ValueError):
-                    continue
-                if address < min_addr or address >= stack_base:
-                    continue
-                if length <= 0:
-                    continue
-                key = f"0x{address:x}"
-                widths[key] = max(widths.get(key, 0), min(length, 0x1000))
-    if not widths:
-        return data
-    chars = set(data.get("chars") or ())
-    for key, width in widths.items():
-        try:
-            address = int(key, 0)
-        except (TypeError, ValueError):
-            continue
-        chars.update(range(address, address + width))
-    data["chars"] = sorted(chars)
-    data["char_widths"] = widths
-    return data
-
-
-def format_char_columns(df, data):
-    if df is None or getattr(df, "empty", True):
-        return df
-    chars = set()
-    for value in (data or {}).get("chars") or ():
-        try:
-            chars.add(int(value))
-        except (TypeError, ValueError):
-            continue
-    if not chars:
-        return df
-    for column in list(df.columns):
-        text = str(column)
-        if not text.startswith("data."):
-            continue
-        try:
-            address = int(text[len("data.") :], 0)
-        except (TypeError, ValueError):
-            continue
-        if address not in chars:
-            continue
-        try:
-            df[column] = df[column].map(_format_char)
-        except Exception:  # pragma: no cover
-            df[column] = [_format_char(value) for value in df[column]]
-    return df
 
 
 def _bench_to_json(self, *args, **kwargs):
@@ -5380,13 +5519,15 @@ def _default_thread_cpus(entries, groups, taken=None):
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        if entry.get("affinity") is None:
+        try:
+            parsed_affinity = _parse_affinity(entry.get("affinity"))
+        except Exception:
+            reserved.add(str(entry.get("affinity")))
+            continue
+        if parsed_affinity is None:
             pending.append(entry)
             continue
-        try:
-            reserved.update(_parse_affinity(entry["affinity"]) or ())
-        except Exception:
-            reserved.add(str(entry["affinity"]))
+        reserved.update(parsed_affinity)
     if not pending:
         return
     groups = _normalize_groups(groups)
@@ -6018,14 +6159,6 @@ def _bench_impl(
     finally:
         close()
         _restore_aff()
-
-
-_BENCH_TRACKER_NAMES = (
-    "iterations_tracker",
-    "models_tracker",
-    "fallback_tracker",
-    "slots_out",
-)
 
 
 def _pipe_write_all(fd, payload):
@@ -8074,6 +8207,38 @@ def _bench_one(**kwargs):
                         f"running the host-loaded copy of {target_label} "
                         f"at 0x{target:x}"
                     )
+            is_region = ".." in str(target_label)
+            if _code_align > 1:
+                if int(target) % int(_code_align) == 0:
+                    if debug:
+                        _debug_log(
+                            f"code: {target_label!r} addr=0x{int(target):x} "
+                            f"align=0x{int(_code_align):x} (in place)"
+                        )
+                else:
+                    try:
+                        fs = obj._file_vaddr(start)
+                        fe = obj._file_vaddr(end)
+                        placed = obj.place_code(
+                            fs, fe, int(_code_align), terminate=is_region
+                        )
+                    except Exception as ex:
+                        raise ValueError(
+                            f"cannot align measured code {target_label!r} to "
+                            f"{_code_align} bytes: {ex}; use "
+                            "--config.code.align=1 or target a relocatable region"
+                        ) from ex
+                    if debug:
+                        _debug_log(
+                            f"code: {target_label!r} relocated 0x{int(target):x} "
+                            f"-> 0x{int(placed):x} align=0x{int(_code_align):x}"
+                        )
+                    target = placed
+            elif debug:
+                _debug_log(
+                    f"code: {target_label!r} addr=0x{int(target):x} "
+                    f"align=0x{int(_code_align):x} (in place)"
+                )
             probe_asm = arch.call_seq_asm(target)
             code_asm = arch.call_seq_asm(target, fence=mode == "latency")
             code_asm = _with_align(code_asm, _resolved_align)
@@ -8135,7 +8300,7 @@ def _bench_one(**kwargs):
             _patch_addr = None
             _saved_byte = None
             _poke_locked = False
-            if ".." in str(target_label):
+            if is_region:
                 try:
                     _candidate = int(end) + int(addr_offset)
                     if _poke_addr_safe(obj, _candidate):
@@ -8238,7 +8403,7 @@ def _bench_one(**kwargs):
                                 project,
                                 start,
                                 end,
-                                is_region=".." in str(target_label),
+                                is_region=is_region,
                                 features=features,
                                 config=config,
                                 data=data,

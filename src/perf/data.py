@@ -56,16 +56,6 @@ from .util import (
     target_text,
 )
 
-_ASM_LABEL = getattr(_util, "_ASM_LABEL")
-_ASM_NAME_RE = getattr(_util, "_ASM_NAME_RE")
-_is_file = getattr(_util, "_is_file")
-_parse_atom = getattr(_util, "_parse_atom")
-_parse_scalar = getattr(_util, "_parse_scalar")
-_split_seq = getattr(_util, "_split_seq")
-_split_top_level = getattr(_util, "_split_top_level")
-_unquote = getattr(_util, "_unquote")
-
-
 __all__ = [
     "apply_filter",
     "apply_sort",
@@ -111,9 +101,14 @@ __all__ = [
     "write_json_text",
 ]
 
-tabulate.PRESERVE_WHITESPACE = True
-tabulate.MIN_PADDING = 0
-
+_ASM_LABEL = getattr(_util, "_ASM_LABEL")
+_ASM_NAME_RE = getattr(_util, "_ASM_NAME_RE")
+_is_file = getattr(_util, "_is_file")
+_parse_atom = getattr(_util, "_parse_atom")
+_parse_scalar = getattr(_util, "_parse_scalar")
+_split_seq = getattr(_util, "_split_seq")
+_split_top_level = getattr(_util, "_split_top_level")
+_unquote = getattr(_util, "_unquote")
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _CONFIG_PREFIX = "config."
 _DATA_BUCKETS = ("regs", "mem")
@@ -179,24 +174,20 @@ _DURATION_RE = re.compile(r"^([-+]?(\d+(?:\.\d*)?|\.\d+))(ns|us|ms|s)$")
 _DURATION_SCORE_RE = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:ns|us|ms|s)")
 _LAYOUT_SAMPLE = 512
 _KIND_SAMPLE = 256
+_MARKDOWN_ESCAPES = str.maketrans(
+    {
+        "\\": "\\\\",
+        "`": "\\`",
+        "~": "\\~",
+        "^": "\\^",
+        "$": "\\$",
+        "|": "\\|",
+    }
+)
+_MARKDOWN_PUNCTUATION = frozenset(string.punctuation)
 
-
-def _envelope_columns(row, _cache=None):
-    out = {}
-    for key, value in dict(row or {}).items():
-        if isinstance(value, dict):
-            buckets = key == "data"
-            cache_key = _nested_key(key, value, buckets) if _cache is not None else None
-            flat = _cache.get(cache_key) if cache_key is not None else None
-            if flat is None:
-                flat = {}
-                _flatten_into(key, value, flat, buckets=buckets)
-                if cache_key is not None and len(_cache) < 4096:
-                    _cache[cache_key] = flat
-            out.update(flat)
-        else:
-            out[key] = value
-    return out
+tabulate.PRESERVE_WHITESPACE = True
+tabulate.MIN_PADDING = 0
 
 
 def envelope_frame(payload):
@@ -349,18 +340,6 @@ def is_record(path):
         return False
 
 
-@functools.cache
-def _system_perf():
-    for directory in os.get_exec_path():
-        candidate = os.path.join(directory, "perf")
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
-    for candidate in ("/usr/bin/perf", "/usr/sbin/perf"):
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
-    return None
-
-
 def samples(path, bin=None, fields=_FIELDS):
     bin = bin or _system_perf()
     if not bin:
@@ -465,33 +444,6 @@ def is_duration_col(column):
     return _is_duration_event(str(column).split("/", 1)[0])
 
 
-def _table_number(value, duration=False):
-    if isinstance(value, str) and value.strip().lower() in _TABLE_EMPTY:
-        return float("nan")
-    if duration:
-        match = _DURATION_RE.match(str(value).strip())
-        if match:
-            return float(match.group(1)) * _DURATION_SCALE[match.group(3)]
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return value
-
-
-def _token_spans(text):
-    spans, start = [], None
-    for i, char in enumerate(text):
-        if char.isspace():
-            if start is not None:
-                spans.append((start, i))
-                start = None
-        elif start is None:
-            start = i
-    if start is not None:
-        spans.append((start, len(text)))
-    return spans
-
-
 def table_to_df(text):
     lines = str(text).splitlines()
     while lines and not lines[0]:
@@ -546,18 +498,6 @@ def to_float(value):
     return number if math.isfinite(number) else None
 
 
-def _format_duration_ns(ns):
-    if ns < 0:
-        return f"{ns:.2f}"
-    if ns < 1e3:
-        return f"{ns:.2f}ns"
-    if ns < 1e6:
-        return f"{ns / 1e3:.2f}us"
-    if ns < 1e9:
-        return f"{ns / 1e6:.2f}ms"
-    return f"{ns / 1e9:.2f}s"
-
-
 def format_duration(value):
     ns = to_float(value)
     if ns is None:
@@ -578,82 +518,6 @@ def format_number(value):
         except (TypeError, ValueError):
             return "" if _blank(value) else str(value)
     return f"{number:.2f}"
-
-
-def _format_char(value):
-    if isinstance(value, str):
-        return value
-    if isinstance(value, (list, tuple, set)):
-        return "".join(_format_char(item) for item in value)
-    try:
-        if _blank(value):
-            return ""
-    except Exception:
-        pass
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        try:
-            number = int(float(value))
-        except (TypeError, ValueError):
-            return "" if _blank(value) else str(value)
-    if number == 0:
-        return "\\0"
-    if 32 < number < 127:
-        return chr(number)
-    if number == 32:
-        return "\\x20"
-    if 0 <= number <= 0xFF:
-        return f"\\x{number:02x}"
-    if number > 0:
-        width = max(1, (number.bit_length() + 7) // 8)
-        raw = number.to_bytes(width, "little").rstrip(b"\0")
-        if raw:
-            return "".join(_format_char(byte) for byte in raw)
-    return format_number(value)
-
-
-def _data_char_addrs(df):
-    addrs = set()
-    attrs = getattr(df, "attrs", {}) or {}
-    values = list(attrs.get("data_chars") or ())
-    data = attrs.get("data")
-    if isinstance(data, dict):
-        values.extend(data.get("chars") or ())
-    for value in values:
-        try:
-            addrs.add(int(value))
-        except (TypeError, ValueError):
-            continue
-    return addrs
-
-
-def _data_column_addr(column):
-    text = str(column)
-    if not text.startswith("data."):
-        return None
-    try:
-        return int(text[len("data.") :], 0)
-    except (TypeError, ValueError):
-        return None
-
-
-def _is_plain_series(series):
-    try:
-        if _is_bool_series(series):
-            return True
-        if pd.api.types.is_integer_dtype(series):
-            return True
-        return not pd.api.types.is_numeric_dtype(series)
-    except Exception:
-        return False
-
-
-def _is_metric_series(series):
-    try:
-        return bool(pd.api.types.is_float_dtype(series))
-    except Exception:
-        return False
 
 
 def format_table(df, plain_columns=None):
@@ -708,15 +572,6 @@ def format_table(df, plain_columns=None):
     return out
 
 
-def _is_numeric(df, column):
-    try:
-        if pd.api.types.is_bool_dtype(df[column]):
-            return False
-        return bool(pd.api.types.is_numeric_dtype(df[column]))
-    except Exception:
-        return False
-
-
 def format_trace_table(df):
     return format_frame(df)
 
@@ -744,10 +599,6 @@ def print_table(df, max_rows=None, formatter=None):
             print(frame.to_string(index=False), flush=True)
         except Exception:
             print(str(frame), flush=True)
-
-
-def _expression_like(name):
-    return isinstance(name, str) and any(ch in name for ch in "()+-*/%")
 
 
 def expand_aliases(value):
@@ -977,26 +828,6 @@ def merge_envelope_data(payload, df):
     return _order_bench_columns(df)
 
 
-def _restore_attrs(frames, df):
-    for frame in frames:
-        for key in (
-            "data",
-            "config",
-            "info",
-            "id",
-            "analyze",
-            "analyze_columns",
-            "analyze_file",
-            "analyze_name",
-        ):
-            value = (getattr(frame, "attrs", {}) or {}).get(key)
-            if value is not None and key not in df.attrs:
-                try:
-                    df.attrs[key] = value
-                except Exception:
-                    pass
-
-
 def eval_events(df, events):
     if any(n in (df.index.names or []) for n in _IDENTITY_COLUMNS):
         df = df.reset_index()
@@ -1150,6 +981,203 @@ def resolve_groupby(df, groupby, default_groupby=None):
         )
         if c in rec.columns
     ]
+
+
+def format_frame(frame):
+    if frame is None:
+        return ""
+    try:
+        columns = list(frame.columns)
+    except Exception:
+        columns = []
+    if not columns:
+        return ""
+    try:
+        out = _markdown_frame(format_table(frame))
+        return _to_markdown(out)
+    except Exception:
+        try:
+            return frame.to_string(index=False)
+        except Exception:
+            return str(frame)
+
+
+def _envelope_columns(row, _cache=None):
+    out = {}
+    for key, value in dict(row or {}).items():
+        if isinstance(value, dict):
+            buckets = key == "data"
+            cache_key = _nested_key(key, value, buckets) if _cache is not None else None
+            flat = _cache.get(cache_key) if cache_key is not None else None
+            if flat is None:
+                flat = {}
+                _flatten_into(key, value, flat, buckets=buckets)
+                if cache_key is not None and len(_cache) < 4096:
+                    _cache[cache_key] = flat
+            out.update(flat)
+        else:
+            out[key] = value
+    return out
+
+
+@functools.cache
+def _system_perf():
+    for directory in os.get_exec_path():
+        candidate = os.path.join(directory, "perf")
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    for candidate in ("/usr/bin/perf", "/usr/sbin/perf"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def _table_number(value, duration=False):
+    if isinstance(value, str) and value.strip().lower() in _TABLE_EMPTY:
+        return float("nan")
+    if duration:
+        match = _DURATION_RE.match(str(value).strip())
+        if match:
+            return float(match.group(1)) * _DURATION_SCALE[match.group(3)]
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def _token_spans(text):
+    spans, start = [], None
+    for i, char in enumerate(text):
+        if char.isspace():
+            if start is not None:
+                spans.append((start, i))
+                start = None
+        elif start is None:
+            start = i
+    if start is not None:
+        spans.append((start, len(text)))
+    return spans
+
+
+def _format_duration_ns(ns):
+    if ns < 0:
+        return f"{ns:.2f}"
+    if ns < 1e3:
+        return f"{ns:.2f}ns"
+    if ns < 1e6:
+        return f"{ns / 1e3:.2f}us"
+    if ns < 1e9:
+        return f"{ns / 1e6:.2f}ms"
+    return f"{ns / 1e9:.2f}s"
+
+
+def _format_char(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple, set)):
+        return "".join(_format_char(item) for item in value)
+    try:
+        if _blank(value):
+            return ""
+    except Exception:
+        pass
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        try:
+            number = int(float(value))
+        except (TypeError, ValueError):
+            return "" if _blank(value) else str(value)
+    if number == 0:
+        return "\\0"
+    if 32 < number < 127:
+        return chr(number)
+    if number == 32:
+        return "\\x20"
+    if 0 <= number <= 0xFF:
+        return f"\\x{number:02x}"
+    if number > 0:
+        width = max(1, (number.bit_length() + 7) // 8)
+        raw = number.to_bytes(width, "little").rstrip(b"\0")
+        if raw:
+            return "".join(_format_char(byte) for byte in raw)
+    return format_number(value)
+
+
+def _data_char_addrs(df):
+    addrs = set()
+    attrs = getattr(df, "attrs", {}) or {}
+    values = list(attrs.get("data_chars") or ())
+    data = attrs.get("data")
+    if isinstance(data, dict):
+        values.extend(data.get("chars") or ())
+    for value in values:
+        try:
+            addrs.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    return addrs
+
+
+def _data_column_addr(column):
+    text = str(column)
+    if not text.startswith("data."):
+        return None
+    try:
+        return int(text[len("data.") :], 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_plain_series(series):
+    try:
+        if _is_bool_series(series):
+            return True
+        if pd.api.types.is_integer_dtype(series):
+            return True
+        return not pd.api.types.is_numeric_dtype(series)
+    except Exception:
+        return False
+
+
+def _is_metric_series(series):
+    try:
+        return bool(pd.api.types.is_float_dtype(series))
+    except Exception:
+        return False
+
+
+def _is_numeric(df, column):
+    try:
+        if pd.api.types.is_bool_dtype(df[column]):
+            return False
+        return bool(pd.api.types.is_numeric_dtype(df[column]))
+    except Exception:
+        return False
+
+
+def _expression_like(name):
+    return isinstance(name, str) and any(ch in name for ch in "()+-*/%")
+
+
+def _restore_attrs(frames, df):
+    for frame in frames:
+        for key in (
+            "data",
+            "config",
+            "info",
+            "id",
+            "analyze",
+            "analyze_columns",
+            "analyze_file",
+            "analyze_name",
+        ):
+            value = (getattr(frame, "attrs", {}) or {}).get(key)
+            if value is not None and key not in df.attrs:
+                try:
+                    df.attrs[key] = value
+                except Exception:
+                    pass
 
 
 def _nested_key(prefix, node, buckets):
@@ -1449,19 +1477,6 @@ def _parse_lines(text, fields=None):
             row[name] = value
         rows.append(row)
     return pd.DataFrame(rows, columns=field_names)
-
-
-_MARKDOWN_ESCAPES = str.maketrans(
-    {
-        "\\": "\\\\",
-        "`": "\\`",
-        "~": "\\~",
-        "^": "\\^",
-        "$": "\\$",
-        "|": "\\|",
-    }
-)
-_MARKDOWN_PUNCTUATION = frozenset(string.punctuation)
 
 
 def _markdown_escape(text):
@@ -2068,27 +2083,11 @@ def _markdown_frame(frame):
 
 def _to_markdown(frame):
     return frame.to_markdown(
-        index=True, disable_numparse=False, preserve_whitespace=True
+        index=True,
+        disable_numparse=False,
+        preserve_whitespace=True,
+        floatfmt=".3f",
     )
-
-
-def format_frame(frame):
-    if frame is None:
-        return ""
-    try:
-        columns = list(frame.columns)
-    except Exception:
-        columns = []
-    if not columns:
-        return ""
-    try:
-        out = _markdown_frame(format_table(frame))
-        return _to_markdown(out)
-    except Exception:
-        try:
-            return frame.to_string(index=False)
-        except Exception:
-            return str(frame)
 
 
 def _write_frame(frame):

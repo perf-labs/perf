@@ -4062,3 +4062,16 @@ class TestSplitGroupsSingleGroup(unittest.TestCase):
             core._split_groups("", ["x"], single_group=True),
             [["x"]],
         )
+
+
+class TestParseMemorySize(unittest.TestCase):
+    def test_parse_memory_size_and_sysconf_memory(self):
+        self.assertIsNone(core._parse_memory_size("max"))
+        self.assertIsNone(core._parse_memory_size("bad"))
+        self.assertIsNone(core._parse_memory_size("0"))
+        self.assertIsNone(core._parse_memory_size(str(1 << 60)))
+        self.assertEqual(core._parse_memory_size("4096"), 4096)
+        with patch.object(core.os, "sysconf", side_effect=[100, 4096]):
+            self.assertEqual(core._sysconf_available_memory(), 409600)
+        with patch.object(core.os, "sysconf", side_effect=OSError("no")):
+            self.assertEqual(core._sysconf_available_memory(), 0)

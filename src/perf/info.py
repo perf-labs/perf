@@ -113,6 +113,12 @@ _OS_CUR_FREQ_FILES = (
     "scaling_cur_freq",
     "cpuinfo_cur_freq",
 )
+_CACHE_SIZE_INFO_KEYS = (
+    ("L1d", ("l1d_cache_size", "l1_data_cache_size", "l1d_cache")),
+    ("L1i", ("l1i_cache_size", "l1_instruction_cache_size", "l1i_cache")),
+    ("L2", ("l2_cache_size", "l2_cache")),
+    ("L3", ("l3_cache_size", "l3_cache")),
+)
 
 
 class ElfProject:  # pylint: disable=too-few-public-methods
@@ -430,6 +436,10 @@ def format_hz(hz):
     if hz >= 1_000:
         return f"{hz / 1_000:.0f}Khz"
     return f"{hz}Hz"
+
+
+def tsc_freq():
+    return _tsc_hz()
 
 
 def _is_clone(label):
@@ -883,10 +893,6 @@ def _tsc_hz():
     return None
 
 
-def tsc_freq():
-    return _tsc_hz()
-
-
 @functools.lru_cache(maxsize=512)
 def _cpu_freq(cpu=None):
     resolved = _resolve_cpu(cpu)
@@ -1134,14 +1140,6 @@ def _sysfs_cache_sizes(cpu):
         elif lv == 3:
             out["L3"] = _format_size(size)
     return out
-
-
-_CACHE_SIZE_INFO_KEYS = (
-    ("L1d", ("l1d_cache_size", "l1_data_cache_size", "l1d_cache")),
-    ("L1i", ("l1i_cache_size", "l1_instruction_cache_size", "l1i_cache")),
-    ("L2", ("l2_cache_size", "l2_cache")),
-    ("L3", ("l3_cache_size", "l3_cache")),
-)
 
 
 def _fallback_cache_sizes():

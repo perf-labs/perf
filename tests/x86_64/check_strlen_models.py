@@ -8,10 +8,10 @@ match = re.search(r"found (\d+) solution\(s\) for target strlen", text)
 assert match, "missing exploration summary"
 solutions = int(match.group(1))
 assert solutions > 0, solutions
-marker = "synthesised data (models):\n"
-index = text.find(marker)
+MARKER = "synthesised data (models):\n"
+index = text.find(MARKER)
 assert index >= 0, "missing model debug dump"
-start = text.index("[", index + len(marker))
+start = text.index("[", index + len(MARKER))
 models, _end = json.JSONDecoder().raw_decode(text, start)
 assert len(models) >= solutions, (len(models), solutions)
 addrs = {

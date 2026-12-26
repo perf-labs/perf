@@ -339,16 +339,18 @@ and syntax. The `config` dict accepts these keys (or a subset as overrides):
 | `branch`                 | `predictable`, `unpredictable`, bool, or dict with `prediction` and per-`mem`/`regs` overrides                                                                                                                                                                                      |
 | `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides                                                                                                                                                                       |
 | `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                                                                                                                                                        |
-| `code`                   | measured-code alignment; power of two >= 1 (asm snippets and labels)                                                                                                                                                                                                                |
-| `stack`                  | `size` (`auto` = perfconfig default, or bytes), `align` (`native` or power of two)                                                                                                                                                                               |
-| `heap`                   | `size` (`auto` or bytes)                                                                                                                                                                                                                                                               |
-| `func`                   | `align` (power of two) and `order` (`native`, `random`) for binary functions                                                                                                                                                                                                        |
+| `code`                   | measured-code alignment: `native` (arch preferred) or an explicit power of two >= 1 (`1` emits no padding); applies to snippets, labels, binary functions, and binary regions |
+| `stack`                  | `size` (bytes, default from perfconfig), `align` (`native` = arch ABI alignment, or a power of two >= 1) |
+| `heap`                   | `size` (`auto` = grows to fit input count/stride with a 4 KiB fallback, or explicit bytes >= 8) |
+| `func`                   | `align` (power of two >= 1) and `order` (`original`, `random`) for binary functions |
 | `backend`                | `loop`/`unroll`, a per-mode map, options `count`, `probes`, `runs`, `target`, and settings `seed` (integer or `random`), `samples`, `iterations` (pinned count or `{"min", "max"}`), `external` (`lib` for model shared libraries, `stdout`/`stderr` for target output passthrough) |
 
 Result frames and JSON envelopes carry every non-backend config parameter that produced each row;
 the resolved backend stays in the pandas `attrs["config"]["backend"]`.
-`auto` values are expanded to the effective value, so `stack.size` and `heap.size` are
-byte counts rather than placeholders.
+All config output values are resolved scalars: `auto` and `native` placeholders are never
+emitted in result columns or JSON (native alignments become byte values and
+`heap.size=auto` becomes the maximum heap bytes used, including grown buffers).
+`thread` fields accept `none` to leave `affinity` or `numa` unset.
 
 ```py
 config = {
@@ -588,7 +590,7 @@ perf.plot.config = {"style": "dark_background", "figure.figsize": [12, 6]}
 perf.system.info(event=None)
 perf.system.status(profile=None, *, overrides=None, user=False)
 perf.system.tune(profile=None, *, overrides=None, dry_run=False, user=False)
-perf.system.test(cpu=None, iterations=None, samples=None)
+perf.system.test(cpu=None)
 ```
 
 ```py
@@ -597,7 +599,7 @@ perf.system.status("latency")
 perf.system.status(overrides={"swappiness": 0})
 perf.system.tune(dry_run=True)
 perf.system.tune("latency", overrides={"swappiness": 0})
-checks = perf.system.test(cpu=0, iterations=20)
+checks = perf.system.test(cpu=0)
 assert checks.attrs["ok"]
 ```
 
@@ -1137,7 +1139,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 | `clflushopt` (optional `cldemote`)                       | cache/TLB steering                                                                                 | Emitted eviction code uses `clflushopt`; `cldemote` is used when `/proc/cpuinfo` advertises it. Ring 3 cannot execute `invlpg`.                                                                                                                                                                                                                                                                                                                                  |
 | C/C++ compiler driver: `$CXX`, `$CC`, `g++`, or `gcc`    | `.o` / `.a` targets                                                                                | Relocatable objects and archives are linked with a tiny driver into a temporary executable (`-pie -fPIE`, then `-fno-pie -no-pie`); raises if none is found.                                                                                                                                                                                                                                                                                                     |
 | System `perf` (`linux-perf`) with `script`               | `perf.data` inputs; optional `perf <command>` aliases                                              | `perf.data` parsing shells out to `perf script` (looked up on `PATH`, then `/usr/bin/perf`, `/usr/sbin/perf`). Without it, use JSON/DataFrame data and call `perf-<command>` directly. Upstream `perf` dispatches unknown `perf <command>` to `perf-<command>` on `PATH`.                                                                                                                                                                                        |
-| Network or local uops.info XML                           | `analyze` cost columns (`latency`, `throughput`, `uops`, `ports`); `system test` comparison values | Models Intel Nehalem–Arrow Lake/Emerald Rapids (incl. SKX/CLX and Atom) and AMD Zen–Zen 5; select with `config.arch=<name or brand>` or `auto`. First use downloads `instructions.xml` (~140 MB) to `PERF_UOPS_CACHE` (default `$XDG_CACHE_HOME` or `~/.cache`, under `perf-labs/uops.info`); set `PERF_UOPS_XML` to a path, URL, or `off`. Costs are modeled, not measured on the modeled CPU; unknown arch/offline leaves columns blank and disassembly works. |
+| Network or local uops.info XML                           | `analyze` cost columns (`latency`, `throughput`, `uops`, `ports`); `system test` comparison values | Models Intel Nehalem–Arrow Lake/Emerald Rapids (incl. SKX/CLX and Atom) and AMD Zen–Zen 5; select with `config.arch=<name or brand>` or `native`. First use downloads `instructions.xml` (~140 MB) to `PERF_UOPS_CACHE` (default `$XDG_CACHE_HOME` or `~/.cache`, under `perf-labs/uops.info`); set `PERF_UOPS_XML` to a path, URL, or `off`. Costs are modeled, not measured on the modeled CPU; unknown arch/offline leaves columns blank and disassembly works. |
 | `sudo` or root                                           | `perf system tune` writes                                                                          | CLI re-execs through `sudo` unless already root or using `--dry-run`/`--user`; Python API never escalates. Missing drivers/services (`msr`, `systemd`/`service`, cpufreq, IRQ affinity) make settings unavailable/unsupported.                                                                                                                                                                                                                                   |
 | Writable temp directory                                  | `profile` ring; `.o`/`.a` linking                                                                  | `profile` creates a temporary shared ring file and linking uses a temporary directory.                                                                                                                                                                                                                                                                                                                                                                           |
 

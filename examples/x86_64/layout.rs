@@ -22,12 +22,12 @@
 
 // REQUIRES: x86_64, rustc
 // RUN: rustc --edition 2021 --emit=obj --crate-type lib -C panic=abort -C opt-level=3 layout.rs -o layout.rs.o
-// RUN: perf benchmark layout.rs.o:hot_sum --data.arg0=1000 --func.align=16 --func.order=native -m latency -n native --config.backend.samples=2 --config.backend.iterations=3 --json layout.native.json
+// RUN: perf benchmark layout.rs.o:hot_sum --data.arg0=1000 --func.align=16 --func.order=original -m latency -n native --config.backend.samples=2 --config.backend.iterations=3 --json layout.native.json
 // RUN: perf benchmark layout.rs.o:hot_sum --data.arg0=1000 --func.align=64 --func.order=random -m latency -n random --config.backend.samples=2 --config.backend.iterations=3 --json layout.random.json
 // RUN: perf view -e duration_time/operations -g name,config.func.align,config.func.order --stat min,median -- layout.native.json layout.random.json
 // RUN: perf compare -g mode -e duration_time/operations -- layout.native.json layout.random.json
 // RUN: perf benchmark layout.rs.o:hot_sum --data.arg0=1000 --icache=hot,cold -m latency --config.backend.samples=2 --config.backend.iterations=3 | perf view -e duration_time/operations -g config.icache --stat min,median
-// TIP: --func.align/--func.order lay out and align functions in the emulated ELF; --icache steers the code page's L1i residency; --code.align is the asm-snippet/label equivalent (see spec.s)
+// TIP: --func.align/--func.order lay out and align functions in the emulated ELF; --icache steers the code page's L1i residency; --code.align applies to the measured code unit (snippets, labels, binary functions, and binary regions; see spec.s)
 
 #[inline(never)]
 #[no_mangle]

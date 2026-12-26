@@ -345,7 +345,7 @@ def _build_parser():
         "--config.mode=auto|disassemble|trace|explore selects analysis work; "
         "--config.arch=SKX pins the uops.info microarchitecture, using native "
         "names (SKX, ADL-P, ZEN4), brand aliases (haswell, alderlake), or "
-        "native/auto for host detection (default: detected host); "
+        "native for host detection (default: detected host); "
         "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
         "native option (e.g. --mode=auto)",
     )

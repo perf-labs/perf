@@ -28,8 +28,8 @@
 // DEALINGS IN THE SOFTWARE.
 // REQUIRES: x86_64, rustc, topdown, pmu
 // RUN: rustc --edition 2021 --emit=obj --crate-type lib -C panic=abort -C opt-level=3 topdown.rs -o topdown.rs.o
-// RUN: perf benchmark topdown.rs.o:bad_speculations --data.arg0=50000 -m latency -e 'topdown-*' -n bad_speculations --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json topdown.bad_speculations.json
-// RUN: perf benchmark topdown.rs.o:frontend_bound --data.arg0=100 --data.arg1=7 -m latency -e 'topdown-*' -n frontend_bound --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json topdown.frontend_bound.json
+// RUN: perf benchmark topdown.rs.o:bad_speculations --data.arg0=50000 -m latency -e 'topdown-*' -n bad_speculations --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --config.thread.affinity=none --json topdown.bad_speculations.json
+// RUN: perf benchmark topdown.rs.o:frontend_bound --data.arg0=100 --data.arg1=7 -m latency -e 'topdown-*' -n frontend_bound --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --config.thread.affinity=none --json topdown.frontend_bound.json
 // RUN: perf view -e 'topdown-*' -g name --stat median -- topdown.bad_speculations.json topdown.frontend_bound.json
 // TIP: the dominant slot names the next experiment: bad_speculations -> branch layout/cmov, frontend_bound -> code size/alignment, backend_bound -> cache/TLB or ports, retiring -> IPC/ports; no topdown events on this PMU? use -e cycles,instructions,@ipc
 

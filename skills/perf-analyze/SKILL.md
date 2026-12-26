@@ -61,7 +61,7 @@ mispredictions, port conflicts with surrounding code, or dynamic frequency.
 Label model values as models in hypotheses and reports.
 
 Select the modeled microarchitecture with `--config.arch=<name|brand>` (for
-example `SKX`, `ADL-P`, `ZEN4`, `haswell`, `alderlake`) or `native`/`auto` for
+example `SKX`, `ADL-P`, `ZEN4`, `haswell`, `alderlake`) or `native` for
 the host. The first use downloads/caches uops.info XML (~140 MB) under
 `PERF_UOPS_CACHE`/`$XDG_CACHE_HOME`/`~/.cache/perf-labs/uops.info`; set
 `PERF_UOPS_XML` to a local path/URL or `off` to disable. Unknown architecture

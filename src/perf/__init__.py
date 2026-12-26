@@ -30,15 +30,23 @@ from importlib.metadata import (
 )
 from types import SimpleNamespace as _SimpleNamespace
 
+# pylint: disable=undefined-all-variable
+__all__ = [
+    "__version__",
+    "analyze",
+    "benchmark",
+    "compare",
+    "optimize",
+    "plot",
+    "profile",
+    "prove",
+    "system",
+]
+
 try:
     __version__ = _version("perf-labs")
 except _PackageNotFoundError:
     __version__ = "0.0.0"
-
-_logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITICAL)
-
-for _noisy_logger in ("angr", "cle"):
-    _logging.getLogger(_noisy_logger).setLevel(_logging.ERROR)
 
 _SUBMODULES = frozenset(
     {
@@ -68,6 +76,11 @@ _ATTRS = {
     "optimize": ("opt", "optimize"),
     "profile": ("prof", "profile"),
 }
+
+_logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITICAL)
+
+for _noisy_logger in ("angr", "cle"):
+    _logging.getLogger(_noisy_logger).setLevel(_logging.ERROR)
 
 
 def _plot_config():
@@ -114,22 +127,8 @@ class _PerfModule(_types.ModuleType):  # pylint: disable=too-few-public-methods
         super().__setattr__(name, value)
 
 
-_sys.modules[__name__].__class__ = _PerfModule
-
-
 def __dir__():
     return sorted(set(globals()) | set(__all__) | set(_SUBMODULES))
 
 
-# pylint: disable=undefined-all-variable
-__all__ = [
-    "__version__",
-    "analyze",
-    "benchmark",
-    "compare",
-    "optimize",
-    "plot",
-    "profile",
-    "prove",
-    "system",
-]
+_sys.modules[__name__].__class__ = _PerfModule

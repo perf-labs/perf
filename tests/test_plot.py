@@ -2277,12 +2277,12 @@ class TestPlotCfg(unittest.TestCase):
             normalize_config(
                 {
                     "code": [{"align": 1}, {"align": 16}],
-                    "thread": [[{"affinity": None, "priority": "normal"}]],
+                    "thread": [[{"affinity": "none", "priority": "normal"}]],
                 }
             ),
             {
                 "code.align": [1, 16],
-                "thread.affinity": [None],
+                "thread.affinity": ["none"],
                 "thread.priority": ["normal"],
             },
         )
@@ -5195,3 +5195,31 @@ class TestPlotAuditRegressions(unittest.TestCase):
     def test_plot_requires_a_dataframe(self):
         with self.assertRaisesRegex(ValueError, "pandas DataFrame"):
             pl.plot(None)
+
+
+class TestPlotHelpers(unittest.TestCase):
+    def test_has_auto_rows_sample_cap_and_notebook_shell(self):
+        import builtins
+        from types import SimpleNamespace
+
+        class BadString:
+            def __str__(self):
+                return self._bad()
+
+            def _bad(self):
+                raise RuntimeError("bad")
+
+        self.assertFalse(pl._has_auto_rows([BadString()]))
+        self.assertTrue(pl._has_auto_rows(["auto"]))
+        self.assertEqual(pl._sample_cap([[42]]), 10000)
+        self.assertEqual(pl._sample_cap(["swarm"]), 1000)
+        self.assertEqual(pl._sample_cap(["violin"]), 5000)
+        with patch.object(builtins, "get_ipython", lambda: None, create=True):
+            self.assertIsNone(pl._notebook_shell())
+        shell = SimpleNamespace(kernel=object())
+        with patch.object(builtins, "get_ipython", lambda: shell, create=True):
+            self.assertIs(pl._notebook_shell(), shell)
+        with patch.object(
+            builtins, "get_ipython", side_effect=RuntimeError("bad"), create=True
+        ):
+            self.assertIsNone(pl._notebook_shell())

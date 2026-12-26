@@ -117,34 +117,6 @@ __all__ = [
 ]
 
 _bench = _LazyModule("perf.bench")
-
-
-def _stack_size(spec):
-    return _bench._stack_size(spec)
-
-
-def _stack_align(spec):
-    return _bench._stack_align(spec)
-
-
-def _project_cache_id(file, config):
-    return _bench._project_cache_id(file, config)
-
-
-os.environ.setdefault(
-    "RTDB_BASE", os.path.join(tempfile.gettempdir(), "perf-labs-rtdb")
-)
-for _quiet_logger, _quiet_level in (
-    ("angr.analyses.fcp", logging.CRITICAL),
-    ("angr.state_plugins.unicorn_engine", logging.CRITICAL),
-    ("angr.knowledge_plugins.rtdb", logging.CRITICAL),
-    ("angr.analyses.cfg.cfg_fast", logging.ERROR),
-):
-    try:
-        logging.getLogger(_quiet_logger).setLevel(_quiet_level)
-    except Exception:  # pragma: no cover
-        pass
-
 _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
@@ -175,7 +147,6 @@ _SOURCE_EVENTS = {
 _SOURCE_EVENT_NAMES = frozenset(_SOURCE_EVENTS)
 _VALID_EXPLORE_KEYS = frozenset(_cfg.explore_defaults().keys())
 _EXPLORE_BUDGET_KEYS = ("steps", "states", "branches", "time_budget")
-
 
 _BRANCH_JUMPKINDS = frozenset({"ijk_boring", "ijk_indirect"})
 _EXPLORE_CACHE = {}
@@ -251,285 +222,19 @@ _LAZY_ANGR_ATTRS = {
     ),
 }
 
-
-@functools.lru_cache(maxsize=1)
-def _fast_region_identifier():
-    from angr.analyses.decompiler.region_identifier import RegionIdentifier
-
-    class _FastRegionIdentifier(RegionIdentifier):
-        _head_cache = {}
-        _cache_lock = _DECOMPILE_LOCK
-
-        @staticmethod
-        def _nested_loop_count(graph, scc, head):
-            return 0
-
-        def _find_loop_headers(self, graph):
-            with type(self)._cache_lock:
-                type(self)._head_cache = {}
-            return super()._find_loop_headers(graph)
-
-        @classmethod
-        def _can_head_loop(cls, graph, scc, head):
-            key = (frozenset(scc), head)
-            with cls._cache_lock:
-                cached = cls._head_cache.get(key)
-            if cached is None:
-                cached = super()._can_head_loop(graph, scc, head)
-                with cls._cache_lock:
-                    cls._head_cache[key] = cached
-            return cached
-
-    return _FastRegionIdentifier
-
-
-def __getattr__(name):
-    if name in (
-        "_stack_size",
-        "_stack_align",
-        "_project_cache_id",
-        "_bench_project",
-    ):
-        return getattr(_bench, name)
-    if name == "_FastRegionIdentifier":
-        value = _fast_region_identifier()
-        globals()[name] = value
-        return value
-    if name in _LAZY_ANGR_ATTRS:
-        module_name, attribute = _LAZY_ANGR_ATTRS[name]
-        module = importlib.import_module(module_name)
-        value = getattr(module, attribute) if attribute else module
-        globals()[name] = value
-        return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-@contextlib.contextmanager
-def _fast_region_identification():
-    package = importlib.import_module("angr.analyses.decompiler")
-    module = importlib.import_module("angr.analyses.decompiler.decompiler")
-    identifier = _fast_region_identifier()
-    with _DECOMPILE_LOCK:
-        previous = package.RegionIdentifier
-        package.RegionIdentifier = identifier
-        module.RegionIdentifier = identifier
-        try:
-            yield
-        finally:
-            package.RegionIdentifier = previous
-            module.RegionIdentifier = previous
-
-
-def _parse_explore_int(path, value, minimum=0):
-    if isinstance(value, (list, tuple)):
-        raise ValueError(f"{path} must be a single integer >= {minimum}, got {value!r}")
-    try:
-        if isinstance(value, bool):
-            raise TypeError
-        number = int(value, 0) if isinstance(value, str) else int(value)
-    except (TypeError, ValueError) as ex:
-        raise ValueError(
-            f"{path} must be an integer >= {minimum}, got {value!r}"
-        ) from ex
-    if number < minimum:
-        raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
-    return number
-
-
-def _parse_explore_time_budget(value):
-    if isinstance(value, (list, tuple)):
-        raise ValueError(
-            f"backend.explore.time_budget must be a single value >= 0, got {value!r}"
-        )
-    try:
-        if isinstance(value, bool):
-            raise TypeError
-        number = float(value)
-    except (TypeError, ValueError) as ex:
-        raise ValueError(
-            f"backend.explore.time_budget must be >= 0, got {value!r}"
-        ) from ex
-    if math.isnan(number) or number < 0:
-        raise ValueError(f"backend.explore.time_budget must be >= 0, got {value!r}")
-    return number
-
-
-def _validate_explore(config):
-    backend = (config or {}).get("backend") if isinstance(config, dict) else None
-    explore_cfg = backend.get("explore") if isinstance(backend, dict) else None
-    if explore_cfg is None:
-        return
-    if not isinstance(explore_cfg, dict):
-        raise ValueError(
-            f"unknown backend.explore config {explore_cfg!r}; expected a dict like "
-            f"{_cfg.explore_defaults()!r}"
-        )
-    for key in explore_cfg:
-        if key not in _VALID_EXPLORE_KEYS:
-            raise ValueError(
-                f"unknown backend.explore key {key!r}; expected one of "
-                f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
-            )
-    for key in ("steps", "states", "branches"):
-        value = explore_cfg.get(key)
-        if value is not None:
-            explore_cfg[key] = _parse_explore_int(
-                f"backend.explore.{key}",
-                value,
-                minimum=0 if key in ("steps", "states", "branches") else 1,
-            )
-    timeout = explore_cfg.get("time_budget")
-    if timeout is not None:
-        explore_cfg["time_budget"] = _parse_explore_time_budget(timeout)
-
-
-def _validated_explore_config(config):
-    config = copy.deepcopy(config) if config is not None else None
-    _validate_explore(config)
-    return config
-
-
-def _fmt_explore_value(key, value):
-    if key == "time_budget":
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            return str(value)
-        return str(int(number)) if number.is_integer() else str(number)
-    return str(value)
-
-
-def _explore_effective_budget(
-    config=None, timeout=None, steps=None, states=None, branches=None
+os.environ.setdefault(
+    "RTDB_BASE", os.path.join(tempfile.gettempdir(), "perf-labs-rtdb")
+)
+for _quiet_logger, _quiet_level in (
+    ("angr.analyses.fcp", logging.CRITICAL),
+    ("angr.state_plugins.unicorn_engine", logging.CRITICAL),
+    ("angr.knowledge_plugins.rtdb", logging.CRITICAL),
+    ("angr.analyses.cfg.cfg_fast", logging.ERROR),
 ):
-
-    def _int_or(fallback, value):
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return int(fallback)
-
-    def _from_config(getter, fallback):
-        try:
-            return int(getter(config))
-        except Exception:
-            return int(fallback)
-
-    defaults = {
-        "steps": _cfg.explore_default("steps"),
-        "states": _cfg.explore_default("states"),
-        "branches": _cfg.explore_default("branches"),
-        "time_budget": _cfg.explore_default("time_budget"),
-    }
     try:
-        eff_timeout = (
-            float(timeout)
-            if timeout is not None
-            else float(_cfg.explore_time_budget_value(config))
-        )
-    except Exception:
-        eff_timeout = float(defaults["time_budget"])
-    return {
-        "steps": (
-            _int_or(defaults["steps"], steps)
-            if steps is not None
-            else _from_config(_cfg.explore_steps, defaults["steps"])
-        ),
-        "states": (
-            _int_or(defaults["states"], states)
-            if states is not None
-            else _from_config(_cfg.explore_states_limit, defaults["states"])
-        ),
-        "branches": (
-            _int_or(defaults["branches"], branches)
-            if branches is not None
-            else _from_config(_cfg.explore_branches_limit, defaults["branches"])
-        ),
-        "time_budget": eff_timeout,
-    }
-
-
-def _explore_budget_hint(exhausted=(), budget=None):
-    budget = budget if isinstance(budget, dict) else {}
-    parts = []
-    seen = []
-    for key in exhausted or ():
-        if key not in _EXPLORE_BUDGET_KEYS or key in seen:
-            continue
-        seen.append(key)
-        current = budget.get(key)
-        if current is None:
-            parts.append(f"increase backend.explore.{key}")
-            continue
-        parts.append(
-            f"increase backend.explore.{key} from {_fmt_explore_value(key, current)} "
-            f"(e.g. --config.backend.explore.{key}=...)"
-        )
-    if not seen:
-        parts.append("increase backend.explore.steps/states/branches/timeout")
-    parts.append(
-        "or concretize inputs (e.g. data={'regs': {'rdi': 1}} / "
-        "--data.rdi=1, plus explicit memory values) to limit the "
-        "explored solution space"
-    )
-    return "; ".join(parts)
-
-
-def _simgr_budget(simgr):
-    info = getattr(simgr, "_perf_explore_budget", None)
-    return dict(info) if isinstance(info, dict) else {}
-
-
-def _budgets_from_metas(metas, fallback):
-    budget = dict(fallback or {})
-    exhausted = []
-    for meta in metas or ():
-        if not isinstance(meta, dict):
-            continue
-        info = meta.get("budget")
-        if isinstance(info, dict):
-            for key in _EXPLORE_BUDGET_KEYS:
-                if key in info:
-                    budget[key] = info[key]
-            candidates = info.get("exhausted") or ()
-        else:
-            candidates = ()
-        for key in (*candidates, *(meta.get("exhausted") or ())):
-            if key in _EXPLORE_BUDGET_KEYS and key not in exhausted:
-                exhausted.append(key)
-    return budget, exhausted
-
-
-def _explore_key(config=None):
-    return (
-        _cfg.explore_steps(config),
-        _cfg.explore_states_limit(config),
-        _cfg.explore_branches_limit(config),
-        _cfg.explore_time_budget_value(config),
-    )
-
-
-def _debug_json(title, obj):
-    try:
-        text = dumps_json(obj, indent=2)
+        logging.getLogger(_quiet_logger).setLevel(_quiet_level)
     except Exception:  # pragma: no cover
-        try:
-            text = repr(obj)
-        except Exception:
-            text = "<unprintable>"
-    _debug_log(f"{title}:\n{text}")
-
-
-def _merge_analyze_config(config):
-    base = _cfg.analyze_config()
-    if config is None:
-        override = {}
-    elif isinstance(config, dict):
-        override = config
-    else:
-        raise ValueError(f"config must be a dict, got {config!r}")
-    merged = _deep_merge(base, copy.deepcopy(override))
-    return _bench._merge_config(merged)
+        pass
 
 
 @with_progress(None, "analyzing")
@@ -642,7 +347,9 @@ def analyze(
     df.attrs["file"] = file_label
     df.attrs["name"] = label
     df.attrs["code"] = code
-    df.attrs["config"] = config
+    df.attrs["config"] = _bench.resolve_config(
+        config, _bench._config_output_resolvers(data)
+    )
     if data:
         df.attrs["data"] = data
         if data.get("chars"):
@@ -663,42 +370,6 @@ def analyze(
         df.attrs["decompile_source"] = decompile_info.get("source")
         if decompile_rows is not None:
             df.attrs["decompile_debug"] = decompile_rows
-    return df
-
-
-def _add_depth(df, insns):
-    if not isinstance(df, pd.DataFrame):
-        return df
-    levels_by_addr = {}
-    try:
-        levels = _assembly_indents(insns)
-        levels_by_addr = {
-            int(insn.address): int(level) for insn, level in zip(insns, levels)
-        }
-    except Exception:  # pragma: no cover - defensive
-        pass
-    depths = []
-    try:
-        addresses = df["address"].tolist() if "address" in df.columns else []
-        for address in addresses:
-            try:
-                depths.append(levels_by_addr.get(int(address), 0))
-            except (TypeError, ValueError):
-                depths.append(0)
-    except Exception:  # pragma: no cover - defensive
-        depths = []
-    if len(depths) != len(df):
-        depths = [0] * len(df)
-    depth = pd.Series(depths, index=df.index, dtype="int64")
-    if _DEPTH_COLUMN in df.columns:
-        df[_DEPTH_COLUMN] = depth
-    else:
-        position = (
-            list(df.columns).index(_INTEL_COLUMN)
-            if _INTEL_COLUMN in df.columns
-            else len(df.columns)
-        )
-        df.insert(position, _DEPTH_COLUMN, depth)
     return df
 
 
@@ -1347,6 +1018,541 @@ def prove(
     return _result()
 
 
+def solve(solutions, branch_cfg=None, arch=None):
+    if not solutions:
+        return []
+
+    pinned_addrs = _pinned_branch_addrs(branch_cfg)
+    evaluator = _ModelEvaluator(prune_bounds=True)
+
+    models = []
+    for solution in solutions:
+        state = solution["state"]
+        needed = set()
+        for accesses in (solution["reads"], solution["writes"]):
+            for entry in accesses or ():
+                for expr in entry:
+                    if expr is None:
+                        continue
+                    for var_key, _node in evaluator.leaves(expr):
+                        needed.add(var_key)
+
+        ret_sym = _return_sym(state)
+        ret_values = _return_values(ret_sym) if ret_sym is not None else []
+        states = [state]
+        if len(ret_values) > 1:
+            states = []
+            for v in ret_values:
+                st = state.copy()
+                st.solver.add(ret_sym == v)
+                states.append(st)
+
+        for st in states:
+            inputs = solution["reg"]
+            regs = {}
+            for name, value in zip(list(inputs), min_ints(st, list(inputs.values()))):
+                if value is not None:
+                    regs[name] = value
+            assignment = evaluator.assignments(st, needed)
+
+            reads, writes = [], []
+            read_index, write_index = {}, {}
+            for accesses, out, index, last in (
+                (solution["reads"], reads, read_index, False),
+                (solution["writes"], writes, write_index, True),
+            ):
+                if not accesses:
+                    continue
+                flat = [expr for entry in accesses for expr in entry]
+                if assignment is not None:
+                    resolved = [evaluator.value(st, expr, assignment) for expr in flat]
+                else:
+                    resolved = eval_ints(st, flat)
+                for i in range(len(accesses)):
+                    entry = resolved[3 * i : 3 * i + 3]
+                    if len(entry) != 3:
+                        continue
+                    addr, length, value = entry
+                    if addr is None or length is None:
+                        continue
+                    if not 0 <= addr < (1 << 64):
+                        continue
+                    _collapse_access(
+                        out,
+                        index,
+                        addr,
+                        length,
+                        0 if value is None else value,
+                        last=last,
+                    )
+
+            model = {"regs": regs, "reads": reads, "writes": writes}
+            if pinned_addrs:
+                model["blocks"] = _executed_bbl_addrs([solution])
+                model["branch_deps"] = _branch_deps(st, model, pinned_addrs, arch)
+            models.append(model)
+
+    return models
+
+
+def explored_data_dict(solutions=None, models=None):
+    if models is None:
+        try:
+            models = _models_cached(solutions or [], None, None)
+        except Exception:
+            models = []
+    models = models or []
+    try:
+        harness = set(get_arch()._HARNESS_REGS or ())
+    except Exception:
+        harness = set()
+    regs_vals = {}
+    mem_vals = {}
+    for m in models or []:
+        for name, v in (m.get("regs") or {}).items():
+            canon = _bench._canonical_data_reg_key(name)
+            if canon in harness:
+                continue
+            try:
+                iv = int(v) & 0xFFFFFFFFFFFFFFFF
+            except (TypeError, ValueError):
+                continue
+            lst = regs_vals.setdefault(canon, [])
+            if iv not in lst:
+                lst.append(iv)
+        for a, _, v in (m.get("reads") or []) + (m.get("writes") or []):
+            try:
+                key = f"0x{int(a):x}"
+            except (TypeError, ValueError):
+                continue
+            try:
+                iv = int(v) & 0xFFFFFFFFFFFFFFFF
+            except (TypeError, ValueError):
+                iv = 0
+            lst = mem_vals.setdefault(key, [])
+            if iv not in lst:
+                lst.append(iv)
+    regs = {k: (v[0] if len(v) == 1 else list(v)) for k, v in regs_vals.items()}
+    mem = {k: (v[0] if len(v) == 1 else list(v)) for k, v in mem_vals.items()}
+    return {"regs": regs, "mem": mem}
+
+
+def is_analyze_frame(df):
+    attrs = getattr(df, "attrs", {}) or {}
+    if attrs.get("analyze") is True:
+        return True
+    try:
+        columns = {str(column) for column in df.columns}
+    except Exception:
+        return False
+    if columns & _ANALYZE_MARKER_COLUMNS:
+        return True
+    return bool(columns & {"latency", "throughput"})
+
+
+def normalize_analyze_columns(df):
+    try:
+        columns = list(df.columns)
+    except Exception:
+        return df
+    rename = {
+        column: _ASM_HEADER_COLUMNS[column]
+        for column in columns
+        if column in _ASM_HEADER_COLUMNS and _ASM_HEADER_COLUMNS[column] not in columns
+    }
+    if not rename:
+        return df
+    out = df.rename(columns=rename)
+    try:
+        out.attrs.update(getattr(df, "attrs", {}) or {})
+    except Exception:
+        pass
+    return out
+
+
+def prepare_analyze_frame(df, explicit=False):
+    df = normalize_analyze_columns(df)
+    attrs = dict(getattr(df, "attrs", {}) or {})
+    meta_columns = attrs.get("analyze_columns")
+    if isinstance(meta_columns, list) and not meta_columns:
+        meta_columns = None
+    label_updates = {}
+    if attrs.get("analyze_name") is not None:
+        label_updates["name"] = attrs.get("analyze_name")
+    if attrs.get("analyze_file") is not None:
+        label_updates["file"] = attrs.get("analyze_file")
+    if label_updates and any(column in df.columns for column in label_updates):
+        df = df.copy()
+        for column, value in label_updates.items():
+            if column in df.columns:
+                df[column] = value
+    if not explicit and isinstance(meta_columns, list):
+        keep = [column for column in meta_columns if column in df.columns]
+        if keep and list(df.columns) != keep:
+            df = df[keep].copy()
+    try:
+        df.attrs.update(attrs)
+    except Exception:
+        pass
+    return df
+
+
+def format_analyze_table(df):
+    if df is None or not hasattr(df, "columns") or not hasattr(df, "copy"):
+        return ""
+    out = df.copy()
+    if len(out.columns) == 0:
+        return ""
+    try:
+        if len(out) == 0:
+            return str(out)
+    except Exception:
+        pass
+    out = _drop_empty_columns(out)
+    if len(out.columns) == 0:
+        return ""
+    for column in out.columns:
+        if _is_state_col(column):
+            out[column] = _format_state(out[column].tolist())
+    table = _hex_addresses(_format_table_values(out), columns=("address",))
+    table = table.astype(str)
+    header = (
+        _ASM_DISPLAY_HEADERS.get(str(out.columns[0])) if len(out.columns) == 1 else None
+    )
+    if header:
+        lines = [header, *table.iloc[:, 0].tolist()]
+        return "\n".join(lines)
+    return _format_frame(table)
+
+
+def _stack_size(spec):
+    return _bench._stack_size(spec)
+
+
+def _stack_align(spec):
+    return _bench._stack_align(spec)
+
+
+def _project_cache_id(file, config):
+    return _bench._project_cache_id(file, config)
+
+
+@functools.lru_cache(maxsize=1)
+def _fast_region_identifier():
+    from angr.analyses.decompiler.region_identifier import RegionIdentifier
+
+    class _FastRegionIdentifier(RegionIdentifier):
+        _head_cache = {}
+        _cache_lock = _DECOMPILE_LOCK
+
+        @staticmethod
+        def _nested_loop_count(graph, scc, head):
+            return 0
+
+        def _find_loop_headers(self, graph):
+            with type(self)._cache_lock:
+                type(self)._head_cache = {}
+            return super()._find_loop_headers(graph)
+
+        @classmethod
+        def _can_head_loop(cls, graph, scc, head):
+            key = (frozenset(scc), head)
+            with cls._cache_lock:
+                cached = cls._head_cache.get(key)
+            if cached is None:
+                cached = super()._can_head_loop(graph, scc, head)
+                with cls._cache_lock:
+                    cls._head_cache[key] = cached
+            return cached
+
+    return _FastRegionIdentifier
+
+
+def __getattr__(name):
+    if name in (
+        "_stack_size",
+        "_stack_align",
+        "_project_cache_id",
+        "_bench_project",
+    ):
+        return getattr(_bench, name)
+    if name == "_FastRegionIdentifier":
+        value = _fast_region_identifier()
+        globals()[name] = value
+        return value
+    if name in _LAZY_ANGR_ATTRS:
+        module_name, attribute = _LAZY_ANGR_ATTRS[name]
+        module = importlib.import_module(module_name)
+        value = getattr(module, attribute) if attribute else module
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+@contextlib.contextmanager
+def _fast_region_identification():
+    package = importlib.import_module("angr.analyses.decompiler")
+    module = importlib.import_module("angr.analyses.decompiler.decompiler")
+    identifier = _fast_region_identifier()
+    with _DECOMPILE_LOCK:
+        previous = package.RegionIdentifier
+        package.RegionIdentifier = identifier
+        module.RegionIdentifier = identifier
+        try:
+            yield
+        finally:
+            package.RegionIdentifier = previous
+            module.RegionIdentifier = previous
+
+
+def _parse_explore_int(path, value, minimum=0):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(f"{path} must be a single integer >= {minimum}, got {value!r}")
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = int(value, 0) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(
+            f"{path} must be an integer >= {minimum}, got {value!r}"
+        ) from ex
+    if number < minimum:
+        raise ValueError(f"{path} must be >= {minimum}, got {value!r}")
+    return number
+
+
+def _parse_explore_time_budget(value):
+    if isinstance(value, (list, tuple)):
+        raise ValueError(
+            f"backend.explore.time_budget must be a single value >= 0, got {value!r}"
+        )
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        number = float(value)
+    except (TypeError, ValueError) as ex:
+        raise ValueError(
+            f"backend.explore.time_budget must be >= 0, got {value!r}"
+        ) from ex
+    if math.isnan(number) or number < 0:
+        raise ValueError(f"backend.explore.time_budget must be >= 0, got {value!r}")
+    return number
+
+
+def _validate_explore(config):
+    backend = (config or {}).get("backend") if isinstance(config, dict) else None
+    explore_cfg = backend.get("explore") if isinstance(backend, dict) else None
+    if explore_cfg is None:
+        return
+    if not isinstance(explore_cfg, dict):
+        raise ValueError(
+            f"unknown backend.explore config {explore_cfg!r}; expected a dict like "
+            f"{_cfg.explore_defaults()!r}"
+        )
+    for key in explore_cfg:
+        if key not in _VALID_EXPLORE_KEYS:
+            raise ValueError(
+                f"unknown backend.explore key {key!r}; expected one of "
+                f"{', '.join(sorted(_VALID_EXPLORE_KEYS))}"
+            )
+    for key in ("steps", "states", "branches"):
+        value = explore_cfg.get(key)
+        if value is not None:
+            explore_cfg[key] = _parse_explore_int(
+                f"backend.explore.{key}",
+                value,
+                minimum=0 if key in ("steps", "states", "branches") else 1,
+            )
+    timeout = explore_cfg.get("time_budget")
+    if timeout is not None:
+        explore_cfg["time_budget"] = _parse_explore_time_budget(timeout)
+
+
+def _validated_explore_config(config):
+    config = copy.deepcopy(config) if config is not None else None
+    _validate_explore(config)
+    return config
+
+
+def _fmt_explore_value(key, value):
+    if key == "time_budget":
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return str(value)
+        return str(int(number)) if number.is_integer() else str(number)
+    return str(value)
+
+
+def _explore_effective_budget(
+    config=None, timeout=None, steps=None, states=None, branches=None
+):
+
+    def _int_or(fallback, value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return int(fallback)
+
+    def _from_config(getter, fallback):
+        try:
+            return int(getter(config))
+        except Exception:
+            return int(fallback)
+
+    defaults = {
+        "steps": _cfg.explore_default("steps"),
+        "states": _cfg.explore_default("states"),
+        "branches": _cfg.explore_default("branches"),
+        "time_budget": _cfg.explore_default("time_budget"),
+    }
+    try:
+        eff_timeout = (
+            float(timeout)
+            if timeout is not None
+            else float(_cfg.explore_time_budget_value(config))
+        )
+    except Exception:
+        eff_timeout = float(defaults["time_budget"])
+    return {
+        "steps": (
+            _int_or(defaults["steps"], steps)
+            if steps is not None
+            else _from_config(_cfg.explore_steps, defaults["steps"])
+        ),
+        "states": (
+            _int_or(defaults["states"], states)
+            if states is not None
+            else _from_config(_cfg.explore_states_limit, defaults["states"])
+        ),
+        "branches": (
+            _int_or(defaults["branches"], branches)
+            if branches is not None
+            else _from_config(_cfg.explore_branches_limit, defaults["branches"])
+        ),
+        "time_budget": eff_timeout,
+    }
+
+
+def _explore_budget_hint(exhausted=(), budget=None):
+    budget = budget if isinstance(budget, dict) else {}
+    parts = []
+    seen = []
+    for key in exhausted or ():
+        if key not in _EXPLORE_BUDGET_KEYS or key in seen:
+            continue
+        seen.append(key)
+        current = budget.get(key)
+        if current is None:
+            parts.append(f"increase backend.explore.{key}")
+            continue
+        parts.append(
+            f"increase backend.explore.{key} from {_fmt_explore_value(key, current)} "
+            f"(e.g. --config.backend.explore.{key}=...)"
+        )
+    if not seen:
+        parts.append("increase backend.explore.steps/states/branches/timeout")
+    parts.append(
+        "or concretize inputs (e.g. data={'regs': {'rdi': 1}} / "
+        "--data.rdi=1, plus explicit memory values) to limit the "
+        "explored solution space"
+    )
+    return "; ".join(parts)
+
+
+def _simgr_budget(simgr):
+    info = getattr(simgr, "_perf_explore_budget", None)
+    return dict(info) if isinstance(info, dict) else {}
+
+
+def _budgets_from_metas(metas, fallback):
+    budget = dict(fallback or {})
+    exhausted = []
+    for meta in metas or ():
+        if not isinstance(meta, dict):
+            continue
+        info = meta.get("budget")
+        if isinstance(info, dict):
+            for key in _EXPLORE_BUDGET_KEYS:
+                if key in info:
+                    budget[key] = info[key]
+            candidates = info.get("exhausted") or ()
+        else:
+            candidates = ()
+        for key in (*candidates, *(meta.get("exhausted") or ())):
+            if key in _EXPLORE_BUDGET_KEYS and key not in exhausted:
+                exhausted.append(key)
+    return budget, exhausted
+
+
+def _explore_key(config=None):
+    return (
+        _cfg.explore_steps(config),
+        _cfg.explore_states_limit(config),
+        _cfg.explore_branches_limit(config),
+        _cfg.explore_time_budget_value(config),
+    )
+
+
+def _debug_json(title, obj):
+    try:
+        text = dumps_json(obj, indent=2)
+    except Exception:  # pragma: no cover
+        try:
+            text = repr(obj)
+        except Exception:
+            text = "<unprintable>"
+    _debug_log(f"{title}:\n{text}")
+
+
+def _merge_analyze_config(config):
+    base = _cfg.analyze_config()
+    if config is None:
+        override = {}
+    elif isinstance(config, dict):
+        override = config
+    else:
+        raise ValueError(f"config must be a dict, got {config!r}")
+    merged = _deep_merge(base, copy.deepcopy(override))
+    return _bench._merge_config(merged)
+
+
+def _add_depth(df, insns):
+    if not isinstance(df, pd.DataFrame):
+        return df
+    levels_by_addr = {}
+    try:
+        levels = _assembly_indents(insns)
+        levels_by_addr = {
+            int(insn.address): int(level) for insn, level in zip(insns, levels)
+        }
+    except Exception:  # pragma: no cover - defensive
+        pass
+    depths = []
+    try:
+        addresses = df["address"].tolist() if "address" in df.columns else []
+        for address in addresses:
+            try:
+                depths.append(levels_by_addr.get(int(address), 0))
+            except (TypeError, ValueError):
+                depths.append(0)
+    except Exception:  # pragma: no cover - defensive
+        depths = []
+    if len(depths) != len(df):
+        depths = [0] * len(df)
+    depth = pd.Series(depths, index=df.index, dtype="int64")
+    if _DEPTH_COLUMN in df.columns:
+        df[_DEPTH_COLUMN] = depth
+    else:
+        position = (
+            list(df.columns).index(_INTEL_COLUMN)
+            if _INTEL_COLUMN in df.columns
+            else len(df.columns)
+        )
+        df.insert(position, _DEPTH_COLUMN, depth)
+    return df
+
+
 def _prove_code(value):
     if isinstance(value, dict):
         for key in ("asm", "code", "bytes", "blob"):
@@ -1754,125 +1960,6 @@ class _ModelEvaluator:
         if value is not None:
             return value
         return eval_int(state, expr)
-
-
-def solve(solutions, branch_cfg=None, arch=None):
-    if not solutions:
-        return []
-
-    pinned_addrs = _pinned_branch_addrs(branch_cfg)
-    evaluator = _ModelEvaluator(prune_bounds=True)
-
-    models = []
-    for solution in solutions:
-        state = solution["state"]
-        needed = set()
-        for accesses in (solution["reads"], solution["writes"]):
-            for entry in accesses or ():
-                for expr in entry:
-                    if expr is None:
-                        continue
-                    for var_key, _node in evaluator.leaves(expr):
-                        needed.add(var_key)
-
-        ret_sym = _return_sym(state)
-        ret_values = _return_values(ret_sym) if ret_sym is not None else []
-        states = [state]
-        if len(ret_values) > 1:
-            states = []
-            for v in ret_values:
-                st = state.copy()
-                st.solver.add(ret_sym == v)
-                states.append(st)
-
-        for st in states:
-            inputs = solution["reg"]
-            regs = {}
-            for name, value in zip(list(inputs), min_ints(st, list(inputs.values()))):
-                if value is not None:
-                    regs[name] = value
-            assignment = evaluator.assignments(st, needed)
-
-            reads, writes = [], []
-            read_index, write_index = {}, {}
-            for accesses, out, index, last in (
-                (solution["reads"], reads, read_index, False),
-                (solution["writes"], writes, write_index, True),
-            ):
-                if not accesses:
-                    continue
-                flat = [expr for entry in accesses for expr in entry]
-                if assignment is not None:
-                    resolved = [evaluator.value(st, expr, assignment) for expr in flat]
-                else:
-                    resolved = eval_ints(st, flat)
-                for i in range(len(accesses)):
-                    entry = resolved[3 * i : 3 * i + 3]
-                    if len(entry) != 3:
-                        continue
-                    addr, length, value = entry
-                    if addr is None or length is None:
-                        continue
-                    if not 0 <= addr < (1 << 64):
-                        continue
-                    _collapse_access(
-                        out,
-                        index,
-                        addr,
-                        length,
-                        0 if value is None else value,
-                        last=last,
-                    )
-
-            model = {"regs": regs, "reads": reads, "writes": writes}
-            if pinned_addrs:
-                model["blocks"] = _executed_bbl_addrs([solution])
-                model["branch_deps"] = _branch_deps(st, model, pinned_addrs, arch)
-            models.append(model)
-
-    return models
-
-
-def explored_data_dict(solutions=None, models=None):
-    if models is None:
-        try:
-            models = _models_cached(solutions or [], None, None)
-        except Exception:
-            models = []
-    models = models or []
-    try:
-        harness = set(get_arch()._HARNESS_REGS or ())
-    except Exception:
-        harness = set()
-    regs_vals = {}
-    mem_vals = {}
-    for m in models or []:
-        for name, v in (m.get("regs") or {}).items():
-            canon = _bench._canonical_data_reg_key(name)
-            if canon in harness:
-                continue
-            try:
-                iv = int(v) & 0xFFFFFFFFFFFFFFFF
-            except (TypeError, ValueError):
-                continue
-            lst = regs_vals.setdefault(canon, [])
-            if iv not in lst:
-                lst.append(iv)
-        for a, _, v in (m.get("reads") or []) + (m.get("writes") or []):
-            try:
-                key = f"0x{int(a):x}"
-            except (TypeError, ValueError):
-                continue
-            try:
-                iv = int(v) & 0xFFFFFFFFFFFFFFFF
-            except (TypeError, ValueError):
-                iv = 0
-            lst = mem_vals.setdefault(key, [])
-            if iv not in lst:
-                lst.append(iv)
-    regs = {k: (v[0] if len(v) == 1 else list(v)) for k, v in regs_vals.items()}
-    mem = {k: (v[0] if len(v) == 1 else list(v)) for k, v in mem_vals.items()}
-    return {"regs": regs, "mem": mem}
 
 
 def _event_groups(event):
@@ -4579,17 +4666,7 @@ def _prune_for_target(file, target, code, combos, data, setup=None, debug=False)
     _validate_explore(combos[0] if combos else None)
     if len(combos) < 2:
         return combos
-    if file and not code:
-        before = len(combos)
-        combos = _dedupe_combos(combos, ("code",))
-        if debug and len(combos) != before:
-            _debug_log(
-                f"pruned {before - len(combos)} of {before} config combinations "
-                "(code.align is unused for binary targets)"
-            )
-        if len(combos) < 2:
-            return combos
-    elif code and not file:
+    if code and not file:
         before = len(combos)
         combos = _dedupe_combos(combos, ("func",))
         if debug and len(combos) != before:
@@ -5496,94 +5573,6 @@ def _sub_intel_labels(op_str, labels):
             out.append(tok)
         i = j
     return "".join(out)
-
-
-def is_analyze_frame(df):
-    attrs = getattr(df, "attrs", {}) or {}
-    if attrs.get("analyze") is True:
-        return True
-    try:
-        columns = {str(column) for column in df.columns}
-    except Exception:
-        return False
-    if columns & _ANALYZE_MARKER_COLUMNS:
-        return True
-    return bool(columns & {"latency", "throughput"})
-
-
-def normalize_analyze_columns(df):
-    try:
-        columns = list(df.columns)
-    except Exception:
-        return df
-    rename = {
-        column: _ASM_HEADER_COLUMNS[column]
-        for column in columns
-        if column in _ASM_HEADER_COLUMNS and _ASM_HEADER_COLUMNS[column] not in columns
-    }
-    if not rename:
-        return df
-    out = df.rename(columns=rename)
-    try:
-        out.attrs.update(getattr(df, "attrs", {}) or {})
-    except Exception:
-        pass
-    return out
-
-
-def prepare_analyze_frame(df, explicit=False):
-    df = normalize_analyze_columns(df)
-    attrs = dict(getattr(df, "attrs", {}) or {})
-    meta_columns = attrs.get("analyze_columns")
-    if isinstance(meta_columns, list) and not meta_columns:
-        meta_columns = None
-    label_updates = {}
-    if attrs.get("analyze_name") is not None:
-        label_updates["name"] = attrs.get("analyze_name")
-    if attrs.get("analyze_file") is not None:
-        label_updates["file"] = attrs.get("analyze_file")
-    if label_updates and any(column in df.columns for column in label_updates):
-        df = df.copy()
-        for column, value in label_updates.items():
-            if column in df.columns:
-                df[column] = value
-    if not explicit and isinstance(meta_columns, list):
-        keep = [column for column in meta_columns if column in df.columns]
-        if keep and list(df.columns) != keep:
-            df = df[keep].copy()
-    try:
-        df.attrs.update(attrs)
-    except Exception:
-        pass
-    return df
-
-
-def format_analyze_table(df):
-    if df is None or not hasattr(df, "columns") or not hasattr(df, "copy"):
-        return ""
-    out = df.copy()
-    if len(out.columns) == 0:
-        return ""
-    try:
-        if len(out) == 0:
-            return str(out)
-    except Exception:
-        pass
-    out = _drop_empty_columns(out)
-    if len(out.columns) == 0:
-        return ""
-    for column in out.columns:
-        if _is_state_col(column):
-            out[column] = _format_state(out[column].tolist())
-    table = _hex_addresses(_format_table_values(out), columns=("address",))
-    table = table.astype(str)
-    header = (
-        _ASM_DISPLAY_HEADERS.get(str(out.columns[0])) if len(out.columns) == 1 else None
-    )
-    if header:
-        lines = [header, *table.iloc[:, 0].tolist()]
-        return "\n".join(lines)
-    return _format_frame(table)
 
 
 def _has_display_value(value):

@@ -66,17 +66,6 @@ __all__ = [
 ]
 
 _group_series = _data._group_series
-
-
-def _tight_layout(fig):
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message=r"Tight layout not applied.*")
-            fig.tight_layout()
-    except Exception:
-        pass
-
-
 _CHART = {
     "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
     "point": lambda df, e, **k: _cat(df, e, _sns.pointplot, **k),
@@ -171,6 +160,407 @@ _ASM_COLUMNS = (
     ".intel_syntax",
     ".att_syntax",
 )
+_sns = _LazyModule("seaborn")
+_plt = _LazyModule("matplotlib.pyplot")
+
+
+class PlotConfig:
+    def __init__(self):
+        self._params = _plot_cfg(None)
+        self._raw = None
+        self.__name__ = "plot"
+        self.__qualname__ = "plot"
+        self.__module__ = __name__
+        target = globals().get("plot")
+        if target is not None:
+            self.__doc__ = target.__doc__
+            self.__wrapped__ = target
+            self.__signature__ = inspect.signature(target)
+
+    def __call__(self, *args, **kwargs):
+        if "config" not in kwargs and len(args) <= 6:
+            with _PLOT_LOCK:
+                saved = self._raw
+            if saved is not None:
+                kwargs["config"] = copy.deepcopy(saved)
+        return plot(*args, **kwargs)
+
+    def __getattr__(self, name):
+        if name in ("_params", "_raw"):
+            raise AttributeError(name)
+        module = sys.modules.get("perf.plot")
+        if module is None:
+            raise AttributeError(name)
+        return getattr(module, name)
+
+    @property
+    def config(self):
+        with _PLOT_LOCK:
+            return dict(self._params)
+
+    @config.setter
+    def config(self, value):
+        with _PLOT_LOCK:
+            self._params = _plot_cfg(value)
+            if value is None:
+                self._raw = None
+            else:
+                try:
+                    raw = value if isinstance(value, dict) else vars(value)
+                    self._raw = copy.deepcopy(raw)
+                except Exception:
+                    self._raw = None
+
+
+def flow_graph(source):
+    if isinstance(source, dict) and "nodes" in source:
+        return source
+    if isinstance(source, pd.DataFrame):
+        return _flow_from_frame(source)
+    raise ValueError(
+        "cfg requires a DataFrame with address, size, and "
+        "assembly-intel/assembly-att columns"
+    )
+
+
+def ensure_group(df, groupby=None):
+    df = df.copy()
+    df, keys = _resolve_group_keys(df, groupby)
+    if not keys:
+        return df, None
+    if len(keys) == 1:
+        col = keys[0]
+        try:
+            df[col] = _group_series(df[col])
+        except Exception:
+            pass
+        return df, col
+    label = "/".join(keys)
+    if label not in df.columns:
+        try:
+            ngroups = 1
+            for key in keys:
+                try:
+                    ngroups *= max(1, int(df[key].nunique(dropna=False)))
+                except Exception:
+                    ngroups = 0
+                    break
+                if ngroups > 100000:
+                    break
+            if ngroups and ngroups <= 10000 and len(df) > ngroups * 5:
+                try:
+                    grouped = df.groupby(keys, dropna=False, observed=True)
+                    ordered_keys = list(grouped.groups.keys())
+                    if ordered_keys and not isinstance(ordered_keys[0], tuple):
+                        ordered_keys = [(k,) for k in ordered_keys]
+                    ordered_labels = []
+                    for gk in ordered_keys:
+                        parts = []
+                        for value in gk:
+                            try:
+                                parts.append(_text(value))
+                            except Exception:
+                                parts.append("")
+                        parts = [p for p in parts if p]
+                        ordered_labels.append("/".join(parts))
+                    codes = grouped.ngroup()
+                    df[label] = (
+                        pd.Series(codes.to_numpy(), index=df.index)
+                        .map(dict(enumerate(ordered_labels)))
+                        .fillna("")
+                        .astype(str)
+                    )
+                    return df, label
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            cleaned = [_group_series(df[k]) for k in keys]
+            first = cleaned[0].astype(str)
+            rest = [c.astype(str) for c in cleaned[1:]]
+            df[label] = first.str.cat(rest, sep="/")
+            try:
+                df[label] = df[label].str.strip("/")
+                try:
+                    if bool(df[label].str.contains("//").any()):
+                        df[label] = (
+                            df[label].str.replace(r"/+", "/", regex=True).str.strip("/")
+                        )
+                except Exception:
+                    pass
+            except Exception:  # pragma: no cover
+                try:
+                    df[label] = (
+                        df[label].str.replace(r"/+", "/", regex=True).str.strip("/")
+                    )
+                except Exception:
+                    pass
+            try:
+                empty = df[label].str.strip().str.strip("/")
+                mask = empty == ""
+                if bool(mask.any()):
+                    df.loc[mask, label] = ""
+            except Exception:
+                pass
+        except Exception:
+            try:
+                parts = [_group_series(df[k]).to_numpy(dtype=str) for k in keys]
+                df[label] = [
+                    "/".join(s for s in row if s and s not in ("nan", "None"))
+                    for row in zip(*parts)
+                ]
+            except Exception:
+                try:
+                    df[label] = df[keys].astype(str).agg("/".join, axis=1)
+                except Exception:
+                    df[label] = ""
+    return df, label
+
+
+@_serialized
+def plot(
+    df,
+    type=None,
+    event=None,
+    xaxis=None,
+    yaxis=None,
+    groupby=None,
+    config=None,
+    output=None,
+    filter=None,
+):
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError("plot expects a pandas DataFrame")
+    if filter:
+        df = _data.query(df, filter)
+    event = _data.expand_aliases(event)
+    xaxis = _data.expand_aliases(xaxis)
+    yaxis = _data.expand_aliases(yaxis)
+    if type is None:
+        type = _cfg.perfconfig_scalar("plot", "type")
+    requested_backend = _cfg.plot_backend(config)
+    auto_backend = requested_backend is None or str(
+        requested_backend
+    ).strip().lower() in (_BACKEND_AUTO)
+    if auto_backend and output is not None:
+        backend = _ensure_backend("Agg")
+    else:
+        backend = _ensure_backend(requested_backend)
+    if auto_backend and output is None and _is_agg_backend(backend):
+        if _module_available("mpl_ascii"):
+            backend = _ensure_backend("ascii")
+    ascii_backend = _is_ascii_backend(backend)
+    logx, logy = _plot_options(config)
+    type_rows = _expand_type_rows(_split_type_rows(type, ["ecdf"]), df, xaxis)
+    for row in type_rows:
+        for overlay in row:
+            for name in overlay:
+                if name not in _CHART:
+                    raise KeyError(f"unknown chart {name!r}\n{_chart_help()}")
+                if name == "cfg" and len(overlay) != 1:
+                    raise ValueError(
+                        "cfg cannot be combined with other chart types on the "
+                        f"same axes: {'+'.join(overlay)!r}\n{_chart_help()}"
+                    )
+    saved = []
+    cfg_overlays = [overlay for row in type_rows for overlay in row if "cfg" in overlay]
+    if cfg_overlays:
+        flow_output = _resolve_flow_path(output, type_rows)
+        saved = _plot_flow_groups(df, cfg_overlays, flow_output, ascii_backend)
+        type_rows = [
+            [col for col in row if "cfg" not in col]
+            for row in type_rows
+            if [col for col in row if "cfg" not in col]
+        ]
+        type_rows = [row for row in type_rows if row]
+        if not type_rows:
+            return saved
+    if event is None and "duration_time" not in df.columns:
+        try:
+            fallback = _data.metric_columns(df)
+            if fallback:
+                event = [[c] for c in fallback]
+        except Exception:
+            pass
+    event_groups = _split_groups(event, ["duration_time"])
+    missing_exprs = list(
+        dict.fromkeys(
+            name
+            for row in event_groups
+            for name in row
+            if name not in df.columns and _data._expression_like(name)
+        )
+    )
+    if missing_exprs:
+        try:
+            df, _evaluated = _data.eval_events(df, missing_exprs)
+        except (Exception, SystemExit):
+            pass
+    missing = [e for row in event_groups for e in row if e not in df.columns]
+    if missing:
+        raise KeyError(f"event(s) not found in data: {', '.join(missing)}")
+    df, sample_keys = _resolve_group_keys(df, groupby)
+    df = _sample_rows(df, sample_keys, _sample_cap(type_rows))
+    if xaxis is not None:
+        _xaxis(df, xaxis)
+        try:
+            df = _materialize_axis(df, xaxis)
+            if isinstance(xaxis, str) and xaxis in df.columns:
+                df = df.sort_values(xaxis, kind="stable").reset_index(drop=True)
+        except Exception:
+            pass
+    if yaxis is not None:
+        _yaxis(df, yaxis)
+        try:
+            df = _materialize_axis(df, yaxis)
+        except Exception:
+            pass
+    df, label = ensure_group(df, groupby)
+    duration_label = _duration_axis_label(df)
+    if duration_label is not None:
+        try:
+            df = df.copy()
+            if "duration_time" in df.columns:
+                df["duration_time"] = _duration_ns_values(df)
+            if "duration_time/operations" in df.columns:
+                df["duration_time/operations"] = _duration_per_op_ns_values(df)
+        except Exception:
+            duration_label = None
+    hue_order, palette = _shared_palette(df, label)
+    metric_path = (
+        _resolve_metric_path(output, type_rows) if output is not None else None
+    )
+    if output is None:
+        available = (
+            (_NOTEBOOK_MAX_WIDTH_IN, _MAX_FIGURE_IN[1])
+            if _is_notebook_backend()
+            else _available_inches(None)
+        )
+    else:
+        available = None
+    nrows = len(type_rows)
+    ncols = max((len(row) * len(event_groups) for row in type_rows), default=0)
+    if nrows == 0 or ncols == 0:
+        return saved
+    rows, cols, cell_w, cell_h = _grid_for_explicit(nrows, ncols, metric_path)
+    fig, axes = _plt.subplots(rows, cols, squeeze=False)
+    fig.set_size_inches(cols * cell_w, rows * cell_h)
+    flat = [ax for row in axes for ax in row]
+    secondaries = []
+    suppress_legend = bool(
+        label is not None
+        and hue_order is not None
+        and len(hue_order) > _LEGEND_SUPPRESS_GROUPS
+    )
+    extras = {}
+    y_cache = {}
+    panels = []
+    for row_idx, type_row in enumerate(type_rows):
+        col_idx = 0
+        for type_overlay in type_row:
+            for event_overlay in event_groups:
+                panels.append((row_idx, col_idx, type_overlay, event_overlay))
+                col_idx += 1
+    wrapped = (rows, cols) != (nrows, ncols)
+    assignments = []
+    used = set()
+    for panel_idx, (row_idx, col_idx, type_overlay, event_overlay) in enumerate(panels):
+        ax = flat[panel_idx] if wrapped else axes[row_idx][col_idx]
+        assignments.append((ax, type_overlay, event_overlay))
+        used.add(id(ax))
+    for ax in flat:
+        if id(ax) not in used:
+            ax.set_visible(False)
+    for ax, type_overlay, event_overlay in assignments:
+        _plt.sca(ax)
+        overlay_names = {str(name).strip().lower() for name in type_overlay}
+        xlog = logx and not (overlay_names and overlay_names <= _CATEGORICAL_CHARTS)
+        ylog = logy and overlay_names != {"rug"}
+        ax._perf_logx = xlog
+        secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
+        if secondary is not None:
+            secondary._perf_logx = xlog
+            secondaries.append(secondary)
+        ys = [
+            y_cache.setdefault((yaxis, ev), _yaxis(df, yaxis, ev))
+            for ev in event_overlay
+        ]
+        for y, ev in zip(ys, event_overlay):
+            extra = extras.get(ev)
+            if extra is None:
+                extra = _extra_for_event(df, label, hue_order, palette, ev)
+                extras[ev] = extra
+            for name in type_overlay:
+                use_secondary = secondary is not None and name == "ecdf"
+                target = secondary if use_secondary else ax
+                call_kw = dict(extra)
+                call_kw["ax"] = target
+                if suppress_legend:
+                    call_kw["legend"] = False
+                if name in _ERRORBAR_CHARTS:
+                    call_kw.setdefault("errorbar", _nonnegative_sd)
+                    if name in ("bar", "point"):
+                        call_kw.setdefault("capsize", _ERRORBAR_CAPS)
+                    elif name == "line":
+                        call_kw.setdefault("err_style", "bars")
+                        if "marker" not in call_kw and "markers" not in call_kw:
+                            call_kw["marker"] = "o"
+                        err_kws = dict(call_kw.get("err_kws") or {})
+                        err_kws.setdefault("capsize", _LINE_ERR_CAPS)
+                        call_kw["err_kws"] = err_kws
+                if xaxis is not None and "x" not in call_kw:
+                    call_kw["x"] = xaxis
+                _CHART[name](df, y, group=label, **call_kw)
+            if "bar" in type_overlay:
+                _bar_mean_dots(ax)
+        _style_axes(ax)
+        _apply_duration_label(ax, ys, duration_label)
+        if xlog:
+            ax.set_xscale("log")
+        if ylog:
+            ax.set_yscale("log")
+        if isinstance(xaxis, str) and any(
+            name in ("line", "scatter") for name in type_overlay
+        ):
+            try:
+                ax.set_xlabel(xaxis)
+            except Exception:
+                pass
+    if ascii_backend:
+        for ax in secondaries:
+            _ascii_log_axes(ax, update_axis=False)
+        for ax in flat:
+            _ascii_log_axes(ax)
+    if suppress_legend:
+        entries = _proxy_legend_entries(extras, hue_order, palette)
+    else:
+        entries = _legend_entries(flat + secondaries) if ascii_backend else None
+    if ascii_backend:
+        _ascii_legend_frames()
+        _ascii_prepare(fig)
+    nleg = _single_legend(
+        fig,
+        flat + secondaries,
+        hue_order,
+        entries=entries,
+        max_size=available,
+    )
+    if not nleg:
+        _tight_layout(fig)
+    res = _show_or_save(fig, metric_path)
+    if res is not None:
+        saved.append(res)
+    return saved
+
+
+def _tight_layout(fig):
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r"Tight layout not applied.*")
+            fig.tight_layout()
+    except Exception:
+        pass
 
 
 def _chart_help():
@@ -513,160 +903,6 @@ def _grid_for_explicit(nrows, ncols, output_path):
     return nrows, ncols, cw / scale, ch / scale
 
 
-class PlotConfig:
-    def __init__(self):
-        self._params = _plot_cfg(None)
-        self._raw = None
-        self.__name__ = "plot"
-        self.__qualname__ = "plot"
-        self.__module__ = __name__
-        target = globals().get("plot")
-        if target is not None:
-            self.__doc__ = target.__doc__
-            self.__wrapped__ = target
-            self.__signature__ = inspect.signature(target)
-
-    def __call__(self, *args, **kwargs):
-        if "config" not in kwargs and len(args) <= 6:
-            with _PLOT_LOCK:
-                saved = self._raw
-            if saved is not None:
-                kwargs["config"] = copy.deepcopy(saved)
-        return plot(*args, **kwargs)
-
-    def __getattr__(self, name):
-        if name in ("_params", "_raw"):
-            raise AttributeError(name)
-        module = sys.modules.get("perf.plot")
-        if module is None:
-            raise AttributeError(name)
-        return getattr(module, name)
-
-    @property
-    def config(self):
-        with _PLOT_LOCK:
-            return dict(self._params)
-
-    @config.setter
-    def config(self, value):
-        with _PLOT_LOCK:
-            self._params = _plot_cfg(value)
-            if value is None:
-                self._raw = None
-            else:
-                try:
-                    raw = value if isinstance(value, dict) else vars(value)
-                    self._raw = copy.deepcopy(raw)
-                except Exception:
-                    self._raw = None
-
-
-def flow_graph(source):
-    if isinstance(source, dict) and "nodes" in source:
-        return source
-    if isinstance(source, pd.DataFrame):
-        return _flow_from_frame(source)
-    raise ValueError(
-        "cfg requires a DataFrame with address, size, and "
-        "assembly-intel/assembly-att columns"
-    )
-
-
-def ensure_group(df, groupby=None):
-    df = df.copy()
-    df, keys = _resolve_group_keys(df, groupby)
-    if not keys:
-        return df, None
-    if len(keys) == 1:
-        col = keys[0]
-        try:
-            df[col] = _group_series(df[col])
-        except Exception:
-            pass
-        return df, col
-    label = "/".join(keys)
-    if label not in df.columns:
-        try:
-            ngroups = 1
-            for key in keys:
-                try:
-                    ngroups *= max(1, int(df[key].nunique(dropna=False)))
-                except Exception:
-                    ngroups = 0
-                    break
-                if ngroups > 100000:
-                    break
-            if ngroups and ngroups <= 10000 and len(df) > ngroups * 5:
-                try:
-                    grouped = df.groupby(keys, dropna=False, observed=True)
-                    ordered_keys = list(grouped.groups.keys())
-                    if ordered_keys and not isinstance(ordered_keys[0], tuple):
-                        ordered_keys = [(k,) for k in ordered_keys]
-                    ordered_labels = []
-                    for gk in ordered_keys:
-                        parts = []
-                        for value in gk:
-                            try:
-                                parts.append(_text(value))
-                            except Exception:
-                                parts.append("")
-                        parts = [p for p in parts if p]
-                        ordered_labels.append("/".join(parts))
-                    codes = grouped.ngroup()
-                    df[label] = (
-                        pd.Series(codes.to_numpy(), index=df.index)
-                        .map(dict(enumerate(ordered_labels)))
-                        .fillna("")
-                        .astype(str)
-                    )
-                    return df, label
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        try:
-            cleaned = [_group_series(df[k]) for k in keys]
-            first = cleaned[0].astype(str)
-            rest = [c.astype(str) for c in cleaned[1:]]
-            df[label] = first.str.cat(rest, sep="/")
-            try:
-                df[label] = df[label].str.strip("/")
-                try:
-                    if bool(df[label].str.contains("//").any()):
-                        df[label] = (
-                            df[label].str.replace(r"/+", "/", regex=True).str.strip("/")
-                        )
-                except Exception:
-                    pass
-            except Exception:  # pragma: no cover
-                try:
-                    df[label] = (
-                        df[label].str.replace(r"/+", "/", regex=True).str.strip("/")
-                    )
-                except Exception:
-                    pass
-            try:
-                empty = df[label].str.strip().str.strip("/")
-                mask = empty == ""
-                if bool(mask.any()):
-                    df.loc[mask, label] = ""
-            except Exception:
-                pass
-        except Exception:
-            try:
-                parts = [_group_series(df[k]).to_numpy(dtype=str) for k in keys]
-                df[label] = [
-                    "/".join(s for s in row if s and s not in ("nan", "None"))
-                    for row in zip(*parts)
-                ]
-            except Exception:
-                try:
-                    df[label] = df[keys].astype(str).agg("/".join, axis=1)
-                except Exception:
-                    df[label] = ""
-    return df, label
-
-
 def _auto_types(df, xaxis=None):
     attrs = getattr(df, "attrs", {}) or {}
     if attrs.get("flow_graph") or attrs.get("cfg"):
@@ -684,242 +920,6 @@ def _auto_types(df, xaxis=None):
         except Exception:
             pass
     return ["ecdf"]
-
-
-@_serialized
-def plot(
-    df,
-    type=None,
-    event=None,
-    xaxis=None,
-    yaxis=None,
-    groupby=None,
-    config=None,
-    output=None,
-    filter=None,
-):
-    if not isinstance(df, pd.DataFrame):
-        raise ValueError("plot expects a pandas DataFrame")
-    if filter:
-        df = _data.query(df, filter)
-    event = _data.expand_aliases(event)
-    xaxis = _data.expand_aliases(xaxis)
-    yaxis = _data.expand_aliases(yaxis)
-    if type is None:
-        type = _cfg.perfconfig_scalar("plot", "type")
-    requested_backend = _cfg.plot_backend(config)
-    auto_backend = requested_backend is None or str(
-        requested_backend
-    ).strip().lower() in (_BACKEND_AUTO)
-    if auto_backend and output is not None:
-        backend = _ensure_backend("Agg")
-    else:
-        backend = _ensure_backend(requested_backend)
-    if auto_backend and output is None and _is_agg_backend(backend):
-        if _module_available("mpl_ascii"):
-            backend = _ensure_backend("ascii")
-    ascii_backend = _is_ascii_backend(backend)
-    logx, logy = _plot_options(config)
-    type_rows = _expand_type_rows(_split_type_rows(type, ["ecdf"]), df, xaxis)
-    for row in type_rows:
-        for overlay in row:
-            for name in overlay:
-                if name not in _CHART:
-                    raise KeyError(f"unknown chart {name!r}\n{_chart_help()}")
-                if name == "cfg" and len(overlay) != 1:
-                    raise ValueError(
-                        "cfg cannot be combined with other chart types on the "
-                        f"same axes: {'+'.join(overlay)!r}\n{_chart_help()}"
-                    )
-    saved = []
-    cfg_overlays = [overlay for row in type_rows for overlay in row if "cfg" in overlay]
-    if cfg_overlays:
-        flow_output = _resolve_flow_path(output, type_rows)
-        saved = _plot_flow_groups(df, cfg_overlays, flow_output, ascii_backend)
-        type_rows = [
-            [col for col in row if "cfg" not in col]
-            for row in type_rows
-            if [col for col in row if "cfg" not in col]
-        ]
-        type_rows = [row for row in type_rows if row]
-        if not type_rows:
-            return saved
-    if event is None and "duration_time" not in df.columns:
-        try:
-            fallback = _data.metric_columns(df)
-            if fallback:
-                event = [[c] for c in fallback]
-        except Exception:
-            pass
-    event_groups = _split_groups(event, ["duration_time"])
-    missing_exprs = list(
-        dict.fromkeys(
-            name
-            for row in event_groups
-            for name in row
-            if name not in df.columns and _data._expression_like(name)
-        )
-    )
-    if missing_exprs:
-        try:
-            df, _evaluated = _data.eval_events(df, missing_exprs)
-        except (Exception, SystemExit):
-            pass
-    missing = [e for row in event_groups for e in row if e not in df.columns]
-    if missing:
-        raise KeyError(f"event(s) not found in data: {', '.join(missing)}")
-    df, sample_keys = _resolve_group_keys(df, groupby)
-    df = _sample_rows(df, sample_keys, _sample_cap(type_rows))
-    if xaxis is not None:
-        _xaxis(df, xaxis)
-        try:
-            df = _materialize_axis(df, xaxis)
-            if isinstance(xaxis, str) and xaxis in df.columns:
-                df = df.sort_values(xaxis, kind="stable").reset_index(drop=True)
-        except Exception:
-            pass
-    if yaxis is not None:
-        _yaxis(df, yaxis)
-        try:
-            df = _materialize_axis(df, yaxis)
-        except Exception:
-            pass
-    df, label = ensure_group(df, groupby)
-    duration_label = _duration_axis_label(df)
-    if duration_label is not None:
-        try:
-            df = df.copy()
-            if "duration_time" in df.columns:
-                df["duration_time"] = _duration_ns_values(df)
-            if "duration_time/operations" in df.columns:
-                df["duration_time/operations"] = _duration_per_op_ns_values(df)
-        except Exception:
-            duration_label = None
-    hue_order, palette = _shared_palette(df, label)
-    metric_path = (
-        _resolve_metric_path(output, type_rows) if output is not None else None
-    )
-    if output is None:
-        available = (
-            (_NOTEBOOK_MAX_WIDTH_IN, _MAX_FIGURE_IN[1])
-            if _is_notebook_backend()
-            else _available_inches(None)
-        )
-    else:
-        available = None
-    nrows = len(type_rows)
-    ncols = max((len(row) * len(event_groups) for row in type_rows), default=0)
-    if nrows == 0 or ncols == 0:
-        return saved
-    rows, cols, cell_w, cell_h = _grid_for_explicit(nrows, ncols, metric_path)
-    fig, axes = _plt.subplots(rows, cols, squeeze=False)
-    fig.set_size_inches(cols * cell_w, rows * cell_h)
-    flat = [ax for row in axes for ax in row]
-    secondaries = []
-    suppress_legend = bool(
-        label is not None
-        and hue_order is not None
-        and len(hue_order) > _LEGEND_SUPPRESS_GROUPS
-    )
-    extras = {}
-    y_cache = {}
-    panels = []
-    for row_idx, type_row in enumerate(type_rows):
-        col_idx = 0
-        for type_overlay in type_row:
-            for event_overlay in event_groups:
-                panels.append((row_idx, col_idx, type_overlay, event_overlay))
-                col_idx += 1
-    wrapped = (rows, cols) != (nrows, ncols)
-    assignments = []
-    used = set()
-    for panel_idx, (row_idx, col_idx, type_overlay, event_overlay) in enumerate(panels):
-        ax = flat[panel_idx] if wrapped else axes[row_idx][col_idx]
-        assignments.append((ax, type_overlay, event_overlay))
-        used.add(id(ax))
-    for ax in flat:
-        if id(ax) not in used:
-            ax.set_visible(False)
-    for ax, type_overlay, event_overlay in assignments:
-        _plt.sca(ax)
-        overlay_names = {str(name).strip().lower() for name in type_overlay}
-        xlog = logx and not (overlay_names and overlay_names <= _CATEGORICAL_CHARTS)
-        ylog = logy and overlay_names != {"rug"}
-        ax._perf_logx = xlog
-        secondary = _ecdf_axis(ax) if _needs_ecdf_axis(type_overlay) else None
-        if secondary is not None:
-            secondary._perf_logx = xlog
-            secondaries.append(secondary)
-        ys = [
-            y_cache.setdefault((yaxis, ev), _yaxis(df, yaxis, ev))
-            for ev in event_overlay
-        ]
-        for y, ev in zip(ys, event_overlay):
-            extra = extras.get(ev)
-            if extra is None:
-                extra = _extra_for_event(df, label, hue_order, palette, ev)
-                extras[ev] = extra
-            for name in type_overlay:
-                use_secondary = secondary is not None and name == "ecdf"
-                target = secondary if use_secondary else ax
-                call_kw = dict(extra)
-                call_kw["ax"] = target
-                if suppress_legend:
-                    call_kw["legend"] = False
-                if name in _ERRORBAR_CHARTS:
-                    call_kw.setdefault("errorbar", _nonnegative_sd)
-                    if name in ("bar", "point"):
-                        call_kw.setdefault("capsize", _ERRORBAR_CAPS)
-                    elif name == "line":
-                        call_kw.setdefault("err_style", "bars")
-                        if "marker" not in call_kw and "markers" not in call_kw:
-                            call_kw["marker"] = "o"
-                        err_kws = dict(call_kw.get("err_kws") or {})
-                        err_kws.setdefault("capsize", _LINE_ERR_CAPS)
-                        call_kw["err_kws"] = err_kws
-                if xaxis is not None and "x" not in call_kw:
-                    call_kw["x"] = xaxis
-                _CHART[name](df, y, group=label, **call_kw)
-            if "bar" in type_overlay:
-                _bar_mean_dots(ax)
-        _style_axes(ax)
-        _apply_duration_label(ax, ys, duration_label)
-        if xlog:
-            ax.set_xscale("log")
-        if ylog:
-            ax.set_yscale("log")
-        if isinstance(xaxis, str) and any(
-            name in ("line", "scatter") for name in type_overlay
-        ):
-            try:
-                ax.set_xlabel(xaxis)
-            except Exception:
-                pass
-    if ascii_backend:
-        for ax in secondaries:
-            _ascii_log_axes(ax, update_axis=False)
-        for ax in flat:
-            _ascii_log_axes(ax)
-    if suppress_legend:
-        entries = _proxy_legend_entries(extras, hue_order, palette)
-    else:
-        entries = _legend_entries(flat + secondaries) if ascii_backend else None
-    if ascii_backend:
-        _ascii_legend_frames()
-        _ascii_prepare(fig)
-    nleg = _single_legend(
-        fig,
-        flat + secondaries,
-        hue_order,
-        entries=entries,
-        max_size=available,
-    )
-    if not nleg:
-        _tight_layout(fig)
-    res = _show_or_save(fig, metric_path)
-    if res is not None:
-        saved.append(res)
-    return saved
 
 
 def _empty_flow(name=""):
@@ -2717,15 +2717,44 @@ def _ecdf_axis(ax):
 
 
 def _style_axes(ax):
-    ax.grid(True, linestyle="--", linewidth=0.7, alpha=0.45)
     ax.set_axisbelow(True)
+    spines = getattr(ax, "spines", None) or {}
     for spine in ("top", "right"):
-        if spine in ax.spines:
-            ax.spines[spine].set_visible(False)
+        if spine not in spines:
+            continue
+        try:
+            visible = bool(_plt.rcParams.get(f"axes.spines.{spine}", True))
+        except Exception:
+            visible = True
+        spines[spine].set_visible(visible)
     try:
-        _sns.despine(ax=ax, top=True, right=True)
+        grid = bool(_plt.rcParams.get("axes.grid", False))
     except Exception:
-        pass
+        grid = False
+    if not grid:
+        try:
+            ax.grid(False)
+        except Exception:
+            pass
+        return
+    kwargs = {}
+    for key, name in (
+        ("grid.color", "color"),
+        ("grid.linestyle", "linestyle"),
+        ("grid.alpha", "alpha"),
+        ("grid.linewidth", "linewidth"),
+    ):
+        try:
+            kwargs[name] = _plt.rcParams[key]
+        except Exception:
+            continue
+    try:
+        ax.grid(True, **kwargs)
+    except Exception:
+        try:
+            ax.grid(True)
+        except Exception:
+            pass
 
 
 def _ascii_canvas(fig):
@@ -3789,7 +3818,3 @@ def _ensure_backend(backend=None):
             raise ValueError(f"cannot use matplotlib backend {backend!r}: {ex}") from ex
         return mpl.get_backend()
     return _auto_backend(mpl)
-
-
-_sns = _LazyModule("seaborn")
-_plt = _LazyModule("matplotlib.pyplot")

@@ -106,26 +106,6 @@ __all__ = [
     "write_mem",
 ]
 
-
-class _LazyModule:  # pylint: disable=too-few-public-methods
-    def __init__(self, module_name, attributes=()):
-        self._module_name = module_name
-        self._attributes = tuple(attributes)
-        self._module = None
-
-    def _load(self):
-        module = self._module
-        if module is None:
-            module = importlib.import_module(self._module_name)
-            for attribute in self._attributes:
-                module = getattr(module, attribute)
-            self._module = module
-        return module
-
-    def __getattr__(self, name):
-        return getattr(self._load(), name)
-
-
 _ARCH = get_arch()
 _DURATION_TIME = "duration_time"
 _PLACEMENT_LOCK = threading.RLock()
@@ -307,6 +287,12 @@ _PTRACE_SETREGS = 13
 _PTRACE_DETACH = 17
 _PTRACE_SETOPTIONS = 0x4200
 _PTRACE_O_TRACEEXEC = 0x10
+_THREAD_KEYS = frozenset({"affinity", "priority", "numa"})
+
+_THREAD_HINT = (
+    "expected a list of thread alternatives, each a list of threads, e.g. "
+    "[[{'affinity': 1, 'numa': 0, 'priority': 'normal'}]]"
+)
 
 
 def dumps_json_bytes(value, indent=None, sort_keys=False):
@@ -322,16 +308,6 @@ def dumps_json(value, indent=None, sort_keys=False):
     return dumps_json_bytes(value, indent=indent, sort_keys=sort_keys).decode()
 
 
-def _group_flags(flags, group_fd):
-    flags = int(flags)
-    try:
-        if int(group_fd) >= 0:
-            return flags & ~_PINNED
-    except (TypeError, ValueError):
-        pass
-    return flags
-
-
 def serialized(lock):
     def decorate(fn):
         @functools.wraps(fn)
@@ -342,9 +318,6 @@ def serialized(lock):
         return wrapper
 
     return decorate
-
-
-_locked = serialized(_STATE_LOCK)
 
 
 class PerfCounter:
@@ -1135,46 +1108,6 @@ def event_catalog():
     return tuple(names)
 
 
-def _pmu_pattern_matches(dev, pattern):
-    events = None
-    for d, _typ, ev, _formats in _sysfs_pmus():
-        if d == dev or d.replace("_", "-") == dev:
-            events = ev
-            break
-    if events is None:
-        return None
-    regex = None
-    if any(c in pattern for c in _PATTERN_REGEX) and not any(
-        c in pattern for c in _PATTERN_GLOB
-    ):
-        try:
-            regex = re.compile(pattern)
-        except re.error:
-            regex = None
-    out = []
-    for name in events:
-        if regex is not None and regex.fullmatch(name):
-            out.append(name)
-            continue
-        try:
-            if fnmatch.fnmatchcase(name, pattern):
-                out.append(name)
-        except Exception:
-            continue
-    return out
-
-
-def _explicit_pmu_pattern(name):
-    dev, sep, tail = name.partition("/")
-    if not sep or not dev or any(c in dev for c in _PATTERN_META):
-        return None
-    trailing = tail.endswith("/")
-    pattern = tail.rstrip("/")
-    if not pattern or not any(c in pattern for c in _PATTERN_META):
-        return None
-    return dev, pattern, trailing
-
-
 def is_event_pattern(event):
     if not isinstance(event, str):
         return False
@@ -1222,6 +1155,422 @@ def expand_event_aliases(events):
     for e in events or []:
         out.extend(expand_event_alias(e))
     return out
+
+
+def is_memory_event(event):
+    return _is_memory_event(event)
+
+
+def memory_events():
+    return tuple(_MEMORY_EVENTS)
+
+
+def read_memory_events(events):
+    if isinstance(events, str):
+        events = [events]
+    requested = []
+    for event in events or ():
+        canonical = _memory_event(event)
+        if canonical is not None:
+            requested.append((event, canonical))
+    if not requested:
+        return {}
+    status = _read_proc_status_memory()
+    out = {}
+    for event, canonical in requested:
+        field = _MEMORY_EVENTS[canonical]
+        try:
+            value = status.get(field)
+        except Exception:
+            value = None
+        if value is None:
+            value = _memory_fallback(canonical)
+        out[event] = int(value or 0)
+    return out
+
+
+def read_memory_baseline(events):
+    if isinstance(events, str):
+        events = [events]
+    requested = []
+    for event in events or ():
+        canonical = _memory_event(event)
+        if canonical is not None:
+            requested.append((event, canonical))
+    if not requested:
+        return {}
+    status = _read_proc_status_memory()
+    out = {}
+    for event, canonical in requested:
+        if canonical == "peak-rss":
+            field = "VmRSS"
+            fallback = _run_memory()
+        else:
+            field = _MEMORY_EVENTS[canonical]
+            fallback = _memory_fallback(canonical)
+        try:
+            value = status.get(field)
+        except Exception:
+            value = None
+        if value is None:
+            value = fallback
+        out[event] = int(value or 0)
+    return out
+
+
+def reset_memory_peaks(events=None):
+    if events is not None:
+        if isinstance(events, str):
+            events = [events]
+        if not any(_memory_event(event) == "peak-rss" for event in events or ()):
+            return False
+    try:
+        with open("/proc/self/clear_refs", "w", encoding="ascii") as fh:
+            fh.write("5")
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+class UserRegs(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_ulonglong) for n in _ARCH._USER_REGS_FIELDS]
+
+
+def ptrace(req, pid, addr=0, data=0):
+    libc = _libc_handle()
+    if isinstance(data, (bytes, bytearray)):
+        buf = ctypes.create_string_buffer(bytes(data))
+        res = libc.ptrace(
+            ctypes.c_ulong(req),
+            ctypes.c_int(pid),
+            ctypes.c_void_p(addr),
+            ctypes.c_void_p(ctypes.addressof(buf)),
+        )
+        if res == -1:
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err))
+        return bytes(buf.raw)
+    res = libc.ptrace(
+        ctypes.c_ulong(req),
+        ctypes.c_int(pid),
+        ctypes.c_void_p(addr),
+        ctypes.c_void_p(data),
+    )
+    if res == -1:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    return res
+
+
+def peek(pid, addr):
+    libc = _libc_handle()
+    libc.ptrace.restype = ctypes.c_longlong
+    ctypes.set_errno(0)
+    val = libc.ptrace(
+        ctypes.c_ulong(_PTRACE_PEEKTEXT),
+        ctypes.c_int(pid),
+        ctypes.c_void_p(addr),
+        ctypes.c_void_p(0),
+    )
+    if val == -1 and ctypes.get_errno() != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    return val & 0xFFFFFFFFFFFFFFFF
+
+
+def poke(pid, addr, word):
+    return ptrace(_PTRACE_POKETEXT, pid, addr, word & 0xFFFFFFFFFFFFFFFF)
+
+
+def read_mem(pid, addr, size):
+    out = bytearray()
+    a = int(addr) - (int(addr) % 8)
+    lead = int(addr) - a
+    while len(out) < lead + int(size):
+        out += struct.pack("<Q", peek(pid, a + len(out)))
+    return bytes(out[lead : lead + int(size)])
+
+
+def write_mem(pid, addr, data):
+    data = bytes(data)
+    a = int(addr) - (int(addr) % 8)
+    lead = int(addr) - a
+    cur = bytearray()
+    total = lead + len(data)
+    while len(cur) < total + ((-total) % 8):
+        cur += struct.pack("<Q", peek(pid, a + len(cur)))
+    cur[lead : lead + len(data)] = data
+    for i in range(0, len(cur), 8):
+        poke(pid, a + i, struct.unpack_from("<Q", cur, i)[0])
+
+
+def getregs(pid):
+    regs = UserRegs()
+    ptrace(_PTRACE_GETREGS, pid, 0, ctypes.addressof(regs))
+    return regs
+
+
+def setregs(pid, regs):
+    ptrace(_PTRACE_SETREGS, pid, 0, ctypes.addressof(regs))
+
+
+def waitpid(pid):
+    _, status = os.waitpid(pid, 0)
+    if os.WIFEXITED(status):
+        raise SystemExit(
+            f"the tracked process exited with status {os.WEXITSTATUS(status)} "
+            "before profiling started"
+        )
+    if os.WIFSIGNALED(status):
+        raise SystemExit(
+            f"the tracked process died on signal {os.WTERMSIG(status)} "
+            "before profiling started"
+        )
+    return status
+
+
+def signed_rax(rax):
+    rax &= 0xFFFFFFFFFFFFFFFF
+    return rax - (1 << 64) if rax >= (1 << 63) else rax
+
+
+def remote_syscall(pid, nr, rdi=0, rsi=0, rdx=0, r10=0, r8=0, r9=0, anchor=None):
+    regs = getregs(pid)
+    saved_regs = UserRegs()
+    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
+    scratch = int(anchor) if anchor is not None else int(regs.rip)
+    saved_code = read_mem(pid, scratch, 8)
+    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
+    regs.rax = int(nr)
+    regs.rdi = int(rdi) & 0xFFFFFFFFFFFFFFFF
+    regs.rsi = int(rsi) & 0xFFFFFFFFFFFFFFFF
+    regs.rdx = int(rdx) & 0xFFFFFFFFFFFFFFFF
+    regs.r10 = int(r10) & 0xFFFFFFFFFFFFFFFF
+    regs.r8 = int(r8) & 0xFFFFFFFFFFFFFFFF
+    regs.r9 = int(r9) & 0xFFFFFFFFFFFFFFFF
+    regs.rip = scratch
+    setregs(pid, regs)
+    ptrace(_PTRACE_CONT, pid, 0, 0)
+    waitpid(pid)
+    out = getregs(pid)
+    rax = int(out.rax)
+    write_mem(pid, scratch, saved_code)
+    setregs(pid, saved_regs)
+    return rax
+
+
+def remote_mmap(pid, size, fd=-1, shared=False, hint=0, anchor=None):
+    size = int((int(size) + 0xFFF) & ~0xFFF)
+    regs = getregs(pid)
+    saved_regs = UserRegs()
+    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
+    scratch = int(anchor) if anchor is not None else int(regs.rip)
+    saved_code = read_mem(pid, scratch, 8)
+    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
+    regs.rax = _ARCH._NR_MMAP
+    regs.rdi = int(hint)
+    regs.rsi = size
+    regs.rdx = mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC
+    regs.r10 = (mmap.MAP_SHARED if shared else mmap.MAP_PRIVATE) | mmap.MAP_ANONYMOUS
+    if shared and int(fd) >= 0:
+        regs.r10 = mmap.MAP_SHARED
+        regs.r8 = int(fd)
+        regs.r9 = 0
+    else:
+        regs.r8 = 0xFFFFFFFFFFFFFFFF
+        regs.r9 = 0
+    regs.rip = scratch
+    setregs(pid, regs)
+    ptrace(_PTRACE_CONT, pid, 0, 0)
+    waitpid(pid)
+    out = getregs(pid)
+    addr = int(out.rax)
+    write_mem(pid, scratch, saved_code)
+    setregs(pid, saved_regs)
+    if addr <= 0 or addr > 0xFFFFFFFFFFFF:
+        raise OSError(f"remote mmap failed: {addr:#x}")
+    return addr
+
+
+def remote_open_self_counters(pid, ev_list, force_typ, group, anchor):
+    _arch = get_arch()
+    ev_list = [] if ev_list is None else list(ev_list)
+
+    plan = []
+    _ft = force_typ
+    leader_pos = None
+    if group:
+        leader_pos = next(
+            (
+                pos
+                for pos, ev in enumerate(ev_list)
+                if not (isinstance(ev, str) and _is_duration_event(ev))
+                and not (isinstance(ev, str) and _is_memory_event(ev))
+            ),
+            None,
+        )
+    for pos, ev in enumerate(ev_list):
+        if isinstance(ev, str) and (_is_duration_event(ev) or _is_memory_event(ev)):
+            continue
+        if pos == leader_pos and group:
+            if _ft is not None:
+                try:
+                    cands = [resolve_on(ev, _ft)]
+                except ValueError:
+                    cands = list(_candidates(ev))
+            else:
+                cands = list(_candidates(ev))
+            plan.append((pos, ev, cands))
+            if _ft is None:
+                try:
+                    _ft = resolve(ev)[0]
+                except Exception:
+                    pass
+            continue
+        if _ft is not None:
+            try:
+                cands = [resolve_on(ev, _ft)]
+            except ValueError:
+                cands = list(_candidates(ev))
+        else:
+            cands = list(_candidates(ev))
+        plan.append((pos, ev, cands))
+    scratch = remote_mmap(pid, 4096, anchor=anchor)
+    child_fds = []
+    for _pos, ev, cands in plan:
+        if group and child_fds:
+            group_fd = child_fds[0]
+        else:
+            group_fd = (1 << 64) - 1
+        last_err = None
+        opened = None
+        for typ, config, flags in cands:
+            flags = int(flags) & ~1
+            if group and child_fds:
+                flags &= ~_PINNED
+            blob = perf_attr_bytes(typ, config, flags)
+            write_mem(pid, scratch, blob)
+            rax = remote_syscall(
+                pid,
+                _arch._NR_PERF_EVENT_OPEN,
+                rdi=scratch,
+                rsi=0,
+                rdx=(1 << 64) - 1,
+                r10=group_fd,
+                r8=0,
+                anchor=anchor,
+            )
+            signed = signed_rax(rax)
+            if signed >= 0:
+                opened = signed
+                break
+            last_err = signed
+            if (-signed) not in _RETRY_ERRNOS:
+                break
+        if opened is None:
+            raise OSError(
+                -last_err if last_err else 22,
+                f"remote perf_event_open failed for {ev!r} in child {pid}",
+            )
+        child_fds.append(opened)
+        try:
+            remote_mmap(pid, 4096, fd=opened, shared=True, anchor=anchor)
+        except OSError as ex:
+            raise OSError(
+                getattr(ex, "errno", 22) or 22,
+                f"remote mmap failed for {ev!r} (child fd {opened})",
+            ) from ex
+    return child_fds
+
+
+def open_task_counters(ev_list, force_typ, group, pid, anchor=None):
+    proxy_counters, proxy_indices = open_counters(ev_list, force_typ, group, pid=0)
+    try:
+        assert_rdpmc_unique(ev_list, proxy_indices)
+        remote_open_self_counters(pid, ev_list, force_typ, group, anchor)
+        proxy_indices = refresh_indices(proxy_counters, ev_list, proxy_indices)
+    finally:
+        for c in proxy_counters:
+            try:
+                try:
+                    c.disable()
+                finally:
+                    c.close()
+            except Exception:
+                pass
+    return [], proxy_indices
+
+
+_locked = serialized(_STATE_LOCK)
+
+
+class _LazyModule:  # pylint: disable=too-few-public-methods
+    def __init__(self, module_name, attributes=()):
+        self._module_name = module_name
+        self._attributes = tuple(attributes)
+        self._module = None
+
+    def _load(self):
+        module = self._module
+        if module is None:
+            module = importlib.import_module(self._module_name)
+            for attribute in self._attributes:
+                module = getattr(module, attribute)
+            self._module = module
+        return module
+
+    def __getattr__(self, name):
+        return getattr(self._load(), name)
+
+
+def _group_flags(flags, group_fd):
+    flags = int(flags)
+    try:
+        if int(group_fd) >= 0:
+            return flags & ~_PINNED
+    except (TypeError, ValueError):
+        pass
+    return flags
+
+
+def _pmu_pattern_matches(dev, pattern):
+    events = None
+    for d, _typ, ev, _formats in _sysfs_pmus():
+        if d == dev or d.replace("_", "-") == dev:
+            events = ev
+            break
+    if events is None:
+        return None
+    regex = None
+    if any(c in pattern for c in _PATTERN_REGEX) and not any(
+        c in pattern for c in _PATTERN_GLOB
+    ):
+        try:
+            regex = re.compile(pattern)
+        except re.error:
+            regex = None
+    out = []
+    for name in events:
+        if regex is not None and regex.fullmatch(name):
+            out.append(name)
+            continue
+        try:
+            if fnmatch.fnmatchcase(name, pattern):
+                out.append(name)
+        except Exception:
+            continue
+    return out
+
+
+def _explicit_pmu_pattern(name):
+    dev, sep, tail = name.partition("/")
+    if not sep or not dev or any(c in dev for c in _PATTERN_META):
+        return None
+    trailing = tail.endswith("/")
+    pattern = tail.rstrip("/")
+    if not pattern or not any(c in pattern for c in _PATTERN_META):
+        return None
+    return dev, pattern, trailing
 
 
 class _SizelessImportFilter(logging.Filter):  # pylint: disable=too-few-public-methods
@@ -1930,14 +2279,6 @@ def _is_memory_event(event):
     return _memory_event(event) is not None
 
 
-def is_memory_event(event):
-    return _is_memory_event(event)
-
-
-def memory_events():
-    return tuple(_MEMORY_EVENTS)
-
-
 def _read_proc_status_memory():
     values = {}
     try:
@@ -1998,77 +2339,6 @@ def _memory_fallback(canonical):
     if canonical in ("vsize", "peak-vsize"):
         return _statm_vsize()
     return 0
-
-
-def read_memory_events(events):
-    if isinstance(events, str):
-        events = [events]
-    requested = []
-    for event in events or ():
-        canonical = _memory_event(event)
-        if canonical is not None:
-            requested.append((event, canonical))
-    if not requested:
-        return {}
-    status = _read_proc_status_memory()
-    out = {}
-    for event, canonical in requested:
-        field = _MEMORY_EVENTS[canonical]
-        try:
-            value = status.get(field)
-        except Exception:
-            value = None
-        if value is None:
-            value = _memory_fallback(canonical)
-        out[event] = int(value or 0)
-    return out
-
-
-def read_memory_baseline(events):
-    if isinstance(events, str):
-        events = [events]
-    requested = []
-    for event in events or ():
-        canonical = _memory_event(event)
-        if canonical is not None:
-            requested.append((event, canonical))
-    if not requested:
-        return {}
-    status = _read_proc_status_memory()
-    out = {}
-    for event, canonical in requested:
-        if canonical == "peak-rss":
-            field = "VmRSS"
-            fallback = _run_memory()
-        else:
-            field = _MEMORY_EVENTS[canonical]
-            fallback = _memory_fallback(canonical)
-        try:
-            value = status.get(field)
-        except Exception:
-            value = None
-        if value is None:
-            value = fallback
-        out[event] = int(value or 0)
-    return out
-
-
-def reset_memory_peaks(events=None):
-    if events is not None:
-        if isinstance(events, str):
-            events = [events]
-        if not any(_memory_event(event) == "peak-rss" for event in events or ()):
-            return False
-    try:
-        with open("/proc/self/clear_refs", "w", encoding="ascii") as fh:
-            fh.write("5")
-        return True
-    except (OSError, ValueError):
-        return False
-
-
-for _cle_logger in ("cle.loader", "cle.backends.tls.tls_object"):
-    logging.getLogger(_cle_logger).addFilter(_SizelessImportFilter())
 
 
 @contextlib.contextmanager
@@ -2802,15 +3072,6 @@ def _read_raw_counters(counters):
     return values
 
 
-_THREAD_KEYS = frozenset({"affinity", "priority", "numa"})
-
-
-_THREAD_HINT = (
-    "expected a list of thread alternatives, each a list of threads, e.g. "
-    "[[{'affinity': 1, 'numa': 0, 'priority': 'normal'}]]"
-)
-
-
 def _parse_addr_key(key):
     s = str(key).strip()
     is_range = s.endswith(":")
@@ -2958,275 +3219,10 @@ def _iter_mem_addrs(data):
             continue
 
 
-class UserRegs(ctypes.Structure):
-    _fields_ = [(n, ctypes.c_ulonglong) for n in _ARCH._USER_REGS_FIELDS]
-
-
-def ptrace(req, pid, addr=0, data=0):
-    libc = _libc_handle()
-    if isinstance(data, (bytes, bytearray)):
-        buf = ctypes.create_string_buffer(bytes(data))
-        res = libc.ptrace(
-            ctypes.c_ulong(req),
-            ctypes.c_int(pid),
-            ctypes.c_void_p(addr),
-            ctypes.c_void_p(ctypes.addressof(buf)),
-        )
-        if res == -1:
-            err = ctypes.get_errno()
-            raise OSError(err, os.strerror(err))
-        return bytes(buf.raw)
-    res = libc.ptrace(
-        ctypes.c_ulong(req),
-        ctypes.c_int(pid),
-        ctypes.c_void_p(addr),
-        ctypes.c_void_p(data),
-    )
-    if res == -1:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-    return res
-
-
-def peek(pid, addr):
-    libc = _libc_handle()
-    libc.ptrace.restype = ctypes.c_longlong
-    ctypes.set_errno(0)
-    val = libc.ptrace(
-        ctypes.c_ulong(_PTRACE_PEEKTEXT),
-        ctypes.c_int(pid),
-        ctypes.c_void_p(addr),
-        ctypes.c_void_p(0),
-    )
-    if val == -1 and ctypes.get_errno() != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-    return val & 0xFFFFFFFFFFFFFFFF
-
-
-def poke(pid, addr, word):
-    return ptrace(_PTRACE_POKETEXT, pid, addr, word & 0xFFFFFFFFFFFFFFFF)
-
-
-def read_mem(pid, addr, size):
-    out = bytearray()
-    a = int(addr) - (int(addr) % 8)
-    lead = int(addr) - a
-    while len(out) < lead + int(size):
-        out += struct.pack("<Q", peek(pid, a + len(out)))
-    return bytes(out[lead : lead + int(size)])
-
-
-def write_mem(pid, addr, data):
-    data = bytes(data)
-    a = int(addr) - (int(addr) % 8)
-    lead = int(addr) - a
-    cur = bytearray()
-    total = lead + len(data)
-    while len(cur) < total + ((-total) % 8):
-        cur += struct.pack("<Q", peek(pid, a + len(cur)))
-    cur[lead : lead + len(data)] = data
-    for i in range(0, len(cur), 8):
-        poke(pid, a + i, struct.unpack_from("<Q", cur, i)[0])
-
-
-def getregs(pid):
-    regs = UserRegs()
-    ptrace(_PTRACE_GETREGS, pid, 0, ctypes.addressof(regs))
-    return regs
-
-
-def setregs(pid, regs):
-    ptrace(_PTRACE_SETREGS, pid, 0, ctypes.addressof(regs))
-
-
-def waitpid(pid):
-    _, status = os.waitpid(pid, 0)
-    if os.WIFEXITED(status):
-        raise SystemExit(
-            f"the tracked process exited with status {os.WEXITSTATUS(status)} "
-            "before profiling started"
-        )
-    if os.WIFSIGNALED(status):
-        raise SystemExit(
-            f"the tracked process died on signal {os.WTERMSIG(status)} "
-            "before profiling started"
-        )
-    return status
-
-
-def signed_rax(rax):
-    rax &= 0xFFFFFFFFFFFFFFFF
-    return rax - (1 << 64) if rax >= (1 << 63) else rax
-
-
-def remote_syscall(pid, nr, rdi=0, rsi=0, rdx=0, r10=0, r8=0, r9=0, anchor=None):
-    regs = getregs(pid)
-    saved_regs = UserRegs()
-    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
-    scratch = int(anchor) if anchor is not None else int(regs.rip)
-    saved_code = read_mem(pid, scratch, 8)
-    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
-    regs.rax = int(nr)
-    regs.rdi = int(rdi) & 0xFFFFFFFFFFFFFFFF
-    regs.rsi = int(rsi) & 0xFFFFFFFFFFFFFFFF
-    regs.rdx = int(rdx) & 0xFFFFFFFFFFFFFFFF
-    regs.r10 = int(r10) & 0xFFFFFFFFFFFFFFFF
-    regs.r8 = int(r8) & 0xFFFFFFFFFFFFFFFF
-    regs.r9 = int(r9) & 0xFFFFFFFFFFFFFFFF
-    regs.rip = scratch
-    setregs(pid, regs)
-    ptrace(_PTRACE_CONT, pid, 0, 0)
-    waitpid(pid)
-    out = getregs(pid)
-    rax = int(out.rax)
-    write_mem(pid, scratch, saved_code)
-    setregs(pid, saved_regs)
-    return rax
-
-
-def remote_mmap(pid, size, fd=-1, shared=False, hint=0, anchor=None):
-    size = int((int(size) + 0xFFF) & ~0xFFF)
-    regs = getregs(pid)
-    saved_regs = UserRegs()
-    ctypes.memmove(ctypes.byref(saved_regs), ctypes.byref(regs), ctypes.sizeof(regs))
-    scratch = int(anchor) if anchor is not None else int(regs.rip)
-    saved_code = read_mem(pid, scratch, 8)
-    write_mem(pid, scratch, _ARCH._SYSCALL_OP + _ARCH._INT3_OP + b"\x90" * 5)
-    regs.rax = _ARCH._NR_MMAP
-    regs.rdi = int(hint)
-    regs.rsi = size
-    regs.rdx = mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC
-    regs.r10 = (mmap.MAP_SHARED if shared else mmap.MAP_PRIVATE) | mmap.MAP_ANONYMOUS
-    if shared and int(fd) >= 0:
-        regs.r10 = mmap.MAP_SHARED
-        regs.r8 = int(fd)
-        regs.r9 = 0
-    else:
-        regs.r8 = 0xFFFFFFFFFFFFFFFF
-        regs.r9 = 0
-    regs.rip = scratch
-    setregs(pid, regs)
-    ptrace(_PTRACE_CONT, pid, 0, 0)
-    waitpid(pid)
-    out = getregs(pid)
-    addr = int(out.rax)
-    write_mem(pid, scratch, saved_code)
-    setregs(pid, saved_regs)
-    if addr <= 0 or addr > 0xFFFFFFFFFFFF:
-        raise OSError(f"remote mmap failed: {addr:#x}")
-    return addr
-
-
-def remote_open_self_counters(pid, ev_list, force_typ, group, anchor):
-    _arch = get_arch()
-    ev_list = [] if ev_list is None else list(ev_list)
-
-    plan = []
-    _ft = force_typ
-    leader_pos = None
-    if group:
-        leader_pos = next(
-            (
-                pos
-                for pos, ev in enumerate(ev_list)
-                if not (isinstance(ev, str) and _is_duration_event(ev))
-                and not (isinstance(ev, str) and _is_memory_event(ev))
-            ),
-            None,
-        )
-    for pos, ev in enumerate(ev_list):
-        if isinstance(ev, str) and (_is_duration_event(ev) or _is_memory_event(ev)):
-            continue
-        if pos == leader_pos and group:
-            if _ft is not None:
-                try:
-                    cands = [resolve_on(ev, _ft)]
-                except ValueError:
-                    cands = list(_candidates(ev))
-            else:
-                cands = list(_candidates(ev))
-            plan.append((pos, ev, cands))
-            if _ft is None:
-                try:
-                    _ft = resolve(ev)[0]
-                except Exception:
-                    pass
-            continue
-        if _ft is not None:
-            try:
-                cands = [resolve_on(ev, _ft)]
-            except ValueError:
-                cands = list(_candidates(ev))
-        else:
-            cands = list(_candidates(ev))
-        plan.append((pos, ev, cands))
-    scratch = remote_mmap(pid, 4096, anchor=anchor)
-    child_fds = []
-    for _pos, ev, cands in plan:
-        if group and child_fds:
-            group_fd = child_fds[0]
-        else:
-            group_fd = (1 << 64) - 1
-        last_err = None
-        opened = None
-        for typ, config, flags in cands:
-            flags = int(flags) & ~1
-            if group and child_fds:
-                flags &= ~_PINNED
-            blob = perf_attr_bytes(typ, config, flags)
-            write_mem(pid, scratch, blob)
-            rax = remote_syscall(
-                pid,
-                _arch._NR_PERF_EVENT_OPEN,
-                rdi=scratch,
-                rsi=0,
-                rdx=(1 << 64) - 1,
-                r10=group_fd,
-                r8=0,
-                anchor=anchor,
-            )
-            signed = signed_rax(rax)
-            if signed >= 0:
-                opened = signed
-                break
-            last_err = signed
-            if (-signed) not in _RETRY_ERRNOS:
-                break
-        if opened is None:
-            raise OSError(
-                -last_err if last_err else 22,
-                f"remote perf_event_open failed for {ev!r} in child {pid}",
-            )
-        child_fds.append(opened)
-        try:
-            remote_mmap(pid, 4096, fd=opened, shared=True, anchor=anchor)
-        except OSError as ex:
-            raise OSError(
-                getattr(ex, "errno", 22) or 22,
-                f"remote mmap failed for {ev!r} (child fd {opened})",
-            ) from ex
-    return child_fds
-
-
-def open_task_counters(ev_list, force_typ, group, pid, anchor=None):
-    proxy_counters, proxy_indices = open_counters(ev_list, force_typ, group, pid=0)
-    try:
-        assert_rdpmc_unique(ev_list, proxy_indices)
-        remote_open_self_counters(pid, ev_list, force_typ, group, anchor)
-        proxy_indices = refresh_indices(proxy_counters, ev_list, proxy_indices)
-    finally:
-        for c in proxy_counters:
-            try:
-                try:
-                    c.disable()
-                finally:
-                    c.close()
-            except Exception:
-                pass
-    return [], proxy_indices
-
-
 @functools.cache
 def _libc_handle():
     return ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+
+
+for _cle_logger in ("cle.loader", "cle.backends.tls.tls_object"):
+    logging.getLogger(_cle_logger).addFilter(_SizelessImportFilter())

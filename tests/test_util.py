@@ -512,3 +512,26 @@ class TestFormatTable(unittest.TestCase):
         self.assertIn("[1, 2]", text)
         self.assertNotIn("[[1, 2]]", text)
         self.assertNotIn("[]", text)
+
+
+class TestUtilHelpers(unittest.TestCase):
+    def test_with_progress_region_and_parse_code(self):
+        seen = []
+
+        def quiet(bound):
+            seen.append(bound)
+            return True
+
+        @util.with_progress(1, "test", quiet=quiet)
+        def sample(value, quiet=False):
+            return value, quiet
+
+        self.assertEqual(sample(3), (3, False))
+        self.assertEqual(seen[0]["value"], 3)
+        with self.assertRaises(ValueError):
+            util.region(["a", ""])
+        self.assertEqual(util.region(["a", "b"]), ("a", "b"))
+        with self.assertRaises(ValueError):
+            util.region("a..")
+        self.assertIsNone(util.region(""))
+        self.assertEqual(util.parse_code(":"), (None, None, None))

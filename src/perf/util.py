@@ -77,8 +77,11 @@ __all__ = [
     "with_progress",
 ]
 
-
 _active_progress = contextvars.ContextVar("perf_progress", default=None)
+_ASM_NAME_RE = re.compile(r"[.\w$@]+")
+
+_ASM_LABEL = _ASM_NAME_RE
+_DOTTED_KEYS = ("config.", "data.")
 
 
 class Progress:
@@ -241,19 +244,6 @@ def with_progress(total=None, description="", *, quiet=None):
     return decorator
 
 
-def _bound_arguments(fn, args, kwargs):
-    try:
-        return inspect.signature(fn).bind_partial(*args, **kwargs).arguments
-    except Exception:
-        return dict(kwargs)
-
-
-_ASM_NAME_RE = re.compile(r"[.\w$@]+")
-
-
-_ASM_LABEL = _ASM_NAME_RE
-
-
 def split_after_dashes(argv):
     if "--" in argv:
         sep = argv.index("--")
@@ -266,8 +256,6 @@ def parse_option_value(value):
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
         text = text[1:-1]
     low = text.lower()
-    if low == "null":
-        return None
     if low in ("true", "yes", "on"):
         return True
     if low in ("false", "no", "off"):
@@ -368,17 +356,6 @@ def parse_code(code):
     if any(ch.isspace() for ch in prefix):
         return None, None, text
     return prefix, region(rest), None
-
-
-def _is_file(text):
-    if any(c.isspace() for c in text) or "," in text:
-        return False
-    if os.path.exists(text):
-        return True
-    return os.sep in text or text.startswith((".", "~"))
-
-
-_DOTTED_KEYS = ("config.", "data.")
 
 
 def embed(ns, help_text=None):
@@ -844,6 +821,21 @@ def format_table(df):
             out[column] = _format_state(out[column].tolist())
     data_module = import_module(f"{__package__}.data")
     return data_module.format_frame(out)
+
+
+def _bound_arguments(fn, args, kwargs):
+    try:
+        return inspect.signature(fn).bind_partial(*args, **kwargs).arguments
+    except Exception:
+        return dict(kwargs)
+
+
+def _is_file(text):
+    if any(c.isspace() for c in text) or "," in text:
+        return False
+    if os.path.exists(text):
+        return True
+    return os.sep in text or text.startswith((".", "~"))
 
 
 def _is_state_col(column):

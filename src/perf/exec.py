@@ -37,6 +37,7 @@ import sys
 import tempfile
 import threading
 
+import capstone
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
@@ -72,6 +73,7 @@ __all__ = [
     "write_perf_map",
 ]
 
+_UNSET = object()
 _ARCH = get_arch()
 _AT_NULL = 0
 _AT_PHDR = 3
@@ -81,9 +83,6 @@ _AT_PAGESZ = 6
 _AT_ENTRY = 9
 _ARGV_GAP = 0x10000
 _MIN_STACK_SIZE = 0x100
-_UNSET = object()
-
-
 _MAP_FIXED = 0x10
 _PERF_MAP = "/tmp/perf-{pid}.map"
 _OBJ_LINK_DEPS = []
@@ -98,37 +97,6 @@ _SYMTAB_CACHE_MAX = 32
 _IFUNC_CACHE = {}
 _IFUNC_CACHE_MAX = 32
 _exec_locked = serialized(_EXEC_LOCK)
-
-
-def _relr_relocations(data):
-    data = bytes(data or b"")
-    if len(data) % 8:
-        raise ValueError("truncated RELR relocation section")
-    targets = []
-    current = None
-    for at in range(0, len(data), 8):
-        try:
-            (entry,) = struct.unpack_from("<Q", data, at)
-        except struct.error as ex:  # pragma: no cover
-            raise ValueError("truncated RELR relocation entry") from ex
-        entry = int(entry)
-        if not entry & 1:
-            current = entry + 8
-            targets.append(entry)
-            continue
-        if current is None:
-            raise ValueError("RELR bitmap appears before a base address")
-        bits = entry
-        index = 0
-        while True:
-            bits >>= 1
-            if not bits:
-                break
-            if bits & 1:
-                targets.append(current + index * 8)
-            index += 1
-        current += 63 * 8
-    return targets
 
 
 class ElfConst:  # pylint: disable=too-few-public-methods
@@ -170,6 +138,7 @@ class Elf:
         self.applied_relocs = []
         self.moved_functions = {}
         self.layout_names = {}
+        self.relocated_units = {}
         self.ifuncs = {}
         self.initializers_done = False
         self.ran_initializers = []
@@ -242,6 +211,10 @@ class Elf:
             pass
         try:
             self.layout_names = {}
+        except Exception:
+            pass
+        try:
+            self.relocated_units = {}
         except Exception:
             pass
 
@@ -615,7 +588,7 @@ class Elf:
         if size is _UNSET:
             size = _cfg.default_stack_size()
         if align is _UNSET:
-            align = _cfg.default_align()
+            align = self.arch.native_align("stack")
         try:
             size = int(size, 0) if isinstance(size, str) else int(size)
         except (TypeError, ValueError) as e:
@@ -1106,6 +1079,212 @@ class Elf:
         except Exception:
             return None
 
+    def _map_code_region(self, size, align):
+        img_end = max(
+            [int(self.runtime_base)]
+            + [int(rt) + int(msz) for _v, msz, rt, _fl in self.segment_runtime_ranges()]
+        )
+        page = mmap.PAGESIZE
+        reserve = max(int(size), 1) + max(int(align), 1)
+        map_size = (reserve + page - 1) & ~(page - 1)
+        flags = mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS
+        hint = (img_end + 0x1000000 + page - 1) & ~(page - 1)
+        raw = None
+        for _ in range(64):
+            cand = self.mmap(
+                hint,
+                map_size,
+                mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC,
+                flags | _MAP_FIXED_NOREPLACE,
+                -1,
+                0,
+            )
+            if cand != ctypes.c_void_p(-1).value and cand == hint:
+                raw = int(cand)
+                break
+            if cand != ctypes.c_void_p(-1).value:
+                try:
+                    self.munmap(ctypes.c_void_p(cand), ctypes.c_size_t(map_size))
+                except Exception:
+                    pass
+            hint += 0x4000000
+        if raw is None:
+            cand = self.mmap(
+                0,
+                map_size,
+                mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC,
+                flags,
+                -1,
+                0,
+            )
+            if cand == ctypes.c_void_p(-1).value:
+                raise OSError(ctypes.get_errno(), "code alignment mapping failed")
+            raw = int(cand)
+        self.mapped_regions.append((raw, map_size))
+        aligned = (raw + int(align) - 1) & ~(int(align) - 1)
+        if aligned + max(int(size), 1) > raw + map_size:
+            raise OSError(ctypes.get_errno(), "code alignment mapping too small")
+        return aligned
+
+    def _reachable_region_end(self, source, orig_rt, md=None):
+        arch = self.arch
+        md = md or arch.disassembler()
+        try:
+            md.detail = True
+        except Exception:
+            pass
+        base = int(orig_rt)
+        limit = base + len(source)
+        pending = [base]
+        seen = set()
+        max_end = base
+        is_call = getattr(arch, "is_call", lambda _insn: False)
+        is_jump = getattr(arch, "is_jump", lambda _insn: False)
+        is_uncond = getattr(arch, "is_unconditional_jump", lambda _m: False)
+        is_ret = getattr(arch, "is_return_mnemonic", lambda _m: False)
+        while pending:
+            addr = int(pending.pop())
+            if addr < base or addr >= limit or addr in seen:
+                continue
+            seen.add(addr)
+            try:
+                insn = next(md.disasm(source[addr - base :], addr), None)
+            except Exception as ex:
+                raise _Unrelocatable(
+                    f"cannot disassemble reachable code at {addr:#x}"
+                ) from ex
+            if insn is None or insn.size <= 0:
+                raise _Unrelocatable(f"reachable code at {addr:#x} does not decode")
+            end = addr + int(insn.size)
+            if end > limit:
+                raise _Unrelocatable(
+                    f"reachable instruction at {addr:#x} crosses the region end"
+                )
+            max_end = max(max_end, end)
+            mnemonic = str(insn.mnemonic or "").lower()
+            if is_ret(mnemonic) or mnemonic in ("hlt", "ud2", "int3"):
+                continue
+            if is_call(insn) or is_jump(insn):
+                try:
+                    operands = list(insn.operands or ())
+                    direct = (
+                        bool(operands) and operands[0].type == capstone.x86.X86_OP_IMM
+                    )
+                except Exception:
+                    operands = []
+                    direct = False
+                if direct:
+                    target = int(operands[0].imm)
+                    if is_call(insn):
+                        if end < limit:
+                            pending.append(end)
+                        if base <= target < limit:
+                            pending.append(target)
+                    elif is_uncond(mnemonic):
+                        if base <= target < limit:
+                            pending.append(target)
+                    else:
+                        if base <= target < limit:
+                            pending.append(target)
+                        if end < limit:
+                            pending.append(end)
+                elif is_call(insn):
+                    if end < limit:
+                        pending.append(end)
+                # indirect non-call jumps have no statically known target
+            else:
+                if end < limit:
+                    pending.append(end)
+        if max_end <= base:
+            raise _Unrelocatable("region has no reachable instructions")
+        return max_end - base
+
+    def place_code(self, file_start, file_end, align, terminate=False, md=None):
+        fs, fe = int(file_start), int(file_end)
+        align = int(align)
+        if fe <= fs:
+            raise ValueError(f"empty code region {fs:#x}..{fe:#x}")
+        if align < 1 or (align & (align - 1)):
+            raise ValueError(
+                f"code align must be 'native' or a power of two >= 1, got {align!r}"
+            )
+        if align == 1:
+            return int(self.runtime_addr(fs))
+        key = (fs, fe, align, bool(terminate))
+        cached = (getattr(self, "relocated_units", {}) or {}).get(key)
+        if cached is not None:
+            return int(cached)
+        if not getattr(self, "runtime_base", 0):
+            raise RuntimeError("map_elf() must run before place_code()")
+        arch = self.arch
+        if md is None:
+            md = arch.disassembler()
+            try:
+                md.detail = True
+            except Exception:
+                pass
+        orig_rt = int(self.runtime_addr(fs))
+        try:
+            source = bytes(self.read_memory(orig_rt, fe - fs))
+        except Exception as ex:
+            raise _Unrelocatable(f"cannot read {fs:#x}..{fe:#x}") from ex
+        if not source:
+            raise _Unrelocatable(f"empty code span {fs:#x}..{fe:#x}")
+        try:
+            insns = list(md.disasm(source, orig_rt))
+            covered = sum(int(getattr(insn, "size", 0) or 0) for insn in insns)
+        except Exception as ex:
+            raise _Unrelocatable(f"cannot disassemble {fs:#x}..{fe:#x}") from ex
+        if not insns or covered != len(source):
+            raise _Unrelocatable(
+                f"code span {fs:#x}..{fe:#x} does not end on an instruction boundary"
+            )
+        if terminate:
+            reachable = self._reachable_region_end(source, orig_rt, md)
+            if reachable < len(source):
+                source = source[:reachable]
+                fe = fs + len(source)
+                insns = list(md.disasm(source, orig_rt))
+        jump_check = getattr(arch, "has_jump_table", None)
+        if callable(jump_check):
+            try:
+                if jump_check(source, orig_rt):
+                    raise _Unrelocatable(
+                        f"code span {fs:#x}..{fe:#x} contains an indirect jump table"
+                    )
+            except _Unrelocatable:
+                raise
+            except Exception:
+                pass
+        reserve = len(source) + 4 * max(len(insns), 1) + (1 if terminate else 0)
+        new_base = self._map_code_region(reserve, align)
+        reloc_map = {fs: (fe, int(new_base))}
+        for moved_start, (moved_end, moved_base) in (
+            getattr(self, "moved_functions", {}) or {}
+        ).items():
+            if int(moved_start) == fs:
+                continue
+            reloc_map[int(moved_start)] = (int(moved_end), int(moved_base))
+        try:
+            fixed = self._relocate_span_blob(
+                source, fs, int(new_base), reloc_map, md, orig_rt
+            )
+        except _Unrelocatable as ex:
+            raise _Unrelocatable(
+                f"cannot relocate code span {fs:#x}..{fe:#x} to {align}-byte alignment"
+            ) from ex
+        except Exception as ex:
+            raise _Unrelocatable(
+                f"cannot relocate code span {fs:#x}..{fe:#x} to "
+                f"{align}-byte alignment: {ex}"
+            ) from ex
+        if terminate:
+            fixed += b"\xc3"
+        self.write_memory(new_base, fixed)
+        self.relocated_units = getattr(self, "relocated_units", {}) or {}
+        self.relocated_units[key] = int(new_base)
+        return int(new_base)
+
     def _relocate_blob(self, code, fs, new_base, reloc_map, md, orig_base):
         fe = fs + len(code)
         arch = self.arch
@@ -1152,6 +1331,62 @@ class Elf:
             except ValueError as e:
                 raise _Unrelocatable() from e
             out[p - fs : p - fs + size] = arch.pack_pointer(new_val)
+        return bytes(out)
+
+    def _relocate_span_blob(self, code, fs, new_base, reloc_map, md, orig_base):
+        fe = fs + len(code)
+        arch = self.arch
+        size = arch._POINTER_SIZE
+
+        def target_runtime(file_v):
+            for s, (e, nb) in reloc_map.items():
+                if s <= file_v < e:
+                    return nb + (file_v - s)
+            return self.runtime_addr(file_v)
+
+        try:
+            relocated, offsets = arch.relocate_code_stretch(
+                code,
+                new_base,
+                orig_base,
+                target_runtime,
+                span=(fs, fe),
+                md=md,
+            )
+        except arch.Unrelocatable as e:
+            raise _Unrelocatable() from e
+        except _Unrelocatable:
+            raise
+        except Exception as e:
+            raise _Unrelocatable(str(e)) from e
+        out = bytearray(relocated)
+        for rec in getattr(self, "applied_relocs", []) or []:
+            p = int(rec["offset"])
+            if p < fs or p >= fe:
+                continue
+            old_off = p - fs
+            if old_off >= len(offsets):
+                continue
+            new_off = int(offsets[old_off])
+            if new_off + size > len(out):
+                continue
+            rtype = int(rec["type"])
+            try:
+                if rtype == ElfConst.R_X86_64_RELATIVE:
+                    new_val = target_runtime(int(rec["addend"]))
+                elif rtype in (
+                    ElfConst.R_X86_64_64,
+                    ElfConst.R_X86_64_GLOB_DAT,
+                    ElfConst.R_X86_64_JUMP_SLOT,
+                ):
+                    if rec.get("undef") or rec.get("value") is None:
+                        continue
+                    new_val = target_runtime(int(rec["value"])) + int(rec["addend"])
+                else:
+                    continue
+            except ValueError as e:
+                raise _Unrelocatable() from e
+            out[new_off : new_off + size] = arch.pack_pointer(new_val)
         return bytes(out)
 
 
@@ -1439,14 +1674,6 @@ def is_shared_library(path):
     return False
 
 
-def _host_module_path(path):
-    try:
-        resolved = _linker_script_target(str(path))
-    except Exception:
-        resolved = None
-    return resolved or str(path)
-
-
 def host_symbol(path, name):
     if not path or not name:
         return None
@@ -1463,6 +1690,59 @@ def host_symbol(path, name):
     except Exception:
         return None
     return None
+
+
+@functools.lru_cache(maxsize=4096)
+def host_symbol_offset(path, name):
+    if not path:
+        return None
+    path = _host_module_path(path)
+    addr = host_symbol(path, name)
+    if addr is None:
+        return None
+    base = _module_base(path, addr)
+    if base is None:
+        return None
+    return int(addr) - int(base)
+
+
+def _relr_relocations(data):
+    data = bytes(data or b"")
+    if len(data) % 8:
+        raise ValueError("truncated RELR relocation section")
+    targets = []
+    current = None
+    for at in range(0, len(data), 8):
+        try:
+            (entry,) = struct.unpack_from("<Q", data, at)
+        except struct.error as ex:  # pragma: no cover
+            raise ValueError("truncated RELR relocation entry") from ex
+        entry = int(entry)
+        if not entry & 1:
+            current = entry + 8
+            targets.append(entry)
+            continue
+        if current is None:
+            raise ValueError("RELR bitmap appears before a base address")
+        bits = entry
+        index = 0
+        while True:
+            bits >>= 1
+            if not bits:
+                break
+            if bits & 1:
+                targets.append(current + index * 8)
+            index += 1
+        current += 63 * 8
+    return targets
+
+
+def _host_module_path(path):
+    try:
+        resolved = _linker_script_target(str(path))
+    except Exception:
+        resolved = None
+    return resolved or str(path)
 
 
 def _module_mappings(path):
@@ -1519,20 +1799,6 @@ def _module_base(path, addr):
         if base <= int(addr):
             return base
     return None
-
-
-@functools.lru_cache(maxsize=4096)
-def host_symbol_offset(path, name):
-    if not path:
-        return None
-    path = _host_module_path(path)
-    addr = host_symbol(path, name)
-    if addr is None:
-        return None
-    base = _module_base(path, addr)
-    if base is None:
-        return None
-    return int(addr) - int(base)
 
 
 def _exec_links_store(path, stamp, resolved):
