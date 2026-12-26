@@ -30,7 +30,7 @@ trap 'rm -rf "$work"' EXIT
 python -m venv "$work/venv"
 source "$work/venv/bin/activate"
 pip install -q '.[test]'
-args=(--strict --progress-spinner off --format markdown)
+args=(--strict --progress-spinner off --format json --output "$work/audit.json")
 while IFS= read -r vuln_id; do
     if [ -n "$vuln_id" ]; then
         args+=(--ignore-vuln "$vuln_id")
@@ -45,4 +45,56 @@ for vuln_id in config.get("tool", {}).get("audit", {}).get("ignore-vulns", []):
     print(vuln_id)
 PY
 )
-pip-audit "${args[@]}"
+status=0
+pip-audit "${args[@]}" || status=$?
+if [ ! -s "$work/audit.json" ]; then
+    if [ "$status" -ne 0 ]; then
+        exit "$status"
+    fi
+    echo "pip-audit produced no audit results" >&2
+    exit 1
+fi
+python - "$work/audit.json" <<'PY'
+import json
+import sys
+import tomllib
+from pathlib import Path
+
+with Path("pyproject.toml").open("rb") as file:
+    config = tomllib.load(file)
+exceptions = config.get("tool", {}).get("audit", {}).get("ignore-vulns", [])
+with Path(sys.argv[1]).open(encoding="utf-8") as file:
+    report = json.load(file)
+
+
+def cell(value):
+    return " ".join(str(value or "").split()).replace("|", "\\|") or "-"
+
+
+dependencies = sorted(
+    report.get("dependencies", []),
+    key=lambda dep: str(dep.get("name", "")).lower(),
+)
+print("| Package | Version | Vulnerabilities |")
+print("|---------|---------|-----------------|")
+for dep in dependencies:
+    name = cell(dep.get("name"))
+    version = cell(dep.get("version"))
+    if dep.get("skip_reason"):
+        vulnerabilities = cell(f"skipped: {dep['skip_reason']}")
+    else:
+        ids = list(dict.fromkeys(
+            str(vuln["id"]) for vuln in dep.get("vulns", []) if vuln.get("id")
+        ))
+        vulnerabilities = cell(", ".join(ids) if ids else "none")
+    print(f"| {name} | {version} | {vulnerabilities} |")
+if exceptions:
+    print()
+    print("Ignored exceptions from `pyproject.toml`:")
+    print()
+    for vuln_id in exceptions:
+        print(f"- `{cell(vuln_id)}`")
+PY
+if [ "$status" -ne 0 ]; then
+    exit "$status"
+fi
