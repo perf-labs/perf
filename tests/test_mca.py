@@ -2446,6 +2446,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
         self.assertIsNone(_stack_size({"stack": {"size": "bad"}}))
         self.assertEqual(_stack_align({"stack": {"align": "32"}}), 32)
         self.assertEqual(_stack_align({}), 16)
+        self.assertEqual(_stack_align({"stack": {"align": "native"}}), 16)
         self.assertEqual(_stack_align({"stack": {"align": "auto"}}), 16)
         self.assertEqual(_stack_align({"stack": {"align": "bad"}}), 16)
 

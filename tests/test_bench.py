@@ -10781,12 +10781,12 @@ class TestHeapConfig(unittest.TestCase):
 
 
 class TestStackConfig(unittest.TestCase):
-    def test_auto_stack_settings_resolve_to_defaults(self):
+    def test_native_stack_alignment_resolves_to_defaults(self):
         from perf.bench import _container
 
         self.assertEqual(
             _container(
-                {"stack": {"size": "auto", "align": "auto"}},
+                {"stack": {"size": "auto", "align": "native"}},
                 "stack",
             ),
             {"size": _DEFAULT_STACK_SIZE, "align": 16},
@@ -10819,6 +10819,7 @@ class TestStackConfig(unittest.TestCase):
             {"size": "bad"},
             {"align": 3},
             {"align": "bad"},
+            {"align": "auto"},
             {"mode": "random"},
             {"mode": "zero"},
             {"mode": "fixed"},
@@ -10938,7 +10939,7 @@ class TestDefaultBench(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["code"], [{"align": 1}, {"align": 16}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
-            [{"size": 2097152, "align": "auto"}],
+            [{"size": 2097152, "align": "native"}],
         )
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
@@ -11457,7 +11458,7 @@ class TestContainerConfigFormat(unittest.TestCase):
         self.assertEqual(_DEFAULT_BENCH["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             _DEFAULT_BENCH["stack"],
-            [{"size": 2097152, "align": "auto"}],
+            [{"size": 2097152, "align": "native"}],
         )
         self.assertEqual(
             _DEFAULT_BENCH["heap"],
@@ -11602,7 +11603,7 @@ class TestContainerConfigFormat(unittest.TestCase):
 
         cols = config_param_columns(
             {
-                "stack": [{"size": "auto", "align": "auto"}],
+                "stack": [{"size": "auto", "align": "native"}],
                 "heap": [{"size": "auto"}],
             }
         )
@@ -13765,7 +13766,7 @@ class TestPerfconfigHelpers(unittest.TestCase):
 
         self.assertEqual(_config_align(), 16)
         with patch.object(
-            bench._cfg, "perfconfig_value", return_value=[{"align": "auto"}]
+            bench._cfg, "perfconfig_value", return_value=[{"align": "native"}]
         ):
             with self.assertRaises(ValueError):
                 _config_align()

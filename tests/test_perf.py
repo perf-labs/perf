@@ -1978,7 +1978,7 @@ class TestConfigFile(unittest.TestCase):
         self.assertEqual(args.config["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             args.config["stack"],
-            [{"size": 2097152, "align": "auto"}],
+            [{"size": 2097152, "align": "native"}],
         )
         self.assertEqual(
             args.config["heap"],
@@ -1993,13 +1993,17 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({}, "--config.stack.size=4096")
         self.assertEqual(
             args.config["stack"],
-            [{"size": 4096, "align": "auto"}],
+            [{"size": 4096, "align": "native"}],
         )
-        args = self._parse_config({}, "--config.stack.align=auto")
+        args = self._parse_config({}, "--config.stack.align=native")
         self.assertEqual(
             args.config["stack"],
-            [{"size": 2097152, "align": "auto"}],
+            [{"size": 2097152, "align": "native"}],
         )
+        with self.assertRaises(SystemExit):
+            self._parse_config({}, "--config.stack.align=auto")
+        with self.assertRaises(SystemExit):
+            self._parse_config({}, "--config.stack.align=3")
         args = self._parse_config({}, "--config.heap.size=64")
         self.assertEqual(
             args.config["heap"],

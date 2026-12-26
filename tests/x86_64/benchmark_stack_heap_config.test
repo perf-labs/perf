@@ -23,3 +23,6 @@
 # RUN: not perf benchmark 'nop' -m latency -e duration_time --config.heap.mode=zero > %t.heap.err 2>&1
 # RUN: %FileCheck %s --check-prefix=REJECT-HEAP < %t.heap.err
 # REJECT-HEAP: error: unknown argument: --config.heap.mode
+# RUN: not perf benchmark 'nop' -m latency -e duration_time --config.stack.align=auto > %t.align.err 2>&1
+# RUN: %FileCheck %s --check-prefix=REJECT-ALIGN < %t.align.err
+# REJECT-ALIGN: error: stack align must be 'native' or an integer, got 'auto'
