@@ -1,8 +1,8 @@
 # Config
 
-The single source of defaults is the shipped `etc/perfconfig` file (installed as
-`perf/perfconfig`). Do not duplicate default values in code, CLI help, or docs:
-read them through `perf.cfg`.
+The single source of defaults is the shipped [`etc/perfconfig`](perfconfig) file
+(installed as `perf/perfconfig`). Do not duplicate default values in code, CLI
+help, or docs: read them through `perf.cfg`.
 
 ## Layers and precedence
 

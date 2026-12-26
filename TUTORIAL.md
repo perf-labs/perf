@@ -16,8 +16,9 @@ columns.
 | Use the CLI                  | [CLI reference](bin/README.md)             |
 | Script from Python           | [Python API](src/README.md#api)            |
 | Mark regions in code         | [Code markers](lib/README.md)              |
-| Follow the full method       | [Skills](skills/SKILL.md)                  |
+| Follow the full method       | [Skills](skills/README.md)                  |
 | Study real microarchitecture | [Studies](studies/README.md)               |
+| Run standalone examples      | [x86-64 examples](examples/x86_64/)        |
 | Find papers and manuals      | [Further reading](#further-reading)        |
 
 ---
@@ -759,6 +760,9 @@ with `-fPIE -pie` if it is refused.
 
 ### Assembly snippets: clock reads, cache loads, and branches
 
+[`spec.s`](examples/x86_64/spec.s) collects these snippet patterns into one runnable
+`lit` example with latency/throughput analysis.
+
 | Question              | Command                                                                  |
 | --------------------- | ------------------------------------------------------------------------ |
 | clock read cost       | `perf benchmark rdtsc -e duration_time`                                  |
@@ -886,6 +890,11 @@ df = perf.benchmark(
 
 ### C free functions
 
+Runnable examples: [`inline.c`](examples/x86_64/inline.c) (inlining),
+[`memory.c`](examples/x86_64/memory.c) (cache tiers, AoS/SoA, DWARF fields),
+[`aliasing.c`](examples/x86_64/aliasing.c) (4 KiB aliasing), and
+[`linalg.c`](examples/x86_64/linalg.c) (SIMD and threading).
+
 ```sh
 gcc -O3 -I . -c -o fizz_c.o fizz_c.c
 perf benchmark fizz_c.o:fizz --list
@@ -922,6 +931,11 @@ c = perf.benchmark(
 ```
 
 ### C++ free functions
+
+Runnable examples: [`branch.cpp`](examples/x86_64/branch.cpp) (branch prediction and
+branchless code), [`dispatch.cpp`](examples/x86_64/dispatch.cpp) (virtual, static, CRTP,
+table, and `std::function` dispatch), and [`hot_path.cpp`](examples/x86_64/hot_path.cpp)
+(labeled region profiled in a process).
 
 ```sh
 g++ -O3 -I . -c -o fizz_cpp.o fizz_cpp.cpp
@@ -969,6 +983,11 @@ cpp = perf.benchmark(
 ```
 
 ### Rust free functions
+
+Runnable examples: [`algorithm.rs`](examples/x86_64/algorithm.rs) (ILP, maps, sorting),
+[`layout.rs`](examples/x86_64/layout.rs) (code layout), [`spinlock.rs`](examples/x86_64/spinlock.rs)
+(contention and false sharing), and [`topdown.rs`](examples/x86_64/topdown.rs) (top-down
+slots).
 
 ```sh
 rustc --edition=2021 -C opt-level=3 --crate-type=lib --emit=obj -o fizz_rust.o fizz_rs.rs
@@ -1047,6 +1066,8 @@ confidence interval, not the medians; the Python frame also exposes
 The sort functions take `(pointer, length)`. With only the length passed, the
 harness creates a heap buffer with random contents. Nothing is embedded in the
 source. Explicit contents can still be passed per address when needed.
+[`algorithm.rs`](examples/x86_64/algorithm.rs) compares `sort_unstable` with `sort_stable`
+on heap-backed data.
 
 ```sh
 g++ -O3 -I . -c -o sort_cpp.o sort_cpp.cpp
@@ -1179,6 +1200,9 @@ member = perf.benchmark(
 
 ### Hash-map lookups with setup
 
+[`algorithm.rs`](examples/x86_64/algorithm.rs) benchmarks Rust `HashMap` against
+`BTreeMap` and hashes strings from explicit `--data[ADDR:]=` contents.
+
 ```sh
 perf benchmark hash_cpp.o:hash_ --list
 perf benchmark hash_cpp.o:hash_lookup -n cpp-hash -m latency -e cycles \
@@ -1279,11 +1303,40 @@ print(df["duration_time"].median())
 > With `--`, `--data.rdi`, `--data.rsi`, `--data.rdx` (and `arg0`–`arg2`) are
 > refused because the process ABI owns them. Other `--data` keys still apply.
 > Entry points receive synthesized `argv`/`envp` from the arguments after `--`.
+> [`hot_path.cpp`](examples/x86_64/hot_path.cpp) is a runnable `main` with a marked hot
+> region.
+
+### Runnable x86-64 examples
+
+The [`examples/x86_64/`](examples/x86_64/) directory holds self-contained C, C++, Rust, and
+assembly files with runnable `RUN:` commands. Each file is a `lit` test and is
+linked from the matching section below; see [`examples/README.md`](examples/README.md) for how to
+run one or all of them.
+
+| Example                                                        | Language | Demonstrates                                                                         |
+| -------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ |
+| [`examples/x86_64/algorithm.rs`](examples/x86_64/algorithm.rs) | Rust     | dependency chains, threads, `HashMap` vs `BTreeMap`, sorting, string hashing         |
+| [`examples/x86_64/aliasing.c`](examples/x86_64/aliasing.c)     | C        | 4 KiB store/load aliasing (4092 vs 4160 byte offsets)                                |
+| [`examples/x86_64/alignment.c`](examples/x86_64/alignment.c)   | C        | alignment attributes, profile → `perf optimize`, equivalence proof                   |
+| [`examples/x86_64/branch.cpp`](examples/x86_64/branch.cpp)     | C++      | predictable vs unpredictable branches vs branchless, `compare`, `analyze`            |
+| [`examples/x86_64/dispatch.cpp`](examples/x86_64/dispatch.cpp) | C++      | virtual, template/static, CRTP, function-table, and `std::function` dispatch         |
+| [`examples/x86_64/hot_path.cpp`](examples/x86_64/hot_path.cpp) | C++      | one `PERF_LABEL` region profiled in a process vs benchmarked in isolation            |
+| [`examples/x86_64/inline.c`](examples/x86_64/inline.c)         | C        | `noinline` vs inlined helper in a hot loop                                           |
+| [`examples/x86_64/layout.rs`](examples/x86_64/layout.rs)       | Rust     | `--func.align`, `--func.order`, `--icache`, code layout                              |
+| [`examples/x86_64/linalg.c`](examples/x86_64/linalg.c)         | C        | scalar/SIMD dot product, matmul loop order, OpenMP scaling                           |
+| [`examples/x86_64/memory.c`](examples/x86_64/memory.c)         | C        | cache-tier sweep, AoS vs SoA, cache-set conflicts, DWARF field analysis              |
+| [`examples/x86_64/prefetch.c`](examples/x86_64/prefetch.c)     | C        | software prefetch in a dependent pointer chase                                       |
+| [`examples/x86_64/spec.s`](examples/x86_64/spec.s)             | asm      | CPU-op snippets, latency/throughput models, `@core`, `--code.align` sweep            |
+| [`examples/x86_64/spinlock.rs`](examples/x86_64/spinlock.rs)   | Rust     | atomic/spinlock contention, padded vs packed false sharing                           |
+| [`examples/x86_64/topdown.rs`](examples/x86_64/topdown.rs)     | Rust     | all four L1 top-down slots                                                           |
 
 ## Controlled experiments
 
 A benchmark is reproducible only when the state is. Start with this rule: change
 one axis, hold everything else, and record the config with the artifact.
+Runnable sweeps: [`memory.c`](examples/x86_64/memory.c) (cache tiers, AoS/SoA, conflicts),
+[`branch.cpp`](examples/x86_64/branch.cpp) (branch prediction), [`aliasing.c`](examples/x86_64/aliasing.c)
+(4 KiB aliasing), and [`prefetch.c`](examples/x86_64/prefetch.c) (software prefetch).
 
 | Axis               | CLI                                                               | What it answers                      |
 | ------------------ | ----------------------------------------------------------------- | ------------------------------------ |
@@ -1384,7 +1437,10 @@ perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p90 -- cac
 
 Benchmarking isolates code; profiling observes the real control flow. `perf
 profile` patches selected addresses with `rdpmc`/`rdtsc` detours, records a ring
-buffer, and never recompiles or single-steps.
+buffer, and never recompiles or single-steps. [`hot_path.cpp`](examples/x86_64/hot_path.cpp)
+profiles and benchmarks one `PERF_LABEL` region, and
+[`alignment.c`](examples/x86_64/alignment.c) feeds a profiled hot function into
+`perf optimize`.
 
 ```sh
 perf profile --list -- ./work 10 20
@@ -1477,7 +1533,10 @@ and GDB's [Recording and Replaying Execution](https://sourceware.org/gdb/current
 
 `perf analyze` does not benchmark or measure the target natively. It
 disassembles every instruction, explores input states, and joins measured
-counters by IP when you provide data. It accepts the same
+counters by IP when you provide data. Runnable examples:
+[`spec.s`](examples/x86_64/spec.s) (instruction latency/throughput),
+[`memory.c`](examples/x86_64/memory.c) (DWARF field columns), and
+[`prefetch.c`](examples/x86_64/prefetch.c) (pointer-chase prefetch loop). It accepts the same
 `--data`/`--setup`/`--teardown`/`--config` forms as `perf benchmark`.
 Shared-library symbols and glibc indirect functions resolve to the loaded
 implementation. For a shared-library call target without explicit `--data`,
@@ -1634,11 +1693,11 @@ The warning is useful: samples outside the target are left out rather than
 silently attributed. These `cycles` values are joined sample weights, not a
 normalized cycle count. For whole-program triage with linux-perf (`perf stat`,
 `top`, `record`, `report`, `annotate`, `mem`, `probe`, `list`, `script`) and
-more `perf.data` handling, see [skills/perf/stat.md](skills/perf/stat.md),
-[skills/perf/record.md](skills/perf/record.md),
-[skills/perf/report.md](skills/perf/report.md),
-[skills/perf/annotate.md](skills/perf/annotate.md), and
-[skills/perf/analyze.md](skills/perf/analyze.md). The same join works with
+more `perf.data` handling, see [skills/perf-stat/SKILL.md](skills/perf-stat/SKILL.md),
+[skills/perf-record/SKILL.md](skills/perf-record/SKILL.md),
+[skills/perf-report/SKILL.md](skills/perf-report/SKILL.md),
+[skills/perf-annotate/SKILL.md](skills/perf-annotate/SKILL.md), and
+[skills/perf-analyze/SKILL.md](skills/perf-analyze/SKILL.md). The same join works with
 perf-labs envelopes:
 
 ```sh
@@ -1678,7 +1737,9 @@ with_source = perf.analyze(
 
 `perf compare` is the verdict tool: two-sided Welch t-tests on the arithmetic
 mean and log scale, distribution-free permutation tests, and BCa bootstrap
-intervals. There is no fixed 30-sample rule; `n_required` reports the per-side
+intervals. Runnable comparisons live in [`algorithm.rs`](examples/x86_64/algorithm.rs),
+[`linalg.c`](examples/x86_64/linalg.c), [`branch.cpp`](examples/x86_64/branch.cpp), and
+[`spinlock.rs`](examples/x86_64/spinlock.rs). There is no fixed 30-sample rule; `n_required` reports the per-side
 sample count needed for 80% power against the observed effect. Multiplicity is
 corrected with the configured `correction` (`--correction holm|bh|none`; default
 from `etc/perfconfig`). Runs are matched on
@@ -1844,6 +1905,9 @@ See [`perf compare`](bin/README.md#perf-compare).
 `perf optimize` rewrites an ELF from measured hotness. Data is required:
 benchmark/profile/analyze JSON, a directory of them, a pandas table, or
 `perf.data`. Output defaults to `EXEC.opt<EXT>` (`work` → `work.opt`).
+Runnable examples: [`alignment.c`](examples/x86_64/alignment.c) (layout/align pass plus
+equivalence proof) and [`layout.rs`](examples/x86_64/layout.rs) (function alignment/order
+and `--icache` sweeps).
 
 ```sh
 perf benchmark work.o:work -n work -m throughput -e cycles,instructions \
@@ -1983,6 +2047,8 @@ bytes.
 
 Baseline: `sum_v1` keeps one accumulator, so `s = s * 3 + i` is a 3-cycle
 dependency chain. Candidate: `sum_v2` uses two independent accumulators.
+[`inline.c`](examples/x86_64/inline.c) is a runnable source change comparing a
+`noinline` helper with an always-inline one.
 
 Measure first:
 
@@ -2077,7 +2143,8 @@ See [perf optimize](bin/README.md#perf-optimize).
 
 ### Aggregated tables
 
-`perf view` aggregates; it is often enough.
+`perf view` aggregates; it is often enough. [`memory.c`](examples/x86_64/memory.c) runs
+the same table and bar chart workflow over a cache-tier sweep.
 
 ```sh
 perf view -g 'data.rdi' -e 'cycles/operations,instructions/operations' \
@@ -2390,10 +2457,13 @@ See [Studies](studies/README.md) for the run commands.
 
 Top-down names the dominant bottleneck before any line edit. Measure the four
 level-1 slots on the unchanged baseline and candidate, name the slot that
-moves, then confirm it with raw counters and `perf analyze`. Never guess a
+moves, then confirm it with raw counters and `perf analyze`.
+[`topdown.rs`](examples/x86_64/topdown.rs) measures all four level-1 slots on Rust
+functions, and [`branch.cpp`](examples/x86_64/branch.cpp) drives the branch workflow
+below. Never guess a
 bound the PMU does not export; if `topdown-*` is unknown on this host, use raw
-counters and say so. See [skills/perf/benchmark.md](skills/perf/benchmark.md)
-and [skills/perf/stat.md](skills/perf/stat.md) for the full attribution and
+counters and say so. See [skills/perf-benchmark/SKILL.md](skills/perf-benchmark/SKILL.md)
+and [skills/perf-stat/SKILL.md](skills/perf-stat/SKILL.md) for the full attribution and
 falsification workflow. The method and its slot
 definitions are documented in the
 [Top-down Microarchitecture Analysis](https://github.com/andikleen/pmu-tools/wiki/toplev-manual)
@@ -2504,7 +2574,8 @@ current host; do not copy notebook numbers.
 
 ## End-to-end workflow
 
-A compact experiment record for the sum change:
+A compact experiment record for the sum change (see
+[Runnable x86-64 examples](#runnable-x86-64-examples) for complete kernels):
 
 ```sh
 # 1. Observe: host and current cost
@@ -2623,7 +2694,7 @@ commands also accept `-i` for an IPython session with the result frame in `df`
 notebook for a repeatable version.
 
 The full state machine, stop rules, and reasoning record are in
-[skills/SKILL.md](skills/SKILL.md). For the general methodology behind this
+[skills/README.md](skills/README.md). For the general methodology behind this
 loop, see
 [Performance Analysis Methodology](https://www.brendangregg.com/methodology.html).
 
@@ -2688,9 +2759,9 @@ perf benchmark work.o:work -m throughput -e cycles,instructions -e 'topdown-*' -
 - [CLI reference](bin/README.md) - Command line reference
 - [Python API](src/README.md#api) - Python API synopsis
 - [Code markers](lib/README.md) - Optional C/C++/Rust/Zig code markers
-- [Samples](samples/README.md) - Self-contained C, C++, Rust, and assembly examples
+- [Examples](examples/README.md) - Self-contained C, C++, Rust, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
-- [Skills](skills/SKILL.md) - Performance engineering with linux-perf and perf-labs/perf
+- [Skills](skills/README.md) - Performance engineering with linux-perf and perf-labs/perf
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 
 ### Specifications

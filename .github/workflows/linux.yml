@@ -44,8 +44,8 @@ jobs:
       - name: lit
         run: lit -v -j2 --timeout 600 tests/x86_64
 
-      - name: samples
-        run: lit -v -j2 --timeout 600 samples
+      - name: examples
+        run: lit -v -j2 --timeout 600 examples
 
       - name: ruff check
         run: ruff check src tests bin

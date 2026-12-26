@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-profile
+name: perf-profile
 description: "Trace marked labels, functions, hex addresses, and begin..end regions in a live x86-64 process with perf profile (startup-only ptrace + rdpmc/rdtsc detours) without recompilation."
 ---
 
@@ -9,9 +9,9 @@ Use `perf profile` when you want exact repeated timing/counter deltas at
 **known points** in a live application — `PERF_LABEL` regions, function
 entry/exit, hex addresses, or `begin..end` regions — without a harness and
 without recompiling. For whole-program hot spots that you have not marked, use
-linux-perf sampling ([`record.md`](record.md) → [`report.md`](report.md) /
-[`annotate.md`](annotate.md)); for whole-program counters use [`stat.md`](stat.md);
-for isolated target cost use [`benchmark.md`](benchmark.md).
+linux-perf sampling ([`record`](../perf-record/SKILL.md) → [`report`](../perf-report/SKILL.md) /
+[`annotate`](../perf-annotate/SKILL.md)); for whole-program counters use [`stat`](../perf-stat/SKILL.md);
+for isolated target cost use [`benchmark`](../perf-benchmark/SKILL.md).
 
 ## How it works
 
@@ -69,8 +69,8 @@ Unlike `perf benchmark` (which reads top-down as one group outside the timed
 loop), profiled top-down counters use distinct RDPMC indices and need a PMU
 that exports them; on hybrid CPUs name the PMU event explicitly or pin to a
 CPU of the intended PMU. The per-point columns are event deltas at tracked
-points, not normalized level-1 slot percentages; use [`stat.md`](stat.md) or
-[`benchmark.md`](benchmark.md#top-down-attribution-with-perf-benchmark) for
+points, not normalized level-1 slot percentages; use [`stat`](../perf-stat/SKILL.md) or
+[`benchmark`](../perf-benchmark/SKILL.md#top-down-attribution-with-perf-benchmark) for
 normalized slot attribution.
 
 For live multi-threaded programs, hits carry `tid`; grouping by `tid` shows
@@ -95,8 +95,8 @@ per-thread behavior and is preferable to collapsing threads.
   the command line and workload with the artifact.
 - `perf profile` is not a sampling profiler: only tracked points are measured.
   It cannot attribute unmarked code, inlined library internals, or kernel time.
-  Use linux-perf [`record.md`](record.md) / [`report.md`](report.md) /
-  [`annotate.md`](annotate.md) for broad attribution, then add labels/regions or
+  Use linux-perf [`record`](../perf-record/SKILL.md) / [`report`](../perf-report/SKILL.md) /
+  [`annotate`](../perf-annotate/SKILL.md) for broad attribution, then add labels/regions or
   an isolated benchmark for the specific hot target.
 - Do not add `noinline`/`volatile`/synthetic drivers just to profile; use real
   application code and `PERF_LABEL` markers around suspect regions.
@@ -115,7 +115,7 @@ perf view -e 'cycles/operations' --stat min,median -- live.json iso.json
 
 `perf profile` results are live observations; for a statistically tested A/B,
 measure the changed code with `perf benchmark` + `perf compare` (or compare
-whole-program runs with linux-perf [`stat.md`](stat.md) / [`record.md`](record.md)
+whole-program runs with linux-perf [`stat`](../perf-stat/SKILL.md) / [`record`](../perf-record/SKILL.md)
 plus enough repetitions and `perf compare` where the data supports it). See
 [`bin/README.md`](../../bin/README.md#perf-profile) and
 [`lib/README.md`](../../lib/README.md).

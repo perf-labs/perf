@@ -43,14 +43,14 @@ perf optimize a.out -o a.out.opt -- profile.json v2.json perf.data
 perf stat -- ./a.out.opt
 ```
 
-See [CLI reference](bin/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
+See [CLI reference](bin/README.md), [Config reference](etc/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
 
 ## Further Reading
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
-- [Samples](samples/README.md) - Self-contained C, C++, Rust, and assembly examples
+- [Examples](examples/README.md) - Self-contained C, C++, Rust, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
-- [Skills](skills/SKILL.md) - Performance engineering skills
+- [Skills](skills/README.md) - Performance engineering skills
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 ---
 - [Intel](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - Software Developer's Manual

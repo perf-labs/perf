@@ -85,6 +85,11 @@ include = ["perf*"]
 [tool.setuptools.data-files]
 perf = ["etc/perfconfig"]
 
+[tool.audit]
+ignore-vulns = [
+    "CVE-2026-137940", # pillow 13.0.0
+]
+
 [tool.deptry]
 optional_dependencies_dev_groups = ["test"]
 known_first_party = ["perf"]

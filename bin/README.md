@@ -47,17 +47,21 @@ safe-input probe and also retries faulting measurement models with safe inputs.
 
 ## Common options
 
+Options shared by most commands; see each command section for the supported subset.
+
 | Option                | Meaning                                                                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `--json [FILE]`       | JSON envelope to FILE, or to stdout without FILE                                                                                          |
 | `-i`, `--interactive` | IPython session with `df`                                                                                                                 |
-| `-e EVENT`            | columns, counters, or expressions (comma-separated/repeatable)                                                                            |
-| `-f FILTER`           | pandas query filter                                                                                                                       |
-| `--list`              | list targets/functions instead of running                                                                                                 |
+| `-e EVENT`            | events, columns, or expressions (comma-separated/repeatable)                                                                              |
+| `-f FILTER`           | pandas query filter (`view`, `compare`, `plot`); `profile` uses `-f` for symbols                                                          |
+| `--list`              | list targets/functions instead of running (`benchmark`, `analyze`, `profile`, `optimize`)                                                 |
 | `-q`, `--quiet`       | hide the progress bar on stderr (shown by default on a terminal during benchmark/analyze/compare/optimize/profile, labelled `name/stage`) |
 
-`-e` accepts expressions such as `instructions/cycles`. A repeated `-e` is a separate
-measurement; a comma keeps events in one measurement. Wildcards like `topdown-*` expand.
+`-e` is command-specific: `benchmark` and `profile` read events (a repeated `-e` is a
+separate measurement; a comma keeps events in one measurement), while `analyze`, `view`,
+`compare`, and `plot` accept columns and expressions such as `instructions/cycles`.
+Wildcards like `topdown-*` expand.
 
 ## perf system
 
@@ -188,7 +192,8 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 }
 ```
 
-- Registers are 64-bit; `arg0`..`arg5` alias `rdi,rsi,rdx,rcx,r8,r9`.
+- Registers are 64-bit; `arg0`..`arg3` alias `rdi,rsi,rdx,rcx` (`arg4`/`arg5` map to
+  harness-reserved `r8`/`r9` and cannot be set).
 - Scalars are fixed; lists are sampled per iteration (`predictable` cycles,
   `unpredictable` randomizes).
 - `--data[ADDR]=VALUE` writes one word.
@@ -232,7 +237,7 @@ perf analyze a.out:func | perf view --filter 'latency > 4'
 perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 perf analyze a.out:func --config.mode=disassemble
 perf analyze a.out:func --config.mode=trace
-perf analyze a.out:func -- per.data profile.json
+perf analyze a.out:func -- perf.data profile.json
 ```
 
 - One row per instruction in flow order; `latency`/`throughput`/`uops`/`ports`
@@ -270,9 +275,13 @@ perf analyze a.out:func -- per.data profile.json
 ## perf compare
 
 ```sh
-perf benchmark a.out:func -e cycles --json old.json
-perf benchmark b.out:func -e cycles --json new.json
-perf compare -- old.json new.json
+perf benchmark a.out:func -e cycles,instructions \
+  -e branch-instructions,branch-misses -e cache-references,cache-misses \
+  -n old --json old.json
+perf benchmark b.out:func -e cycles,instructions \
+  -e branch-instructions,branch-misses -e cache-references,cache-misses \
+  -n new --json new.json
+perf compare --baseline old -- old.json new.json
 perf compare -e cycles/operations --baseline old -- old.json new.json
 perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' -- old.json new.json
 perf compare --sort-by=diff -- old.json new.json
@@ -329,7 +338,9 @@ perf optimize a.out --list --json -- data/
 ## perf view
 
 ```sh
-perf benchmark a.out:func -e cycles,instructions --json bench.json
+perf benchmark a.out:func -e cycles,instructions \
+  -e branch-instructions,branch-misses -e cache-references,cache-misses \
+  --data.arg0=15 --json bench.json
 perf view -- bench.json
 perf view --stat p50,p99 -e cycles/instructions -- bench.json
 perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
@@ -440,11 +451,11 @@ perf optimize a.out -- perf.data
 `perf.data` parsing uses system `perf script` (found on `PATH`, then
 `/usr/bin/perf`, `/usr/sbin/perf`). Joined sample weights are not normalized
 cycle counts; unmapped samples are reported and left out. See
-[skills/perf/record.md](../skills/perf/record.md),
-[skills/perf/report.md](../skills/perf/report.md),
-[skills/perf/annotate.md](../skills/perf/annotate.md),
-[skills/perf/stat.md](../skills/perf/stat.md), and
-[skills/SKILL.md](../skills/SKILL.md) for full workflows.
+[skills/perf-record/SKILL.md](../skills/perf-record/SKILL.md),
+[skills/perf-report/SKILL.md](../skills/perf-report/SKILL.md),
+[skills/perf-annotate/SKILL.md](../skills/perf-annotate/SKILL.md),
+[skills/perf-stat/SKILL.md](../skills/perf-stat/SKILL.md), and
+[skills/README.md](../skills/README.md) for full workflows.
 
 ## Resources
 

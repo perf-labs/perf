@@ -241,8 +241,8 @@ write_report() {
         printf -- '- [coverage](%s/tests/README.md): %s\n' \
             "$blob" "${coverage_summary:-n/a}"
         printf -- '- [lit](%s/tests/x86_64): pass\n\n' "$tree"
-        printf '### samples\n\n'
-        printf -- '- [samples](%s/samples/README.md): pass\n\n' "$blob"
+        printf '### examples\n\n'
+        printf -- '- [examples](%s/examples/README.md): pass\n\n' "$blob"
         printf '### notebooks\n\n'
         if [ -s "$work/notebooks" ]; then
             cat "$work/notebooks"
@@ -314,7 +314,7 @@ github_release() {
         printf '### install\n\n'
         printf '```sh\npip install perf-labs==%s\n```\n\n' "$version"
         printf '### docs\n\n'
-        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [Skills](%s/skills/SKILL.md)\n\n' \
+        printf -- '- [Overview](%s/README.md) · [CLI](%s/bin/README.md) · [API](%s/src/README.md) · [Lib](%s/lib) · [Tutorial](%s/TUTORIAL.md) · [Skills](%s/skills/README.md)\n\n' \
             "$tree" "$tree" "$blob" "$tree" "$blob" "$blob"
         printf '### changes\n\n'
         if [ -s "$work/changelog" ]; then
@@ -354,7 +354,7 @@ run "pytest" pytest python -m pytest --cov -q
 run "coverage" coverage python -m coverage report
 run "coverage json" coverage-json python -m coverage json --fail-under=90
 run "lit" lit lit -v -j2 --timeout 600 tests/x86_64
-run "samples" samples lit -v -j2 --timeout 600 samples
+run "examples" examples lit -v -j2 --timeout 600 examples
 say "audit"
 if ! "$script_dir/audit.sh" >"$work/audit" 2>"$work/audit-log"; then
     cat "$work/audit" >&2

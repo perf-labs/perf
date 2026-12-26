@@ -8,14 +8,14 @@
 | ELF artifact | One `(address, name)` pair in `.perf.label`      |
 | Consumers    | `perf benchmark`, `perf analyze`; `perf profile` |
 
-| Language | File       | Marker               |
-| -------- | ---------- | -------------------- |
-| C / C++  | `perf.h`   | `PERF_LABEL(name)`   |
-| Rust     | `perf.rs`  | `perf_label!(name)`  |
-| Zig      | `perf.zig` | `perf_label("name")` |
+| Language | File                        | Marker               |
+| -------- | --------------------------- | -------------------- |
+| C / C++  | [`perf.h`](perf/perf.h)     | `PERF_LABEL(name)`   |
+| Rust     | [`perf.rs`](perf/perf.rs)   | `perf_label!(name)`  |
+| Zig      | [`perf.zig`](perf/perf.zig) | `perf_label("name")` |
 
-C/C++ includes `perf/perf.h` with `-I lib`, or copies the header next to the
-source. Rust and Zig copy the single header next to the source.
+C/C++ includes [`perf/perf.h`](perf/perf.h) with `-I lib`, or copies the header next
+to the source. Rust and Zig copy the single header next to the source.
 
 ## Example
 

@@ -14,7 +14,7 @@ jupyter lab studies/
 ```
 
 ```sh
-find studies/ -name "*.ipynb" -exec papermill {} {} \;
+find studies -name "*.ipynb" -not -path '*/.ipynb_checkpoints/*' -exec papermill {} {} \;
 ```
 
 ## Resources

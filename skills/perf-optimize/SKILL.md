@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-optimize
+name: perf-optimize
 description: "Rewrite an x86-64 ELF executable from measured hotness with perf optimize (peephole, branch folding, function layout, alignment), prove equivalence of changed functions, and verify speedups with perf benchmark and perf compare."
 ---
 
@@ -82,8 +82,8 @@ results are also accepted.
    ```
 2. **Measured speed:** benchmark original and optimized with identical pinned
    config/inputs/mode/events, then decide with `perf compare`; check that the
-   expected slot/counter moved (see [`SKILL.md`](../SKILL.md),
-   [`benchmark.md`](benchmark.md) for `PIN`, and [`compare.md`](compare.md)).
+   expected slot/counter moved (see [`README.md`](../README.md),
+   [`benchmark`](../perf-benchmark/SKILL.md) for `PIN`, and [`compare`](../perf-compare/SKILL.md)).
    ```sh
    perf benchmark ./app:hot -n old -m throughput -e cycles,instructions "${PIN[@]}" --json old-bench.json
    perf benchmark ./app.opt:hot -n new -m throughput -e cycles,instructions "${PIN[@]}" --json new-bench.json

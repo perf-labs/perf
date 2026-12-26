@@ -280,7 +280,7 @@ data = {
 - Scalars are fixed; lists are sampled per iteration (`predictable` cycles,
   `unpredictable` randomizes).
 - `{"0xADDR:": "bytes"}` writes a byte range.
-- `arg0`, `arg1`, ... alias the integer argument registers.
+- `arg0`..`arg3` alias `rdi,rsi,rdx,rcx`; `arg4`/`arg5` map to harness-owned `r8`/`r9`.
 - Harness-owned registers (`r8`-`r10`, `rsp`, `rip`, and `flags`) cannot be set.
 
 ### event
@@ -602,7 +602,7 @@ perf.info.format_hz(2_700_000_000)
 | `perf.data.parse(paths, bin=None)`              | wide event table                      |
 | `perf.data.metrics(df, events=None)`            | pivot long samples into event columns |
 | `perf.data.query(df, expression)`               | pandas query with list-aware `data.*` |
-| `perf.data.region(begin, end=None)`             | normalized region tuple               |
+| `perf.data.region(target, end=None)`            | normalized region tuple               |
 
 ```py
 raw = perf.data.samples("perf.data")
@@ -1129,7 +1129,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 
 ## Resources
 
-- [skills](../skills/SKILL.md) - Performance-engineering workflows for linux-perf and perf-labs/perf
+- [skills](../skills/README.md) - Performance-engineering workflows for linux-perf and perf-labs/perf
 - [angr](https://angr.io/) - Binary analysis platform
 - [linux-perf](https://perfwiki.github.io/main) - `perf script` for `perf.data` and `perf <command>` dispatch
 - [uops](https://uops.info/xml.html) - Instruction latency and throughput data

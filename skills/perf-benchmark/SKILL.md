@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-benchmark
+name: perf-benchmark
 description: "Measure the isolated cost of an x86-64 snippet, function, label, or region with perf benchmark, controlling mode, config axes, inputs, and backend for controlled A/B experiments."
 ---
 
@@ -9,10 +9,10 @@ Use `perf benchmark` when you need the cost of a **specific target** — a raw
 assembly snippet, an object/binary symbol, a `PERF_LABEL` region, or an
 assembly source label/region — with controlled caches, TLB, branch behavior,
 inputs, alignment, and repetition. For whole-program counting use
-[`stat.md`](stat.md); for whole-program sampling/attribution use
-[`record.md`](record.md) → [`report.md`](report.md)/[`annotate.md`](annotate.md);
-for marked points in a live application use [`profile.md`](profile.md); for a
-statistical verdict use [`compare.md`](compare.md).
+[`stat`](../perf-stat/SKILL.md); for whole-program sampling/attribution use
+[`record`](../perf-record/SKILL.md) → [`report`](../perf-report/SKILL.md)/[`annotate`](../perf-annotate/SKILL.md);
+for marked points in a live application use [`profile`](../perf-profile/SKILL.md); for a
+statistical verdict use [`compare`](../perf-compare/SKILL.md).
 
 ## Choose the target
 
@@ -104,7 +104,8 @@ perf benchmark 'mov rax, [rdi]' --data.rdi=0x42000000000 '--data[0x42000000000]=
 perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello'
 ```
 
-- Registers are 64-bit; `arg0`..`arg5` alias `rdi,rsi,rdx,rcx,r8,r9`.
+- Registers are 64-bit; `arg0`..`arg3` alias `rdi,rsi,rdx,rcx` (`arg4`/`arg5` map to
+  harness-reserved `r8`/`r9` and cannot be set).
 - Scalars are fixed; lists are sampled per iteration (`predictable` cycles,
   `unpredictable` randomizes). Scalar `--data.rdi=1` concretizes that register
   during symbolic exploration, so it follows only the matching path instead of
@@ -246,7 +247,7 @@ perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-boun
   group (`-e cycles -e 'topdown-*'` is two measurements).
 - If the PMU does not export top-down events, the command fails with
   `unknown event`, **not** zeros. Check `perf list | grep -Ei
-  'topdown|slots'` ([`list.md`](list.md)); on a hybrid CPU check both
+  'topdown|slots'` ([`list`](../perf-list/SKILL.md)); on a hybrid CPU check both
   `cpu_core/...` and `cpu_atom/...` (top-down may exist only on one core type).
   Pin a CPU of the PMU you intend to measure, or name the PMU event
   explicitly.
@@ -264,19 +265,19 @@ perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-boun
 2. **Name the dominant slot** and the hypothesis it suggests.
 3. **Measure the raw counters that discriminate it** (branch misses, cache/TLB
    miss rates, IPC, stall cycles, etc.).
-4. **Find the instructions** with [`analyze.md`](analyze.md) (or
-   [`record.md`](record.md) + [`report.md`](report.md) for whole-program
+4. **Find the instructions** with [`analyze`](../perf-analyze/SKILL.md) (or
+   [`record`](../perf-record/SKILL.md) + [`report`](../perf-report/SKILL.md) for whole-program
    samples).
 5. **Turn the mechanism into one controlled experiment** (one code change or
    one observation axis); predict both the cost metric and the slot that
    should move.
-6. **Evaluate with [`compare.md`](compare.md)** on the cost metric and check
+6. **Evaluate with [`compare`](../perf-compare/SKILL.md)** on the cost metric and check
    that the slot and raw counters moved in the predicted direction. If they
    did not, reject the hypothesis even if the noise looks favourable.
 
 For whole-process top-down slots use `perf stat --topdown`
-([`stat.md`](stat.md#top-down-with-perf-stat)); for marked live points use
-`perf profile -e 'topdown-*'` ([`profile.md`](profile.md)). Keep scope, CPU/PMU,
+([`stat`](../perf-stat/SKILL.md#top-down-with-perf-stat)); for marked live points use
+`perf profile -e 'topdown-*'` ([`profile`](../perf-profile/SKILL.md)). Keep scope, CPU/PMU,
 and workload identical when comparing; never compare a whole-program top-down
 mix to an isolated target's mix and call it a mechanism.
 
@@ -393,6 +394,7 @@ then decide with `perf compare`.
 - **Target stdout in JSON.** Keep `--config.backend.external.stdout=false` (and
   think about stderr) when `--json` must own stdout, or use `--json FILE`.
 
-See [`bin/README.md`](../../bin/README.md), [`TUTORIAL.md`](../../TUTORIAL.md),
-[`samples/README.md`](../../samples/README.md), and
+See [`bin/README.md`](../../bin/README.md),
+[`TUTORIAL.md`](../../TUTORIAL.md),
+[`examples/README.md`](../../examples/README.md), and
 [`studies/README.md`](../../studies/README.md) for worked examples.

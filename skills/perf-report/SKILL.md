@@ -1,15 +1,15 @@
 ---
-name: perf-labs-perf-report
+name: perf-report
 description: "Read sample attribution from perf.data with linux-perf perf report: sorting and grouping by symbol/DSO/comm, inclusive vs self cost, call graphs, hierarchy, filtering limits, symbols/debug info, and sampling caveats."
 ---
 
 # Reading samples with `perf report`
 
 Use `perf report` for **symbol and call-graph attribution** from a
-[`perf record`](record.md) capture: which symbols, DSOs, comms, and call paths
+[`perf record`](../perf-record/SKILL.md) capture: which symbols, DSOs, comms, and call paths
 own the recorded samples. For instruction/source rows use
-[`annotate.md`](annotate.md); for live quick orientation use
-[`top.md`](top.md); for whole-process counts/rates use [`stat.md`](stat.md).
+[`annotate`](../perf-annotate/SKILL.md); for live quick orientation use
+[`top`](../perf-top/SKILL.md); for whole-process counts/rates use [`stat`](../perf-stat/SKILL.md).
 
 ## Basic use
 
@@ -56,17 +56,17 @@ directory.
 - **Top-down.** `perf report` shows sample attribution for recorded events.
   Recording top-down events gives raw sample weights, not the four normalized
   level-1 slot percentages (and may require system-wide `-a`); use
-  [`stat.md`](stat.md) (`perf stat --topdown`) or [`benchmark.md`](benchmark.md)
+  [`stat`](../perf-stat/SKILL.md) (`perf stat --topdown`) or [`benchmark`](../perf-benchmark/SKILL.md)
   (`perf benchmark -e 'topdown-*'`) for slot attribution.
 
 ## Report → annotate → verdict
 
 1. Use `perf report` to find hot symbols and call paths; check self vs
    inclusive cost and symbol coverage.
-2. Open the hot symbol with [`annotate.md`](annotate.md) for instruction/source
+2. Open the hot symbol with [`annotate`](../perf-annotate/SKILL.md) for instruction/source
    sample rows.
 3. Form a falsifiable mechanism hypothesis; measure a controlled change with
-   [`benchmark.md`](benchmark.md) and decide with [`compare.md`](compare.md).
+   [`benchmark`](../perf-benchmark/SKILL.md) and decide with [`compare`](../perf-compare/SKILL.md).
    A sample report is an observation, not evidence that a code change is
    faster.
 
@@ -82,8 +82,8 @@ directory.
 - **Missing symbols interpreted as idle/unaccounted.** `[unknown]` means
   symbols/debug info were unavailable, not that the code did no work.
 - **Using a report as a significance test.** Use repeated controlled runs and
-  [`compare.md`](compare.md).
+  [`compare`](../perf-compare/SKILL.md).
 
 See [`bin/README.md`](../../bin/README.md),
 [`TUTORIAL.md`](../../TUTORIAL.md), and
-[`record.md`](record.md) for `perf.data` creation and export.
+[`record`](../perf-record/SKILL.md) for `perf.data` creation and export.

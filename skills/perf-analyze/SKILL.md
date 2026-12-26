@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-analyze
+name: perf-analyze
 description: "Instruction-level analysis with perf analyze: disassembly, uops.info latency/throughput/uops/ports models, source/DWARF fields, symbolic exploration data, counter joins from perf.data or perf-labs artifacts, llvm-mca, CFG plots, and symbolic equivalence proofs."
 ---
 
@@ -105,7 +105,7 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 ## Joining measured counters
 
 `-- DATA` accepts `perf.data` (parsed via system `perf script`; see
-[`record.md`](record.md)), `perf analyze --json` envelopes, and other
+[`record`](../perf-record/SKILL.md)), `perf analyze --json` envelopes, and other
 per-instruction frames carrying `ip`/`address` plus counters; multiple such
 inputs are joined by address. Benchmark/profile envelopes are not
 per-instruction frames: they contribute only the `file`/`name` identity, and
@@ -157,8 +157,8 @@ is semantics, not speed; benchmark the change for cost.
 
 ## Analysis workflow
 
-1. Start from a measured dominant bound (top-down slot in [`benchmark.md`](benchmark.md)
-   or [`stat.md`](stat.md), cache misses, branch misses, or [`record.md`](record.md)
+1. Start from a measured dominant bound (top-down slot in [`benchmark`](../perf-benchmark/SKILL.md)
+   or [`stat`](../perf-stat/SKILL.md), cache misses, branch misses, or [`record`](../perf-record/SKILL.md)
    samples) — not from a random instruction.
 2. Use `perf analyze` to inspect the relevant instructions, dependency chains,
    modeled latency/throughput, branch depth, source, and DWARF fields.

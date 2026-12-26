@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-system
+name: perf-system
 description: "Characterize, stabilize, and validate an x86-64 Linux system for performance measurement with perf-labs/perf and linux-perf. Use for CPU topology, permissions/rdpmc checks, system tuning/rollback, known-answer tests, and ensuring baseline/candidate share the same system state."
 ---
 

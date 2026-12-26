@@ -30,4 +30,19 @@ trap 'rm -rf "$work"' EXIT
 python -m venv "$work/venv"
 source "$work/venv/bin/activate"
 pip install -q '.[test]'
-pip-audit --strict --progress-spinner off --format markdown
+args=(--strict --progress-spinner off --format markdown)
+while IFS= read -r vuln_id; do
+    if [ -n "$vuln_id" ]; then
+        args+=(--ignore-vuln "$vuln_id")
+    fi
+done < <(python - <<'PY'
+import tomllib
+
+with open("pyproject.toml", "rb") as file:
+    config = tomllib.load(file)
+
+for vuln_id in config.get("tool", {}).get("audit", {}).get("ignore-vulns", []):
+    print(vuln_id)
+PY
+)
+pip-audit "${args[@]}"

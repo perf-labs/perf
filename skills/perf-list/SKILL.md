@@ -1,14 +1,14 @@
 ---
-name: perf-labs-perf-list
+name: perf-list
 description: "Discover events, PMUs, metrics, and tracepoints with linux-perf perf list; verify top-down/PMU support and explicit hybrid event names before using perf stat, record, top, probe, benchmark, or profile."
 ---
 
 # Discovering events with `perf list`
 
 Use `perf list` before naming an event or PMU in any measurement command:
-[`stat.md`](stat.md), [`record.md`](record.md), [`top.md`](top.md),
-[`probe.md`](probe.md), [`benchmark.md`](benchmark.md), or
-[`profile.md`](profile.md). Event names, PMU exposure, and metrics are
+[`stat`](../perf-stat/SKILL.md), [`record`](../perf-record/SKILL.md), [`top`](../perf-top/SKILL.md),
+[`probe`](../perf-probe/SKILL.md), [`benchmark`](../perf-benchmark/SKILL.md), or
+[`profile`](../perf-profile/SKILL.md). Event names, PMU exposure, and metrics are
 host/perf-build-specific; never invent an event name or assume a feature exists.
 
 ## Basic use
@@ -55,7 +55,7 @@ category/flag is unsupported, use plain `perf list` and grep/check
 - Modifiers (`:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`) and raw events
   (`rXXXX`) follow perf event syntax. perf-labs aliases (`@core`, `@topdown`,
   `@ipc`, ...) are separate aliases defined in `etc/perfconfig`, not output of
-  `perf list`; see [`SKILL.md`](../SKILL.md#events-and-metric-aliases).
+  `perf list`; see [`README.md`](../README.md#events-and-metric-aliases).
 
 ## Verify support before relying on an event
 
@@ -69,11 +69,11 @@ perf stat -e cycles:u -- ./app
 ```
 
 - If topdown events are listed but `perf stat --topdown` fails per-thread or
-  needs system-wide mode, follow the caveats in [`stat.md`](stat.md); if the
+  needs system-wide mode, follow the caveats in [`stat`](../perf-stat/SKILL.md); if the
   events are not exported, report the capability gap and fall back to raw
   counters — never report unknown events as zero.
 - If a counter command fails with permission/PMU errors, report the failure;
-  do not substitute an unmeasured event or value. See [`system.md`](system.md)
+  do not substitute an unmeasured event or value. See [`system`](../perf-system/SKILL.md)
   for `perf_event_paranoid`, `kptr_restrict`, RDPMC, and tuning.
 
 ## Pitfalls

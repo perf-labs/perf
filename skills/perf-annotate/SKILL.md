@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-annotate
+name: perf-annotate
 description: "Per-instruction sample annotation with linux-perf perf annotate: source interleaving, sample counts/periods, symbol selection, disassembly syntax, debug-info requirements, and limitations of sample weights on instructions."
 ---
 
@@ -7,9 +7,9 @@ description: "Per-instruction sample annotation with linux-perf perf annotate: s
 
 Use `perf annotate` to see **where recorded samples landed inside a symbol**:
 disassembly interleaved with source (when debug info is available) and sample
-percentages/periods. It is the bridge from [`report.md`](report.md) hot symbols
-to the specific instructions and then [`analyze.md`](analyze.md) models,
-disassembly, or proofs. For the record step see [`record.md`](record.md).
+percentages/periods. It is the bridge from [`report`](../perf-report/SKILL.md) hot symbols
+to the specific instructions and then [`analyze`](../perf-analyze/SKILL.md) models,
+disassembly, or proofs. For the record step see [`record`](../perf-record/SKILL.md).
 
 ## Basic use
 
@@ -65,19 +65,19 @@ perf annotate -i perf.data --stdio -s work --skip-missing
   instruction-level attribution.
 - **Top-down scope.** `perf annotate` annotates recorded sample events, not
   top-down slot percentages. For slot attribution use
-  `perf stat --topdown` ([`stat.md`](stat.md#top-down-with-perf-stat)) or
-  `perf benchmark -e 'topdown-*'` ([`benchmark.md`](benchmark.md)); for
-  modeled instruction latency/throughput use [`analyze.md`](analyze.md).
+  `perf stat --topdown` ([`stat`](../perf-stat/SKILL.md#top-down-with-perf-stat)) or
+  `perf benchmark -e 'topdown-*'` ([`benchmark`](../perf-benchmark/SKILL.md)); for
+  modeled instruction latency/throughput use [`analyze`](../perf-analyze/SKILL.md).
 
 ## From annotation to a change
 
-1. Use [`report.md`](report.md) to choose the hot symbol and check self cost.
+1. Use [`report`](../perf-report/SKILL.md) to choose the hot symbol and check self cost.
 2. Annotate it to find candidate instructions/source lines carrying samples.
 3. Check the mechanism with `perf analyze` (disassembly, branches, DWARF
    fields, modeled latency/throughput, our joined counters) and form a
    falsifiable prediction.
 4. Change one variable, re-record/annotate to confirm the mechanism moved, and
-   decide with [`compare.md`](compare.md) on repeated controlled measurements.
+   decide with [`compare`](../perf-compare/SKILL.md) on repeated controlled measurements.
 
 ## Pitfalls
 
@@ -94,4 +94,4 @@ perf annotate -i perf.data --stdio -s work --skip-missing
   rather than code cost. Verify with `perf compare`.
 
 See [`bin/README.md`](../../bin/README.md),
-[`TUTORIAL.md`](../../TUTORIAL.md), and [`record.md`](record.md).
+[`TUTORIAL.md`](../../TUTORIAL.md), and [`record`](../perf-record/SKILL.md).

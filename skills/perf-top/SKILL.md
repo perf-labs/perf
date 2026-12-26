@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-top
+name: perf-top
 description: "Interactive live sampling with linux-perf perf top for quick whole-process or CPU-wide hot-spot orientation: event selection, PID/CPU targeting, call graphs, symbol resolution, and when to switch to perf record or perf profile."
 ---
 
@@ -9,16 +9,16 @@ Use `perf top` for **quick interactive orientation**: which symbols and DSOs
 are consuming samples in a running process or on one or more CPUs right now.
 It is a terminal UI, not a reproducible artifact. For scripts, saved
 `perf.data`, symbol-level call graphs, and instruction annotations use
-[`record.md`](record.md) → [`report.md`](report.md)/[`annotate.md`](annotate.md);
-for exact marker costs use [`profile.md`](profile.md); for controlled target
-cost use [`benchmark.md`](benchmark.md).
+[`record`](../perf-record/SKILL.md) → [`report`](../perf-report/SKILL.md)/[`annotate`](../perf-annotate/SKILL.md);
+for exact marker costs use [`profile`](../perf-profile/SKILL.md); for controlled target
+cost use [`benchmark`](../perf-benchmark/SKILL.md).
 
 ## Basic use
 
-Check available events/PMUs with [`list.md`](list.md) (`perf list`) first.
+Check available events/PMUs with [`list`](../perf-list/SKILL.md) (`perf list`) first.
 Prefer user-space events (`:u`) when permissions are limited; kernel symbols
 may be hidden by `kptr_restrict` and kernel counting needs privileges
-(see [`system.md`](system.md)).
+(see [`system`](../perf-system/SKILL.md)).
 
 ```sh
 # live top on a process (interactive TUI)
@@ -68,7 +68,7 @@ perf top -e cycles:u --percent-limit 1.0
   unavailable call-graph mode yields poor stacks, not accurate attribution.
 - **Frequency and overhead.** Higher `-F` improves resolution but adds
   overhead and can drop samples. Check for lost-samples warnings and tune
-  buffer/mmap pages if needed (see [`system.md`](system.md)).
+  buffer/mmap pages if needed (see [`system`](../perf-system/SKILL.md)).
 - **Scope.** `-p PID` sees only that process; `-C CPU` sees tasks scheduled
   there; `-a` is system-wide and needs permission. Keep scope, CPU/PMU, and
   event set consistent when comparing observations.
@@ -76,10 +76,10 @@ perf top -e cycles:u --percent-limit 1.0
   `cpu_atom`; name the PMU explicitly or pin to a CPU of the intended PMU.
 - **Top-down.** `perf top` is for hot-spot attribution, not slot percentages.
   Use `perf stat --topdown` for whole-process slot attribution
-  ([`stat.md`](stat.md#top-down-with-perf-stat)) or
+  ([`stat`](../perf-stat/SKILL.md#top-down-with-perf-stat)) or
   `perf benchmark -e 'topdown-*'` for a controlled target
-  ([`benchmark.md`](benchmark.md)).
-- **Dynamic events.** Tracepoints created with [`probe.md`](probe.md) can be
+  ([`benchmark`](../perf-benchmark/SKILL.md)).
+- **Dynamic events.** Tracepoints created with [`probe`](../perf-probe/SKILL.md) can be
   selected by event name in `perf top` once defined, but `perf top` is an
   observation tool; verify a change with a controlled benchmark or profile
   and `perf compare`.

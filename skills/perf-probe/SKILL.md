@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-probe
+name: perf-probe
 description: "Define dynamic kprobe/uprobe tracepoint events with linux-perf perf probe (add, list, delete, line/vars/funcs), record or count them with perf stat/record/top, and account for debuginfo and privilege requirements."
 ---
 
@@ -7,9 +7,9 @@ description: "Define dynamic kprobe/uprobe tracepoint events with linux-perf per
 
 Use `perf probe` to define **dynamic tracepoint events** at kernel or user-space
 functions, lines, offsets, and return points without recompiling the target.
-Probe events can be counted with [`stat.md`](stat.md), sampled with
-[`record.md`](record.md)/[`top.md`](top.md), and reported with
-[`report.md`](report.md)/[`annotate.md`](annotate.md). They answer targeted
+Probe events can be counted with [`stat`](../perf-stat/SKILL.md), sampled with
+[`record`](../perf-record/SKILL.md)/[`top`](../perf-top/SKILL.md), and reported with
+[`report`](../perf-report/SKILL.md)/[`annotate`](../perf-annotate/SKILL.md). They answer targeted
 event-frequency/off-CPU questions and complement cycle/miss sampling — they are
 not a replacement for CPU hot-spot attribution.
 
@@ -73,7 +73,7 @@ perf top -e probe:do_sys_open --pid 12345
 - Probe hits are event occurrences; they count/sample how often the point is
   reached. They do not measure cycles/instructions at that point unless paired
   with appropriate counter events and scope. For exact region cost use
-  [`benchmark.md`](benchmark.md) or [`profile.md`](profile.md).
+  [`benchmark`](../perf-benchmark/SKILL.md) or [`profile`](../perf-profile/SKILL.md).
 - Use probe arguments/types to enrich sampled records, but remember arguments
   are captured at probe time and may be truncated/cast per the declared type;
   sample periods/skid still apply.
@@ -104,9 +104,9 @@ perf top -e probe:do_sys_open --pid 12345
   `perf probe --list` before recording and clean up on the target.
 - **Wrong event name/group.** Uprobe and kprobe groups differ
   (`probe_<basename>` vs `probe`); verify with `perf probe --list` and
-  [`list.md`](list.md) before recording/stat.
+  [`list`](../perf-list/SKILL.md) before recording/stat.
 - **Treating probe hits as a verdict.** Use a controlled A/B and
-  [`compare.md`](compare.md) to decide whether a change helped.
+  [`compare`](../perf-compare/SKILL.md) to decide whether a change helped.
 
 See [`bin/README.md`](../../bin/README.md) and the `perf-probe(1)` man
 page for the full probe syntax.

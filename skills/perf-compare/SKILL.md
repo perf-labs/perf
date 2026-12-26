@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-compare
+name: perf-compare
 description: "Decide whether a measured performance change is real with perf compare: Welch/permutation/bootstrap statistics, multiplicity correction, power, confidence intervals, inconclusive rows, and symbolic equivalence proofs for analyze outputs."
 ---
 
@@ -13,7 +13,7 @@ live in `etc/perfconfig` (`[compare]`), see
 
 ## Comparing benchmark/profile measurements
 
-`PIN` below is the pinned config from [`benchmark.md`](benchmark.md); keep it
+`PIN` below is the pinned config from [`benchmark`](../perf-benchmark/SKILL.md); keep it
 identical on both sides.
 
 ```sh

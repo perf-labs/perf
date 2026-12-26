@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-view
+name: perf-view
 description: "Reshape, filter, group, aggregate, and project saved or piped benchmark, profile, and analyze results with perf view: event expressions and metric aliases, group-by and stats, sorting, pandas filters, JSON output, and interactive df."
 ---
 
@@ -9,7 +9,7 @@ description: "Reshape, filter, group, aggregate, and project saved or piped benc
 measurements: `perf benchmark`/`perf profile`/`perf analyze` JSON envelopes,
 piped command output, result tables, and `perf.data`-derived frames. It never
 runs a target or decides whether a change is significant. Use
-[`plot.md`](plot.md) for charts, [`compare.md`](compare.md) for statistical or
+[`plot`](../perf-plot/SKILL.md) for charts, [`compare`](../perf-compare/SKILL.md) for statistical or
 equivalence verdicts, and the producing command skill for measurement details.
 
 ## Basic use
@@ -78,7 +78,7 @@ perf view -e 'size/latency' -- analyze.json
 ```
 
 - Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`, ...) are
-  defined in `etc/perfconfig`; see [`SKILL.md`](../SKILL.md#events-and-metric-aliases).
+  defined in `etc/perfconfig`; see [`README.md`](../README.md#events-and-metric-aliases).
   They evaluate only when the columns they reference are present in the data.
 - `-e` names must match existing columns after expression evaluation; a
   missing dependency fails with `events not found in data: ...; available:
@@ -111,7 +111,7 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 - `-s ''` disables aggregation and yields raw rows; combine with explicit `-e`
   columns such as `-e 'data*'` for per-run inputs.
 - Grouping by config/data identity splits rows into separate groups; to compare
-  baseline and challenger across those keys, use [`compare.md`](compare.md) and
+  baseline and challenger across those keys, use [`compare`](../perf-compare/SKILL.md) and
   its `-g` semantics instead of reading a view table as a verdict.
 - `--sort-by` applies to the displayed/aggregated columns; prefix `-` or suffix
   `:desc` for descending (e.g. `--sort-by=-cycles/operations`). Quote the

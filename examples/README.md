@@ -1,15 +1,16 @@
-# Samples
+# Examples
 
 Self-contained, runnable `perf` examples: each file in [`x86_64/`](x86_64)
 pairs a tiny C, C++, Rust, or assembly kernel with the `perf` commands that
 measure one microarchitectural effect (branches, caches, layout, dispatch,
-top-down, … — see [Cases](#cases) below).
+top-down, … — see [Cases](#cases) below). They are linked from the
+[`Tutorial`](../TUTORIAL.md) and can be run through the tutorial's workflow.
 
 Each source file is its own test. The `// RUN:` lines at the top (`# RUN:` in
 assembly) are executed by [lit](https://llvm.org/docs/CommandGuide/lit.html):
 they build the kernel, then run `perf benchmark` / `compare` / `analyze` /
 `profile` / `optimize` on it. The `// TIP:` line in each file summarises what
-to vary next. Samples whose compiler or hardware PMU events (permissions,
+to vary next. Examples whose compiler or hardware PMU events (permissions,
 `rdpmc`, or top-down support) are unavailable are skipped via their
 `// REQUIRES:` line — see [`lit.cfg`](lit.cfg).
 
@@ -18,17 +19,18 @@ to vary next. Samples whose compiler or hardware PMU events (permissions,
 From the repository root:
 
 ```sh
-lit -v -j2 --timeout 600 samples          # all samples
-lit -v samples/x86_64/branch.cpp          # a single sample
-lit -v --filter memory samples            # samples whose path matches a regex
-lit --show-tests samples                  # list discovered tests
+lit -v -j2 --timeout 600 examples          # all examples
+lit -v examples/x86_64/branch.cpp          # a single example
+lit -v --filter memory examples            # examples whose path matches a regex
+lit --show-tests examples                  # list discovered tests
+
 ```
 
-To run one sample's commands by hand, go to its directory first — the `RUN:`
+To run one example's commands by hand, go to its directory first — the `RUN:`
 lines use bare file names:
 
 ```sh
-cd samples/x86_64
+cd examples/x86_64
 grep RUN: branch.cpp | cut -d: -f2- | sh
 ```
 

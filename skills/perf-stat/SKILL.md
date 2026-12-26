@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-stat
+name: perf-stat
 description: "Whole-process counting with linux-perf perf stat: pinned repetitions, grouped events, per-core/per-thread and CSV output, software events, event availability checks, and top-down level-1 slot attribution."
 ---
 
@@ -9,16 +9,16 @@ Use `perf stat` for **whole-process counters and rates**: cycles, instructions,
 cache/TLB misses, branch misses, syscalls, and software events. It counts
 startup, I/O, the allocator, libraries, and kernel time as included by the
 event scope, so it answers a different question from isolated target cost. Use
-[`benchmark.md`](benchmark.md) for controlled target cost, [`record.md`](record.md)
-+ [`report.md`](report.md)/[`annotate.md`](annotate.md) for attribution, and
-[`compare.md`](compare.md) for a statistical verdict.
+[`benchmark`](../perf-benchmark/SKILL.md) for controlled target cost, [`record`](../perf-record/SKILL.md)
++ [`report`](../perf-report/SKILL.md)/[`annotate`](../perf-annotate/SKILL.md) for attribution, and
+[`compare`](../perf-compare/SKILL.md) for a statistical verdict.
 
 ## Count a workload
 
-Verify event names and PMU support first with [`list.md`](list.md) (`perf list`).
+Verify event names and PMU support first with [`list`](../perf-list/SKILL.md) (`perf list`).
 Pin the workload and measure repeatedly. Prefer user-space events (`:u`) when
 permissions are limited; kernel counts need privileges/`perf_event_paranoid`
-policy (see [`system.md`](system.md)).
+policy (see [`system`](../perf-system/SKILL.md)).
 
 ```sh
 taskset -c 0 perf stat -r 5 \
@@ -53,9 +53,9 @@ perf stat -x, -e cycles,instructions -- ./app
   on the same run/time window; raw counts from runs of different duration are
   not comparable.
 - Use explicit PMU names on hybrid CPUs when unqualified names expand across
-  `cpu_core` and `cpu_atom`; see [`list.md`](list.md).
+  `cpu_core` and `cpu_atom`; see [`list`](../perf-list/SKILL.md).
 - For off-CPU/syscall-heavy programs, software events and tracepoints (including
-  dynamic events from [`probe.md`](probe.md)) may explain the gap left by CPU
+  dynamic events from [`probe`](../perf-probe/SKILL.md)) may explain the gap left by CPU
   cycle counts.
 
 ## Top-down with `perf stat`
@@ -96,7 +96,7 @@ group exists; check `perf list` / `perf stat -h`.
 - Measure the unchanged baseline and candidate, name the dominant slot, then
   confirm the suspected mechanism with raw counters and disassembly. Use the
   controlled experiment workflow and signal/experiment tables in
-  [`benchmark.md`](benchmark.md#top-down-attribution-with-perf-benchmark) for
+  [`benchmark`](../perf-benchmark/SKILL.md#top-down-attribution-with-perf-benchmark) for
   isolated targets, and `perf analyze` for instructions.
 
 | Signal                                                   | Meaning / next discriminator                                      |
@@ -113,8 +113,8 @@ group exists; check `perf list` / `perf stat -h`.
 | `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                     |
 
 For controlled target-level top-down use `perf benchmark -e 'topdown-*'`
-(see [`benchmark.md`](benchmark.md)); for marked live points use
-`perf profile -e 'topdown-*'` (see [`profile.md`](profile.md)).
+(see [`benchmark`](../perf-benchmark/SKILL.md)); for marked live points use
+`perf profile -e 'topdown-*'` (see [`profile`](../perf-profile/SKILL.md)).
 
 ## Pitfalls
 
@@ -131,7 +131,7 @@ For controlled target-level top-down use `perf benchmark -e 'topdown-*'`
 - **Version mismatch.** Use linux-perf matching the running kernel; event
   names and PMU exposure are host-specific.
 - **Sampling is not a verdict.** A stat run tells you where to look; use
-  enough repetitions and [`compare.md`](compare.md) semantics before accepting
+  enough repetitions and [`compare`](../perf-compare/SKILL.md) semantics before accepting
   a change.
 
 See [`bin/README.md`](../../bin/README.md), [`etc/README.md`](../../etc/README.md),

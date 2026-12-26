@@ -1,5 +1,5 @@
 ---
-name: perf-labs-perf-plot
+name: perf-plot
 description: "Chart saved or piped benchmark, profile, and analyze results with perf plot: ECDF, histogram, KDE, rug, box, violin, bar, point, scatter, line, and CFG charts, type layout grammar, x/y axes, grouping, filters, config overrides, and JSON output."
 ---
 
@@ -7,8 +7,8 @@ description: "Chart saved or piped benchmark, profile, and analyze results with 
 
 `perf plot` visualizes **already collected** frames from `perf benchmark`,
 `perf profile`, and `perf analyze` envelopes, piped command output, and result
-tables. It does not measure runs or decide significance. Use [`view.md`](view.md)
-for tables/aggregation, [`compare.md`](compare.md) for verdicts, and the
+tables. It does not measure runs or decide significance. Use [`view`](../perf-view/SKILL.md)
+for tables/aggregation, [`compare`](../perf-compare/SKILL.md) for verdicts, and the
 producing command skill for measurement semantics.
 
 ## Basic use
@@ -104,7 +104,7 @@ perf plot -t ecdf -e cycles -g '' --config.style=dark_background -- bench.json
 - `-x`/`-y` accept columns present in the frame, including `data.*` and
   `config.*`; missing columns fail instead of silently plotting nothing.
 - Event expressions and aliases follow the same rules as `perf view` (see
-  [`view.md`](view.md)); dependencies must be present in the input data.
+  [`view`](../perf-view/SKILL.md)); dependencies must be present in the input data.
 - Analyze JSON defaults to CFG via `auto` when geometry/assembly columns are
   present; force `-t ecdf`/`-t hist` etc. when charting modeled costs
   (`latency`, `throughput`, ...) instead.
