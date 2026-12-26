@@ -1,0 +1,8 @@
+# REQUIRES: x86_64, gcc
+# RUN: gcc -O2 -fPIE -pie -o %t %S/benchmark_data_pin.c
+# RUN: python3 %S/benchmark_data_pin.py %t 2>&1 | %FileCheck %s
+# CHECK-NOT: Traceback
+# CHECK-NOT: PIN_BAD
+# CHECK: HEAP_PIN_OK
+# CHECK: STACK_PIN_OK
+# CHECK-NOT: PIN_BAD

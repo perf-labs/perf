@@ -611,13 +611,11 @@ class Elf:
                 return cands[0]
         return None
 
-    def setup_stack(self, size=_UNSET, align=_UNSET, mode=_UNSET, seed=None):
+    def setup_stack(self, size=_UNSET, align=_UNSET, seed=None):
         if size is _UNSET:
             size = _cfg.default_stack_size()
         if align is _UNSET:
             align = _cfg.default_align()
-        if mode is _UNSET:
-            mode = _cfg.default_stack_mode()
         try:
             size = int(size, 0) if isinstance(size, str) else int(size)
         except (TypeError, ValueError) as e:
@@ -632,11 +630,6 @@ class Elf:
             raise ValueError(f"stack align must be an integer, got {align!r}") from e
         if align < 1 or (align & (align - 1)):
             raise ValueError(f"stack align must be a power of two >= 1, got {align!r}")
-        mode = str(mode).strip().lower() if isinstance(mode, str) else None
-        if mode not in ("random", "zero", "fixed"):
-            raise ValueError(
-                f"stack mode must be 'random', 'zero' or 'fixed', got {mode!r}"
-            )
         stack = self.mmap(
             0,
             size,
@@ -648,12 +641,11 @@ class Elf:
         if stack == ctypes.c_void_p(-1).value:
             raise OSError(ctypes.get_errno(), "Stack alloc failed")
         self.mapped_regions.append((stack, size))
-        if mode in ("random", "fixed"):
-            if seed is None:
-                payload = os.urandom(size)
-            else:
-                payload = random.Random(int(seed)).randbytes(size)
-            self.write_memory(stack, payload)
+        if seed is None:
+            payload = os.urandom(size)
+        else:
+            payload = random.Random(int(seed)).randbytes(size)
+        self.write_memory(stack, payload)
         self.stack_base = int(stack)
         self.stack_top = self.arch.process_stack_top(stack, size, align)
         return self.stack_top

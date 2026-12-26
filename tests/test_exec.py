@@ -1620,20 +1620,18 @@ class TestSetupStackUnit(unittest.TestCase):
     def test_random_init_is_seeded_and_written(self):
         obj = self._elf()
         self.addCleanup(obj.close)
-        obj.setup_stack(size="0x4000", align="16", mode="random", seed=7)
+        obj.setup_stack(size="0x4000", align="16", seed=7)
         first = obj.read_memory(obj.stack_base, 32)
         obj2 = self._elf()
         self.addCleanup(obj2.close)
-        obj2.setup_stack(size="0x4000", align="16", mode="random", seed=7)
+        obj2.setup_stack(size="0x4000", align="16", seed=7)
         self.assertEqual(obj2.read_memory(obj2.stack_base, 32), first)
 
-    def test_zero_init_and_bad_init(self):
+    def test_mode_keyword_is_rejected(self):
         obj = self._elf()
         self.addCleanup(obj.close)
-        obj.setup_stack(size="0x4000", align="16", mode="zero")
-        self.assertEqual(obj.read_memory(obj.stack_base, 32), b"\0" * 32)
-        for mode in ("off", "none", True, None):
-            with self.subTest(mode=mode), self.assertRaises(ValueError):
+        for mode in ("random", "zero", "fixed"):
+            with self.subTest(mode=mode), self.assertRaises(TypeError):
                 obj.setup_stack(size="0x4000", align="16", mode=mode)
 
     def test_random_init_without_seed_uses_os_urandom(self):
@@ -1641,7 +1639,7 @@ class TestSetupStackUnit(unittest.TestCase):
         obj = self._elf()
         self.addCleanup(obj.close)
         with patch("perf.exec.os.urandom", wraps=os.urandom) as urandom:
-            obj.setup_stack(size="0x4000", align="16", mode="random")
+            obj.setup_stack(size="0x4000", align="16")
             self.assertTrue(urandom.called)
         self.assertNotEqual(obj.read_memory(obj.stack_base, 32), b"\0" * 32)
 
@@ -1668,17 +1666,15 @@ class TestSetupStackUnit(unittest.TestCase):
 
         self.assertEqual(cfg_mod.default_stack_size(), 2097152)
         self.assertEqual(cfg_mod.default_align(), 16)
-        self.assertEqual(cfg_mod.default_stack_mode(), "random")
 
         def fake(section, key, default=None, path=None):
             if key == "stack":
-                return [{"size": 4096, "align": 32, "mode": "zero"}]
+                return [{"size": 4096, "align": 32}]
             return None
 
         with patch.object(cfg_mod, "perfconfig_value", side_effect=fake):
             self.assertEqual(cfg_mod.default_stack_size(), 4096)
             self.assertEqual(cfg_mod.default_align(), 32)
-            self.assertEqual(cfg_mod.default_stack_mode(), "zero")
 
         def fake_auto(section, key, default=None, path=None):
             if key == "stack":
@@ -1690,15 +1686,11 @@ class TestSetupStackUnit(unittest.TestCase):
                 cfg_mod.default_stack_size()
             with self.assertRaises(ValueError):
                 cfg_mod.default_align()
-            with self.assertRaises(ValueError):
-                cfg_mod.default_stack_mode()
         with patch.object(cfg_mod, "perfconfig_value", return_value=None):
             with self.assertRaises(ValueError):
                 cfg_mod.default_stack_size()
             with self.assertRaises(ValueError):
                 cfg_mod.default_align()
-            with self.assertRaises(ValueError):
-                cfg_mod.default_stack_mode()
 
 
 class TestElfAuxvUnit(unittest.TestCase):

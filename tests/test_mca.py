@@ -3139,7 +3139,7 @@ class TestMcaExecutionHelpers(unittest.TestCase):
         from perf.mca import _prepare_asm_explore_data
 
         arch = get_arch()
-        config = {"heap": {"size": 4096, "mode": "zero"}}
+        config = {"heap": {"size": 4096}}
         data = _prepare_asm_explore_data(
             arch,
             "mov eax, [rdi]; ret",
@@ -3529,19 +3529,17 @@ class TestPerIpRecordRegression(unittest.TestCase):
 class TestStackConfigRegression(unittest.TestCase):
     def test_stack_helpers_accept_the_canonical_list_shape(self):
         from perf.cfg import default_stack_size as _config_stack_size
-        from perf.mca import _stack_align, _stack_mode, _stack_size
+        from perf.mca import _stack_align, _stack_size
 
         default_stack_size = _config_stack_size()
 
-        config = {"stack": [{"size": 65536, "align": 64, "mode": "zero"}]}
+        config = {"stack": [{"size": 65536, "align": 64}]}
         self.assertEqual(_stack_size(config), 65536)
         self.assertEqual(_stack_align(config), 64)
-        self.assertEqual(_stack_mode(config), "zero")
         self.assertEqual(_stack_size({"stack": {"size": 4096}}), 4096)
         self.assertEqual(_stack_size({}), default_stack_size)
         self.assertEqual(_stack_size({"stack": {"size": "auto"}}), default_stack_size)
         self.assertEqual(_stack_align({}), 16)
-        self.assertEqual(_stack_mode({}), "random")
 
 
 class TestArgsIdentityRegression(unittest.TestCase):

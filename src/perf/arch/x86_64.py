@@ -1602,7 +1602,9 @@ def argv_asm(frame):
     return enter, leave, load
 
 
-def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None):
+def stack_refresh_asm(
+    base, size, src=None, iterations=0, zero=False, rows=None, restores=None
+):
     try:
         base = int(base)
         size = int(size) & ~7
@@ -1667,6 +1669,21 @@ def stack_refresh_asm(base, size, src=None, iterations=0, zero=False, rows=None)
             "rep movsq",
         ]
     )
+    for item in restores or ():
+        try:
+            addr, values = item
+            addr = int(addr)
+            values = int(values)
+        except (TypeError, ValueError):
+            continue
+        lines.extend(
+            (
+                f"movabs r14, {imm(values)}",
+                "mov r15, [r14 + r8*8]",
+                f"movabs rdi, {imm(addr)}",
+                "mov [rdi], r15",
+            )
+        )
     return _wrapped(lines)
 
 

@@ -203,10 +203,8 @@ class TestModuleConstants(unittest.TestCase):
                 "config.itlb",
                 "config.func.align",
                 "config.func.order",
-                "config.heap.mode",
                 "config.heap.size",
                 "config.stack.align",
-                "config.stack.mode",
                 "config.stack.size",
                 "config.thread.affinity",
                 "config.thread.numa",
@@ -1980,11 +1978,11 @@ class TestConfigFile(unittest.TestCase):
         self.assertEqual(args.config["func"], [{"align": 16, "order": "native"}])
         self.assertEqual(
             args.config["stack"],
-            [{"size": 2097152, "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto"}],
         )
         self.assertEqual(
             args.config["heap"],
-            [{"size": "auto", "mode": "random"}],
+            [{"size": "auto"}],
         )
 
     def test_container_leaf_override_pins_the_first_alternative(self):
@@ -1995,22 +1993,17 @@ class TestConfigFile(unittest.TestCase):
         args = self._parse_config({}, "--config.stack.size=4096")
         self.assertEqual(
             args.config["stack"],
-            [{"size": 4096, "align": "auto", "mode": "random"}],
+            [{"size": 4096, "align": "auto"}],
         )
         args = self._parse_config({}, "--config.stack.align=auto")
         self.assertEqual(
             args.config["stack"],
-            [{"size": 2097152, "align": "auto", "mode": "random"}],
+            [{"size": 2097152, "align": "auto"}],
         )
-        args = self._parse_config({}, "--config.heap.mode=zero")
+        args = self._parse_config({}, "--config.heap.size=64")
         self.assertEqual(
             args.config["heap"],
-            [{"size": "auto", "mode": "zero"}],
-        )
-        args = self._parse_config({}, "--config.heap.mode=fixed")
-        self.assertEqual(
-            args.config["heap"],
-            [{"size": "auto", "mode": "fixed"}],
+            [{"size": 64}],
         )
         args = self._parse_config({}, "--config.thread.priority=high")
         self.assertEqual(
@@ -2179,12 +2172,9 @@ class TestConfigFile(unittest.TestCase):
             ),
             (
                 "heap",
-                (
-                    "--config.heap.size=64,128",
-                    "--config.heap.mode=random,zero",
-                ),
-                {("64", "random"), ("64", "zero"), ("128", "random"), ("128", "zero")},
-                lambda combo: (str(combo["heap"]["size"]), combo["heap"]["mode"]),
+                ("--config.heap.size=64,128",),
+                {"64", "128"},
+                lambda combo: str(combo["heap"]["size"]),
             ),
             (
                 "func",

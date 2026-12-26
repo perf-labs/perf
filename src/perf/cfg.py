@@ -38,7 +38,6 @@ __all__ = [
     "benchmark_entry",
     "config_columns",
     "default_align",
-    "default_stack_mode",
     "default_stack_size",
     "event_defaults",
     "expand_config_args",
@@ -698,13 +697,6 @@ def default_stack_size():
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     raise ValueError("missing stack.size in perfconfig")
-
-
-def default_stack_mode():
-    value = benchmark_entry("stack").get("mode")
-    if isinstance(value, str) and value:
-        return value
-    raise ValueError("missing stack.mode in perfconfig")
 
 
 def iterations_min():

@@ -10,7 +10,7 @@
 # RUN: echo 'assert c["dtlb"] == {"hit_rate": 50}, c["dtlb"]' >> %t.check.py
 # RUN: echo 'assert c["itlb"] == {"hit_rate": 50}, c["itlb"]' >> %t.check.py
 # RUN: echo 'assert c["branch"] == {"prediction": "predictable", "0x401000": "unpredictable"}, c["branch"]' >> %t.check.py
-# RUN: echo 'assert c["stack"] == {"size": 4096, "align": 64, "mode": "random"}, c["stack"]' >> %t.check.py
+# RUN: echo 'assert c["stack"] == {"size": 4096, "align": 64}, c["stack"]' >> %t.check.py
 # RUN: echo 'assert "backend" not in c, c' >> %t.check.py
 # RUN: echo 'print("CONFIG_OVERRIDES")' >> %t.check.py
 # RUN: python3 %t.check.py 2>&1 | %FileCheck %s --check-prefix=OVERRIDES
