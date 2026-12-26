@@ -1,16 +1,16 @@
 # Studies
 
-| Slot            | Top-down Microarchitecture Analysis                                                                                                 |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Retiring        | [ipc](x86_64/retiring/ipc.ipynb)                                                                                                    |
-| Bad speculation | [cond](x86_64/bad_speculation/cond.ipynb), [cmov](x86_64/bad_speculation/cmov.ipynb), [branch](x86_64/bad_speculation/branch.ipynb) |
-| Frontend bound  | [icache](x86_64/frontend_bound/icache.ipynb)                                                                                        |
-| Backend bound   | [dcache](x86_64/backend_bound/dcache.ipynb), [dsize](x86_64/backend_bound/dsize.ipynb)                                              |
+| Top-down Microarchitecture Analysis                                                                                                 | Slot            |
+| ----------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| [ipc](x86_64/retiring/ipc.ipynb)                                                                                                    | Retiring        |
+| [cond](x86_64/bad_speculation/cond.ipynb), [cmov](x86_64/bad_speculation/cmov.ipynb), [branch](x86_64/bad_speculation/branch.ipynb) | Bad speculation |
+| [icache](x86_64/frontend_bound/icache.ipynb)                                                                                        | Frontend bound  |
+| [dcache](x86_64/backend_bound/dcache.ipynb), [dsize](x86_64/backend_bound/dsize.ipynb)                                              | Backend bound   |
 
 ## Run
 
 ```sh
-jupyter lab studies/
+jupyter lab studies/ # jupyter notebook studies/x86_64/backend_bound/dcache.ipynb
 ```
 
 ```sh
