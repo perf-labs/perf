@@ -612,7 +612,12 @@ class TestCodeSpec(unittest.TestCase):
     @patch("perf.bench._bench_one")
     def test_target_and_code_forms(self, mock_one):
         self._one(mock_one)
-        benchmark(target=("a.out", "main"), mode=["latency"], config=self._FAST)
+        benchmark(
+            target=("a.out", "main"),
+            mode=["latency"],
+            config=self._FAST,
+            argv=["a.out"],
+        )
         kwargs = mock_one.call_args.kwargs
         self.assertEqual((kwargs["file"], kwargs["target"]), ("a.out", "main"))
         self.assertIsNone(kwargs["code"])
@@ -1940,9 +1945,9 @@ class TestBenchFilePath(unittest.TestCase):
         self.assertEqual(data_param_value(data, "data.rdi"), 1)
 
     def test_solver_data_collects_state_lists(self):
-        from perf.mca import _MODEL_CACHE
+        from perf.mca import _models_cached
 
-        _MODEL_CACHE.clear()
+        _models_cached.cache_clear()
         from perf.mca import explored_data_dict
 
         models = [
@@ -1956,9 +1961,9 @@ class TestBenchFilePath(unittest.TestCase):
         self.assertEqual(d["mem"]["0x1000"], [7, 8])
 
     def test_solver_data_single_value_is_scalar(self):
-        from perf.mca import _MODEL_CACHE
+        from perf.mca import _models_cached
 
-        _MODEL_CACHE.clear()
+        _models_cached.cache_clear()
         from perf.mca import explored_data_dict
 
         models = [
@@ -1970,9 +1975,9 @@ class TestBenchFilePath(unittest.TestCase):
         self.assertEqual(d["mem"]["0x2000"], 5)
 
     def test_solver_data_skips_harness_regs(self):
-        from perf.mca import _MODEL_CACHE
+        from perf.mca import _models_cached
 
-        _MODEL_CACHE.clear()
+        _models_cached.cache_clear()
         from perf.mca import explored_data_dict
 
         models = [
@@ -1985,9 +1990,9 @@ class TestBenchFilePath(unittest.TestCase):
         self.assertNotIn("r8", d["regs"])
 
     def test_solver_data_canonicalizes_no_alias_columns(self):
-        from perf.mca import _MODEL_CACHE
+        from perf.mca import _models_cached
 
-        _MODEL_CACHE.clear()
+        _models_cached.cache_clear()
         from perf.bench import data_param_columns
         from perf.mca import explored_data_dict
 
@@ -2872,9 +2877,9 @@ class TestConfigPruning(unittest.TestCase):
         self.assertFalse(_memory_seen(None))
 
     def test_exploration_is_shared_across_combinations(self):
-        from perf.mca import _EXPLORE_CACHE, _explore_cached
+        from perf.mca import _explore_cached
 
-        _EXPLORE_CACHE.clear()
+        _explore_cached.cache_clear()
         calls = []
 
         def factory():
@@ -2884,12 +2889,12 @@ class TestConfigPruning(unittest.TestCase):
         self.assertEqual(_explore_cached("k", factory), [])
         self.assertEqual(_explore_cached("k", factory), [])
         self.assertEqual(len(calls), 1)
-        _EXPLORE_CACHE.clear()
+        _explore_cached.cache_clear()
 
     def test_function_exploration_ignores_the_stack_seed(self):
 
-        mca_mod._EXPLORE_CACHE.clear()
-        self.addCleanup(mca_mod._EXPLORE_CACHE.clear)
+        mca_mod._explore_cached.cache_clear()
+        self.addCleanup(mca_mod._explore_cached.cache_clear)
         funcs = {"f": (0x1000, 0x1010)}
         with patch.object(mca_mod, "explore", return_value=[]) as explored:
             for seed in (1, 2):
@@ -4305,8 +4310,8 @@ class TestPerIterationRows(unittest.TestCase):
 class TestBenchProjectCache(unittest.TestCase):
     def setUp(self):
         self.bench = bench
-        bench._BENCH_PROJECTS.clear()
-        self.addCleanup(bench._BENCH_PROJECTS.clear)
+        bench._bench_project.cache_clear()
+        self.addCleanup(bench._bench_project.cache_clear)
 
     def test_project_is_reused_for_the_same_configuration(self):
         from unittest.mock import MagicMock
@@ -4958,10 +4963,10 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
 
     def test_models_cache_is_content_addressed(self):
 
-        from perf.mca import _MODEL_CACHE, _models_cached
+        from perf.mca import _models_cached
 
-        _MODEL_CACHE.clear()
-        self.addCleanup(_MODEL_CACHE.clear)
+        _models_cached.cache_clear()
+        self.addCleanup(_models_cached.cache_clear)
         with patch("perf.mca.solve", return_value=[{"a": 1}]) as m1:
             out1 = _models_cached([{"x": 1}], None, None)
             self.assertEqual(m1.call_count, 1)
@@ -9762,8 +9767,8 @@ class TestRuntableModelsUnit(unittest.TestCase):
     def setUp(self):
 
         self.bench = bench
-        bench._RUNTABLE_MODELS.clear()
-        self.addCleanup(bench._RUNTABLE_MODELS.clear)
+        bench._runtable_models.cache_clear()
+        self.addCleanup(bench._runtable_models.cache_clear)
 
     @staticmethod
     def _world(model):
@@ -12560,8 +12565,7 @@ class TestAutoModelData(unittest.TestCase):
             self.skipTest("no libc.so.6")
         target = host_symbol(libc, "strlen")
         self.assertIsNotNone(target)
-        with bench._SAFE_INPUTS_LOCK:
-            bench._SAFE_INPUTS.clear()
+        bench._safe_inputs.cache_clear()
         try:
             first = bench._safe_inputs(target, None)
             self.assertIsNotNone(first)
@@ -12574,8 +12578,7 @@ class TestAutoModelData(unittest.TestCase):
             self.assertNotEqual(int(third["regs"]["rdi"]), 1234)
             self.assertEqual(third, first)
         finally:
-            with bench._SAFE_INPUTS_LOCK:
-                bench._SAFE_INPUTS.clear()
+            bench._safe_inputs.cache_clear()
 
     def test_prepare_explore_data_applies_entry_then_safe_inputs(self):
         from perf.bench import _prepare_explore_data
@@ -13795,10 +13798,14 @@ class TestBenchConstColumns(unittest.TestCase):
 
 
 class TestBenchConfigAndLookupHelpers(unittest.TestCase):
-    def test_bench_projects_max_is_a_constant(self):
-        from perf.bench import _BENCH_PROJECTS_MAX
-
-        self.assertEqual(_BENCH_PROJECTS_MAX, 16)
+    def test_bench_cache_max_constants_are_absent(self):
+        for name in (
+            "_BENCH_PROJECTS_MAX",
+            "_COLUMNS_CACHE_MAX",
+            "_RUNTABLE_MODELS_MAX",
+            "_SAFE_INPUTS_MAX",
+        ):
+            self.assertFalse(hasattr(bench, name), name)
 
     def test_project_cache_id_tolerates_stamp_failure(self):
         from perf.bench import _project_cache_id

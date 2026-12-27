@@ -42,6 +42,7 @@ from matplotlib.lines import Line2D
 import perf
 
 pl = importlib.import_module("perf.plot")
+_data = importlib.import_module("perf.data")
 
 
 class TestChartRegistry(unittest.TestCase):
@@ -3120,8 +3121,10 @@ class TestPlotDataResolution(_PlotTestBase):
 
     def test_group_series_cleans_missing_values(self):
         series = pd.Series(["a", None, "nan", "None", "", "b"])
-        self.assertEqual(pl._group_series(series).tolist(), ["a", "", "", "", "", "b"])
-        self.assertEqual(pl._group_series(pd.Series([1, 2])).tolist(), ["1", "2"])
+        self.assertEqual(
+            _data._group_series(series).tolist(), ["a", "", "", "", "", "b"]
+        )
+        self.assertEqual(_data._group_series(pd.Series([1, 2])).tolist(), ["1", "2"])
 
 
 class TestPlotConfigHelpers(_PlotTestBase):
@@ -3845,7 +3848,7 @@ def _fake_axes():
 class TestEnsureGroupPaths(unittest.TestCase):
     def test_single_key_group_series_failure(self):
         df = pd.DataFrame({"name": ["a", "b"], "cycles": [1, 2]})
-        with patch.object(pl, "_group_series", side_effect=RuntimeError):
+        with patch.object(pl._data, "_group_series", side_effect=RuntimeError):
             out, label = pl.ensure_group(df, ["name"])
         self.assertEqual(label, "name")
         self.assertEqual(list(out["name"]), ["a", "b"])
@@ -3890,7 +3893,7 @@ class TestEnsureGroupPaths(unittest.TestCase):
 
     def test_all_grouping_strategies_fail(self):
         df = pd.DataFrame({"a": ["a/", "b"], "b": ["/b", "/c"]})
-        real = pl._group_series
+        real = _data._group_series
         calls = {"n": 0}
 
         def _group_series(series):
@@ -3900,7 +3903,7 @@ class TestEnsureGroupPaths(unittest.TestCase):
             return real(series)
 
         with (
-            patch.object(pl, "_group_series", side_effect=_group_series),
+            patch.object(pl._data, "_group_series", side_effect=_group_series),
             patch.object(pd.Series, "to_numpy", side_effect=RuntimeError),
             patch.object(pd.DataFrame, "agg", side_effect=RuntimeError),
         ):
@@ -4098,15 +4101,15 @@ class TestSeriesAndColumnPaths(unittest.TestCase):
             def isna(self):
                 raise RuntimeError
 
-        out = pl._group_series(BadSeries(["a", "nan", ""]))
+        out = _data._group_series(BadSeries(["a", "nan", ""]))
         self.assertEqual(list(out), ["a", "", ""])
 
         with patch.object(pl.pd, "unique", side_effect=RuntimeError):
-            out = pl._group_series(pd.Series(["a", "none"]))
+            out = _data._group_series(pd.Series(["a", "none"]))
         self.assertEqual(list(out), ["a", ""])
 
         with patch.object(pl.pd, "unique", return_value=[_BadStr()]):
-            out = pl._group_series(pd.Series(["a"]))
+            out = _data._group_series(pd.Series(["a"]))
         self.assertEqual(list(out), ["a"])
 
         class NoAstype:
@@ -4117,7 +4120,7 @@ class TestSeriesAndColumnPaths(unittest.TestCase):
                 raise RuntimeError
 
         bad = NoAstype()
-        self.assertIs(pl._group_series(bad), bad)
+        self.assertIs(_data._group_series(bad), bad)
 
     def test_alias_data_columns_failures(self):
         class Frame:

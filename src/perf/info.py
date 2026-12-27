@@ -40,6 +40,7 @@ from elftools.elf.relocation import RelocationSection
 
 from .arch import arch as get_arch
 from .core import (
+    _CacheEntryArg,
     _parse_cpu_bitmap,
     _parse_cpu_list,
     _read_text,
@@ -91,8 +92,6 @@ _CPUINFO_FIELDS = (
     "L3",
 )
 _METADATA_COLUMNS = ("kind", "begin", "end", "size", "name")
-_FUNCTIONS_MEMO = {}
-_FUNCTIONS_MEMO_MAX = 8
 _FUNCTIONS_LOCK = threading.RLock()
 _METADATA_ADDRESS_COLUMNS = ("begin", "end")
 _SYNTHETIC_PREFIX = "Unresolvable"
@@ -588,27 +587,24 @@ def _demangled_names(raw):
     return {raw, demangle(raw)} if "_Z" in str(raw) else {raw}
 
 
-def _functions_cached(key, symtab):
+@functools.cache
+def _functions_cache_entry(arg):
+    key = arg.key
+    symtab = arg.take()
     import angr
 
-    with _FUNCTIONS_LOCK:
-        hit = _FUNCTIONS_MEMO.get(key)
-        if hit is not None:
-            found, prototypes = hit
-            return dict(found), dict(prototypes)
     project = angr.Project(key[0], auto_load_libs=False, load_debug_info=False)
     cfg = project.analyses.CFGFast()
-    found = _analyze_functions(tuple(symtab), cfg)
-    with _FUNCTIONS_LOCK:
-        hit = _FUNCTIONS_MEMO.get(key)
-        if hit is not None:
-            found_hit, prototypes_hit = hit
-            return dict(found_hit), dict(prototypes_hit)
-        if len(_FUNCTIONS_MEMO) >= _FUNCTIONS_MEMO_MAX:
-            _FUNCTIONS_MEMO.clear()
-        _FUNCTIONS_MEMO[key] = found
-        found_mem, prototypes_mem = found
-        return dict(found_mem), dict(prototypes_mem)
+    return _analyze_functions(tuple(symtab), cfg)
+
+
+def _functions_cached(key, symtab):
+    found, prototypes = _functions_cache_entry(_CacheEntryArg(key, tuple(symtab)))
+    return dict(found), dict(prototypes)
+
+
+_functions_cached.cache_clear = _functions_cache_entry.cache_clear
+_functions_cached.cache_info = _functions_cache_entry.cache_info
 
 
 def _analyze_functions(symtab, cfg):

@@ -40,7 +40,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.8959ba6e-d76d-4af3-85b7-635caa53fa35.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261226/auto/storage/goog4_request%26X-Goog-Date%3D20261226T011112Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D7f5e7561e6a4c57469ccf26fd6469027b5bfcf934ec26ba818f1861c0cb165ce459aa1c3c8fd7c566327d5519809f99e478c5ee51cd133351b5fe2c16b07641854ac7369e88a5ab15732b2f9f8cc3fa2c0bc2f015ca128be658cd31934f51d7ec62d4e5262b36c6cf17014736e83272ef3ef0a82990fecc99dfbf0e0a1e186865532c2d2ea0bc9b100c8248a6535caa1e939923167408efce41000ecc0df8d18b0ac3560543cfc1b909f25c79bc78747151aafdf30e184e07c8950ac625030335731f3090ab2f8efee3de6f7e745960ac3349ddac143095c30590c6de9c57c9a3c66b899128f4a9b5fae8b3e9382064321980e3e694272f37821c7c847343ca3)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](3D2a476e886bef3e8944355fc8ee660b92c4b7314a72ee2ba7970590013ea2a413afd36062cab5e5e665e9f8576692de6d4fb71bfdb11a06d5d2cb3deb1b305f117762bfaeffd7fc32dd59ad4aa2655f771a9911d1c68ba773736476c2796f2703eaccf645d687d4d2729cc978af266c9e1ac12d6e4503e70024ccdaae607f408d33a1d65f271e5785b29da605809f9860c72ad8d17954a6458fc413cbff0b5a625e1463cd6b76bbb468b610336271ec281cac9b0acddba2a0d0397c2e48cda0685d9d2708379c74c2aa5a754d1c53d59f59b5e927992f81816e8e8e9dd970386389d0f77e878f69eaab81e3ce6b1157bf5421ab428c3dc39943dbd856374ac156)
 
 ```sh
 perf system info # -e cpu,core,L1d
@@ -53,7 +53,7 @@ perf benchmark 'mov rax, [rdi]' | less -S
 perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
 perf benchmark obj.o:begin..end -e instructions,cycles | perf view -e @ipc
 perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
-perf benchmark /usr/bin/ls:main -m latency --json
+perf benchmark /usr/bin/ls:main -m latency --json -- /tmp
 ```
 
 ```sh

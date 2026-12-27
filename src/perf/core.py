@@ -51,7 +51,6 @@ from .cfg import _split_commas
 
 __all__ = [
     "PerfCounter",
-    "UserRegs",
     "allowed_cpus",
     "assert_rdpmc_unique",
     "choose_type",
@@ -107,7 +106,6 @@ __all__ = [
 ]
 
 _ARCH = get_arch()
-_RDPMC_SYSFS = _ARCH._RDPMC_SYSFS_PATH
 _DURATION_TIME = "duration_time"
 _PLACEMENT_LOCK = threading.RLock()
 _PERF_TYPE_HARDWARE = 0
@@ -206,8 +204,6 @@ _SYSFS_EVENT_SOURCES = "/sys/bus/event_source/devices"
 _LEADER_FOR_PREFIX = {"topdown-": "slots"}
 _RETRY_ERRNOS = (2, 19, 22, 95)
 _SYSFS_NODES = "/sys/devices/system/node"
-_NR_SET_MEMPOLICY = _ARCH._NR_SET_MEMPOLICY
-_NR_GET_MEMPOLICY = _ARCH._NR_GET_MEMPOLICY
 _MPOL_DEFAULT = 0
 _MPOL_BIND = 2
 _PATTERN_GLOB = "*?["
@@ -235,9 +231,6 @@ _ENTRY_DATA_BASE = 0x4200000000
 _RUN_MEMORY_FRACTION = 0.5
 _MEMORY_CHECK_EVERY = 4
 _MEMORY_STATE = threading.local()
-_ASM_SCRATCH_BASE = get_arch()._ASM_SCRATCH_BASE
-_RUNNABLE_HARNESS = set()
-_RUNNABLE_HARNESS_MAX = 4096
 _PROBE_TIMEOUT = 10.0
 _MODEL_PROBE_TIMEOUT = 0.5
 _FATAL_SIGNALS = tuple(
@@ -271,14 +264,12 @@ _MMAP_ARGS = (
     ctypes.c_long,
 )
 _MADVISE_ARGS = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int)
-_NULL = "/dev/null"
 _FALLBACK_DATA_BASE = 0x5200000000
 _FALLBACK_DATA_STRIDE = 0x40000000
 _FALLBACK_STEER_MAX = 1024 * 1024
 _FALLBACK_START_PAGES = 1
 _FALLBACK_MAX_DOUBLINGS = 20
 _FALLBACK_GROWN_PAGES = {}
-_INF = float("inf")
 _PTRACE_TRACEME = 0
 _PTRACE_PEEKTEXT = 2
 _PTRACE_POKETEXT = 4
@@ -320,7 +311,6 @@ def serialized(lock):
 
 
 class PerfCounter:
-    SYS_PERF_EVENT_OPEN = get_arch()._PERF_SYSCALL_NR
     libc = ctypes.CDLL("libc.so.6", use_errno=True)
     PERF_EVENT_IOC_ENABLE = ord("$") << 8
     PERF_EVENT_IOC_DISABLE = (ord("$") << 8) | 1
@@ -424,7 +414,7 @@ class PerfCounter:
 
     def perf_event_open(self, attr, pid=0, cpu=-1, group_fd=-1, flags=0):
         fd = self.libc.syscall(
-            self.SYS_PERF_EVENT_OPEN,
+            _ARCH._NR_PERF_EVENT_OPEN,
             ctypes.byref(attr),
             pid,
             cpu,
@@ -458,7 +448,7 @@ class PerfCounter:
             raise RuntimeError(
                 "Kernel did not expose an RDPMC index "
                 "(event not scheduled or user-space rdpmc is disabled; run "
-                f"`perf system tune` or write 1 or 2 to {_RDPMC_SYSFS})"
+                f"`perf system tune` or write 1 or 2 to {_ARCH._RDPMC_SYSFS_PATH})"
             )
 
         return self.meta.index - 1
@@ -970,7 +960,7 @@ def open_counters(events, force_typ=None, group=False, pid=0, require_indices=Tr
                     f"kernel did not expose an RDPMC index for event {ev!r}; "
                     "the event may not be scheduled or user-space rdpmc is "
                     "disabled (run `perf system tune` or write 1 or 2 to "
-                    f"{_RDPMC_SYSFS})"
+                    f"{_ARCH._RDPMC_SYSFS_PATH})"
                 )
         assert_rdpmc_unique(events, indices)
     except Exception:
@@ -1020,7 +1010,7 @@ def refresh_indices(counters, events, indices=None):
                 f"kernel did not expose an RDPMC index for event {ev!r}; "
                 "the event may not be scheduled or user-space rdpmc is "
                 "disabled (run `perf system tune` or write 1 or 2 to "
-                f"{_RDPMC_SYSFS})"
+                f"{_ARCH._RDPMC_SYSFS_PATH})"
             )
     assert_rdpmc_unique(events, out)
     return out
@@ -1231,9 +1221,6 @@ def reset_memory_peaks(events=None):
         return False
 
 
-UserRegs = _ARCH.UserRegs
-
-
 def ptrace(req, pid, addr=0, data=0):
     libc = _libc_handle()
     if isinstance(data, (bytes, bytearray)):
@@ -1303,7 +1290,7 @@ def write_mem(pid, addr, data):
 
 
 def getregs(pid):
-    regs = UserRegs()
+    regs = _ARCH.UserRegs()
     ptrace(_ARCH._PTRACE_GETREGS, pid, 0, ctypes.addressof(regs))
     return regs
 
@@ -1474,6 +1461,29 @@ def open_task_counters(ev_list, force_typ, group, pid, anchor=None):
 
 
 _locked = serialized(_STATE_LOCK)
+
+
+class _CacheEntryArg:  # pylint: disable=too-few-public-methods
+    """Hashable cache key that carries a payload for the first computation."""
+
+    __slots__ = ("key", "value")
+
+    def __init__(self, key, value):
+        self.key = key
+        self.value = value
+
+    def __hash__(self):
+        return hash(self.key)
+
+    def __eq__(self, other):
+        if not isinstance(other, _CacheEntryArg):
+            return NotImplemented
+        return self.key == other.key
+
+    def take(self):
+        value = self.value
+        self.value = None
+        return value
 
 
 class _LazyModule:  # pylint: disable=too-few-public-methods
@@ -2056,9 +2066,9 @@ def _set_mempolicy(mode, node=None):
     if syscall is None:
         raise OSError("set_mempolicy is unavailable")
     if node is None:
-        return syscall(_NR_SET_MEMPOLICY, mode, None, 0)
+        return syscall(_ARCH._NR_SET_MEMPOLICY, mode, None, 0)
     mask, maxnode = _node_mask(node)
-    return syscall(_NR_SET_MEMPOLICY, mode, ctypes.byref(mask), maxnode)
+    return syscall(_ARCH._NR_SET_MEMPOLICY, mode, ctypes.byref(mask), maxnode)
 
 
 def _get_mempolicy():
@@ -2066,7 +2076,7 @@ def _get_mempolicy():
     if syscall is None:
         raise OSError("get_mempolicy is unavailable")
     mode = ctypes.c_int(_MPOL_DEFAULT)
-    if syscall(_NR_GET_MEMPOLICY, ctypes.byref(mode), None, 0, 0, 0) != 0:
+    if syscall(_ARCH._NR_GET_MEMPOLICY, ctypes.byref(mode), None, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "get_mempolicy failed")
     return int(mode.value)
 
@@ -2391,7 +2401,7 @@ def _projected_memory_growth(iterations):
 
 
 def _sink_fd():
-    return os.open(_NULL, os.O_WRONLY | getattr(os, "O_CLOEXEC", 0))
+    return os.open("/dev/null", os.O_WRONLY | getattr(os, "O_CLOEXEC", 0))
 
 
 def _json_canonical(value):
@@ -2512,7 +2522,7 @@ def _page_mappable(addr):
 
 
 def _map_scratch_reg_pages(models):
-    lo = _ASM_SCRATCH_BASE & ~(mmap.PAGESIZE - 1)
+    lo = _ARCH._ASM_SCRATCH_BASE & ~(mmap.PAGESIZE - 1)
     hi = lo
     for m in models or ():
         for value in (m.get("regs") or {}).values():
@@ -2886,16 +2896,55 @@ def _check_growth(iterations, map_name=None, index=None, used=None, budget=None)
     )
 
 
+_RUNNABLE_KEYS = []
+_RUNNABLE_KEYS_LOCK = threading.RLock()
+
+
+class _RunnableMiss(Exception):
+    pass
+
+
+def _runnable_true():
+    return True
+
+
+def _runnable_miss():
+    raise _RunnableMiss
+
+
+@functools.cache
+def _runnable_harness_entry(arg):
+    probe = arg.take()
+    return probe()
+
+
+def _runnable_snapshot():
+    with _RUNNABLE_KEYS_LOCK:
+        return len(_RUNNABLE_KEYS)
+
+
+def _runnable_added_since(snapshot):
+    with _RUNNABLE_KEYS_LOCK:
+        return tuple(_RUNNABLE_KEYS[snapshot:])
+
+
 def _is_runnable(key):
-    with _STATE_LOCK:
-        return key in _RUNNABLE_HARNESS
+    try:
+        return bool(_runnable_harness_entry(_CacheEntryArg(key, _runnable_miss)))
+    except (_RunnableMiss, TypeError):
+        return False
 
 
 def _remember_runnable(key):
-    with _STATE_LOCK:
-        if len(_RUNNABLE_HARNESS) >= _RUNNABLE_HARNESS_MAX:
-            _RUNNABLE_HARNESS.clear()
-        _RUNNABLE_HARNESS.add(key)
+    try:
+        hash(key)
+    except TypeError:
+        return
+    with _RUNNABLE_KEYS_LOCK:
+        size = _runnable_harness_entry.cache_info().currsize
+        _runnable_harness_entry(_CacheEntryArg(key, _runnable_true))
+        if _runnable_harness_entry.cache_info().currsize > size:
+            _RUNNABLE_KEYS.append(key)
 
 
 def _check_target_runnable(fn, args, map_name=None, key=None, config=None):

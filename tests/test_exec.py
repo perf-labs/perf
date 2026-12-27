@@ -38,13 +38,18 @@ from unittest.mock import MagicMock, patch
 
 from elftools.elf.elffile import ELFFile
 
+from perf.arch.x86_64 import (
+    _R_X86_64_64,
+    _R_X86_64_COPY,
+    _R_X86_64_GLOB_DAT,
+    _R_X86_64_RELATIVE,
+)
 from perf.exec import (
-    _IFUNC_CACHE,
-    _SYMTAB_CACHE,
     Elf,
-    ElfConst,
     _ifunc_symbols,
+    _ifunc_symbols_cached,
     _symtab_values,
+    _symtab_values_cached,
     _Unrelocatable,
     align_down,
     align_up,
@@ -55,22 +60,6 @@ from perf.exec import (
     shared_libraries,
     write_perf_map,
 )
-
-
-class TestElfConst(unittest.TestCase):
-    def test_relocation_types(self):
-        self.assertEqual(ElfConst.R_X86_64_64, 1)
-        self.assertEqual(ElfConst.R_X86_64_COPY, 5)
-        self.assertEqual(ElfConst.R_X86_64_GLOB_DAT, 6)
-        self.assertEqual(ElfConst.R_X86_64_JUMP_SLOT, 7)
-        self.assertEqual(ElfConst.R_X86_64_RELATIVE, 8)
-
-    def test_aslr_disabled(self):
-        self.assertEqual(ElfConst.ASLR_DISABLED, 0x40000)
-
-    def test_page_size_is_power_of_two(self):
-        page = ElfConst.PAGE_SIZE
-        self.assertEqual(page & (page - 1), 0)
 
 
 class TestAlign(unittest.TestCase):
@@ -150,7 +139,6 @@ class TestExecNoImportSideEffects(unittest.TestCase):
         self.assertTrue(hasattr(Elf, "_disable_aslr"))
         src = inspect.getsource(Elf)
         self.assertIn("_disable_aslr", src)
-        self.assertEqual(ElfConst.ASLR_DISABLED, 0x40000)
 
 
 class TestSymtabValuesFallback(unittest.TestCase):
@@ -874,22 +862,22 @@ class TestRelocateBlobPaths(unittest.TestCase):
 
     def test_relative_absolute_and_skipped_relocations(self):
         relocs = [
-            {"offset": 0, "type": ElfConst.R_X86_64_RELATIVE, "addend": 0x1000},
+            {"offset": 0, "type": _R_X86_64_RELATIVE, "addend": 0x1000},
             {
                 "offset": 8,
-                "type": ElfConst.R_X86_64_64,
+                "type": _R_X86_64_64,
                 "value": 0x100,
                 "addend": 2,
                 "undef": False,
             },
             {
                 "offset": 16,
-                "type": ElfConst.R_X86_64_GLOB_DAT,
+                "type": _R_X86_64_GLOB_DAT,
                 "value": 0x100,
                 "addend": 0,
                 "undef": True,
             },
-            {"offset": 24, "type": ElfConst.R_X86_64_COPY, "addend": 0},
+            {"offset": 24, "type": _R_X86_64_COPY, "addend": 0},
         ]
         obj = self._elf(relocs)
         out = obj._relocate_blob(
@@ -901,7 +889,7 @@ class TestRelocateBlobPaths(unittest.TestCase):
         self.assertEqual(out[24:32], b"\x00" * 8)
 
     def test_out_of_range_relocations_are_ignored(self):
-        relocs = [{"offset": 40, "type": ElfConst.R_X86_64_RELATIVE, "addend": 0}]
+        relocs = [{"offset": 40, "type": _R_X86_64_RELATIVE, "addend": 0}]
         obj = self._elf(relocs)
         self.assertEqual(
             obj._relocate_blob(b"\x00" * 32, 0, 0x900000, {}, MagicMock(), 0),
@@ -919,9 +907,7 @@ class TestRelocateBlobPaths(unittest.TestCase):
             obj._relocate_blob(b"\x00", 0, 0x900000, {}, MagicMock(), 0)
 
     def test_value_errors_become_unrelocatable(self):
-        obj = self._elf(
-            [{"offset": 0, "type": ElfConst.R_X86_64_RELATIVE, "addend": 0x1000}]
-        )
+        obj = self._elf([{"offset": 0, "type": _R_X86_64_RELATIVE, "addend": 0x1000}])
         obj.runtime_addr = MagicMock(side_effect=ValueError("outside"))
         with self.assertRaises(_Unrelocatable):
             obj._relocate_blob(b"\x00" * 8, 0, 0x900000, {}, MagicMock(), 0)
@@ -1016,16 +1002,17 @@ class TestExecHelperPaths(unittest.TestCase):
             self.assertFalse(needs_link("/tmp/x"))
         archive.assert_not_called()
 
-    def test_exec_links_are_bounded(self):
+    def test_exec_links_cache_is_unlimited(self):
         import perf.exec as exec_mod
 
-        saved = dict(exec_mod._EXEC_LINKS)
-        self.addCleanup(exec_mod._EXEC_LINKS.update, saved)
-        exec_mod._EXEC_LINKS.clear()
-        for i in range(exec_mod._EXEC_LINKS_MAX):
-            exec_mod._EXEC_LINKS[str(i)] = (i, str(i))
-        exec_mod._exec_links_store("last", 1, "value")
-        self.assertEqual(exec_mod._EXEC_LINKS, {"last": (1, "value")})
+        exec_mod._resolve_exec_cached.cache_clear()
+        self.addCleanup(exec_mod._resolve_exec_cached.cache_clear)
+        for i in range(64):
+            self.assertEqual(
+                exec_mod._resolve_exec_cached(f"k{i}.s", None),
+                f"k{i}.s",
+            )
+        self.assertEqual(exec_mod._resolve_exec_cached.cache_info().currsize, 64)
 
     def test_resolve_exec_caches_assembly_and_linked_objects(self):
         directory = tempfile.mkdtemp()
@@ -1120,14 +1107,14 @@ class TestExecHelperPaths(unittest.TestCase):
         fd, path = tempfile.mkstemp()
         os.close(fd)
         self.addCleanup(os.remove, path)
-        _IFUNC_CACHE.clear()
-        self.addCleanup(_IFUNC_CACHE.clear)
+        _ifunc_symbols_cached.cache_clear()
+        self.addCleanup(_ifunc_symbols_cached.cache_clear)
         with patch("perf.exec.ELFFile", return_value=elf):
             self.assertEqual(_ifunc_symbols(path), [("ok", 0x2000, 8)])
 
     def test_symtab_values_swallow_read_errors(self):
-        _SYMTAB_CACHE.clear()
-        self.addCleanup(_SYMTAB_CACHE.clear)
+        _symtab_values_cached.cache_clear()
+        self.addCleanup(_symtab_values_cached.cache_clear)
         with patch("perf.exec.ELFFile", side_effect=OSError("bad")):
             self.assertEqual(_symtab_values("/tmp/blocks"), ({}, {}))
 
@@ -1513,15 +1500,16 @@ class TestLayoutShuffleValidation(unittest.TestCase):
 
 
 class TestExecLinksThreadSafety(unittest.TestCase):
-    def test_exec_links_bounded_and_thread_safe(self):
+    def test_exec_links_unlimited_and_thread_safe(self):
         import perf.exec as exec_mod
 
-        self.assertTrue(hasattr(exec_mod, "_EXEC_LINKS_MAX"))
+        exec_mod._resolve_exec_cached.cache_clear()
+        self.addCleanup(exec_mod._resolve_exec_cached.cache_clear)
         errors = []
 
         def worker(n):
             try:
-                exec_mod._exec_links_store(f"k{n}", n, f"v{n}")
+                exec_mod._resolve_exec_cached(f"k{n}.s", n)
             except Exception as ex:
                 errors.append(ex)
 
@@ -1531,8 +1519,7 @@ class TestExecLinksThreadSafety(unittest.TestCase):
         for t in threads:
             t.join()
         self.assertEqual(errors, [])
-        with exec_mod._EXEC_LOCK:
-            exec_mod._EXEC_LINKS.clear()
+        self.assertEqual(exec_mod._resolve_exec_cached.cache_info().currsize, 20)
 
 
 class TestElfLifecycleUnit(unittest.TestCase):
@@ -2374,8 +2361,8 @@ class TestExecAuditRegressions(unittest.TestCase):
         fd, path = tempfile.mkstemp()
         os.close(fd)
         self.addCleanup(os.remove, path)
-        _SYMTAB_CACHE.clear()
-        self.addCleanup(_SYMTAB_CACHE.clear)
+        _symtab_values_cached.cache_clear()
+        self.addCleanup(_symtab_values_cached.cache_clear)
         with patch("perf.exec.ELFFile", return_value=_Elf()):
             values, _demangled = _symtab_values(path)
         self.assertEqual(values, {"defined": 0x1234})

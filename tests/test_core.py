@@ -329,10 +329,7 @@ class TestArchDelegation(unittest.TestCase):
     def test_syscall_nr_comes_from_arch(self):
         from perf.arch import arch as get_arch
 
-        self.assertEqual(
-            core.PerfCounter.SYS_PERF_EVENT_OPEN, get_arch()._PERF_SYSCALL_NR
-        )
-        self.assertEqual(get_arch()._PERF_SYSCALL_NR, 298)
+        self.assertEqual(get_arch()._NR_PERF_EVENT_OPEN, 298)
 
 
 class TestPinPmuRestore(unittest.TestCase):
@@ -3325,16 +3322,16 @@ class TestDataPageMappingUnit(unittest.TestCase):
 
 class TestScratchValues(unittest.TestCase):
     def test_scratch_value_accepts_a_single_value(self):
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
         from perf.bench import _is_scratch_value
-        from perf.core import _ASM_SCRATCH_BASE
 
         self.assertTrue(_is_scratch_value(_ASM_SCRATCH_BASE))
         self.assertTrue(_is_scratch_value(_ASM_SCRATCH_BASE + 0xFFFFF))
         self.assertTrue(_is_scratch_value(str(_ASM_SCRATCH_BASE)))
 
     def test_scratch_value_rejects_outside_and_invalid(self):
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
         from perf.bench import _is_scratch_value
-        from perf.core import _ASM_SCRATCH_BASE
 
         self.assertFalse(_is_scratch_value(_ASM_SCRATCH_BASE - 1))
         self.assertFalse(_is_scratch_value(_ASM_SCRATCH_BASE + 0x100000))
@@ -3342,14 +3339,15 @@ class TestScratchValues(unittest.TestCase):
         self.assertFalse(_is_scratch_value([]))
 
     def test_scratch_value_scans_lists(self):
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
         from perf.bench import _is_scratch_value
-        from perf.core import _ASM_SCRATCH_BASE
 
         self.assertTrue(_is_scratch_value([1, _ASM_SCRATCH_BASE + 1]))
         self.assertFalse(_is_scratch_value([1, 2]))
 
     def test_scratch_pages_are_mapped_for_scratch_regs(self):
-        from perf.core import _ASM_SCRATCH_BASE, _map_scratch_reg_pages
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
+        from perf.core import _map_scratch_reg_pages
 
         with patch("perf.core._map_data_pages") as mock:
             _map_scratch_reg_pages(
@@ -3411,6 +3409,19 @@ class TestThreadSharedState(unittest.TestCase):
 
     def test_bench_and_exec_share_the_fork_lock(self):
         self.assertIs(bench._FORK_LOCK, core._FORK_LOCK)
+
+    def test_runnable_lookup_does_not_cache_misses(self):
+        core._runnable_harness_entry.cache_clear()
+        core._RUNNABLE_KEYS.clear()
+        self.addCleanup(core._runnable_harness_entry.cache_clear)
+        self.addCleanup(core._RUNNABLE_KEYS.clear)
+        key = ("unit-runnable", 1)
+        self.assertFalse(core._is_runnable(key))
+        self.assertEqual(core._runnable_harness_entry.cache_info().currsize, 0)
+        core._remember_runnable(key)
+        self.assertTrue(core._is_runnable(key))
+        self.assertEqual(core._runnable_harness_entry.cache_info().currsize, 1)
+        self.assertEqual(core._runnable_added_since(0), (key,))
 
     def test_runnable_cache_is_updated_after_releasing_the_fork_lock(self):
 
@@ -4040,7 +4051,7 @@ class TestAuditRegressions(unittest.TestCase):
             core._get_mempolicy()
         args = syscall.call_args.args
         self.assertEqual(len(args), 6)
-        self.assertEqual(args[0], core._NR_GET_MEMPOLICY)
+        self.assertEqual(args[0], core._ARCH._NR_GET_MEMPOLICY)
         self.assertEqual(args[2:], (None, 0, 0, 0))
 
 

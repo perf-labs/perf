@@ -1722,10 +1722,12 @@ class TestStratifiedHelpers(unittest.TestCase):
 class TestMetricColumnsCache(unittest.TestCase):
     def test_metric_columns_cache(self):
         from perf.cmp import derived_metrics, metric_columns
-        from perf.data import _METRIC_COLUMNS_CACHE
+        from perf.data import _derived_metrics_cached, _metric_columns_cached
 
-        _METRIC_COLUMNS_CACHE.clear()
-        self.addCleanup(_METRIC_COLUMNS_CACHE.clear)
+        _metric_columns_cached.cache_clear()
+        _derived_metrics_cached.cache_clear()
+        self.addCleanup(_metric_columns_cached.cache_clear)
+        self.addCleanup(_derived_metrics_cached.cache_clear)
         df = pd.DataFrame(
             {
                 "cycles": [1.0, 2.0],
@@ -1748,10 +1750,12 @@ class TestMetricColumnsCache(unittest.TestCase):
 
     def test_concurrent_metric_columns_are_consistent_and_copy_safe(self):
         from perf.cmp import derived_metrics, metric_columns
-        from perf.data import _METRIC_COLUMNS_CACHE, _METRIC_COLUMNS_CACHE_MAX
+        from perf.data import _derived_metrics_cached, _metric_columns_cached
 
-        _METRIC_COLUMNS_CACHE.clear()
-        self.addCleanup(_METRIC_COLUMNS_CACHE.clear)
+        _metric_columns_cached.cache_clear()
+        _derived_metrics_cached.cache_clear()
+        self.addCleanup(_metric_columns_cached.cache_clear)
+        self.addCleanup(_derived_metrics_cached.cache_clear)
         df = pd.DataFrame(
             {
                 "cycles": [1.0, 2.0],
@@ -1796,7 +1800,8 @@ class TestMetricColumnsCache(unittest.TestCase):
         for thread in threads:
             thread.join(timeout=30)
         self.assertEqual(errors, [])
-        self.assertLessEqual(len(_METRIC_COLUMNS_CACHE), _METRIC_COLUMNS_CACHE_MAX)
+        self.assertGreaterEqual(_metric_columns_cached.cache_info().currsize, 1)
+        self.assertGreaterEqual(_derived_metrics_cached.cache_info().currsize, 1)
 
 
 class TestWelchNanEdge(unittest.TestCase):
@@ -2186,15 +2191,16 @@ class TestCompMetricCaching(unittest.TestCase):
         ):
             self.assertEqual(derived_metrics(df), [])
 
-    def test_metric_cache_is_bounded(self):
+    def test_metric_cache_is_unlimited(self):
         from perf.cmp import metric_columns
-        from perf.data import _METRIC_COLUMNS_CACHE, _METRIC_COLUMNS_CACHE_MAX
+        from perf.data import _metric_columns_cached
 
-        _METRIC_COLUMNS_CACHE.clear()
-        self.addCleanup(_METRIC_COLUMNS_CACHE.clear)
-        for i in range(_METRIC_COLUMNS_CACHE_MAX + 5):
+        _metric_columns_cached.cache_clear()
+        self.addCleanup(_metric_columns_cached.cache_clear)
+        total = 300
+        for i in range(total):
             metric_columns(pd.DataFrame({f"cycles_{i}": [1.0, 2.0]}))
-            self.assertLessEqual(len(_METRIC_COLUMNS_CACHE), _METRIC_COLUMNS_CACHE_MAX)
+        self.assertEqual(_metric_columns_cached.cache_info().currsize, total)
 
 
 class TestCompareAdditionalBranches(unittest.TestCase):

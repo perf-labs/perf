@@ -52,9 +52,6 @@ __all__ = [
 
 _ARCH = get_arch()
 _FILL_BYTES = bytes([_ARCH._FILL_BYTE])
-_RELATIVE_FIXUP_KEY = _ARCH._RELATIVE_FIXUP_KEY
-_RELATIVE_FIXUP_LABEL = _ARCH._RELATIVE_FIXUP_LABEL
-_FALLTHROUGH_TERMINATORS = frozenset(_ARCH._FALLTHROUGH_TERMINATORS)
 _PASSES = ("peephole", "branch", "layout", "align")
 _VALID_OPTIMIZE_KEYS = frozenset(_cfg.optimize_config().keys())
 _VALID_LAYOUT_KEYS = frozenset(_cfg.perfconfig_keys("optimize", "layout"))
@@ -571,7 +568,7 @@ def optimize(
 
     fixup_stats = {
         "rel32": 0,
-        _RELATIVE_FIXUP_KEY: 0,
+        _ARCH._RELATIVE_FIXUP_KEY: 0,
         "rela": 0,
         "relr": 0,
         "eh_frame": 0,
@@ -1309,9 +1306,9 @@ def _has_fallthrough(all_funcs, blobs):
         try:
             terminators = getattr(arch, "_FALLTHROUGH_TERMINATORS", None)
             if not isinstance(terminators, (set, frozenset, tuple, list)):
-                terminators = _FALLTHROUGH_TERMINATORS
+                terminators = _ARCH._FALLTHROUGH_TERMINATORS
         except Exception:
-            terminators = _FALLTHROUGH_TERMINATORS
+            terminators = _ARCH._FALLTHROUGH_TERMINATORS
         if mnemonic in terminators:
             continue
         try:
@@ -1929,7 +1926,8 @@ def _fixup_layout_image(
                     new_disp = new_target - (new_addr + size)
                     if not -(2**31) <= new_disp < 2**31:
                         raise ValueError(
-                            f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
+                            f"{_ARCH._RELATIVE_FIXUP_LABEL} target out of range "
+                            "after layout"
                         )
                     try:
                         struct.pack_into(
@@ -1938,10 +1936,11 @@ def _fixup_layout_image(
                             new_off + int(disp_off),
                             int(new_disp),
                         )
-                        fixup_stats[_RELATIVE_FIXUP_KEY] += 1
+                        fixup_stats[_ARCH._RELATIVE_FIXUP_KEY] += 1
                     except struct.error as ex:
                         raise ValueError(
-                            f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
+                            f"{_ARCH._RELATIVE_FIXUP_LABEL} target out of range "
+                            "after layout"
                         ) from ex
         else:
             blob = bytes(new_image[sec_off : sec_off + sec_size])
@@ -1984,15 +1983,17 @@ def _fixup_layout_image(
                 new_disp = mapped - (int(insn.address) + size)
                 if not -(2**31) <= new_disp < 2**31:
                     raise ValueError(
-                        f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
+                        f"{_ARCH._RELATIVE_FIXUP_LABEL} target out of range "
+                        "after layout"
                     )
                 try:
                     struct.pack_into("<i", patched, ioff + int(disp_off), int(new_disp))
-                    fixup_stats[_RELATIVE_FIXUP_KEY] += 1
+                    fixup_stats[_ARCH._RELATIVE_FIXUP_KEY] += 1
                     changed = True
                 except struct.error as ex:
                     raise ValueError(
-                        f"{_RELATIVE_FIXUP_LABEL} target out of range after layout"
+                        f"{_ARCH._RELATIVE_FIXUP_LABEL} target out of range "
+                        "after layout"
                     ) from ex
             if changed:
                 new_image[sec_off : sec_off + sec_size] = bytes(patched)

@@ -26,6 +26,7 @@ import copy
 import functools
 import importlib
 import inspect
+import itertools
 import logging
 import math
 import mmap
@@ -39,10 +40,11 @@ from collections import Counter, deque
 import pandas as pd
 
 from . import cfg as _cfg
-from .arch import COLUMNS as _UOPS_COLUMNS, arch as get_arch, costs as _arch_costs
+from .arch import arch as get_arch, costs as _arch_costs
 from .cfg import _deep_merge
 from .core import (
-    _ASM_SCRATCH_BASE,
+    _MIN_VALUE_CAP,
+    _CacheEntryArg,
     _content_hash8,
     _debug_log,
     _func_prototype,
@@ -72,7 +74,7 @@ from .data import (
     quote_columns,
 )
 from .dbg import (
-    FIELD_COLUMNS as _FIELD_COLUMNS,
+    FIELD_COLUMNS,
     debug_entries as _debug_entries,
     debug_rows as _debug_rows,
     debug_sources_available as _debug_sources_available,
@@ -117,20 +119,23 @@ __all__ = [
 ]
 
 _bench = _LazyModule("perf.bench")
+_DEFAULT_ARCH = get_arch()
 _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
 _INSN_COLUMNS = ("address", "encoding", "size")
-_INTEL_COLUMN = get_arch()._ASM_INTEL_COLUMN
-_ATT_COLUMN = get_arch()._ASM_ATT_COLUMN
 _DEPTH_COLUMN = "depth"
-_TEXT_COLUMNS = (_INTEL_COLUMN, _ATT_COLUMN)
+_TEXT_COLUMNS = (_DEFAULT_ARCH._ASM_INTEL_COLUMN, _DEFAULT_ARCH._ASM_ATT_COLUMN)
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
 _PAGE_MASK = 0xFFF
 _DECOMPILES_KEY = "__perf_decompiles__"
 _FIELDS_KEY = "__perf_fields__"
 _DECOMPILE_LOCK = threading.RLock()
 _DETERMINISTIC_MEMORY_LOCK = threading.RLock()
+_SAT_LOCK = threading.RLock()
+_SAT_DEPTH = 0
+_SAT_ORIGINAL = None
+_SAT_MARKER = "_perf_fast_satisfiable"
 _DECOMPILER_PRESET = "basic"
 _SOURCE = "source"
 _SOURCE_DEBUG = "source-debug"
@@ -145,20 +150,17 @@ _SOURCE_EVENTS = {
     _SOURCE_DECOMPILE_RUST: ("decompile", "rust"),
 }
 _SOURCE_EVENT_NAMES = frozenset(_SOURCE_EVENTS)
+_SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _VALID_EXPLORE_KEYS = frozenset(_cfg.explore_defaults().keys())
 _EXPLORE_BUDGET_KEYS = ("steps", "states", "branches", "time_budget")
 
 _BRANCH_JUMPKINDS = frozenset({"ijk_boring", "ijk_indirect"})
-_EXPLORE_CACHE = {}
-_MODEL_CACHE = {}
-_STATIC_TABLE_CACHE = {}
-_NONDET_BASE = _ASM_SCRATCH_BASE
 _NONDET_SIZE = 0x10000
 _UNKNOWN_MAX = 0xFF
-_ADDRESS_WINDOW = (_NONDET_BASE, _NONDET_BASE + _NONDET_SIZE)
-_DEFAULT_ARCH = get_arch()
-_DEFAULT_STACK_ADDR = _DEFAULT_ARCH._STACK_ADDR
-_DEFAULT_STACK_SIZE = _DEFAULT_ARCH._STACK_SIZE
+_ADDRESS_WINDOW = (
+    _DEFAULT_ARCH._ASM_SCRATCH_BASE,
+    _DEFAULT_ARCH._ASM_SCRATCH_BASE + _NONDET_SIZE,
+)
 _ANALYZE_MODES = ("auto", "disassemble", "trace", "explore")
 _HEXDIGITS = set("0123456789abcdefABCDEF")
 _ALWAYS_DISPLAY_COLUMNS = frozenset(
@@ -171,20 +173,16 @@ _ALWAYS_DISPLAY_COLUMNS = frozenset(
         "uops",
         "ports",
         "depth",
-        _INTEL_COLUMN,
-        _ATT_COLUMN,
+        _DEFAULT_ARCH._ASM_INTEL_COLUMN,
+        _DEFAULT_ARCH._ASM_ATT_COLUMN,
     }
 )
 
-_ASM_DISPLAY_HEADERS = dict(_DEFAULT_ARCH._ASM_SYNTAX_HEADERS)
-
-_ASM_HEADER_COLUMNS = dict(_DEFAULT_ARCH._ASM_HEADER_COLUMNS)
-
 _ANALYZE_MARKER_COLUMNS = frozenset(
     {
-        _INTEL_COLUMN,
-        _ATT_COLUMN,
-        *_ASM_HEADER_COLUMNS,
+        _DEFAULT_ARCH._ASM_INTEL_COLUMN,
+        _DEFAULT_ARCH._ASM_ATT_COLUMN,
+        *_DEFAULT_ARCH._ASM_HEADER_COLUMNS,
         "encoding",
         "uops",
         "ports",
@@ -201,8 +199,6 @@ _ANALYZE_MARKER_COLUMNS = frozenset(
 )
 
 _PRUNE_KEYS = ("branch", "dcache", "dtlb")
-_IFUNC_TARGETS = {}
-_IFUNC_LOCK = threading.RLock()
 
 _angr = _LazyModule("angr")
 _claripy = _LazyModule("angr", ("claripy",))
@@ -257,6 +253,16 @@ def analyze(
     if data is not None:
         data = _bench._merge_data(None, data)
         _bench.check_data(data)
+    if (
+        file
+        and resolved_target
+        and _bench._is_entry_label(str(resolved_target))
+        and not _bench._has_argv_data(data)
+    ):
+        raise ValueError(
+            f"entry point {resolved_target!r} needs concretized arguments: "
+            "pass --data.rdi/rsi/rdx (CLI) or data={'regs': {...}} (Python)"
+        )
     columns = _split_columns(event)
     fields_requested = _fields_requested(columns)
     specified = bool(columns)
@@ -1013,9 +1019,10 @@ def prove(
     return _result()
 
 
-def solve(solutions, branch_cfg=None, arch=None):
+def solve(solutions, branch_cfg=None, arch=None, limit=None):
     if not solutions:
         return []
+    limit = None if limit is None else max(1, int(limit))
 
     pinned_addrs = _pinned_branch_addrs(branch_cfg)
     evaluator = _ModelEvaluator(prune_bounds=True)
@@ -1045,7 +1052,9 @@ def solve(solutions, branch_cfg=None, arch=None):
         for st in states:
             inputs = solution["reg"]
             regs = {}
-            for name, value in zip(list(inputs), min_ints(st, list(inputs.values()))):
+            for name, value in zip(
+                list(inputs), _fast_min_ints(st, list(inputs.values()))
+            ):
                 if value is not None:
                     regs[name] = value
             assignment = evaluator.assignments(st, needed)
@@ -1086,6 +1095,8 @@ def solve(solutions, branch_cfg=None, arch=None):
                 model["blocks"] = _executed_bbl_addrs([solution])
                 model["branch_deps"] = _branch_deps(st, model, pinned_addrs, arch)
             models.append(model)
+            if limit is not None and len(models) >= limit:
+                return models
 
     return models
 
@@ -1151,9 +1162,10 @@ def normalize_analyze_columns(df):
     except Exception:
         return df
     rename = {
-        column: _ASM_HEADER_COLUMNS[column]
+        column: _DEFAULT_ARCH._ASM_HEADER_COLUMNS[column]
         for column in columns
-        if column in _ASM_HEADER_COLUMNS and _ASM_HEADER_COLUMNS[column] not in columns
+        if column in _DEFAULT_ARCH._ASM_HEADER_COLUMNS
+        and _DEFAULT_ARCH._ASM_HEADER_COLUMNS[column] not in columns
     }
     if not rename:
         return df
@@ -1212,7 +1224,9 @@ def format_analyze_table(df):
     table = _hex_addresses(_format_table_values(out), columns=("address",))
     table = table.astype(str)
     header = (
-        _ASM_DISPLAY_HEADERS.get(str(out.columns[0])) if len(out.columns) == 1 else None
+        _DEFAULT_ARCH._ASM_SYNTAX_HEADERS.get(str(out.columns[0]))
+        if len(out.columns) == 1
+        else None
     )
     if header:
         lines = [header, *table.iloc[:, 0].tolist()]
@@ -1233,32 +1247,42 @@ def _project_cache_id(file, config):
 
 
 @functools.cache
+def _fast_can_head_loop(graph, scc_key, head):
+    import networkx as nx
+
+    scc = set(scc_key)
+    rest = scc - {head}
+    for inner in nx.strongly_connected_components(graph.subgraph(rest)):
+        if len(inner) < 2:
+            continue
+        inner_entries = {
+            n
+            for n in inner
+            if any(pred in scc and pred not in inner for pred in graph.predecessors(n))
+        }
+        if len(inner_entries) != 1 or not _fast_can_head_loop(
+            graph, frozenset(inner), next(iter(inner_entries))
+        ):
+            return False
+    return True
+
+
+@functools.cache
 def _fast_region_identifier():
     from angr.analyses.decompiler.region_identifier import RegionIdentifier
 
     class _FastRegionIdentifier(RegionIdentifier):
-        _head_cache = {}
-        _cache_lock = _DECOMPILE_LOCK
-
         @staticmethod
         def _nested_loop_count(graph, scc, head):
             return 0
 
         def _find_loop_headers(self, graph):
-            with type(self)._cache_lock:
-                type(self)._head_cache = {}
+            _fast_can_head_loop.cache_clear()
             return super()._find_loop_headers(graph)
 
         @classmethod
         def _can_head_loop(cls, graph, scc, head):
-            key = (frozenset(scc), head)
-            with cls._cache_lock:
-                cached = cls._head_cache.get(key)
-            if cached is None:
-                cached = super()._can_head_loop(graph, scc, head)
-                with cls._cache_lock:
-                    cls._head_cache[key] = cached
-            return cached
+            return _fast_can_head_loop(graph, frozenset(scc), head)
 
     return _FastRegionIdentifier
 
@@ -1541,8 +1565,8 @@ def _add_depth(df, insns):
         df[_DEPTH_COLUMN] = depth
     else:
         position = (
-            list(df.columns).index(_INTEL_COLUMN)
-            if _INTEL_COLUMN in df.columns
+            list(df.columns).index(_DEFAULT_ARCH._ASM_INTEL_COLUMN)
+            if _DEFAULT_ARCH._ASM_INTEL_COLUMN in df.columns
             else len(df.columns)
         )
         df.insert(position, _DEPTH_COLUMN, depth)
@@ -1576,7 +1600,7 @@ def _prove_int(value):
 def _prove_branchy(states):
     for state in states or ():
         try:
-            if int(state.globals.get("branches", 0) or 0) > 0:
+            if _state_branch_count(state) > 0:
                 return True
         except (AttributeError, TypeError, ValueError):
             return True
@@ -2002,11 +2026,11 @@ def _source_event_names(columns):
 def _fields_requested(columns):
     for name in columns or ():
         text = str(name)
-        if text in _FIELD_COLUMNS:
+        if text in FIELD_COLUMNS:
             return True
         if text in _WILDCARDS or not any(w in text for w in _WILDCARDS):
             continue
-        if any(_match(text, field) for field in _FIELD_COLUMNS):
+        if any(_match(text, field) for field in FIELD_COLUMNS):
             return True
     return False
 
@@ -2951,8 +2975,8 @@ def _instruction_frame(insns, records=None, target=None):
                 "throughput": throughput,
                 "uops": uops,
                 "ports": ports,
-                _INTEL_COLUMN: intel,
-                _ATT_COLUMN: att,
+                _DEFAULT_ARCH._ASM_INTEL_COLUMN: intel,
+                _DEFAULT_ARCH._ASM_ATT_COLUMN: att,
             }
             for insn, (
                 latency,
@@ -2961,7 +2985,7 @@ def _instruction_frame(insns, records=None, target=None):
                 ports,
             ), intel, att in zip(insns, costs, intel_texts, att_texts)
         ],
-        columns=[*_INSN_COLUMNS, *_UOPS_COLUMNS, *_TEXT_COLUMNS],
+        columns=[*_INSN_COLUMNS, *_DEFAULT_ARCH.COLUMNS, *_TEXT_COLUMNS],
     )
     data = _data_columns(records, df["address"].tolist())
     if data:
@@ -3027,7 +3051,7 @@ def _decompile_info(project, label, start, insns, language="c"):
     func = _decompile_function(cfg, label, start)
     if func is None:
         raise ValueError(f"no function found at 0x{int(start):x}")
-    flavor = _bench._SOURCE_FLAVORS.get(language, "pseudocode")
+    flavor = _SOURCE_FLAVORS.get(language, "pseudocode")
     name = getattr(func, "name", None)
     try:
         if str(name).startswith("_Z"):
@@ -3538,7 +3562,8 @@ def _explore_teardown(proj, states, sym_regs, teardown_asm, keep, pins=()):
                 pass
             arch.set_ip(found, base)
             simgr = proj.factory.simgr(found)
-            simgr.explore(find=[base + size])
+            with _fast_satisfiability():
+                simgr.explore(find=[base + size])
         except Exception:
             continue
         out.extend(
@@ -3590,7 +3615,7 @@ def _state_branch_depth(states):
     depth = 0
     for state in states or ():
         try:
-            value = int(state.globals.get("branches", 0) or 0)
+            value = _state_branch_count(state)
         except (AttributeError, TypeError, ValueError):
             continue
         depth = max(depth, value)
@@ -3677,6 +3702,35 @@ def _debug_explore(
 
 
 def _explore_states(
+    proj,
+    state,
+    find,
+    world=(),
+    timeout=None,
+    config=None,
+    steps=None,
+    states=None,
+    branches=None,
+    deadline=None,
+    debug=False,
+):
+    with _fast_satisfiability():
+        return _explore_states_impl(
+            proj,
+            state,
+            find,
+            world=world,
+            timeout=timeout,
+            config=config,
+            steps=steps,
+            states=states,
+            branches=branches,
+            deadline=deadline,
+            debug=debug,
+        )
+
+
+def _explore_states_impl(
     proj,
     state,
     find,
@@ -3835,8 +3889,11 @@ def _terminal(state, wanted, ranges):
 def _nondet_options(state):
     _install_address_window(state)
     _map_address_window(state)
-    _track_mem_access(state)
-    _track_branches(state)
+    _install_memory_tracking(state)
+    try:
+        state.globals[_SAT_MARKER] = True
+    except Exception:
+        pass
 
 
 def _install_address_window(state):
@@ -3901,7 +3958,7 @@ def _is_over_budget(state, limit=None):
     if threshold <= 0:
         return False
     try:
-        return int(state.globals.get("branches", 0) or 0) > threshold
+        return _state_branch_count(state) > threshold
     except (AttributeError, TypeError, ValueError):
         return False
 
@@ -3920,14 +3977,21 @@ def _collapse_access(accesses, index, addr, length, value, last=False):
         return
     if length <= 0:
         return
-    value = int(value) & ((1 << (8 * min(length, 8))) - 1)
-    slot = index.get(addr)
-    if slot is None:
-        index[addr] = len(accesses)
-        accesses.append((addr, length, value))
-        return
-    if last or length > accesses[slot][1]:
-        accesses[slot] = (addr, length, value)
+    value = int(value)
+    # Reads/writes longer than a word (e.g. strlen) arrive as one wide
+    # big-endian integer; split into word-sized entries at their addresses
+    # instead of masking away all but the low word.
+    for off in range(0, length, 8):
+        chunk_len = min(8, length - off)
+        shift = 8 * (length - off - chunk_len)
+        chunk = (value >> shift) & ((1 << (8 * chunk_len)) - 1)
+        chunk_addr = addr + off
+        slot = index.get(chunk_addr)
+        if slot is None:
+            index[chunk_addr] = len(accesses)
+            accesses.append((chunk_addr, chunk_len, chunk))
+        elif last or chunk_len > accesses[slot][1]:
+            accesses[slot] = (chunk_addr, chunk_len, chunk)
 
 
 def _pinned_branch_addrs(branch_cfg):
@@ -3941,35 +4005,53 @@ def _pinned_branch_addrs(branch_cfg):
     return pinned
 
 
-@_locked
-def _models_cached(solutions, branch_cfg, arch):
-    solutions = solutions if solutions is not None else []
-
-    def _solution_key(solution):
-        try:
-            state = solution.get("state") if isinstance(solution, dict) else None
-        except Exception:
-            state = None
-        if state is not None:
-            try:
-                addr = int(getattr(state, "addr", 0))
-            except Exception:
-                addr = 0
-            try:
-                rest = {k: v for k, v in dict(solution).items() if k != "state"}
-                return ("state", addr, _stable(rest))
-            except Exception:
-                try:
-                    return ("state", addr)
-                except Exception:
-                    return ("state", 0)
-        try:
-            return ("data", _stable(solution))
-        except Exception:
-            return ("repr", repr(solution))
-
+def _solution_key(solution):
     try:
-        solutions_key = tuple(_solution_key(solution) for solution in solutions)
+        state = solution.get("state") if isinstance(solution, dict) else None
+    except Exception:
+        state = None
+    if state is not None:
+        try:
+            addr = int(getattr(state, "addr", 0))
+        except Exception:
+            addr = 0
+        try:
+            rest = {k: v for k, v in dict(solution).items() if k != "state"}
+            return ("state", addr, _stable(rest))
+        except Exception:
+            try:
+                return ("state", addr)
+            except Exception:
+                return ("state", 0)
+    try:
+        return ("data", _stable(solution))
+    except Exception:
+        return ("repr", repr(solution))
+
+
+@functools.cache
+def _solution_key_entry(arg):
+    return tuple(_solution_key(solution) for solution in arg.value)
+
+
+@functools.cache
+def _model_cache_entry(arg):
+    solutions, branch_cfg, arch, limit = arg.take()
+    try:
+        solutions = list(solutions)
+    except TypeError:
+        solutions = []
+    return solve(solutions, branch_cfg=branch_cfg, arch=arch, limit=limit)
+
+
+@_locked
+def _models_cached(solutions, branch_cfg, arch, limit=None):
+    solutions = solutions if solutions is not None else []
+    try:
+        length = len(solutions)
+        solutions_key = _solution_key_entry(
+            _CacheEntryArg((id(solutions), length), solutions)
+        )
     except TypeError:
         solutions_key = repr(solutions)
     try:
@@ -3980,32 +4062,33 @@ def _models_cached(solutions, branch_cfg, arch):
         solutions_key,
         frozenset(_pinned_branch_addrs(branch_cfg)),
         arch_key,
+        limit,
     )
-    hit = _MODEL_CACHE.get(key)
-    if hit is not None:
-        return copy.deepcopy(hit)
-    try:
-        solutions = list(solutions)
-    except TypeError:
-        solutions = []
-    models = solve(solutions, branch_cfg=branch_cfg, arch=arch)
-    _MODEL_CACHE[key] = copy.deepcopy(models)
-    return models
+    models = _model_cache_entry(
+        _CacheEntryArg(key, (solutions, branch_cfg, arch, limit))
+    )
+    return copy.deepcopy(models)
+
+
+@functools.cache
+def _explore_cache_entry(arg):
+    factory = arg.take()
+    return factory()
 
 
 @_locked
 def _explore_cached(key, factory):
     try:
-        if key in _EXPLORE_CACHE:
-            return _EXPLORE_CACHE[key]
+        hash(key)
     except TypeError:
         return factory()
-    out = factory()
-    try:
-        _EXPLORE_CACHE[key] = out
-    except TypeError:
-        pass
-    return out
+    return _explore_cache_entry(_CacheEntryArg(key, factory))
+
+
+_explore_cached.cache_clear = _explore_cache_entry.cache_clear
+_explore_cached.cache_info = _explore_cache_entry.cache_info
+_models_cached.cache_clear = _model_cache_entry.cache_clear
+_models_cached.cache_info = _model_cache_entry.cache_info
 
 
 def _warn_exploration(target, ex):
@@ -4018,8 +4101,10 @@ def _warn_exploration(target, ex):
 
 def _data_touches_stack(data, arch, stack_size=None):
     try:
-        lo = int(getattr(arch, "_STACK_ADDR", _DEFAULT_STACK_ADDR))
-        size = int(stack_size or getattr(arch, "_STACK_SIZE", _DEFAULT_STACK_SIZE))
+        lo = int(getattr(arch, "_STACK_ADDR", _DEFAULT_ARCH._STACK_ADDR))
+        size = int(
+            stack_size or getattr(arch, "_STACK_SIZE", _DEFAULT_ARCH._STACK_SIZE)
+        )
     except (TypeError, ValueError):  # pragma: no cover
         return True
     hi = lo + max(size, 0)
@@ -4303,9 +4388,8 @@ def _ifunc_end(project, start):
         return int(start) + 1
 
 
-def _ifunc_impl_cached(
+def _ifunc_impl_uncached(
     project,
-    cache_id,
     label,
     start,
     end,
@@ -4314,40 +4398,17 @@ def _ifunc_impl_cached(
     prototype,
     stack_size,
     stack_align,
-    stack_mode="random",
-    stack_seed=None,
-    config=None,
-    debug=False,
+    stack_mode,
+    stack_seed,
+    config,
+    debug,
 ):
-    key = (
-        "ifunc",
-        cache_id,
-        str(label),
-        int(start),
-        int(end),
-        _stable(data),
-        str(prototype),
-        int(stack_size or 0),
-        int(stack_align or 0),
-        str(stack_mode or "random"),
-        _explore_key(config),
-        bool(debug),
-    )
-    with _IFUNC_LOCK:
-        if key in _IFUNC_TARGETS:
-            return _IFUNC_TARGETS[key]
-
     def _executable(address):
         try:
             segment = project.loader.main_object.find_segment_containing(address)
         except Exception:
             segment = None
         return segment is not None and bool(getattr(segment, "is_executable", False))
-
-    def _remember(result):
-        with _IFUNC_LOCK:
-            _IFUNC_TARGETS[key] = result
-        return result
 
     try:
         binary = project.loader.main_object.binary
@@ -4360,7 +4421,7 @@ def _ifunc_impl_cached(
         except (TypeError, ValueError):
             address = None
         if address is not None and _executable(address):
-            return _remember((address, _ifunc_end(project, address)))
+            return (address, _ifunc_end(project, address))
 
     impl = None
     try:
@@ -4398,8 +4459,68 @@ def _ifunc_impl_cached(
             continue
         impl = address
         break
-    result = None if impl is None else (impl, _ifunc_end(project, impl))
-    return _remember(result)
+    return None if impl is None else (impl, _ifunc_end(project, impl))
+
+
+@functools.cache
+def _ifunc_impl_entry(arg):
+    return _ifunc_impl_uncached(*arg.take())
+
+
+def _ifunc_impl_cached(
+    project,
+    cache_id,
+    label,
+    start,
+    end,
+    funcs,
+    data,
+    prototype,
+    stack_size,
+    stack_align,
+    stack_mode="random",
+    stack_seed=None,
+    config=None,
+    debug=False,
+):
+    key = (
+        "ifunc",
+        cache_id,
+        str(label),
+        int(start),
+        int(end),
+        _stable(data),
+        str(prototype),
+        int(stack_size or 0),
+        int(stack_align or 0),
+        str(stack_mode or "random"),
+        _explore_key(config),
+        bool(debug),
+    )
+    return _ifunc_impl_entry(
+        _CacheEntryArg(
+            key,
+            (
+                project,
+                label,
+                start,
+                end,
+                funcs,
+                data,
+                prototype,
+                stack_size,
+                stack_align,
+                stack_mode,
+                stack_seed,
+                config,
+                debug,
+            ),
+        )
+    )
+
+
+_ifunc_impl_cached.cache_clear = _ifunc_impl_entry.cache_clear
+_ifunc_impl_cached.cache_info = _ifunc_impl_entry.cache_info
 
 
 def _branches_seen(solutions):
@@ -4437,9 +4558,9 @@ def _concrete_addr_value(addr):
 
 def _memory_seen(solutions):
     try:
-        stack_base = int(getattr(get_arch(), "_STACK_ADDR", _DEFAULT_STACK_ADDR))
+        stack_base = int(getattr(get_arch(), "_STACK_ADDR", _DEFAULT_ARCH._STACK_ADDR))
     except (AttributeError, TypeError, ValueError):
-        stack_base = _DEFAULT_STACK_ADDR
+        stack_base = _DEFAULT_ARCH._STACK_ADDR
     for sol in solutions or ():
         accesses = list(sol.get("reads") or []) + list(sol.get("writes") or [])
         for entry in accesses:
@@ -4515,8 +4636,12 @@ def _target_features(file, target, code, config, data, setup=None, debug=False):
             return {"branches": True, "memory": True}
     else:
         binary = resolve_exec(file) if file else None
+        func = _bench._container(config, "func")
+        normalized = dict(config or {}) if isinstance(config, dict) else {}
+        normalized["stack"] = stack
+        normalized["func"] = func
         project, obj, funcs, prototypes = _bench_project(
-            binary, config, stack, _bench._container(config, "func")
+            binary, normalized, stack, func, target=target
         )
         arch = get_arch(project)
         target = _bench._normalize_target(target)
@@ -4822,7 +4947,7 @@ def _pin_unknown_regs(state, sym_regs, explicit_canon, arch, concrete=False):
             continue
         try:
             if state.solver.symbolic(sym_regs[name]):
-                value = _ASM_SCRATCH_BASE + len(pinned) * 0x1000
+                value = _DEFAULT_ARCH._ASM_SCRATCH_BASE + len(pinned) * 0x1000
                 state.solver.add(sym_regs[name] == value)
                 if concrete:
                     try:
@@ -4837,7 +4962,7 @@ def _pin_unknown_regs(state, sym_regs, explicit_canon, arch, concrete=False):
         except Exception:
             pass
     try:
-        scratch_page = _ASM_SCRATCH_BASE & ~0xFFF
+        scratch_page = _DEFAULT_ARCH._ASM_SCRATCH_BASE & ~0xFFF
         state.memory.map_region(
             scratch_page, (len(pinned) + 1) * 0x1000, 7, init_zero=True
         )
@@ -4968,18 +5093,35 @@ def _recorded_data_addrs(solutions):
     return data, control - data
 
 
+@functools.cache
+def _static_table_entry(arg):
+    project, start, end, elf_obj, max_addrs, data = arg.take()
+    return tuple(_scan_table_addrs(project, start, end, elf_obj, max_addrs, data))
+
+
 @_locked
 def _static_table_addrs(
     project, start, end, elf_obj=None, max_addrs=64, solutions=None
 ):
     data, _control = _recorded_data_addrs(solutions)
     key = _static_table_key(project, start, end, elf_obj, max_addrs, data)
-    if key is not None and key in _STATIC_TABLE_CACHE:
-        return list(_STATIC_TABLE_CACHE[key])
-    found = _scan_table_addrs(project, start, end, elf_obj, max_addrs, data)
-    if key is not None:
-        _STATIC_TABLE_CACHE[key] = list(found)
-    return found
+    if key is None:
+        return _scan_table_addrs(project, start, end, elf_obj, max_addrs, data)
+    try:
+        hash(key)
+    except TypeError:
+        return _scan_table_addrs(project, start, end, elf_obj, max_addrs, data)
+    found = _static_table_entry(
+        _CacheEntryArg(
+            key,
+            (project, start, end, elf_obj, max_addrs, data),
+        )
+    )
+    return list(found)
+
+
+_static_table_addrs.cache_clear = _static_table_entry.cache_clear
+_static_table_addrs.cache_info = _static_table_entry.cache_info
 
 
 def _static_table_key(project, start, end, elf_obj, max_addrs, data):
@@ -5055,10 +5197,18 @@ def _scan_table_addrs(project, start, end, elf_obj, max_addrs, data):
 
 
 def _reserved_addresses(elf_obj):
+    cached = getattr(elf_obj, "_reserved_addresses_cache", None)
+    if isinstance(cached, set):
+        return cached
     try:
-        return elf_obj.relocated_addresses()
+        result = set(elf_obj.relocated_addresses())
     except Exception:
-        return set()
+        result = set()
+    try:
+        elf_obj._reserved_addresses_cache = result
+    except Exception:
+        pass
+    return result
 
 
 def _symbolic_options(state):
@@ -5069,8 +5219,6 @@ def _symbolic_options(state):
         _angr.options.TRACK_CONSTRAINTS,
         _angr.options.SIMPLIFY_CONSTRAINTS,
         _angr.options.STRICT_PAGE_ACCESS,
-        _angr.options.TRACK_JMP_ACTIONS,
-        _angr.options.TRACK_ACTION_HISTORY,
         _angr.options.ZERO_FILL_UNCONSTRAINED_REGISTERS,
         _angr.options.SYMBOL_FILL_UNCONSTRAINED_MEMORY,
         _angr.options.NO_SYMBOLIC_JUMP_RESOLUTION,
@@ -5151,6 +5299,147 @@ def _symbolic_vectors(proj, state, prefix="", explicit_names=False):
     return syms
 
 
+def _fast_min_int(state, expr, cap=_MIN_VALUE_CAP):
+    if expr is None:
+        return None
+    value = concrete_int(expr)
+    if value is not None:
+        return value
+    try:
+        bits = int(expr.size())
+    except Exception:
+        return eval_int(state, expr)
+    if bits <= 0 or bits > 64:
+        return eval_int(state, expr)
+    maximum = (1 << bits) - 1
+    top = maximum if cap is None else min(int(cap), maximum)
+    if top < 1:
+        return eval_int(state, expr)
+    try:
+        result = state.solver.min(
+            expr,
+            extra_constraints=(
+                _claripy.UGE(expr, _claripy.BVV(1, bits)),
+                _claripy.ULE(expr, _claripy.BVV(top, bits)),
+            ),
+        )
+        if result is not None:
+            return int(result)
+    except Exception:
+        pass
+    return eval_int(state, expr)
+
+
+def _fast_min_ints(state, exprs, cap=_MIN_VALUE_CAP):
+    out = [None] * len(exprs)
+    pending = {}
+    for index, expr in enumerate(exprs):
+        if expr is None:
+            continue
+        value = concrete_int(expr)
+        if value is not None:
+            out[index] = value
+            continue
+        try:
+            pending.setdefault(expr, []).append(index)
+        except TypeError:
+            out[index] = _fast_min_int(state, expr, cap)
+    for expr, indexes in pending.items():
+        value = _fast_min_int(state, expr, cap)
+        for index in indexes:
+            out[index] = value
+    return out
+
+
+@functools.cache
+def _canonical_satisfiable(constraints):
+    solver = _claripy.Solver()
+    solver.add(list(constraints))
+    return bool(solver.satisfiable())
+
+
+@functools.cache
+def _sat_component(constraints):
+    var_map = {}
+    counter = itertools.count()
+    canonical = []
+    for constraint in constraints:
+        var_map, counter, renamed = constraint.canonicalize(var_map, counter)
+        canonical.append(renamed)
+    return _canonical_satisfiable(tuple(canonical))
+
+
+def _fast_satisfiable(state, **kwargs):
+    original = _SAT_ORIGINAL
+    if original is None or kwargs:
+        return original(state, **kwargs)
+    try:
+        if not state.globals.get(_SAT_MARKER):
+            return original(state)
+        constraints = list(state.solver.constraints)
+    except Exception:
+        return original(state)
+    if not constraints:
+        return original(state)
+    try:
+        parent = list(range(len(constraints)))
+
+        def find(index):
+            root = index
+            while parent[root] != root:
+                root = parent[root]
+            while parent[index] != root:
+                parent[index], index = root, parent[index]
+            return root
+
+        def union(left, right):
+            left_root = find(left)
+            right_root = find(right)
+            if left_root != right_root:
+                parent[right_root] = left_root
+
+        by_variable = {}
+        for index, constraint in enumerate(constraints):
+            for variable in getattr(constraint, "variables", ()) or ():
+                other = by_variable.get(variable)
+                if other is None:
+                    by_variable[variable] = index
+                else:
+                    union(index, other)
+        components = {}
+        for index, constraint in enumerate(constraints):
+            components.setdefault(find(index), []).append(constraint)
+        for component in components.values():
+            if not _sat_component(tuple(component)):
+                return False
+        return True
+    except Exception:
+        return original(state)
+
+
+@contextlib.contextmanager
+def _fast_satisfiability():
+    # pylint: disable-next=global-statement
+    global _SAT_DEPTH, _SAT_ORIGINAL
+    with _SAT_LOCK:
+        if _SAT_DEPTH == 0:
+            from angr.sim_state import SimState
+
+            _SAT_ORIGINAL = SimState.satisfiable
+            SimState.satisfiable = _fast_satisfiable
+        _SAT_DEPTH += 1
+    try:
+        yield
+    finally:
+        with _SAT_LOCK:
+            _SAT_DEPTH -= 1
+            if _SAT_DEPTH == 0:
+                from angr.sim_state import SimState
+
+                SimState.satisfiable = _SAT_ORIGINAL
+                _SAT_ORIGINAL = None
+
+
 @contextlib.contextmanager
 def _deterministic_memory(prefix="asm_mem"):
     from angr.storage.memory_mixins.default_filler_mixin import (
@@ -5184,6 +5473,12 @@ def _deterministic_memory(prefix="asm_mem"):
             setattr(DefaultFillerMixin, "_default_value", original)
 
 
+def _record_memory_event(state, key, kind, addr, length, value, instruction=None):
+    state.globals[key] = [*tuple(state.globals.get(key) or ()), (addr, length, value)]
+    _record_access(state, addr, kind, value, instruction)
+    _bound_unknown(state, addr, value)
+
+
 def _track_mem_access(state):
 
     def _on_read(s):
@@ -5196,19 +5491,78 @@ def _track_mem_access(state):
         addr = getattr(s.inspect.attrs, f"{event}_address")
         length = getattr(s.inspect.attrs, f"{event}_length")
         value = getattr(s.inspect.attrs, f"{event}_expr")
-        s.globals[key] = [*tuple(s.globals.get(key) or ()), (addr, length, value)]
-        _record_access(s, addr, kind, value)
-        _bound_unknown(s, addr, value)
+        _record_memory_event(
+            s,
+            key,
+            kind,
+            addr,
+            length,
+            value,
+            getattr(s.inspect.attrs, "instruction", None),
+        )
 
     state.inspect.b("mem_read", when=_angr.BP_AFTER, action=_on_read)
     state.inspect.b("mem_write", when=_angr.BP_AFTER, action=_on_write)
 
 
-def _record_access(state, addr, kind, value):
+@functools.cache
+def _track_memory_class(base):
+    class _TrackedMemory(base):
+        _perf_memory_tracking = True
+
+        def load(self, addr, size=None, *args, **kwargs):
+            result = super().load(addr, size, *args, **kwargs)
+            if kwargs.get("inspect", True):
+                try:
+                    _record_memory_event(
+                        self.state,
+                        "reads",
+                        "mem-loads",
+                        addr,
+                        size,
+                        result,
+                        getattr(self.state.scratch, "ins_addr", None),
+                    )
+                except Exception:
+                    pass
+            return result
+
+        def store(self, addr, data, size=None, *args, **kwargs):
+            result = super().store(addr, data, size, *args, **kwargs)
+            if kwargs.get("inspect", True):
+                try:
+                    _record_memory_event(
+                        self.state,
+                        "writes",
+                        "mem-stores",
+                        addr,
+                        size,
+                        data,
+                        getattr(self.state.scratch, "ins_addr", None),
+                    )
+                except Exception:
+                    pass
+            return result
+
+    return _TrackedMemory
+
+
+def _install_memory_tracking(state):
+    try:
+        memory = state.memory
+        base = type(memory)
+        if getattr(base, "_perf_memory_tracking", False):
+            return
+        memory.__class__ = _track_memory_class(base)
+    except Exception:
+        _track_mem_access(state)
+
+
+def _record_access(state, addr, kind, value, instruction=None):
     accesses = tuple(state.globals.get("accesses") or ())
     state.globals["accesses"] = (
         *accesses,
-        (addr, state.inspect.attrs.instruction, kind, value),
+        (addr, instruction, kind, value),
     )
 
 
@@ -5299,6 +5653,63 @@ def _track_branches(state):
     state.inspect.b("exit", when=_angr.BP_AFTER, action=_on_exit)
 
 
+def _state_exit_records(state):
+    nodes = []
+    try:
+        history = state.history
+    except Exception:
+        return nodes
+    while history is not None:
+        try:
+            target = getattr(history, "jump_target", None)
+            if target is not None:
+                nodes.append(
+                    (
+                        target,
+                        getattr(history, "jump_source", None),
+                        getattr(history, "jump_guard", None),
+                        getattr(history, "jumpkind", None),
+                    )
+                )
+        except Exception:
+            pass
+        history = getattr(history, "parent", None)
+    nodes.reverse()
+    return nodes
+
+
+def _state_exits(state):
+    try:
+        stored = state.globals.get("exits")
+    except Exception:
+        stored = None
+    if stored is not None:
+        return tuple(stored)
+    return tuple(
+        (target, source) for target, source, _guard, _kind in _state_exit_records(state)
+    )
+
+
+def _state_branch_count(state):
+    try:
+        value = state.globals.get("branches")
+    except Exception:
+        value = None
+    if value is not None:
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            pass
+    count = 0
+    for _target, _source, guard, kind in _state_exit_records(state):
+        if guard is None or getattr(guard, "concrete", False):
+            continue
+        if str(kind or "").lower() not in _BRANCH_JUMPKINDS:
+            continue
+        count += 1
+    return count
+
+
 def _map_state_mem_pages(state, mem):
     seen = set()
     entries = []
@@ -5347,7 +5758,7 @@ def _eval_addrs(state, values):
 def _recorded_stats(state):
     control_insns = set()
     branches = set()
-    exits = state.globals.get("exits") or ()
+    exits = _state_exits(state)
     for insn in (insn for _target, insn in exits):
         try:
             insn = int(insn)
@@ -5382,7 +5793,7 @@ def _solution_records(states, sym_regs, keep=None, pins=()):
                 "state": found,
                 "reg": reg,
                 "inputs": {n: s for n, s in reg.items() if n not in pins},
-                "branches": int(found.globals.get("branches", 0) or 0),
+                "branches": _state_branch_count(found),
                 "reads": list(found.globals.get("reads", [])),
                 "writes": list(found.globals.get("writes", [])),
                 "accesses": list(found.globals.get("accesses", [])),

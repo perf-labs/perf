@@ -40,6 +40,8 @@ from perf.bench import (
     _order_bench_columns,
 )
 from perf.cfg import (
+    _parse_atom,
+    _split_seq,
     apply_perfconfig as _cfg_apply_perfconfig,
     perfconfig_list,
     perfconfig_value,
@@ -58,8 +60,6 @@ from perf.data import (
 )
 from perf.util import (
     Progress as _ProgressBar,
-    _parse_atom,
-    _split_seq,
     bench_code,
     bench_snippet,
     embed as _embed,

@@ -30,7 +30,6 @@ import stat
 import string
 import subprocess
 import sys
-import threading
 import warnings
 from pathlib import Path
 
@@ -38,7 +37,7 @@ import meteorjson as orjson
 import pandas as pd
 import tabulate
 
-from . import cfg as _cfg, util as _util
+from . import cfg as _cfg
 from .core import (
     _is_duration_event,
     _split_list,
@@ -101,14 +100,6 @@ __all__ = [
     "write_json_text",
 ]
 
-_ASM_LABEL = getattr(_util, "_ASM_LABEL")
-_ASM_NAME_RE = getattr(_util, "_ASM_NAME_RE")
-_is_file = getattr(_util, "_is_file")
-_parse_atom = getattr(_util, "_parse_atom")
-_parse_scalar = getattr(_util, "_parse_scalar")
-_split_seq = getattr(_util, "_split_seq")
-_split_top_level = getattr(_util, "_split_top_level")
-_unquote = getattr(_util, "_unquote")
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _CONFIG_PREFIX = "config."
 _DATA_BUCKETS = ("regs", "mem")
@@ -164,9 +155,6 @@ _FIELD_PATTERNS = {
     "sym": r"(?P<sym>.+?)",
     "dso": r"(?P<dso>\([^)]*\)|\S+)",
 }
-_METRIC_COLUMNS_CACHE = {}
-_METRIC_COLUMNS_CACHE_MAX = 256
-_METRIC_COLUMNS_CACHE_LOCK = threading.RLock()
 _TABLE_EMPTY = frozenset({"", "nan", "none", "nat", "null"})
 _DURATION_SCALE = {"ns": 1.0, "us": 1e3, "ms": 1e6, "s": 1e9}
 _DURATION_RE = re.compile(r"^([-+]?(\d+(?:\.\d*)?|\.\d+))(ns|us|ms|s)$")
@@ -632,13 +620,42 @@ def data_columns(df):
     return [c for c in df.columns if str(c).startswith("data.")]
 
 
-def metric_columns(df):
-    key = _metric_cache_key(df)
-    if key is not None:
-        with _METRIC_COLUMNS_CACHE_LOCK:
-            hit = _METRIC_COLUMNS_CACHE.get(("metrics", key))
-        if hit is not None:
-            return list(hit)
+def _metric_columns_for_key(key):
+    columns, dtypes, index_names = key
+    index = set(index_names)
+    found = []
+    for column, dtype in zip(columns, dtypes):
+        if str(column).startswith(("data.", "config.")):
+            continue
+        if str(column) in _NON_METRIC_COLUMNS or str(column) in index:
+            continue
+        try:
+            if _is_float_dtype(dtype):
+                found.append(column)
+        except Exception:
+            continue
+    return tuple(found)
+
+
+def _is_float_dtype(dtype):
+    return bool(pd.api.types.is_float_dtype(dtype))
+
+
+def _is_numeric_dtype(dtype):
+    try:
+        if pd.api.types.is_bool_dtype(dtype):
+            return False
+        return bool(pd.api.types.is_numeric_dtype(dtype))
+    except Exception:
+        return False
+
+
+@functools.cache
+def _metric_columns_cached(key):
+    return _metric_columns_for_key(key)
+
+
+def _metric_columns_uncached(df):
     try:
         index_names = {str(name) for name in (df.index.names or []) if name is not None}
     except Exception:
@@ -654,28 +671,51 @@ def metric_columns(df):
                 columns.append(column)
         except Exception:
             continue
-    if key is not None:
-        try:
-            with _METRIC_COLUMNS_CACHE_LOCK:
-                if len(_METRIC_COLUMNS_CACHE) >= _METRIC_COLUMNS_CACHE_MAX:
-                    _METRIC_COLUMNS_CACHE.clear()
-                _METRIC_COLUMNS_CACHE[("metrics", key)] = list(columns)
-        except Exception:
-            pass
     return columns
 
 
-def derived_metrics(df):
+def metric_columns(df):
+    key = _metric_cache_key(df)
+    if key is not None:
+        return list(_metric_columns_cached(key))
+    return _metric_columns_uncached(df)
+
+
+metric_columns.cache_clear = _metric_columns_cached.cache_clear
+metric_columns.cache_info = _metric_columns_cached.cache_info
+
+
+def _derived_metrics_for_key(key):
+    columns, dtypes, _index_names = key
+    numeric = {
+        column: _is_numeric_dtype(dtype) for column, dtype in zip(columns, dtypes)
+    }
+    base = _metric_columns_cached(key)
+    numeric_base = [
+        c for c in base if numeric.get(c) and c not in ("operations", "threads")
+    ]
+    derived = []
+    if numeric.get("operations"):
+        derived.extend(f"{column}/operations" for column in numeric_base)
+    if numeric.get("threads"):
+        derived.extend(f"{column}/threads" for column in numeric_base)
+    if numeric.get("operations") and numeric.get("threads"):
+        derived.extend(f"{column}/operations/threads" for column in numeric_base)
+    if numeric.get("cycles") and numeric.get("instructions"):
+        derived.append("instructions/cycles")
+    return tuple(derived)
+
+
+@functools.cache
+def _derived_metrics_cached(key):
+    return _derived_metrics_for_key(key)
+
+
+def _derived_metrics_uncached(df):
     try:
         numeric = {c: _is_numeric(df, c) for c in df.columns}
     except Exception:
         return []
-    key = _metric_cache_key(df)
-    if key is not None:
-        with _METRIC_COLUMNS_CACHE_LOCK:
-            hit = _METRIC_COLUMNS_CACHE.get(("derived", key))
-        if hit is not None:
-            return list(hit)
     base = metric_columns(df)
     numeric_base = [
         c for c in base if numeric.get(c) and c not in ("operations", "threads")
@@ -689,15 +729,18 @@ def derived_metrics(df):
         derived.extend(f"{column}/operations/threads" for column in numeric_base)
     if numeric.get("cycles") and numeric.get("instructions"):
         derived.append("instructions/cycles")
-    if key is not None:
-        try:
-            with _METRIC_COLUMNS_CACHE_LOCK:
-                if len(_METRIC_COLUMNS_CACHE) >= _METRIC_COLUMNS_CACHE_MAX:
-                    _METRIC_COLUMNS_CACHE.clear()
-                _METRIC_COLUMNS_CACHE[("derived", key)] = list(derived)
-        except Exception:
-            pass
     return derived
+
+
+def derived_metrics(df):
+    key = _metric_cache_key(df)
+    if key is not None:
+        return list(_derived_metrics_cached(key))
+    return _derived_metrics_uncached(df)
+
+
+derived_metrics.cache_clear = _derived_metrics_cached.cache_clear
+derived_metrics.cache_info = _derived_metrics_cached.cache_info
 
 
 def strip_run_id(name):
@@ -1482,12 +1525,13 @@ def _markdown_unescape(text):
     return "".join(out)
 
 
-def _markdown_raw_cells(line):
-    text = str(line).strip()
+def _markdown_raw_cells_text(text):
     if text.startswith("|"):
         text = text[1:]
     if text.endswith("|"):
         text = text[:-1]
+    if "\\" not in text:
+        return text.split("|")
     cells = []
     start = 0
     escaped = False
@@ -1501,6 +1545,10 @@ def _markdown_raw_cells(line):
             start = index + 1
     cells.append(text[start:])
     return cells
+
+
+def _markdown_raw_cells(line):
+    return _markdown_raw_cells_text(str(line).strip())
 
 
 def _is_markdown_separator(cells):
@@ -1542,7 +1590,7 @@ def _read_markdown(lines):
     for line in lines:
         text = line.strip()
         if text.startswith("|"):
-            rows.append(_markdown_raw_cells(text))
+            rows.append(_markdown_raw_cells_text(text))
     if len(rows) < 2:
         raise ValueError("unrecognized perf result table")
     separator_index = next(
@@ -1560,10 +1608,9 @@ def _read_markdown(lines):
     alignments = [_markdown_alignment(cell) for cell in separator] if separator else []
     aligned = bool(separator) and len(separator) == len(header)
     if aligned:
+        expected = tuple(widths)
         for row in data_rows:
-            if len(row) != len(widths) or any(
-                len(cell) != width for cell, width in zip(row, widths)
-            ):
+            if len(row) != len(widths) or tuple(map(len, row)) != expected:
                 aligned = False
                 break
     if aligned:
@@ -1571,19 +1618,38 @@ def _read_markdown(lines):
             _markdown_unescape(_markdown_cell_value(cell, alignment, width))
             for cell, alignment, width in zip(header, alignments, widths)
         ]
-        data = [
-            [
-                _markdown_unescape(_markdown_cell_value(cell, alignment, width))
-                for cell, alignment, width in zip(row, alignments, widths)
-            ]
-            for row in data_rows
-        ]
+        has_escape = any("\\" in line for line in lines)
+        data_cols = []
+        for cells, alignment, width in zip(zip(*data_rows), alignments, widths):
+            if width < 2:
+                values = [cell.strip() for cell in cells]
+            elif alignment == "left":
+                values = [
+                    cell[1:-1].rstrip() if len(cell) == width else cell.strip()
+                    for cell in cells
+                ]
+            elif alignment == "right":
+                values = [
+                    cell[1:-1].lstrip() if len(cell) == width else cell.strip()
+                    for cell in cells
+                ]
+            else:
+                values = [
+                    cell[1:-1].strip() if len(cell) == width else cell.strip()
+                    for cell in cells
+                ]
+            if has_escape:
+                values = [_markdown_unescape(value) for value in values]
+            data_cols.append(values)
+        frame = pd.DataFrame({index: values for index, values in enumerate(data_cols)})
+        frame.columns = columns
+        converted = _convert_columns(frame)
     else:
         columns = [_markdown_unescape(cell.strip()) for cell in header]
         data = [[_markdown_unescape(cell.strip()) for cell in row] for row in data_rows]
-    width = len(columns)
-    data = [(row + [""] * width)[:width] for row in data]
-    converted = _convert_columns(pd.DataFrame(data, columns=columns))
+        width = len(columns)
+        data = [(row + [""] * width)[:width] for row in data]
+        converted = _convert_columns(pd.DataFrame(data, columns=columns))
     if columns and columns[0] == "":
         index = converted.iloc[:, 0]
         converted = converted.iloc[:, 1:]
@@ -1789,23 +1855,73 @@ def _convert_columns(df):
     for column in list(df.columns):
         series = df[column]
         duration = is_duration_col(column)
+        try:
+            unique = list(dict.fromkeys(series.tolist()))
+            if unique and all(isinstance(value, str) for value in unique):
+                trimmed_map = {value: value.strip() for value in unique}
+                kind = _classify(unique, duration)
+                if kind == "blank":
+                    df[column] = _convert_column(series, duration, kind)
+                    continue
+                blank_values = set()
+                for value in unique:
+                    if trimmed_map[value].lower() in _TABLE_EMPTY:
+                        blank_values.add(value)
+                has_blank = bool(blank_values)
+                if kind == "text":
+                    if not has_blank:
+                        df[column] = series.astype(object)
+                        continue
+                    df[column] = _convert_column(
+                        series,
+                        duration,
+                        kind,
+                        blank=series.isin(blank_values),
+                    )
+                    continue
+                trimmed = series.map(trimmed_map)
+                blank = (
+                    series.isin(blank_values)
+                    if has_blank
+                    else pd.Series(False, index=series.index)
+                )
+                df[column] = _convert_column(
+                    series, duration, kind, trimmed=trimmed, blank=blank
+                )
+                continue
+        except (TypeError, ValueError):
+            pass
+        trimmed = _trimmed(series)
+        blank = _blank_mask(series, trimmed)
         kind = _classify(series, duration)
-        df[column] = _convert_column(series, duration, kind)
+        df[column] = _convert_column(
+            series, duration, kind, trimmed=trimmed, blank=blank
+        )
     return df
 
 
 def _classify(series, duration):
     kind = None
     for value in _sample_values(series):
-        if _is_empty(value):
+        if value is None:
             continue
         if isinstance(value, str):
             value = value.strip()
+            if value.lower() in _TABLE_EMPTY:
+                continue
+        else:
+            try:
+                if bool(pd.isna(value)):
+                    continue
+            except (TypeError, ValueError):
+                pass
         try:
             float(value)
             current = "num"
         except (TypeError, ValueError):
-            if duration and _DURATION_RE.match(str(value).strip()):
+            if duration and _DURATION_RE.match(
+                value if isinstance(value, str) else str(value).strip()
+            ):
                 current = "dur"
             else:
                 current = "text"
@@ -1837,16 +1953,20 @@ def _is_empty(value):
         return False
 
 
-def _convert_column(series, duration, kind):
-    blank = _blank_mask(series)
-    trimmed = _trimmed(series)
+def _convert_column(series, duration, kind, trimmed=None, blank=None):
     if kind == "blank":
         return pd.Series(float("nan"), index=series.index, dtype=float)
     if kind == "text":
+        if blank is None:
+            blank = _blank_mask(series)
         values = series.astype(object)
         if bool(blank.any()):
             values = values.mask(blank, float("nan"))
         return values
+    if trimmed is None:
+        trimmed = _trimmed(series)
+    if blank is None:
+        blank = _blank_mask(series, trimmed)
     if kind == "num":
         numbers = pd.to_numeric(trimmed, errors="coerce")
         if bool((numbers.notna() | blank).all()):
@@ -1884,9 +2004,9 @@ def _convert_mixed(series, trimmed, blank):
     return values
 
 
-def _blank_mask(series):
+def _blank_mask(series, trimmed=None):
     try:
-        text = series.str.strip()
+        text = _trimmed(series) if trimmed is None else trimmed
         mask = text.str.lower().isin(_TABLE_EMPTY)
     except (AttributeError, TypeError):
         mask = series.map(_is_empty)
@@ -2083,10 +2203,16 @@ def _match(pattern, text):
 
 def _metric_cache_key(df):
     try:
-        return (
-            tuple(str(c) for c in df.columns),
-            tuple(str(df[c].dtype) for c in df.columns),
-        )
+        columns = tuple(df.columns)
+        dtypes = tuple(df[c].dtype for c in columns)
+        try:
+            names = df.index.names or ()
+        except Exception:
+            names = ()
+        index_names = tuple(str(name) for name in names if name is not None)
+        key = (columns, dtypes, index_names)
+        hash(key)
+        return key
     except Exception:
         return None
 

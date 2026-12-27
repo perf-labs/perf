@@ -52,7 +52,6 @@ from . import cfg as _cfg, core, mca as _mca
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config, resolve_config
 from .core import (
-    _ASM_SCRATCH_BASE,
     _DURATION_TIME,
     _ENTRY_DATA_BASE,
     _FALLBACK_DATA_BASE,
@@ -76,6 +75,7 @@ from .core import (
     _UNMAPPABLE_DATA_PAGES,
     _Args,
     _available_memory,
+    _CacheEntryArg,
     _check_growth,
     _check_target_runnable,
     _check_thread,
@@ -154,7 +154,6 @@ from .info import (
     targets as resolve_targets,
 )
 from .util import (
-    _ASM_NAME_RE,
     begin_stage,
     end_stage,
     parse_code,
@@ -205,7 +204,6 @@ _MIN_GROUP_ITERATIONS = 512
 _FUNC_ORDERS = ("original", "random")
 _MODES = ("latency", "throughput")
 _ADDRESS_OVERRIDE_RE = re.compile(r"^(0x[0-9a-fA-F]+|\d+)$")
-_SOURCE_FLAVORS = {"c": "pseudocode", "go": "go", "rust": "rust"}
 _ENTRY_LABELS = frozenset({"main", "_main", "__main", "wmain", "WinMain"})
 _VALID_FUNC_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "func"))
 _VALID_CODE_KEYS = frozenset(_cfg.perfconfig_keys("benchmark", "code"))
@@ -233,9 +231,6 @@ _BRANCH_CHOICES = (
 )
 _BENCH_KEEP_META = frozenset({"operations", "threads"})
 _COMBINE_META = ("operations", "threads")
-_CONFIG_COLUMNS_CACHE = {}
-_DATA_COLUMNS_CACHE = {}
-_COLUMNS_CACHE_MAX = 256
 _CONTAINER_RR = {}
 _STACK_REFRESH_WINDOW = 1024
 _STACK_REFRESH_BYTES_MAX = 4 << 20
@@ -244,20 +239,8 @@ _HEAP_RANDOM_LIMIT = 0x1000
 _HEAP_SEED_SALT = 0x9E3779B97F4A7C15
 _MEASURE_BARRIER_TIMEOUT = 30
 _MEASURE_JOIN_TIMEOUT = 3600
-_RUNTABLE_MODELS_MAX = 16
-_RUNTABLE_MODELS = {}
-_LABEL_DEF = get_arch().asm_label_def_regex()
+_MODEL_COUNT_LIMIT = 16
 _ARCH_DEFAULTS = get_arch()
-_DEFAULT_STACK_ADDR = _ARCH_DEFAULTS._STACK_ADDR
-_DEFAULT_ARG_REGS = tuple(_ARCH_DEFAULTS._ARG_REGS)
-_DEFAULT_HARNESS_LOOP_REGS = tuple(_ARCH_DEFAULTS._HARNESS_LOOP_REGS)
-_DEFAULT_ASM_EXAMPLE = _ARCH_DEFAULTS._ASM_EXAMPLE
-_DEFAULT_SHORT_ASM_EXAMPLE = _ARCH_DEFAULTS._SHORT_ASM_EXAMPLE
-_BENCH_PROJECTS = {}
-_BENCH_PROJECTS_MAX = 16
-_SAFE_INPUTS = {}
-_SAFE_INPUTS_MAX = 64
-_SAFE_INPUTS_LOCK = threading.RLock()
 _SAFE_MUTEX_KIND = 16
 _SAFE_MUTEX_RECURSIVE = 1
 _TARGET_KEYS = frozenset({"file", "symbol", "region", "asm"})
@@ -292,17 +275,7 @@ def normalize_container(key, value):
     return [_list_entry(key, value)]
 
 
-def data_param_columns(data, include_mem=True):
-    pinned = _pinned_mem(data)
-    try:
-        key = (_stable(data), tuple(sorted(pinned)), bool(include_mem))
-    except Exception:
-        key = None
-    if key is not None:
-        with _STATE_LOCK:
-            hit = _DATA_COLUMNS_CACHE.get(key)
-        if hit is not None:
-            return _copy_columns(hit)
+def _data_param_columns_impl(data, pinned, include_mem):
     cols = {}
 
     canon_regs = {}
@@ -327,12 +300,32 @@ def data_param_columns(data, include_mem=True):
 
             if f"data.{addr}" not in cols:
                 cols[f"data.{addr}"] = v
-    if key is not None:
-        with _STATE_LOCK:
-            if len(_DATA_COLUMNS_CACHE) >= _COLUMNS_CACHE_MAX:
-                _DATA_COLUMNS_CACHE.clear()
-            _DATA_COLUMNS_CACHE[key] = _copy_columns(cols)
     return cols
+
+
+@functools.cache
+def _data_param_columns_entry(arg):
+    data, pinned, include_mem = arg.take()
+    return _data_param_columns_impl(data, pinned, include_mem)
+
+
+def data_param_columns(data, include_mem=True):
+    pinned = _pinned_mem(data)
+    try:
+        key = (_stable(data), tuple(sorted(pinned)), bool(include_mem))
+        hash(key)
+    except Exception:
+        key = None
+    if key is None:
+        return _data_param_columns_impl(data, pinned, bool(include_mem))
+    entry = _data_param_columns_entry(
+        _CacheEntryArg(key, (data, pinned, bool(include_mem)))
+    )
+    return _copy_columns(entry)
+
+
+data_param_columns.cache_clear = _data_param_columns_entry.cache_clear
+data_param_columns.cache_info = _data_param_columns_entry.cache_info
 
 
 def data_param_value(data, key):
@@ -366,29 +359,35 @@ def data_param_value(data, key):
     return None
 
 
-def config_param_columns(config):
-    try:
-        key = _stable(config)
-    except Exception:
-        key = None
-    if key is not None:
-        with _STATE_LOCK:
-            hit = _CONFIG_COLUMNS_CACHE.get(key)
-        if hit is not None:
-            return _copy_columns(hit)
+def _config_param_columns_impl(config):
     resolved = resolve_config(config, _config_output_resolvers())
     flat = normalize_config(resolved)
-    cols = {
+    return {
         f"config.{k}": v
         for k, v in flat.items()
         if k != "backend" and not str(k).startswith("backend.")
     }
-    if key is not None:
-        with _STATE_LOCK:
-            if len(_CONFIG_COLUMNS_CACHE) >= _COLUMNS_CACHE_MAX:
-                _CONFIG_COLUMNS_CACHE.clear()
-            _CONFIG_COLUMNS_CACHE[key] = _copy_columns(cols)
-    return cols
+
+
+@functools.cache
+def _config_param_columns_entry(arg):
+    config = arg.take()
+    return _config_param_columns_impl(config)
+
+
+def config_param_columns(config):
+    try:
+        key = _stable(config)
+        hash(key)
+    except Exception:
+        key = None
+    if key is None:
+        return _config_param_columns_impl(config)
+    return _copy_columns(_config_param_columns_entry(_CacheEntryArg(key, config)))
+
+
+config_param_columns.cache_clear = _config_param_columns_entry.cache_clear
+config_param_columns.cache_info = _config_param_columns_entry.cache_info
 
 
 def validate_spec(config, allow_mode=True):
@@ -610,6 +609,18 @@ def benchmark(
     argv = _argv_words(file, argv)
     env = _env_words(env)
     _check_argv_regs(data, argv)
+    if (
+        file
+        and resolved_target
+        and _is_entry_label(str(resolved_target))
+        and not argv
+        and not _has_argv_data(data)
+    ):
+        raise ValueError(
+            f"entry point {resolved_target!r} needs concretized arguments: "
+            "pass them after '--' (CLI) or argv=[...] (Python), "
+            "or explicit --data.rdi/rsi/rdx"
+        )
     combos = _mca._prune_for_target(
         file, resolved_target, code, combos, data, setup, debug
     )
@@ -785,9 +796,9 @@ def mark_model_chars(data, models, label):
     if not data or not _is_char_target(label):
         return data
     try:
-        stack_base = int(getattr(get_arch(), "_STACK_ADDR", _DEFAULT_STACK_ADDR))
+        stack_base = int(getattr(get_arch(), "_STACK_ADDR", _ARCH_DEFAULTS._STACK_ADDR))
     except (TypeError, ValueError):
-        stack_base = _DEFAULT_STACK_ADDR
+        stack_base = _ARCH_DEFAULTS._STACK_ADDR
     try:
         min_addr = _min_mmap_addr()
     except Exception:
@@ -869,24 +880,50 @@ def _project_cache_id(file, config):
     )
 
 
-@_locked
-def _bench_project(file, config, stack, func):
-    key = (
-        *_project_cache_id(file, config),
-        _stable(stack),
-        _stable(func),
-    )
-    cached = _BENCH_PROJECTS.get(key)
-    if cached is not None:
-        return cached
+def _project_pattern(target):
+    if target is None:
+        return None
+    if isinstance(target, (list, tuple)):
+        return _normalize_target(target)
+    name = str(target).strip()
+    return name or None
+
+
+@functools.cache
+def _bench_project_entry(arg):
+    file, config, stack, func, target = arg.take()
     import angr
 
     resolved = resolve_exec(file)
-    project = angr.Project(
-        resolved,
-        auto_load_libs=_resolve_lib(config),
-        load_debug_info=False,
-    )
+    project = None
+    funcs = prototypes = None
+    use_libs = _resolve_lib(config)
+    pattern = _project_pattern(target)
+    if use_libs and pattern:
+        probe = angr.Project(
+            resolved,
+            auto_load_libs=False,
+            load_debug_info=False,
+        )
+        try:
+            probe_funcs, probe_prototypes = functions(probe)
+            matched = list(resolve_targets(probe, pattern, probe_funcs))
+            if len(matched) == 1:
+                _label, start, end = matched[0]
+                features = get_arch(probe).range_features(probe, start, end)
+                if not features.get("calls"):
+                    project = probe
+                funcs, prototypes = probe_funcs, probe_prototypes
+        except Exception:
+            project = None
+    if project is None:
+        project = angr.Project(
+            resolved,
+            auto_load_libs=use_libs,
+            load_debug_info=False,
+        )
+        if funcs is None:
+            funcs, prototypes = functions(project)
     obj = Elf(project.loader)
     obj.requested = file
     obj.map_elf()
@@ -895,8 +932,6 @@ def _bench_project(file, config, stack, func):
         align=stack["align"],
         seed=_config_seed_int(config),
     )
-
-    funcs, prototypes = functions(project)
 
     if func["order"] == _FUNC_ORDERS[1]:
         obj.randomize_layout(
@@ -910,11 +945,25 @@ def _bench_project(file, config, stack, func):
     except Exception as ex:
         _debug_log(f"ELF initializers failed for {file!r}: {ex!r}")
 
-    entry = (project, obj, funcs, prototypes)
-    if len(_BENCH_PROJECTS) >= _BENCH_PROJECTS_MAX:
-        _BENCH_PROJECTS.pop(next(iter(_BENCH_PROJECTS)))
-    _BENCH_PROJECTS[key] = entry
-    return entry
+    return project, obj, funcs, prototypes
+
+
+@_locked
+def _bench_project(file, config, stack, func, target=None):
+    pattern = _project_pattern(target)
+    key = (
+        *_project_cache_id(file, config),
+        _stable(stack),
+        _stable(func),
+        pattern,
+    )
+    return _bench_project_entry(
+        _CacheEntryArg(key, (file, config, stack, func, target))
+    )
+
+
+_bench_project.cache_clear = _bench_project_entry.cache_clear
+_bench_project.cache_info = _bench_project_entry.cache_info
 
 
 def _setup_names(setup):
@@ -1623,7 +1672,11 @@ def _is_scratch_value(value):
             addr = int(item, 0) if isinstance(item, str) else int(item)
         except (TypeError, ValueError):
             continue
-        if _ASM_SCRATCH_BASE <= addr < _ASM_SCRATCH_BASE + 0x100000:
+        if (
+            _ARCH_DEFAULTS._ASM_SCRATCH_BASE
+            <= addr
+            < _ARCH_DEFAULTS._ASM_SCRATCH_BASE + 0x100000
+        ):
             return True
     return False
 
@@ -2040,7 +2093,7 @@ def _safe_arg_regs(arch=None):
     try:
         names = list(getattr(arch, "_ARG_REGS", ()) or ())
     except Exception:
-        names = list(_DEFAULT_ARG_REGS)
+        names = list(_ARCH_DEFAULTS._ARG_REGS)
     try:
         harness = set(getattr(arch, "_HARNESS_REGS", ()) or ())
     except Exception:
@@ -2265,6 +2318,28 @@ def _safe_measurement_data(target, label, src_file, data, argv, env, config, arc
         return data, False
 
 
+class _SafeInputsUnavailable(Exception):
+    pass
+
+
+@functools.cache
+def _safe_inputs_entry(arg):
+    target, arch, config = arg.take()
+    for candidate in _safe_candidates(arch):
+        if not _trial_safe_inputs(target, candidate, arch, config):
+            continue
+        return candidate
+    raise _SafeInputsUnavailable
+
+
+def _safe_inputs_uncached(target, arch, config):
+    for candidate in _safe_candidates(arch):
+        if not _trial_safe_inputs(target, candidate, arch, config):
+            continue
+        return copy.deepcopy(candidate)
+    return None
+
+
 def _safe_inputs(target, arch=None, config=None):
     if arch is None:
         arch = get_arch()
@@ -2275,21 +2350,41 @@ def _safe_inputs(target, arch=None, config=None):
         )
     except Exception:
         key = None
-    if key is not None:
-        with _SAFE_INPUTS_LOCK:
-            hit = _SAFE_INPUTS.get(key)
-        if hit is not None:
-            return copy.deepcopy(hit)
-    for candidate in _safe_candidates(arch):
-        if not _trial_safe_inputs(target, candidate, arch, config):
-            continue
-        if key is not None:
-            with _SAFE_INPUTS_LOCK:
-                if len(_SAFE_INPUTS) >= _SAFE_INPUTS_MAX:
-                    _SAFE_INPUTS.clear()
-                _SAFE_INPUTS[key] = copy.deepcopy(candidate)
-        return copy.deepcopy(candidate)
-    return None
+    if key is None:
+        return _safe_inputs_uncached(target, arch, config)
+    try:
+        candidate = _safe_inputs_entry(_CacheEntryArg(key, (target, arch, config)))
+    except _SafeInputsUnavailable:
+        return None
+    return copy.deepcopy(candidate)
+
+
+_safe_inputs.cache_clear = _safe_inputs_entry.cache_clear
+_safe_inputs.cache_info = _safe_inputs_entry.cache_info
+
+
+@functools.cache
+def _cached_host_symbol_entry(arg):
+    func, path, name = arg.take()
+    return func(path, name)
+
+
+def _cached_host_symbol(path, name):
+    func = host_symbol
+    key = (
+        func,
+        str(path) if path is not None else None,
+        str(name) if name is not None else None,
+    )
+    try:
+        hash(key)
+    except TypeError:
+        return func(path, name)
+    return _cached_host_symbol_entry(_CacheEntryArg(key, (func, path, name)))
+
+
+_cached_host_symbol.cache_clear = _cached_host_symbol_entry.cache_clear
+_cached_host_symbol.cache_info = _cached_host_symbol_entry.cache_info
 
 
 def _call_target(config, file, target_label, *target_names):
@@ -2313,7 +2408,7 @@ def _call_target(config, file, target_label, *target_names):
         for name in dict.fromkeys((*target_names, target_label)):
             if not name:
                 continue
-            address = host_symbol(file, name)
+            address = _cached_host_symbol(file, name)
             if address is not None:
                 return address
         return None
@@ -4197,7 +4292,7 @@ def _asm_body(text):
             if not line:
                 continue
             head, colon, rest = line.partition(":")
-            if colon and _ASM_NAME_RE.fullmatch(head.strip()):
+            if colon and get_arch().asm_name_regex().fullmatch(head.strip()):
                 out.append(f"{head.strip()}:")
                 line = rest.strip()
                 returned = False
@@ -4276,11 +4371,12 @@ def _target_parts(target):
 def _resolve_target(target=None, name=None):
     if target is None:
         raise TypeError(
-            f"pass target= as a dict such as {{'asm': {_DEFAULT_ASM_EXAMPLE!r}}}, "
+            "pass target= as a dict such as "
+            f"{{'asm': {_ARCH_DEFAULTS._ASM_EXAMPLE!r}}}, "
             "{'file': 'a.out', 'symbol': 'main'}, or "
             "{'file': 'a.out', 'region': ['hot_begin', 'hot_end']}; "
             "short strings also work, e.g. "
-            f"target={_DEFAULT_SHORT_ASM_EXAMPLE!r} or target='a.out:main'"
+            f"target={_ARCH_DEFAULTS._SHORT_ASM_EXAMPLE!r} or target='a.out:main'"
         )
     raw = target
     file, resolved, code = _target_parts(target)
@@ -4472,6 +4568,26 @@ def _check_argv_regs(data, argv):
                 f"argv already sets {canon} to {taken[canon]}; drop --data.{canon} "
                 f"or drop the argv arguments"
             )
+
+
+def _has_argv_data(data):
+    if not isinstance(data, dict):
+        return False
+    regs = data.get("regs") or {}
+    if not isinstance(regs, dict):
+        return False
+    try:
+        wanted = {get_arch().canonical_register(r) for r in get_arch()._ARGV_REGS}
+    except Exception:
+        wanted = set(get_arch()._ARGV_REGS)
+    for reg in regs:
+        try:
+            canon = get_arch().canonical_register(_canonical_data_reg_key(reg))
+        except Exception:
+            canon = str(reg).strip().lower()
+        if canon in wanted:
+            return True
+    return False
 
 
 def _debug_json(title, obj):
@@ -4834,6 +4950,32 @@ def _json_scalar(value):
     return value
 
 
+def _runnable_key(
+    mode,
+    code,
+    setup,
+    teardown,
+    data,
+    models,
+    branch_cfg,
+    argv_frame,
+    map_name,
+    repeat,
+):
+    return (
+        mode,
+        _stable(code),
+        _stable(setup),
+        _stable(teardown),
+        _stable(data),
+        _stable(models),
+        _stable(branch_cfg),
+        _stable(argv_frame),
+        str(map_name or ""),
+        int(repeat),
+    )
+
+
 def _collect(
     config,
     iterations,
@@ -4867,6 +5009,7 @@ def _collect(
     force_guard=False,
     probe_out=None,
     repeat=1,
+    check_runnable=True,
 ):
     events = _names(events)
     all_events = list(events)
@@ -4974,39 +5117,25 @@ def _collect(
                 f"harness asm (iterations={iterations} runs={runs} mode={mode} "
                 f"events={all_events}):\n{_left_align_asm(full_asm)}"
             )
-        stack_key = None
-        if stack_info:
-            try:
-                stack_key = (
-                    stack_info.get("base"),
-                    stack_info.get("size"),
-                    stack_info.get("src"),
-                    _stable(stack_info.get("frame")),
-                )
-            except Exception:  # pragma: no cover
-                stack_key = str(stack_info.get("base"))
-        _check_target_runnable(
-            fn,
-            args,
-            map_name,
-            key=(
-                mode,
-                _stable(code),
-                _stable(setup),
-                _stable(teardown),
-                _stable(data),
-                _stable(models),
-                _stable(levels),
-                _stable(mem_levels),
-                _stable(tlb_levels),
-                _stable(branch_cfg),
-                _stable(argv_frame),
-                stack_key,
-                str(map_name or ""),
-                int(repeat),
-            ),
-            config=config,
-        )
+        if check_runnable:
+            _check_target_runnable(
+                fn,
+                args,
+                map_name,
+                key=_runnable_key(
+                    mode,
+                    code,
+                    setup,
+                    teardown,
+                    data,
+                    models,
+                    branch_cfg,
+                    argv_frame,
+                    map_name,
+                    repeat,
+                ),
+                config=config,
+            )
         budget = int(_available_memory() * _RUN_MEMORY_FRACTION)
         single_thread = _measure_threads_count() <= 1 and not debug
         output_scope = (
@@ -6028,6 +6157,9 @@ def _bench_impl(
     stack_info=None,
     force_guard=False,
     repeat=1,
+    models=None,
+    models_prepared=False,
+    overhead_measurement=False,
 ):
     if arch is None:
         arch = get_arch()
@@ -6162,6 +6294,9 @@ def _bench_impl(
             stack_info=stack_info,
             force_guard=force_guard,
             repeat=repeat,
+            models=models,
+            models_prepared=models_prepared,
+            overhead_measurement=overhead_measurement,
         )
     finally:
         close()
@@ -6302,6 +6437,10 @@ def _fork_call(call, trackers, label):
     sys.stderr.flush()
     read_fd, write_fd = os.pipe()
     cov_before = _coverage_snapshot()
+    try:
+        runnable_before = core._runnable_snapshot()
+    except Exception:  # pragma: no cover
+        runnable_before = 0
     with _FORK_LOCK:
         try:
             with warnings.catch_warnings():
@@ -6324,8 +6463,19 @@ def _fork_call(call, trackers, label):
                 for name, value, start in trackers
                 if len(value) > start
             }
+            try:
+                runnable_added = core._runnable_added_since(runnable_before)
+            except Exception:  # pragma: no cover
+                runnable_added = ()
             payload = pickle.dumps(
-                (True, result, added, None, _coverage_delta_now(cov_before)),
+                (
+                    True,
+                    result,
+                    added,
+                    None,
+                    _coverage_delta_now(cov_before),
+                    runnable_added,
+                ),
                 protocol=pickle.HIGHEST_PROTOCOL,
             )
         except BaseException as exc:  # pylint: disable=broad-except
@@ -6372,6 +6522,12 @@ def _fork_call(call, trackers, label):
     unpacked = pickle.loads(data)
     ok, result, added, cause = unpacked[:4]
     _merge_coverage(unpacked[4] if len(unpacked) > 4 else None)
+    if len(unpacked) > 5:
+        for key in unpacked[5] or ():
+            try:
+                core._remember_runnable(key)
+            except Exception:
+                pass
     if not ok:
         if cause is not None:
             raise result from cause
@@ -6395,6 +6551,84 @@ def _bench(*args, **kwargs):
     return _fork_call(
         lambda: _bench_impl(*args, **kwargs), trackers, "benchmark worker"
     )
+
+
+_DEFAULT_BENCH = _bench
+_DEFAULT_BENCH_IMPL = _bench_impl
+
+
+def _bench_pair(
+    overhead_kwargs,
+    main_kwargs,
+    mode,
+    tracker,
+    models_tracker,
+    fallback_tracker,
+    slots_out,
+):
+    trackers = []
+    for name, value in (
+        ("iterations_tracker", tracker),
+        ("models_tracker", models_tracker),
+        ("fallback_tracker", fallback_tracker),
+        ("slots_out", slots_out),
+    ):
+        if isinstance(value, list):
+            trackers.append((name, value, len(value)))
+
+    def _call():
+        overhead_result, overhead_iterations = _unpack_bench(
+            _bench_impl(**overhead_kwargs)
+        )
+        overhead = _calibrated_overhead(overhead_result, mode=mode)
+        call_kwargs = dict(main_kwargs)
+        call_kwargs["overhead"] = overhead
+        call_kwargs["overhead_iterations"] = overhead_iterations
+        return _unpack_bench(_bench_impl(**call_kwargs))
+
+    return _fork_call(_call, trackers, "benchmark worker")
+
+
+def _resolve_simulated_ranges(simulated_ranges):
+    if simulated_ranges is None:
+        with _STATE_LOCK:
+            return tuple(_SIMULATED_RANGES)
+    return tuple(simulated_ranges)
+
+
+def _filter_models(models, arch, simulated_ranges, addr_range):
+    if not models:
+        return models
+    try:
+        stack_base = int(getattr(arch, "_STACK_ADDR", _ARCH_DEFAULTS._STACK_ADDR))
+    except (TypeError, ValueError):
+        stack_base = _ARCH_DEFAULTS._STACK_ADDR
+    min_addr = _min_mmap_addr()
+
+    def _keep_addr(a):
+        try:
+            a = int(a)
+        except (TypeError, ValueError):
+            return False
+        if a < min_addr:
+            return False
+        if a >= stack_base:
+            return False
+        for lo, hi in simulated_ranges:
+            if lo <= a < hi:
+                return False
+        if addr_range is not None:
+            try:
+                if addr_range[0] <= a < addr_range[1]:
+                    return False
+            except (TypeError, ValueError):
+                pass
+        return True
+
+    for m in models:
+        m["reads"] = [(a, ln, v) for a, ln, v in m["reads"] if _keep_addr(a)]
+        m["writes"] = [(a, ln, v) for a, ln, v in m["writes"] if _keep_addr(a)]
+    return models
 
 
 def _map_measurement_data(data, stack_info):
@@ -6463,12 +6697,12 @@ def _bench_measure(
     stack_info=None,
     force_guard=False,
     repeat=1,
+    models=None,
+    models_prepared=False,
+    overhead_measurement=False,
 ):
-    if simulated_ranges is None:
-        with _STATE_LOCK:
-            simulated_ranges = tuple(_SIMULATED_RANGES)
-    else:
-        simulated_ranges = tuple(simulated_ranges)
+    simulated_ranges = _resolve_simulated_ranges(simulated_ranges)
+    check_runnable = not overhead_measurement
     rng = _make_rng(config)
     overhead = _zero_memory_overhead(overhead, events)
     memory_baseline = {}
@@ -6501,7 +6735,15 @@ def _bench_measure(
         if resolved:
             tlb_levels.update({k: v for k, v in resolved.items() if v is not None})
 
-    models = []
+    if solutions:
+        if models is None:
+            models = _mca._models_cached(
+                solutions, branch_cfg, arch, limit=_MODEL_COUNT_LIMIT
+            )
+        else:
+            models = list(models)
+    else:
+        models = []
     if data:
         _map_measurement_data(data, stack_info)
     if debug:
@@ -6510,43 +6752,17 @@ def _bench_measure(
             f"measuring {map_name or code[:40]!r} mode={mode} events={list(events)}"
         )
     if solutions:
-        models = _mca._models_cached(solutions, branch_cfg, arch)
         if debug:
             try:
                 _debug_json("synthesised data (models)", models)
             except Exception:
                 pass
         if models:
-            try:
-                stack_base = int(getattr(arch, "_STACK_ADDR", _DEFAULT_STACK_ADDR))
-            except (TypeError, ValueError):
-                stack_base = _DEFAULT_STACK_ADDR
-            min_addr = _min_mmap_addr()
-
-            def _keep_addr(a):
-                try:
-                    a = int(a)
-                except (TypeError, ValueError):
-                    return False
-                if a < min_addr:
-                    return False
-                if a >= stack_base:
-                    return False
-                for lo, hi in simulated_ranges:
-                    if lo <= a < hi:
-                        return False
-                if addr_range is not None:
-                    try:
-                        if addr_range[0] <= a < addr_range[1]:
-                            return False
-                    except (TypeError, ValueError):
-                        pass
-                return True
-
-            for m in models:
-                m["reads"] = [(a, ln, v) for a, ln, v in m["reads"] if _keep_addr(a)]
-                m["writes"] = [(a, ln, v) for a, ln, v in m["writes"] if _keep_addr(a)]
-            models = _runtable_models(models, arch, probe_asm, setup, teardown, config)
+            if not models_prepared:
+                models = _filter_models(models, arch, simulated_ranges, addr_range)
+                models = _runtable_models(
+                    models, arch, probe_asm, setup, teardown, config
+                )
             if debug:
                 _debug_log(
                     f"runtable models: {len(models)} "
@@ -6581,7 +6797,8 @@ def _bench_measure(
         _map_scratch_reg_pages(models)
 
     if (
-        data
+        check_runnable
+        and data
         and _missing_arg_regs(data, arch)
         and _explicit_bound_values(data)
         and _code_may_touch_memory(arch, code)
@@ -6635,7 +6852,24 @@ def _bench_measure(
                 fn = ctypes.CFUNCTYPE(None, ctypes.POINTER(_Args))(
                     ctypes.addressof(ctypes.c_char.from_buffer(page))
                 )
-                _check_target_runnable(fn, args, map_name, key=None, config=config)
+                _check_target_runnable(
+                    fn,
+                    args,
+                    map_name,
+                    key=_runnable_key(
+                        mode,
+                        code,
+                        probe_setup,
+                        teardown,
+                        probe_data,
+                        probe_models,
+                        branch_cfg,
+                        argv_frame,
+                        map_name,
+                        repeat,
+                    ),
+                    config=config,
+                )
             finally:
                 _jit_release(page)
 
@@ -6738,6 +6972,7 @@ def _bench_measure(
                     stack_info=stack_info,
                     force_guard=force_guard,
                     repeat=repeat,
+                    check_runnable=check_runnable,
                 )
                 probe_overhead = _zero_memory_overhead(
                     _calibrated_overhead(probe_oh, mode=mode), events
@@ -6774,6 +7009,7 @@ def _bench_measure(
                 force_guard=force_guard,
                 probe_out=probe_detail if mode != "throughput" else None,
                 repeat=repeat,
+                check_runnable=check_runnable,
             )
             if probe.ndim > 1:
                 timing_index = next(
@@ -6876,6 +7112,7 @@ def _bench_measure(
                 stack_info=stack_info,
                 force_guard=force_guard,
                 repeat=repeat,
+                check_runnable=check_runnable,
             )
             overhead = _calibrated_overhead(overhead_series, mode=mode)
             overhead = np.asarray(overhead, dtype=float).reshape(len(events))
@@ -6920,6 +7157,7 @@ def _bench_measure(
             sample_runs=runs if mode == "throughput" else None,
             force_guard=force_guard,
             repeat=repeat,
+            check_runnable=check_runnable,
         )
     finally:
         close()
@@ -7591,57 +7829,97 @@ def _measure_group_single(
 ):
     extra = extra or {}
     overhead_extra = dict(extra)
+    warmed_models = None
+    if solutions and not _ISOLATED_PROCESS:
+        try:
+            warmed_models = _mca._models_cached(
+                solutions,
+                _branch_config(config),
+                arch,
+                limit=_MODEL_COUNT_LIMIT,
+            )
+            warmed_models = _filter_models(
+                warmed_models,
+                arch,
+                _resolve_simulated_ranges(simulated_ranges),
+                extra.get("addr_range"),
+            )
+            if extra.get("probe_asm"):
+                warmed_models = _runtable_models(
+                    warmed_models,
+                    arch,
+                    extra.get("probe_asm"),
+                    setup,
+                    teardown,
+                    config,
+                )
+        except Exception:
+            warmed_models = None
+    models_prepared = warmed_models is not None
     _measure_threads_enter()
     try:
         overhead = 0.0
         overhead_iterations = None
+        common = {
+            "config": config,
+            "mode": mode,
+            "setup": setup,
+            "teardown": teardown,
+            "solutions": solutions,
+            "events": group,
+            "data": data,
+            "arch": arch,
+            "map_name": map_name,
+            "models_tracker": models_tracker,
+            "fallback_tracker": fallback_tracker,
+            "debug": debug,
+            "simulated_ranges": simulated_ranges,
+            "models": warmed_models,
+            "models_prepared": models_prepared,
+        }
+        overhead_kwargs = None
         if overhead_code is not None:
-            overhead_tracker = []
-            overhead_res, overhead_iterations = _unpack_bench(
-                _bench(
-                    config=config,
-                    mode=mode,
-                    code=overhead_code,
-                    setup=setup,
-                    teardown=teardown,
-                    solutions=solutions,
-                    events=group,
-                    data=data,
-                    arch=arch,
-                    map_name=map_name,
-                    iterations_tracker=overhead_tracker,
-                    models_tracker=models_tracker,
-                    fallback_tracker=fallback_tracker,
-                    debug=debug,
-                    simulated_ranges=simulated_ranges,
-                    **overhead_extra,
-                )
+            overhead_kwargs = {
+                **common,
+                "code": overhead_code,
+                "iterations_tracker": [],
+                "overhead_measurement": True,
+                **overhead_extra,
+            }
+        main_kwargs = {
+            **common,
+            "code": main_code,
+            "iterations_tracker": tracker,
+            "slots_out": slots_out,
+            "overhead_code": overhead_code,
+            **extra,
+        }
+        if (
+            overhead_kwargs is not None
+            and not _ISOLATED_PROCESS
+            and _bench is _DEFAULT_BENCH
+            and _bench_impl is _DEFAULT_BENCH_IMPL
+        ):
+            result, iterations = _bench_pair(
+                overhead_kwargs,
+                main_kwargs,
+                mode,
+                tracker,
+                models_tracker,
+                fallback_tracker,
+                slots_out,
             )
-            overhead = _calibrated_overhead(overhead_res, mode=mode)
-        result, iterations = _unpack_bench(
-            _bench(
-                config=config,
-                mode=mode,
-                setup=setup,
-                code=main_code,
-                teardown=teardown,
-                solutions=solutions,
+        else:
+            if overhead_kwargs is not None:
+                overhead_res, overhead_iterations = _unpack_bench(
+                    _bench(**overhead_kwargs)
+                )
+                overhead = _calibrated_overhead(overhead_res, mode=mode)
+            main_kwargs.update(
                 overhead=overhead,
                 overhead_iterations=overhead_iterations,
-                overhead_code=overhead_code,
-                events=group,
-                data=data,
-                arch=arch,
-                map_name=map_name,
-                iterations_tracker=tracker,
-                models_tracker=models_tracker,
-                fallback_tracker=fallback_tracker,
-                debug=debug,
-                slots_out=slots_out,
-                simulated_ranges=simulated_ranges,
-                **extra,
             )
-        )
+            result, iterations = _unpack_bench(_bench(**main_kwargs))
     finally:
         _measure_threads_exit()
     return result, iterations
@@ -7997,14 +8275,20 @@ def _bench_one(**kwargs):
             )
 
         project, obj, funcs, prototypes = _bench_project(
-            file, config, config["stack"], config["func"]
+            file, config, config["stack"], config["func"], target=target
         )
         arch = get_arch(project)
 
-        try:
-            obj.write_perf_map()
-        except Exception:
-            pass
+        if getattr(obj, "_perf_map_written", False) is not True:
+            try:
+                obj.write_perf_map()
+            except Exception:
+                pass
+            else:
+                try:
+                    obj._perf_map_written = True
+                except Exception:
+                    pass
 
         argv_frame = None
         if argv:
@@ -8649,7 +8933,9 @@ def _cpu_info_dict():
 def _needs_guard(arch, *chunks):
     reserved = {
         arch.canonical_register(reg)
-        for reg in getattr(arch, "_HARNESS_LOOP_REGS", _DEFAULT_HARNESS_LOOP_REGS)
+        for reg in getattr(
+            arch, "_HARNESS_LOOP_REGS", tuple(_ARCH_DEFAULTS._HARNESS_LOOP_REGS)
+        )
     }
     used = set()
     for chunk in chunks:
@@ -8682,7 +8968,7 @@ def _align_only(align):
 
 
 def _unroll_copies(text, count):
-    labels = set(_LABEL_DEF.findall(text))
+    labels = set(get_arch().asm_label_def_regex().findall(text))
     if not labels:
         return [text] * count
     copies = []
@@ -8704,7 +8990,7 @@ def _unroll_code(code, count):
     count = max(int(count), 1)
     if count == 1:
         return text
-    labels = set(_LABEL_DEF.findall(text))
+    labels = set(get_arch().asm_label_def_regex().findall(text))
     if not labels:
         if text.endswith((";", "\n")):
             return text * count
@@ -9268,7 +9554,9 @@ def _build_loop_asm(
     may_call = _contains_call(body)
     harness_regs = {
         arch.canonical_register(reg)
-        for reg in getattr(arch, "_HARNESS_LOOP_REGS", _DEFAULT_HARNESS_LOOP_REGS)
+        for reg in getattr(
+            arch, "_HARNESS_LOOP_REGS", tuple(_ARCH_DEFAULTS._HARNESS_LOOP_REGS)
+        )
     }
     needs_guard = bool(force_guard or may_call or (avoid & harness_regs))
     timing_avoid = avoid
@@ -9537,17 +9825,8 @@ def _model_probe_key(models, probe_asm, setup_asm, teardown_asm):
     return (worlds, str(probe_asm), str(setup_asm or ""), str(teardown_asm or ""))
 
 
-@_locked
-def _runtable_models(
-    models, arch, probe_asm, setup_asm="", teardown_asm="", config=None
-):
-    if not probe_asm or not models:
-        return models
-    key = _model_probe_key(models, probe_asm, setup_asm, teardown_asm)
-    cached = _RUNTABLE_MODELS.get(key)
-    if cached is not None:
-        return copy.deepcopy(cached)
-    candidates = list(models)[:_RUNTABLE_MODELS_MAX]
+def _runtable_models_impl(models, arch, probe_asm, setup_asm, teardown_asm, config):
+    candidates = list(models)[:_MODEL_COUNT_LIMIT]
     keep = [
         world
         for world in (_model_world(m) for m in candidates)
@@ -9561,11 +9840,38 @@ def _runtable_models(
                 break
     if not keep:
         keep = [_model_world(m) for m in candidates]
-    keep = keep[:_RUNTABLE_MODELS_MAX]
-    if len(_RUNTABLE_MODELS) >= _RUNTABLE_MODELS_MAX:
-        _RUNTABLE_MODELS.clear()
-    _RUNTABLE_MODELS[key] = copy.deepcopy(keep)
-    return keep
+    return keep[:_MODEL_COUNT_LIMIT]
+
+
+@functools.cache
+def _runtable_models_entry(arg):
+    return _runtable_models_impl(*arg.take())
+
+
+@_locked
+def _runtable_models(
+    models, arch, probe_asm, setup_asm="", teardown_asm="", config=None
+):
+    if not probe_asm or not models:
+        return models
+    key = _model_probe_key(models, probe_asm, setup_asm, teardown_asm)
+    try:
+        hash(key)
+    except TypeError:
+        return _runtable_models_impl(
+            models, arch, probe_asm, setup_asm, teardown_asm, config
+        )
+    kept = _runtable_models_entry(
+        _CacheEntryArg(
+            key,
+            (models, arch, probe_asm, setup_asm, teardown_asm, config),
+        )
+    )
+    return copy.deepcopy(kept)
+
+
+_runtable_models.cache_clear = _runtable_models_entry.cache_clear
+_runtable_models.cache_info = _runtable_models_entry.cache_info
 
 
 def _prepare_stack_info(info, iterations, mode, rng):

@@ -85,7 +85,6 @@ __all__ = [
     "profile",
 ]
 
-_SIGSTOP = int(signal.SIGSTOP)
 _MASK64 = 0xFFFFFFFFFFFFFFFF
 _CALIBRATION_TRIALS = 64
 _TRACK_KINDS = ("label", "func")
@@ -94,7 +93,6 @@ _TRACK_KIND_FUNC = "func"
 _PROFILE_LOCK = threading.RLock()
 _TLS_TID_SCAN_MAX = 0x1000
 _ARCH = get_arch()
-_TLS_TID_OFF_DEFAULT = _ARCH._TLS_TID_OFF_DEFAULT
 _serialized = serialized(_PROFILE_LOCK)
 _fork_serialized = serialized(_FORK_LOCK)
 
@@ -301,7 +299,7 @@ def profile(
         try:
             os.set_inheritable(ring_fd, True)
             ptrace(_PTRACE_TRACEME, 0, 0, 0)
-            os.kill(os.getpid(), _SIGSTOP)
+            os.kill(os.getpid(), signal.SIGSTOP)
             os.execv(exec_path, cmd)
         except Exception:
             os._exit(127)
@@ -345,7 +343,7 @@ def profile(
         if _tid_off is None and all(
             str(pt.get("kind", "label")) == "label" for pt in selected
         ):
-            _tid_off = _TLS_TID_OFF_DEFAULT
+            _tid_off = _ARCH._TLS_TID_OFF_DEFAULT
         pic, angr_base = _info._pic_base(exec_path)
 
         def _runtime(addr):

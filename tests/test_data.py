@@ -33,6 +33,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 
 import perf
+import perf.cfg as _cfg
 import perf.data as pr
 
 _SAMPLES = (
@@ -1335,8 +1336,8 @@ class TestParsingAndListHelpers(unittest.TestCase):
         self.assertEqual(pr.parse_option_value(""), "")
 
     def test_split_seq_and_atoms(self):
-        self.assertEqual(pr._split_seq("a, b\tc"), ["a", "b", "c"])
-        self.assertEqual(pr._parse_atom("[1,{a:2}]"), [1, {"a": 2}])
+        self.assertEqual(_cfg._split_seq("a, b\tc"), ["a", "b", "c"])
+        self.assertEqual(_cfg._parse_atom("[1,{a:2}]"), [1, {"a": 2}])
 
     def test_list_patterns_flatten_entries(self):
         self.assertEqual(pr._list_patterns(None), [])
@@ -1661,9 +1662,9 @@ class TestDataHelperEdges(unittest.TestCase):
             self.assertTrue(pr.json_frame([1, 2]).empty)
 
     def test_parse_scalar_non_finite_and_quotes(self):
-        self.assertEqual(pr._parse_scalar("'hello'"), "hello")
-        self.assertEqual(pr._parse_scalar("nan"), "nan")
-        self.assertEqual(pr._unquote('"x"'), "x")
+        self.assertEqual(_cfg._parse_scalar("'hello'"), "hello")
+        self.assertEqual(_cfg._parse_scalar("nan"), "nan")
+        self.assertEqual(_cfg._unquote('"x"'), "x")
 
     def test_read_helpers_handle_missing_and_bad_files(self):
         self.assertIsNone(pr._read_envelope_json("/does/not/exist", strict=False))
@@ -1845,7 +1846,7 @@ class TestParseValueNestedRegression(unittest.TestCase):
             pr.parse_value("{a: [1,2], b: {c: 3}}"), {"a": [1, 2], "b": {"c": 3}}
         )
         self.assertEqual(pr.parse_value("[[1,2],[3]]"), [[1, 2], [3]])
-        self.assertEqual(pr._split_seq("[1,2], 3"), ["[1,2]", "3"])
+        self.assertEqual(_cfg._split_seq("[1,2], 3"), ["[1,2]", "3"])
 
     def test_load_numeric_stdin_rejects_non_numeric_records(self):
         import types

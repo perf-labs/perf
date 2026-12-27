@@ -65,7 +65,6 @@ __all__ = [
     "plot",
 ]
 
-_group_series = _data._group_series
 _CHART = {
     "ecdf": lambda df, e, **k: _ecdf(df, e, **k),
     "point": lambda df, e, **k: _cat(df, e, _sns.pointplot, **k),
@@ -155,14 +154,14 @@ _UNSET = object()
 _PLOT_LOCK = threading.RLock()
 _serialized = serialized(_PLOT_LOCK)
 _DEFAULT_ARCH = get_arch()
-_INTEL_COLUMN = _DEFAULT_ARCH._ASM_INTEL_COLUMN
-_ATT_COLUMN = _DEFAULT_ARCH._ASM_ATT_COLUMN
 _ASM_COLUMNS = (
-    _INTEL_COLUMN,
-    _ATT_COLUMN,
+    _DEFAULT_ARCH._ASM_INTEL_COLUMN,
+    _DEFAULT_ARCH._ASM_ATT_COLUMN,
     *_DEFAULT_ARCH._ASM_HEADER_COLUMNS,
 )
-_ASM_COLUMNS_LABEL = f"{_INTEL_COLUMN}/{_ATT_COLUMN}"
+_ASM_COLUMNS_LABEL = (
+    f"{_DEFAULT_ARCH._ASM_INTEL_COLUMN}/{_DEFAULT_ARCH._ASM_ATT_COLUMN}"
+)
 _sns = _LazyModule("seaborn")
 _plt = _LazyModule("matplotlib.pyplot")
 
@@ -233,7 +232,7 @@ def ensure_group(df, groupby=None):
     if len(keys) == 1:
         col = keys[0]
         try:
-            df[col] = _group_series(df[col])
+            df[col] = _data._group_series(df[col])
         except Exception:
             pass
         return df, col
@@ -278,7 +277,7 @@ def ensure_group(df, groupby=None):
         except Exception:
             pass
         try:
-            cleaned = [_group_series(df[k]) for k in keys]
+            cleaned = [_data._group_series(df[k]) for k in keys]
             first = cleaned[0].astype(str)
             rest = [c.astype(str) for c in cleaned[1:]]
             df[label] = first.str.cat(rest, sep="/")
@@ -307,7 +306,7 @@ def ensure_group(df, groupby=None):
                 pass
         except Exception:
             try:
-                parts = [_group_series(df[k]).to_numpy(dtype=str) for k in keys]
+                parts = [_data._group_series(df[k]).to_numpy(dtype=str) for k in keys]
                 df[label] = [
                     "/".join(s for s in row if s and s not in ("nan", "None"))
                     for row in zip(*parts)
@@ -1723,7 +1722,7 @@ def _plot_flow_groups(df, type_groups, output, ascii_backend):
             raise ValueError(
                 "no control flow data: cfg needs address, size, and "
                 f"{_ASM_COLUMNS_LABEL} columns (use `perf analyze -e "
-                f"address,size,{_INTEL_COLUMN}`)\n"
+                f"address,size,{_DEFAULT_ARCH._ASM_INTEL_COLUMN}`)\n"
                 f"{_chart_help()}"
             )
     saved = []

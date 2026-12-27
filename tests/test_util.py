@@ -39,7 +39,7 @@ import pandas as pd
 from perf import util
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _bench_cli():
     path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
     loader = importlib.machinery.SourceFileLoader("perfcli_benchmark_util", str(path))

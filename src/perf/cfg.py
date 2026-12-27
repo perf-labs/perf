@@ -23,7 +23,9 @@
 import argparse
 import configparser
 import copy
+import functools
 import math
+import os
 import re
 import sysconfig
 from pathlib import Path
@@ -115,25 +117,56 @@ def parse_value(text):
     return _parse_scalar(v)
 
 
+def _perfconfig_file_signature(path=None):
+    files = _perfconfig_files(path)
+    return tuple((str(file), _perfconfig_stamp(file)) for file in files)
+
+
+def _section_value(node, key, default=None):
+    for part in str(key).split("."):
+        if not isinstance(node, dict) or part not in node:
+            return default
+        node = node[part]
+    return node
+
+
 def perfconfig_entries(section, path=None):
+    signature = _perfconfig_file_signature(path)
+    return copy.deepcopy(_perfconfig_entries_cached(section, signature))
+
+
+@functools.cache
+def _perfconfig_entries_cached(section, signature):
     entries = {}
-    for file in _perfconfig_files(path):
+    for file, _stamp in signature:
         for key, value in _entries_from_file(section, file).items():
             entries[key] = copy.deepcopy(value)
     return entries
 
 
 def perfconfig_aliases(path=None):
+    signature = _perfconfig_file_signature(path)
+    return dict(_perfconfig_aliases_cached(signature))
+
+
+@functools.cache
+def _perfconfig_aliases_cached(signature):
     aliases = {}
-    for file in _perfconfig_files(path):
+    for file, _stamp in signature:
         aliases.update(_aliases_from_file(file))
     return aliases
 
 
 def perfconfig_section(section, path=None):
-    aliases = perfconfig_aliases(path)
+    signature = _perfconfig_file_signature(path)
+    return copy.deepcopy(_perfconfig_section_cached(section, signature))
+
+
+@functools.cache
+def _perfconfig_section_cached(section, signature):
+    aliases = dict(_perfconfig_aliases_cached(signature))
     out = {}
-    for key, raw in perfconfig_entries(section, path).items():
+    for key, raw in _perfconfig_entries_cached(section, signature).items():
         values = raw if isinstance(raw, list) else [raw]
         parsed = [_parse_section_value(key, value, aliases) for value in values]
         if len(parsed) == 1:
@@ -163,12 +196,25 @@ def perfconfig_keys(section, key=None, path=None):
 
 
 def perfconfig_value(section, key, default=None, path=None):
-    node = perfconfig_section(section, path)
-    for part in str(key).split("."):
-        if not isinstance(node, dict) or part not in node:
-            return default
-        node = node[part]
-    return node
+    if perfconfig_section is _ORIGINAL_PERFCONFIG_SECTION:
+        node = _perfconfig_section_cached(section, _perfconfig_file_signature(path))
+        value = _section_value(node, key, default)
+    else:
+        node = perfconfig_section(section, path)
+        value = default
+        for part in str(key).split("."):
+            if not isinstance(node, dict) or part not in node:
+                value = default
+                break
+            node = node[part]
+            value = node
+    if isinstance(value, (dict, list, tuple, set)):
+        return copy.deepcopy(value)
+    return value
+
+
+_ORIGINAL_PERFCONFIG_SECTION = perfconfig_section
+_ORIGINAL_PERFCONFIG_VALUE = perfconfig_value
 
 
 def perfconfig_scalar(section, key, default=None, path=None):
@@ -192,11 +238,16 @@ def perfconfig_list(section, key, default=None, path=None):
     return [value]
 
 
+@functools.cache
+def _benchmark_config_cached(signature):
+    raw = _perfconfig_section_cached("benchmark", signature)
+    return {
+        key: value for key, value in raw.items() if key not in ("event", "mode", "arch")
+    }
+
+
 def benchmark_config(path=None):
-    raw = perfconfig_section("benchmark", path)
-    for key in ("event", "mode", "arch"):
-        raw.pop(key, None)
-    return raw
+    return copy.deepcopy(_benchmark_config_cached(_perfconfig_file_signature(path)))
 
 
 def analyze_config(path=None):
@@ -311,11 +362,22 @@ def explore_time_budget_value(config=None):
         return float(explore_default("time_budget"))
 
 
-def benchmark_entry(key):
-    raw = perfconfig_value("benchmark", key)
+@functools.cache
+def _benchmark_entry_cached(key, signature):
+    node = _perfconfig_section_cached("benchmark", signature)
+    raw = _section_value(node, key)
     if isinstance(raw, list) and raw and isinstance(raw[0], dict):
-        return copy.deepcopy(raw[0])
+        return raw[0]
     return {}
+
+
+def benchmark_entry(key):
+    if perfconfig_value is not _ORIGINAL_PERFCONFIG_VALUE:
+        raw = perfconfig_value("benchmark", key)
+        if isinstance(raw, list) and raw and isinstance(raw[0], dict):
+            return copy.deepcopy(raw[0])
+        return {}
+    return copy.deepcopy(_benchmark_entry_cached(key, _perfconfig_file_signature()))
 
 
 def default_stack_size():
@@ -776,7 +838,8 @@ def _perfconfig_path():
     return None
 
 
-def _installed_perfconfig_path():
+@functools.cache
+def _installed_perfconfig_path_cached():
     try:
         base = Path(__file__).resolve().parent
     except OSError:
@@ -798,6 +861,43 @@ def _installed_perfconfig_path():
         except OSError:
             continue
     return None
+
+
+def _installed_perfconfig_path():
+    return _installed_perfconfig_path_dynamic()
+
+
+def _installed_perfconfig_path_dynamic():
+    try:
+        base = Path(__file__).resolve().parent
+    except OSError:
+        return None
+    candidates = [base / name for name in _INSTALLED_NAMES]
+    try:
+        candidates.append(base.parents[1] / "etc" / "perfconfig")
+    except IndexError:
+        pass
+    try:
+        data = Path(sysconfig.get_path("data"))
+        candidates.extend(data / "perf" / name for name in _INSTALLED_NAMES)
+    except Exception:
+        pass
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+_INSTALLED_PERFCONFIG_PATH_IMPL = _installed_perfconfig_path
+
+
+def _resolve_installed_perfconfig_path():
+    if _installed_perfconfig_path is _INSTALLED_PERFCONFIG_PATH_IMPL:
+        return _installed_perfconfig_path_cached()
+    return _installed_perfconfig_path()
 
 
 def _same_path(left, right):
@@ -824,16 +924,42 @@ def _override_perfconfig_files(path=None):
     return files
 
 
+@functools.cache
+def _default_perfconfig_files_cached(
+    _cwd, _home, installed, _cwd_fn, _home_fn, _is_file_fn, _path_fn, _installed_fn
+):
+    files = []
+    if installed is not None:
+        files.append(Path(installed))
+    for candidate in _override_perfconfig_files():
+        _add_config_file(files, candidate)
+    return tuple(files)
+
+
 def _perfconfig_files(path=None):
     if path is not None:
         return _override_perfconfig_files(path)
-    files = []
-    installed = _installed_perfconfig_path()
-    if installed is not None:
-        files.append(installed)
-    for candidate in _override_perfconfig_files():
-        _add_config_file(files, candidate)
-    return files
+    try:
+        cwd = str(Path.cwd())
+    except OSError:
+        cwd = None
+    try:
+        home = str(Path.home())
+    except Exception:
+        home = None
+    installed = _resolve_installed_perfconfig_path()
+    return list(
+        _default_perfconfig_files_cached(
+            cwd,
+            home,
+            str(installed) if installed is not None else None,
+            getattr(Path.cwd, "__func__", Path.cwd),
+            getattr(Path.home, "__func__", Path.home),
+            getattr(Path.is_file, "__func__", Path.is_file),
+            _perfconfig_path,
+            _installed_perfconfig_path,
+        )
+    )
 
 
 def _join_line_continuations(text):
@@ -880,7 +1006,16 @@ def _hoist_top_level_aliases(text):
     return f"[{_GLOBAL_ALIASES}]\n" + "".join(aliases) + "".join(out)
 
 
-def _perfconfig_parser(path):
+def _perfconfig_stamp(path):
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
+@functools.cache
+def _perfconfig_parser_cached(path, _mtime_ns, _size, _ino):
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
@@ -901,6 +1036,13 @@ def _perfconfig_parser(path):
     except (configparser.Error, ValueError):
         return None
     return parser
+
+
+def _perfconfig_parser(path):
+    stamp = _perfconfig_stamp(path)
+    if stamp is None:
+        return None
+    return _perfconfig_parser_cached(str(path), *stamp)
 
 
 def _history(parser, section):
@@ -997,8 +1139,7 @@ def _set_section_key(out, key, value):
     node[parts[-1]] = value
 
 
-def _explore_defaults(section, path=None):
-    raw = perfconfig_value(section, "backend.explore", path=path)
+def _parse_explore_defaults(raw):
     out = {}
     if not isinstance(raw, dict):
         return out
@@ -1014,6 +1155,24 @@ def _explore_defaults(section, path=None):
             except (TypeError, ValueError):
                 out[key] = value
     return out
+
+
+@functools.cache
+def _explore_defaults_cached(section, signature):
+    raw = _section_value(
+        _perfconfig_section_cached(section, signature), "backend.explore"
+    )
+    return _parse_explore_defaults(raw)
+
+
+def _explore_defaults(section, path=None):
+    if perfconfig_value is not _ORIGINAL_PERFCONFIG_VALUE:
+        return _parse_explore_defaults(
+            perfconfig_value(section, "backend.explore", path=path)
+        )
+    return copy.deepcopy(
+        _explore_defaults_cached(section, _perfconfig_file_signature(path))
+    )
 
 
 def _alias_events(value, aliases, seen):

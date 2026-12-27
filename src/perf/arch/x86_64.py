@@ -315,7 +315,6 @@ _PROT_RW = _PROT_R | _PROT_W
 _PROT_X = 0x4
 _PROT_RX = _PROT_R | _PROT_X
 _PROT_RWX = _PROT_R | _PROT_W | _PROT_X
-_PAGE_SIZE = mmap.PAGESIZE
 _SUBREG_TO_FULL = {
     "eax": "rax",
     "ax": "rax",
@@ -592,11 +591,9 @@ _NR_PERF_EVENT_OPEN = 298
 _NR_MMAP = 9
 _NR_SET_MEMPOLICY = 238
 _NR_GET_MEMPOLICY = 239
-_PERF_SYSCALL_NR = _NR_PERF_EVENT_OPEN
 _PTRACE_GETREGS = 12
 _PTRACE_SETREGS = 13
 _IP_REGISTER = "rip"
-_SP_REGISTER = "rsp"
 _FLAGS_REGISTER = "eflags"
 _FLAG_PART_REGISTERS = ("cc_dep1", "cc_dep2", "cc_ndep")
 _THREAD_POINTER_REGISTER = "fs_base"
@@ -661,7 +658,6 @@ _ABS_MOV_OPCODES = (b"\xa0", b"\xa1", b"\xa2", b"\xa3")
 _INSTRUCTION_PREFIXES = frozenset(
     (0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0, 0xF2, 0xF3)
 )
-_NATIVE_RET_TYPE = ctypes.c_long  # pylint: disable=invalid-name
 _NATIVE_ARG_SCRATCH = (
     "xor eax, eax",
     "xor ecx, ecx",
@@ -1168,7 +1164,7 @@ _PROC_CPUINFO_MAP = {
 }
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _proc_cpuinfo():
     info = {}
     try:
@@ -1190,7 +1186,7 @@ def _proc_cpuinfo():
     return info
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _cpu_info():
     return _proc_cpuinfo()
 
@@ -1497,7 +1493,7 @@ def _score(pattern, actual):
     return total
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def assemble(asm, addr=0):
     encoding, _ = assembler().asm(asm, addr)
     return bytes(encoding)
@@ -1511,7 +1507,7 @@ def imm(v):
     return _imm(value)
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def canonical_data_reg(name):
     n = str(name).strip().lower()
     if n.startswith("arg"):
@@ -1561,7 +1557,7 @@ def data_reg_keys(reg):
     return out
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def normalize_asm(code):
     if not code:
         return code
@@ -1581,7 +1577,7 @@ def tsc_reader_bytes():
     return assemble(_TSC_READER_ASM)
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def cpuid_tsc_hz():
     try:
         page = mmap.mmap(
@@ -2359,7 +2355,7 @@ def wrap_preserve_asm(code, regs):
     return "\n".join(part for part in parts if str(part).strip())
 
 
-@functools.lru_cache(maxsize=512)
+@functools.cache
 def mov_assembles(line):
     try:
         assemble(line)
@@ -2684,7 +2680,7 @@ def resolve_mem_cache(config):
     return out
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def has_cldemote():
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as fh:
@@ -2698,7 +2694,7 @@ def has_cldemote():
     return False
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def cldemote_asm(address_reg):
     n = str(address_reg).strip().lower()
     if n not in _REG_CODES:
@@ -2724,18 +2720,18 @@ def settle_asm(n=_SETTLE_PAUSES):
 
 
 def page_runs(addresses, merge_gap=_TLB_MERGE_GAP, max_pages=_TLB_RUN_PAGES, avoid=()):
-    pages = sorted({int(a) & ~(_PAGE_SIZE - 1) for a in addresses or ()})
+    pages = sorted({int(a) & ~(mmap.PAGESIZE - 1) for a in addresses or ()})
     runs = _merge_pages(pages, merge_gap, max_pages)
     if not avoid:
         return runs
-    blocked = sorted({int(a) & ~(_PAGE_SIZE - 1) for a in avoid})
+    blocked = sorted({int(a) & ~(mmap.PAGESIZE - 1) for a in avoid})
     parts = []
     for run in runs:
         for part in _split_run(run, blocked):
             if not part:
                 continue
             start, count = part
-            stop = start + count * _PAGE_SIZE
+            stop = start + count * mmap.PAGESIZE
             index = bisect.bisect_left(pages, start)
             if index < len(pages) and pages[index] < stop:
                 parts.append(part)
@@ -3785,7 +3781,7 @@ def call_native_asm(addr):
 
 
 def call_buffered(code_addr):
-    fn = ctypes.CFUNCTYPE(_NATIVE_RET_TYPE)(int(code_addr))
+    fn = ctypes.CFUNCTYPE(ctypes.c_long)(int(code_addr))
     return int(fn())
 
 
@@ -4372,7 +4368,8 @@ def _decode_complete(raw, base):
     return insns
 
 
-def asm_features(blob, base=0):
+@functools.cache
+def _asm_features_cached(blob, base):
     features = {
         "calls": False,
         "branches": False,
@@ -4410,6 +4407,25 @@ def asm_features(blob, base=0):
     features["call_targets"] = call_targets
     features["jump_targets"] = jump_targets
     return features
+
+
+def asm_features(blob, base=0):
+    try:
+        cached = _asm_features_cached(bytes(blob), int(base))
+    except Exception:
+        cached = {
+            "calls": False,
+            "branches": False,
+            "memory": False,
+            "fault": False,
+            "call_targets": [],
+            "jump_targets": [],
+        }
+    return {
+        **cached,
+        "call_targets": list(cached["call_targets"]),
+        "jump_targets": list(cached["jump_targets"]),
+    }
 
 
 _CONTROL_FAULT_MNEMONICS = frozenset(
@@ -5228,7 +5244,7 @@ def _opcode_body(raw):
     return raw[index:]
 
 
-@functools.lru_cache(maxsize=16384)
+@functools.cache
 def _imm(value):
     return f"0x{value & 0xFFFFFFFFFFFFFFFF:x}"
 
@@ -5303,17 +5319,17 @@ def _pte_protection(prot):
     return (int(prot) & _PROT_W, not int(prot) & _PROT_X)
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _mprotect_asm(page, pages, prot, toggle, prologue):
     try:
-        page = int(page) & ~(_PAGE_SIZE - 1)
+        page = int(page) & ~(mmap.PAGESIZE - 1)
         pages = max(int(pages), 1)
     except (TypeError, ValueError):
         pages = 1
     if toggle:
         body = [
             f"mov rdi, {imm(page)}",
-            f"mov rsi, {imm(pages * _PAGE_SIZE)}",
+            f"mov rsi, {imm(pages * mmap.PAGESIZE)}",
             f"mov rdx, 0x{_PROT_RWX:x}",
         ]
         delta = _PROT_RWX ^ int(prot)
@@ -5336,7 +5352,7 @@ def _mprotect_asm(page, pages, prot, toggle, prologue):
     else:
         body = [
             f"mov rdi, {imm(page)}",
-            f"mov rsi, {imm(pages * _PAGE_SIZE)}",
+            f"mov rsi, {imm(pages * mmap.PAGESIZE)}",
             f"mov rdx, 0x{int(prot):x}",
         ]
     body += [f"mov rax, {_NR_MPROTECT}", "syscall"]
@@ -5348,7 +5364,7 @@ def _mprotect_asm(page, pages, prot, toggle, prologue):
 def _merge_pages(pages, merge_gap, max_pages):
     runs = []
     for page in pages:
-        count = (page - runs[-1][0]) // _PAGE_SIZE + 1 if runs else 1
+        count = (page - runs[-1][0]) // mmap.PAGESIZE + 1 if runs else 1
         if runs and count <= runs[-1][1] + merge_gap and count <= max_pages:
             runs[-1][1] = count
         else:
@@ -5358,16 +5374,16 @@ def _merge_pages(pages, merge_gap, max_pages):
 
 def _split_run(run, blocked):
     start, count = run
-    stop = start + count * _PAGE_SIZE
+    stop = start + count * mmap.PAGESIZE
     out, low = [], start
     for page in blocked:
         if page < low or page >= stop:
             continue
         if page > low:
-            out.append((low, (page - low) // _PAGE_SIZE))
-        low = page + _PAGE_SIZE
+            out.append((low, (page - low) // mmap.PAGESIZE))
+        low = page + mmap.PAGESIZE
     if low < stop:
-        out.append((low, (stop - low) // _PAGE_SIZE))
+        out.append((low, (stop - low) // mmap.PAGESIZE))
     return out
 
 
@@ -5559,7 +5575,7 @@ def _cache_key_for_tiers(tiers):
     return None
 
 
-@functools.lru_cache(maxsize=64)
+@functools.cache
 def _tier_tag_cached(s):
     hit = _CACHE_TIER_TAGS.get(s)
     if hit is not None:
@@ -5678,7 +5694,7 @@ def _tier_levels(config, key, tiers):
     return out
 
 
-@functools.lru_cache(maxsize=64)
+@functools.cache
 def _tier_shortcut(name):
     if not isinstance(name, str):
         return None
@@ -5726,7 +5742,7 @@ def _store_asm(addr, v):
     return [head, f"mov rax, {imm(v)}", "mov qword ptr [r12], rax"]
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _is_addr_key(key):
     try:
         int(str(key), 0)
@@ -5755,7 +5771,7 @@ def _split_default_addrs(entry):
     return default, addrs
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _is_reg_key(key):
     s = str(key).strip()
     if not s or s == "default":
@@ -5811,7 +5827,7 @@ def _tier_rate(levels, tier):
     return levels.get(tier) if isinstance(levels, dict) else None
 
 
-@functools.lru_cache(maxsize=4096)
+@functools.cache
 def _memory_shortcut(name):
     if not isinstance(name, str):
         return None

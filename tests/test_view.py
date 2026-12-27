@@ -45,7 +45,7 @@ def _cli():
     return module
 
 
-@functools.lru_cache(maxsize=1)
+@functools.cache
 def _bench():
     path = Path(__file__).resolve().parent.parent / "bin" / "perf-benchmark"
     loader = importlib.machinery.SourceFileLoader("perfcli_bench", str(path))

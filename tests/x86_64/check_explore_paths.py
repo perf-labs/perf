@@ -337,7 +337,9 @@ assert synth_regs(libc_true_err, "rdi") == {0x41000000000}
 assert row_values(libc_false_rows, "mov eax, 1") == set()
 assert row_values(libc_false_rows, "mov eax, 2") == {0x41000000000}
 
-(_, main_rows, _), _, main_err = run_pair(BINARY, "main", want=expected(1, 0, 4))
+(_, main_rows, _), _, main_err = run_pair(
+    BINARY, "main", extra=["--data.rdi=1"], want=expected(1, 0, 4)
+)
 main_synth = parse_synth(main_err)
 assert as_set(main_synth["regs"]["rdi"]) == {1}
 assert as_set(main_synth["regs"]["rsi"]) == {0x4200000000}

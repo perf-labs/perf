@@ -1369,7 +1369,7 @@ class TestBenchTemplates(unittest.TestCase):
 
 class TestMovedX86Helpers(unittest.TestCase):
     def test_perf_syscall_nr(self):
-        self.assertEqual(x86_64._PERF_SYSCALL_NR, 298)
+        self.assertEqual(x86_64._NR_PERF_EVENT_OPEN, 298)
 
     def test_angr_names_and_bases(self):
         self.assertEqual(x86_64._ANGR_ARCH_NAME, "AMD64")
@@ -1800,16 +1800,6 @@ class TestMovedX86Helpers(unittest.TestCase):
 
 
 class TestElfArchitectureBoundary(unittest.TestCase):
-    def test_elf_reloc_types_are_the_architecture_module_values(self):
-        from perf.exec import ElfConst
-
-        self.assertEqual(ElfConst.R_X86_64_64, x86_64._R_X86_64_64)
-        self.assertEqual(ElfConst.R_X86_64_COPY, x86_64._R_X86_64_COPY)
-        self.assertEqual(ElfConst.R_X86_64_GLOB_DAT, x86_64._R_X86_64_GLOB_DAT)
-        self.assertEqual(ElfConst.R_X86_64_JUMP_SLOT, x86_64._R_X86_64_JUMP_SLOT)
-        self.assertEqual(ElfConst.R_X86_64_RELATIVE, x86_64._R_X86_64_RELATIVE)
-        self.assertEqual(ElfConst.R_X86_64_IRELATIVE, x86_64._R_X86_64_IRELATIVE)
-
     def test_word_and_stack_shape_are_the_architecture_modules(self):
         self.assertEqual(x86_64._POINTER_SIZE, 8)
         self.assertEqual(x86_64._STACK_ENTRY_ALIGN, 16)

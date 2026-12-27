@@ -852,10 +852,10 @@ def _field_rows_by_name(df):
 def _debug_seen(test, exe, **kw):
     import angr
 
-    from perf.bench import _BENCH_PROJECTS
+    from perf.bench import _bench_project_entry
 
-    _BENCH_PROJECTS.clear()
-    test.addCleanup(_BENCH_PROJECTS.clear)
+    _bench_project_entry.cache_clear()
+    test.addCleanup(_bench_project_entry.cache_clear)
     seen = []
     real = angr.Project
 
@@ -864,7 +864,7 @@ def _debug_seen(test, exe, **kw):
         return real(*args, **kwargs)
 
     with patch("angr.Project", side_effect=wrap):
-        _BENCH_PROJECTS.clear()
+        _bench_project_entry.cache_clear()
         df = perf.analyze(target=f"{exe}:myfunc", **kw)
     return seen, df
 
@@ -1681,10 +1681,10 @@ class TestDecompile(unittest.TestCase):
             mca_mod._FastRegionIdentifier._nested_loop_count(graph, scc, head), 0
         )
         cycle = nx.DiGraph([(1, 2), (2, 1)])
-        mca_mod._FastRegionIdentifier._head_cache = {}
+        mca_mod._fast_can_head_loop.cache_clear()
         self.assertTrue(mca_mod._FastRegionIdentifier._can_head_loop(cycle, {1, 2}, 1))
         self.assertTrue(mca_mod._FastRegionIdentifier._can_head_loop(cycle, {1, 2}, 1))
-        self.assertEqual(len(mca_mod._FastRegionIdentifier._head_cache), 1)
+        self.assertEqual(mca_mod._fast_can_head_loop.cache_info().currsize, 1)
 
         package = mca_mod._angr_decompiler_pkg
         module = mca_mod._angr_decompiler
@@ -4180,10 +4180,14 @@ class TestExploreConfig(unittest.TestCase):
         self.assertIsNotNone(mca_mod._explore_deadline(1))
 
     def test_explore_limits_are_part_of_cache_keys(self):
-        from perf.mca import _EXPLORE_CACHE, _explore_asm_cached, _explore_target_cached
+        from perf.mca import (
+            _explore_asm_cached,
+            _explore_cached,
+            _explore_target_cached,
+        )
 
-        _EXPLORE_CACHE.clear()
-        self.addCleanup(_EXPLORE_CACHE.clear)
+        _explore_cached.cache_clear()
+        self.addCleanup(_explore_cached.cache_clear)
         arch = get_arch()
         configs = (
             {"backend": {"explore": {"steps": 1}}},
@@ -4204,7 +4208,7 @@ class TestExploreConfig(unittest.TestCase):
                 )
         self.assertEqual(explored.call_count, 2)
 
-        _EXPLORE_CACHE.clear()
+        _explore_cached.cache_clear()
         funcs = {"f": (0x1000, 0x1010)}
         with patch.object(mca_mod, "explore", return_value=[]) as explored:
             for config in configs:
@@ -4227,10 +4231,10 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(explored.call_count, 2)
 
     def test_target_cache_key_includes_teardown_and_errors(self):
-        from perf.mca import _EXPLORE_CACHE, _explore_target_cached
+        from perf.mca import _explore_cached, _explore_target_cached
 
-        _EXPLORE_CACHE.clear()
-        self.addCleanup(_EXPLORE_CACHE.clear)
+        _explore_cached.cache_clear()
+        self.addCleanup(_explore_cached.cache_clear)
         funcs = {"f": (0x1000, 0x1010)}
         with patch.object(mca_mod, "explore", return_value=[]) as explored:
             for teardown, errors in (
@@ -4259,10 +4263,10 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(explored.call_count, 3)
 
     def test_target_cache_key_normalizes_list_data(self):
-        from perf.mca import _EXPLORE_CACHE, _explore_target_cached
+        from perf.mca import _explore_cached, _explore_target_cached
 
-        _EXPLORE_CACHE.clear()
-        self.addCleanup(_EXPLORE_CACHE.clear)
+        _explore_cached.cache_clear()
+        self.addCleanup(_explore_cached.cache_clear)
         funcs = {"f": (0x1000, 0x1010)}
         with patch.object(mca_mod, "explore", return_value=[]) as explored:
             for data in (
@@ -4316,31 +4320,25 @@ class TestExploreConfig(unittest.TestCase):
         self.assertEqual(kwargs["_deadline"], 12.0)
 
     def test_caches_are_unlimited(self):
-        from perf.mca import (
-            _EXPLORE_CACHE,
-            _MODEL_CACHE,
-            _explore_cached,
-            _models_cached,
-        )
+        from perf.mca import _explore_cached, _models_cached
 
-        _EXPLORE_CACHE.clear()
-        _MODEL_CACHE.clear()
-        self.addCleanup(_EXPLORE_CACHE.clear)
-        self.addCleanup(_MODEL_CACHE.clear)
+        _explore_cached.cache_clear()
+        _models_cached.cache_clear()
+        self.addCleanup(_explore_cached.cache_clear)
+        self.addCleanup(_models_cached.cache_clear)
         with patch.object(mca_mod, "solve", return_value=[]):
             for i in range(20):
                 _models_cached([{"key": i}], None, None)
-        self.assertEqual(len(_MODEL_CACHE), 20)
+        self.assertEqual(_models_cached.cache_info().currsize, 20)
         for i in range(40):
             _explore_cached(f"k{i}", lambda: [])
-        self.assertEqual(len(_EXPLORE_CACHE), 40)
-        self.assertIn("k0", _EXPLORE_CACHE)
+        self.assertEqual(_explore_cached.cache_info().currsize, 40)
 
     def test_ifunc_exploration_uses_config(self):
-        from perf.mca import _IFUNC_TARGETS, _ifunc_impl_cached
+        from perf.mca import _ifunc_impl_cached
 
-        _IFUNC_TARGETS.clear()
-        self.addCleanup(_IFUNC_TARGETS.clear)
+        _ifunc_impl_cached.cache_clear()
+        self.addCleanup(_ifunc_impl_cached.cache_clear)
         project = SimpleNamespace(
             loader=SimpleNamespace(main_object=SimpleNamespace(binary="a.out"))
         )
@@ -4515,7 +4513,8 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
     def test_concrete_false_adds_constraint_only(self):
         from angr import claripy
 
-        from perf.mca import _ASM_SCRATCH_BASE, _pin_unknown_regs
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
+        from perf.mca import _pin_unknown_regs
 
         arch = self._arch()
         state = Mock()
@@ -4533,7 +4532,8 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
     def test_concrete_true_stores_scratch_concretely(self):
         from angr import claripy
 
-        from perf.mca import _ASM_SCRATCH_BASE, _pin_unknown_regs
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
+        from perf.mca import _pin_unknown_regs
 
         arch = self._arch()
         state = Mock()
@@ -4574,7 +4574,8 @@ class TestPinUnknownRegsConcrete(unittest.TestCase):
         self.assertEqual(state.registers.store.call_count, 1)
 
     def test_bits_fallback_to_64(self):
-        from perf.mca import _ASM_SCRATCH_BASE, _pin_unknown_regs
+        from perf.arch.x86_64 import _ASM_SCRATCH_BASE
+        from perf.mca import _pin_unknown_regs
 
         arch = self._arch()
         state = Mock()
@@ -5520,7 +5521,7 @@ class TestAnalyzeInputsParam(unittest.TestCase):
 class TestMcaCaches(unittest.TestCase):
     def test_solution_key_content_based(self):
 
-        mca_mod._MODEL_CACHE.clear()
+        mca_mod._models_cached.cache_clear()
         sols = [{"a": 1}, {"b": 2}]
         with patch.object(mca_mod, "solve", return_value=[{"m": 1}]) as mock_solve:
             out1 = mca_mod._models_cached(sols, {}, mca_mod.get_arch())
@@ -5530,14 +5531,12 @@ class TestMcaCaches(unittest.TestCase):
 
     def test_cache_keeps_everything(self):
 
-        mca_mod._EXPLORE_CACHE.clear()
+        mca_mod._explore_cached.cache_clear()
         mca_mod._explore_cached("k1", lambda: "v1")
         mca_mod._explore_cached("k2", lambda: "v2")
         mca_mod._explore_cached("k3", lambda: "v3")
-        self.assertIn("k1", mca_mod._EXPLORE_CACHE)
-        self.assertIn("k2", mca_mod._EXPLORE_CACHE)
-        self.assertIn("k3", mca_mod._EXPLORE_CACHE)
-        mca_mod._EXPLORE_CACHE.clear()
+        self.assertEqual(mca_mod._explore_cached.cache_info().currsize, 3)
+        mca_mod._explore_cached.cache_clear()
 
 
 if __name__ == "__main__":
@@ -5547,7 +5546,7 @@ if __name__ == "__main__":
 class TestMcAAuditRegressions(unittest.TestCase):
     def test_models_cached_keeps_every_solution(self):
 
-        mca_mod._MODEL_CACHE.clear()
+        mca_mod._models_cached.cache_clear()
         solutions = [{"n": i} for i in range(7)]
         with patch.object(
             mca_mod,
@@ -5557,7 +5556,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
             out = mca_mod._models_cached(solutions, None, None)
         self.assertEqual(len(out), 7)
         self.assertEqual(len(solve.call_args.args[0]), 7)
-        mca_mod._MODEL_CACHE.clear()
+        mca_mod._models_cached.cache_clear()
 
     def test_map_state_mem_pages_stores_64bit_and_maps_crossing_page(self):
         from angr import claripy
@@ -5934,10 +5933,8 @@ class TestIfuncHelpers(unittest.TestCase):
             )
 
     def test_ifunc_impl_cached_paths(self):
-        old = dict(mca_mod._IFUNC_TARGETS)
-        self.addCleanup(
-            lambda: (mca_mod._IFUNC_TARGETS.clear(), mca_mod._IFUNC_TARGETS.update(old))
-        )
+        mca_mod._ifunc_impl_cached.cache_clear()
+        self.addCleanup(mca_mod._ifunc_impl_cached.cache_clear)
         project = _ifunc_project(b"\xc3" + b"\x90" * 8)
         with (
             patch.object(

@@ -29,7 +29,6 @@ import urllib.request
 from . import x86_64
 
 __all__ = [
-    "COLUMNS",
     "arch",
     "cache_dir",
     "costs",
@@ -39,8 +38,6 @@ __all__ = [
     "xml_path",
 ]
 
-COLUMNS = x86_64.COLUMNS
-_OFFLINE = x86_64._OFFLINE
 _ARCHES = {
     "x86-64": x86_64,
     "x86_64": x86_64,
@@ -120,7 +117,7 @@ def xml_path():
     configured = os.environ.get(_UOPS_XML)
     if configured is not None:
         value = configured.strip()
-        if value.lower() in _OFFLINE:
+        if value.lower() in x86_64._OFFLINE:
             return None
         if value.lower().startswith(("http://", "https://")):
             path = os.path.join(cache_dir(), "instructions.xml")

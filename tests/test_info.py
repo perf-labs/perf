@@ -1040,8 +1040,8 @@ class TestInfoHelpers(unittest.TestCase):
 class TestFunctionsCacheConcurrency(unittest.TestCase):
     def test_functions_cache_releases_lock_during_compute(self):
 
-        info._FUNCTIONS_MEMO.clear()
-        self.addCleanup(info._FUNCTIONS_MEMO.clear)
+        info._functions_cached.cache_clear()
+        self.addCleanup(info._functions_cached.cache_clear)
         held_during_compute = {}
 
         real_analyze = info._analyze_functions
@@ -1328,8 +1328,8 @@ class TestFunctionTables(unittest.TestCase):
         import importlib
 
         self.info = importlib.import_module("perf.info")
-        self.info._FUNCTIONS_MEMO.clear()
-        self.addCleanup(self.info._FUNCTIONS_MEMO.clear)
+        self.info._functions_cached.cache_clear()
+        self.addCleanup(self.info._functions_cached.cache_clear)
 
     @staticmethod
     def _project(binary="/bin/true"):
@@ -1417,9 +1417,8 @@ class TestFunctionTables(unittest.TestCase):
             )
         cached.assert_called_once_with(("/bin/true", 1, 2, 3, 4), [])
 
-    def test_functions_cached_hits_and_clears(self):
-        self.info._FUNCTIONS_MEMO[("hit",)] = ({"x": (0, 1)}, {})
-        self.assertEqual(self.info._functions_cached(("hit",), ()), ({"x": (0, 1)}, {}))
+    def test_functions_cached_hits_and_copies(self):
+        self.info._functions_cached.cache_clear()
         cfg = Mock()
         with (
             patch("angr.Project") as load,
@@ -1430,29 +1429,24 @@ class TestFunctionTables(unittest.TestCase):
             ),
         ):
             load.return_value.analyses.CFGFast.return_value = cfg
-            self.assertEqual(
-                self.info._functions_cached(("prog", 1, 2, 3, 4), ()),
-                ({"f": (1, 2)}, {}),
-            )
-            self.assertEqual(
-                self.info._functions_cached(("prog", 1, 2, 3, 4), ()),
-                ({"f": (1, 2)}, {}),
-            )
+            first = self.info._functions_cached(("prog", 1, 2, 3, 4), ())
+            self.assertEqual(first, ({"f": (1, 2)}, {}))
+            first[0]["f"] = (9, 9)
+            second = self.info._functions_cached(("prog", 1, 2, 3, 4), ())
+            self.assertEqual(second, ({"f": (1, 2)}, {}))
         self.assertEqual(load.call_count, 1)
 
-    def test_functions_cache_is_bounded(self):
-        self.info._FUNCTIONS_MEMO_MAX = 2
-        self.addCleanup(setattr, self.info, "_FUNCTIONS_MEMO_MAX", 8)
-        for index in range(2):
-            self.info._FUNCTIONS_MEMO[(index,)] = ({}, {})
+    def test_functions_cache_is_unlimited(self):
+        self.info._functions_cached.cache_clear()
         with (
             patch("angr.Project"),
             patch.object(
                 self.info, "_analyze_functions", return_value=({"f": (1, 2)}, {})
             ),
         ):
-            self.info._functions_cached(("new",), ())
-        self.assertEqual(set(self.info._FUNCTIONS_MEMO), {("new",)})
+            for index in range(12):
+                self.info._functions_cached((str(index),), ())
+        self.assertEqual(self.info._functions_cached.cache_info().currsize, 12)
 
     def test_analyze_functions_merges_symbols_and_prototypes(self):
         class Block:
@@ -2121,29 +2115,19 @@ class TestMetadataWarnings(unittest.TestCase):
 
 
 class TestFunctionsCachedRace(unittest.TestCase):
-    def test_second_cache_probe_returns_the_winning_entry(self):
+    def test_cached_entries_are_returned_as_copies(self):
         found = {"f": (0x1000, 0x1010)}
-
-        class RaceMemo(dict):
-            def __init__(self):
-                super().__init__()
-                self.calls = 0
-
-            def get(self, key, default=None):
-                self.calls += 1
-                if self.calls == 1:
-                    return None
-                return (found, {})
-
         project = SimpleNamespace(analyses=SimpleNamespace(CFGFast=SimpleNamespace))
-        memo = RaceMemo()
+        info._functions_cached.cache_clear()
+        self.addCleanup(info._functions_cached.cache_clear)
         with (
-            patch.object(info, "_FUNCTIONS_MEMO", memo),
             patch("angr.Project", return_value=project),
             patch.object(info, "_analyze_functions", return_value=(found, {})),
         ):
             out = info._functions_cached(("k",), [])
-        self.assertEqual(out, (found, {}))
+            out[0]["new"] = (0, 1)
+            again = info._functions_cached(("k",), [])
+        self.assertEqual(again, (found, {}))
 
 
 class TestCpuInfoErrorPaths(unittest.TestCase):

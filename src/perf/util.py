@@ -44,16 +44,7 @@ from rich.progress import (
 )
 
 from .arch import arch as get_arch
-
-# pylint: disable-next=unused-import,useless-import-alias
-from .cfg import (
-    _parse_atom as _parse_atom,
-    _parse_scalar as _parse_scalar,
-    _split_seq as _split_seq,
-    _split_top_level as _split_top_level,
-    _unquote as _unquote,
-    parse_value,
-)
+from .cfg import parse_value
 from .core import _split_list
 
 __all__ = [
@@ -79,9 +70,7 @@ __all__ = [
 ]
 
 _active_progress = contextvars.ContextVar("perf_progress", default=None)
-_ASM_NAME_RE = get_arch().asm_name_regex()
 
-_ASM_LABEL = _ASM_NAME_RE
 _DOTTED_KEYS = ("config.", "data.")
 
 
@@ -342,7 +331,9 @@ def parse_code(code):
     if not prefix:
         return None, region(rest), None
     if rest[:1].isspace() and not prefix.startswith("~") and not os.path.exists(prefix):
-        if _ASM_NAME_RE.fullmatch(prefix) and not prefix.lower().endswith(
+        if get_arch().asm_name_regex().fullmatch(
+            prefix
+        ) and not prefix.lower().endswith(
             (".out", ".so", ".o", ".a", ".exe", ".elf", ".bin", ".dylib", ".dll")
         ):
             return None, None, text

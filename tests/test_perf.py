@@ -4907,9 +4907,22 @@ class TestArgvCommands(unittest.TestCase):
         cls.exe = _binary_with_argv(cls._tmp)
         if cls.exe is None:
             raise unittest.SkipTest("gcc unavailable")
+        import perf.bench as bench_mod
+
+        cls._elfs = []
+        real_elf = bench_mod.Elf
+
+        class _RecordingElf(real_elf):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                cls._elfs.append(self)
+
+        cls._elf_patcher = patch.object(bench_mod, "Elf", _RecordingElf)
+        cls._elf_patcher.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls._elf_patcher.stop()
         shutil.rmtree(cls._tmp, ignore_errors=True)
 
     def setUp(self):
@@ -4920,10 +4933,14 @@ class TestArgvCommands(unittest.TestCase):
         patcher.start()
 
     def _mapping(self):
-        from perf.bench import _BENCH_PROJECTS
-
-        key = next(k for k in _BENCH_PROJECTS if str(k[0]) == self.exe)
-        return _BENCH_PROJECTS[key][1]
+        obj = next(
+            (item for item in reversed(self._elfs) if item.requested == self.exe),
+            None,
+        )
+        if obj is None and self._elfs:
+            obj = self._elfs[-1]
+        self.assertIsNotNone(obj)
+        return obj
 
     def _words(self):
         obj = self._mapping()

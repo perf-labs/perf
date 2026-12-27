@@ -51,7 +51,6 @@ from .core import (
 
 __all__ = [
     "Elf",
-    "ElfConst",
     "align_down",
     "align_up",
     "call_native",
@@ -85,26 +84,11 @@ _MIN_STACK_SIZE = 0x100
 _MAP_FIXED = 0x10
 _PERF_MAP = "/tmp/perf-{pid}.map"
 _OBJ_LINK_DEPS = []
-_EXEC_LINKS = {}
-_EXEC_LINKS_MAX = 4096
 _SHARED_LIBS = {}
 _EXIT_HOOKS = {}
 _REGISTERED_EXITS = []
 _EXEC_LOCK = threading.RLock()
-_SYMTAB_CACHE = {}
-_SYMTAB_CACHE_MAX = 32
-_IFUNC_CACHE = {}
-_IFUNC_CACHE_MAX = 32
 _exec_locked = serialized(_EXEC_LOCK)
-
-
-class ElfConst:  # pylint: disable=too-few-public-methods
-    ASLR_DISABLED = 0x40000
-    PAGE_SIZE = mmap.PAGESIZE
-
-
-for _rel_name, _rel_value in _ARCH.elf_relocation_constants().items():
-    setattr(ElfConst, _rel_name, _rel_value)
 
 
 class Elf:
@@ -1004,7 +988,7 @@ class Elf:
     @staticmethod
     def _disable_aslr():
         try:
-            Elf.libc.personality(ElfConst.ASLR_DISABLED)
+            Elf.libc.personality(0x40000)
         except Exception:
             pass
 
@@ -1471,38 +1455,37 @@ def link_object(path):
     raise RuntimeError(f"failed to link object {path!r} with {tried}: {last_err}")
 
 
-def resolve_exec(path):
-    path = str(path)
-    stamp = _exec_stamp(path)
-    with _EXEC_LOCK:
-        hit = _EXEC_LINKS.get(path)
-        if hit is not None and hit[0] == stamp:
-            return hit[1]
+@functools.cache
+def _resolve_exec_cached(path, _stamp):
     if path.lower().endswith((".s", ".asm")):
-        _exec_links_store(path, stamp, path)
         return path
     try:
         linkable = needs_link(path)
     except Exception:
         linkable = False
     if linkable:
-        resolved = link_object(path)
-        _exec_links_store(path, stamp, resolved)
-        return resolved
+        return link_object(path)
     script_target = _linker_script_target(path)
     if script_target is not None:
-        _exec_links_store(path, stamp, script_target)
         return script_target
     _ensure_elf(path)
-    _exec_links_store(path, stamp, path)
     return path
 
 
-def align_down(addr, align=ElfConst.PAGE_SIZE):
+def resolve_exec(path):
+    path = str(path)
+    return _resolve_exec_cached(path, _exec_stamp(path))
+
+
+resolve_exec.cache_clear = _resolve_exec_cached.cache_clear
+resolve_exec.cache_info = _resolve_exec_cached.cache_info
+
+
+def align_down(addr, align=mmap.PAGESIZE):
     return addr & ~(align - 1)
 
 
-def align_up(addr, align=ElfConst.PAGE_SIZE):
+def align_up(addr, align=mmap.PAGESIZE):
     return (addr + align - 1) & ~(align - 1)
 
 
@@ -1786,13 +1769,6 @@ def _module_base(path, addr):
     return None
 
 
-def _exec_links_store(path, stamp, resolved):
-    with _EXEC_LOCK:
-        if len(_EXEC_LINKS) >= _EXEC_LINKS_MAX:
-            _EXEC_LINKS.clear()
-        _EXEC_LINKS[path] = (stamp, resolved)
-
-
 def _exec_stamp(path):
     try:
         info = os.stat(path)
@@ -1890,13 +1866,8 @@ def _discard_output():
         pass
 
 
-def _ifunc_symbols(binary):
-    stamp = _exec_stamp(binary)
-    key = (str(binary), stamp)
-    with _EXEC_LOCK:
-        hit = _IFUNC_CACHE.get(key)
-        if hit is not None:
-            return hit
+@functools.cache
+def _ifunc_symbols_cached(binary, _stamp):
     out = []
     seen = set()
     try:
@@ -1925,12 +1896,16 @@ def _ifunc_symbols(binary):
                     seen.add(key2)
                     out.append((sym.name, int(sym.entry["st_value"]), size))
     except Exception:
-        return []
-    with _EXEC_LOCK:
-        if len(_IFUNC_CACHE) >= _IFUNC_CACHE_MAX:
-            _IFUNC_CACHE.clear()
-        _IFUNC_CACHE[key] = out
-    return out
+        return ()
+    return tuple(out)
+
+
+def _ifunc_symbols(binary):
+    return list(_ifunc_symbols_cached(str(binary), _exec_stamp(binary)))
+
+
+_ifunc_symbols.cache_clear = _ifunc_symbols_cached.cache_clear
+_ifunc_symbols.cache_info = _ifunc_symbols_cached.cache_info
 
 
 @functools.cache
@@ -1940,13 +1915,8 @@ def _short_symbol(name):
     return head or None
 
 
-def _symtab_values(binary):
-    stamp = _exec_stamp(binary)
-    key = (str(binary), stamp)
-    with _EXEC_LOCK:
-        hit = _SYMTAB_CACHE.get(key)
-        if hit is not None:
-            return hit
+@functools.cache
+def _symtab_values_cached(binary, _stamp):
     values = {}
     demangled = {}
     try:
@@ -1969,12 +1939,15 @@ def _symtab_values(binary):
                     demangled.setdefault(demangle(sym.name), sym.entry["st_value"])
     except (OSError, ValueError):
         pass
-    result = (values, demangled)
-    with _EXEC_LOCK:
-        if len(_SYMTAB_CACHE) >= _SYMTAB_CACHE_MAX:
-            _SYMTAB_CACHE.clear()
-        _SYMTAB_CACHE[key] = result
-    return result
+    return values, demangled
+
+
+def _symtab_values(binary):
+    return _symtab_values_cached(str(binary), _exec_stamp(binary))
+
+
+_symtab_values.cache_clear = _symtab_values_cached.cache_clear
+_symtab_values.cache_info = _symtab_values_cached.cache_info
 
 
 def _elf_function_bounds(exec_path):
