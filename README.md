@@ -53,7 +53,7 @@ perf benchmark 'mov rax, [rdi]' | less -S
 perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
 perf benchmark obj.o:begin..end -e instructions,cycles | perf view -e @ipc
 perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
-perf benchmark /usr/bin/ls:main -m latency --json -- /tmp
+perf benchmark /usr/bin/true:main -m latency --json --
 ```
 
 ```sh
