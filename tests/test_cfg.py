@@ -738,6 +738,20 @@ class TestPerfconfigLayering(unittest.TestCase):
         )
         self.assertEqual(cg.perfconfig_list("benchmark", "event"), ["duration_time"])
 
+    def test_perfconfig_value_uses_patched_section(self):
+        def fake_section(section, path=None):
+            self.assertEqual(section, "benchmark")
+            self.assertIsNone(path)
+            return {"backend": {"iterations": {"min": 7}}}
+
+        with patch.object(cg, "perfconfig_section", side_effect=fake_section):
+            self.assertEqual(
+                cg.perfconfig_value("benchmark", "backend.iterations.min"), 7
+            )
+            self.assertEqual(
+                cg.perfconfig_value("benchmark", "missing", default="d"), "d"
+            )
+
     def test_installed_perfconfig_is_found(self):
         installed = cg._installed_perfconfig_path()
         self.assertIsNotNone(installed)

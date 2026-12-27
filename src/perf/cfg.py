@@ -29,6 +29,7 @@ import os
 import re
 import sysconfig
 from pathlib import Path
+from types import FunctionType
 
 __all__ = [
     "alpha_or_default",
@@ -195,26 +196,23 @@ def perfconfig_keys(section, key=None, path=None):
     return tuple(value.keys()) if isinstance(value, dict) else ()
 
 
+def _is_original(fn):
+    return (
+        isinstance(fn, FunctionType)
+        and fn.__module__ == __name__
+        and fn.__qualname__ == fn.__name__
+    )
+
+
 def perfconfig_value(section, key, default=None, path=None):
-    if perfconfig_section is _ORIGINAL_PERFCONFIG_SECTION:
+    if _is_original(perfconfig_section):
         node = _perfconfig_section_cached(section, _perfconfig_file_signature(path))
         value = _section_value(node, key, default)
     else:
-        node = perfconfig_section(section, path)
-        value = default
-        for part in str(key).split("."):
-            if not isinstance(node, dict) or part not in node:
-                value = default
-                break
-            node = node[part]
-            value = node
+        value = _section_value(perfconfig_section(section, path), key, default)
     if isinstance(value, (dict, list, tuple, set)):
         return copy.deepcopy(value)
     return value
-
-
-_ORIGINAL_PERFCONFIG_SECTION = perfconfig_section
-_ORIGINAL_PERFCONFIG_VALUE = perfconfig_value
 
 
 def perfconfig_scalar(section, key, default=None, path=None):
@@ -372,7 +370,7 @@ def _benchmark_entry_cached(key, signature):
 
 
 def benchmark_entry(key):
-    if perfconfig_value is not _ORIGINAL_PERFCONFIG_VALUE:
+    if not _is_original(perfconfig_value):
         raw = perfconfig_value("benchmark", key)
         if isinstance(raw, list) and raw and isinstance(raw[0], dict):
             return copy.deepcopy(raw[0])
@@ -838,31 +836,6 @@ def _perfconfig_path():
     return None
 
 
-@functools.cache
-def _installed_perfconfig_path_cached():
-    try:
-        base = Path(__file__).resolve().parent
-    except OSError:
-        return None
-    candidates = [base / name for name in _INSTALLED_NAMES]
-    try:
-        candidates.append(base.parents[1] / "etc" / "perfconfig")
-    except IndexError:
-        pass
-    try:
-        data = Path(sysconfig.get_path("data"))
-        candidates.extend(data / "perf" / name for name in _INSTALLED_NAMES)
-    except Exception:
-        pass
-    for candidate in candidates:
-        try:
-            if candidate.is_file():
-                return candidate
-        except OSError:
-            continue
-    return None
-
-
 def _installed_perfconfig_path():
     return _installed_perfconfig_path_dynamic()
 
@@ -891,13 +864,9 @@ def _installed_perfconfig_path_dynamic():
     return None
 
 
-_INSTALLED_PERFCONFIG_PATH_IMPL = _installed_perfconfig_path
-
-
-def _resolve_installed_perfconfig_path():
-    if _installed_perfconfig_path is _INSTALLED_PERFCONFIG_PATH_IMPL:
-        return _installed_perfconfig_path_cached()
-    return _installed_perfconfig_path()
+@functools.cache
+def _installed_perfconfig_path_cached():
+    return _installed_perfconfig_path_dynamic()
 
 
 def _same_path(left, right):
@@ -947,7 +916,11 @@ def _perfconfig_files(path=None):
         home = str(Path.home())
     except Exception:
         home = None
-    installed = _resolve_installed_perfconfig_path()
+    installed = (
+        _installed_perfconfig_path_cached()
+        if _is_original(_installed_perfconfig_path)
+        else _installed_perfconfig_path()
+    )
     return list(
         _default_perfconfig_files_cached(
             cwd,
@@ -1166,7 +1139,7 @@ def _explore_defaults_cached(section, signature):
 
 
 def _explore_defaults(section, path=None):
-    if perfconfig_value is not _ORIGINAL_PERFCONFIG_VALUE:
+    if not _is_original(perfconfig_value):
         return _parse_explore_defaults(
             perfconfig_value(section, "backend.explore", path=path)
         )

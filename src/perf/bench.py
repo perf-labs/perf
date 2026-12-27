@@ -43,7 +43,7 @@ import threading
 import time
 import warnings
 from pathlib import Path
-from types import MethodType
+from types import FunctionType, MethodType
 
 import numpy as np
 import pandas as pd
@@ -6202,13 +6202,32 @@ def _bench_impl(
                 measure_events.append(event)
     group = core.is_group(counter_events)
     try:
-        force_typ = core.choose_type(counter_events)
-    except Exception:
-        force_typ = None
-    try:
         _req = _parse_affinity(_affinity_spec(config))
     except Exception:
         _req = None
+    try:
+        force_typ = core.choose_type(counter_events, _req)
+    except Exception:
+        force_typ = None
+    if topdown and force_typ is not None:
+        leader = None
+        for event in counter_events:
+            if isinstance(event, str):
+                leader = core._leader_for(core._event_base(event))
+                if leader:
+                    break
+        dev = core._pmu_for_type(force_typ)
+        if (
+            leader
+            and dev
+            and core._pmu_has(dev, leader)
+            and not any(
+                isinstance(event, str) and core._event_base(event) == leader
+                for event in counter_events
+            )
+        ):
+            counter_events.insert(0, leader)
+            group = core.is_group(counter_events)
     _restore = core.pin_pmu(config, force_typ, _req)
     _restored = [False]
 
@@ -6554,8 +6573,12 @@ def _bench(*args, **kwargs):
     )
 
 
-_DEFAULT_BENCH = _bench
-_DEFAULT_BENCH_IMPL = _bench_impl
+def _is_original(fn):
+    return (
+        isinstance(fn, FunctionType)
+        and fn.__module__ == __name__
+        and fn.__qualname__ == fn.__name__
+    )
 
 
 def _bench_pair(
@@ -7898,8 +7921,8 @@ def _measure_group_single(
         if (
             overhead_kwargs is not None
             and not _ISOLATED_PROCESS
-            and _bench is _DEFAULT_BENCH
-            and _bench_impl is _DEFAULT_BENCH_IMPL
+            and _is_original(_bench)
+            and _is_original(_bench_impl)
         ):
             result, iterations = _bench_pair(
                 overhead_kwargs,

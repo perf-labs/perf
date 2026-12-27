@@ -160,9 +160,9 @@ class TestProgress(unittest.TestCase):
                 seen["advances"] += 1
                 super().advance()
 
-            def set_label(self, label):
+            def set_label(self, label="", file=None):
                 seen["labels"].append(label)
-                super().set_label(label)
+                super().set_label(label, file=file)
 
             def set_total(self, total):
                 seen["totals"].append(total)
@@ -332,9 +332,7 @@ class TestProgress(unittest.TestCase):
                 return_value=("fizz.out", "buzz", "nop", None, "fizz.out:buzz"),
             ),
         ):
-            df = mca.analyze(
-                target={"file": "fizz.out", "symbol": "buzz"}, quiet=True
-            )
+            df = mca.analyze(target={"file": "fizz.out", "symbol": "buzz"}, quiet=True)
         self.assertEqual(len(df), 1)
         self.assertEqual(seen["labels"], ["analyze...", "fizz.out:buzz"])
 

@@ -6023,3 +6023,1179 @@ class TestIfuncHelpers(unittest.TestCase):
         self.assertFalse(mca_mod._is_over_budget(SimpleNamespace(), 2))
         self.assertEqual(mca_mod._state_addr(SimpleNamespace(addr=0x100)), 0x100)
         self.assertIsNone(mca_mod._state_addr(SimpleNamespace(addr="bad")))
+
+
+class TestMcaHelperFallbacks(unittest.TestCase):
+    def test_proof_result_dict_semantics(self):
+        self.assertEqual(
+            mca_mod.ProofResult({"equivalent": True}), {"equivalent": True}
+        )
+        self.assertTrue(mca_mod.ProofResult({"a": 1}) != {"a": 2})
+        self.assertFalse(mca_mod.ProofResult({"a": 1}) != {"a": 1})
+        self.assertEqual(mca_mod.ProofResult({"equivalent": True}), True)
+        self.assertFalse(mca_mod.ProofResult({}))
+        result = mca_mod.ProofResult({"equivalent": True, "status": "proved"})
+        self.assertTrue(result.equivalent)
+        with self.assertRaises(AttributeError):
+            _ = result.missing
+        self.assertIn("proved", repr(result))
+
+    def test_module_lazy_attributes_and_wrappers(self):
+        self.assertEqual(mca_mod._stack_size({"stack": {"size": 4096}}), 4096)
+        self.assertEqual(mca_mod._stack_align({"stack": {"align": 32}}), 32)
+        cache_id = mca_mod._project_cache_id("prog", {"stack": {"size": 4096}})
+        self.assertIsInstance(cache_id, tuple)
+        with self.assertRaises(AttributeError):
+            mca_mod.__getattr__("no_such_attribute_xyz")
+
+    def test_merge_analyze_config_and_uops_target(self):
+        with self.assertRaisesRegex(ValueError, "config must be a dict"):
+            mca_mod._merge_analyze_config("x")
+        merged = mca_mod._merge_analyze_config({"mode": "disassemble"})
+        self.assertEqual(merged["mode"], "disassemble")
+        self.assertIsNone(mca_mod._uops_target("x"))
+        self.assertIsNone(mca_mod._uops_target({"arch": []}))
+        self.assertIsNone(mca_mod._uops_target({"arch": "  "}))
+        self.assertIsNone(mca_mod._uops_target({"arch": None}))
+        self.assertEqual(mca_mod._uops_target({"arch": ["x86_64", "y"]}), "x86_64")
+        self.assertEqual(mca_mod._uops_target({"arch": "x86_64"}), "x86_64")
+
+    def test_analyze_mode_perfconfig_fallback(self):
+        with (
+            patch.object(mca_mod._bench, "_merge_config", return_value={}),
+            patch.object(mca_mod._cfg, "perfconfig_value", return_value="auto"),
+        ):
+            self.assertEqual(mca_mod._analyze_mode({"anything": 1}), "auto")
+        with (
+            patch.object(mca_mod._bench, "_merge_config", return_value={}),
+            patch.object(mca_mod._cfg, "perfconfig_value", return_value="bogus"),
+        ):
+            with self.assertRaisesRegex(ValueError, "unknown analyze mode"):
+                mca_mod._analyze_mode({"anything": 1})
+
+    def test_event_groups_fields_and_field_columns(self):
+        self.assertEqual(mca_mod._event_groups(""), [])
+        self.assertEqual(mca_mod._event_groups(["", "cycles"]), [["cycles"]])
+        self.assertTrue(mca_mod._fields_requested(["field-*"]))
+        self.assertTrue(mca_mod._fields_requested(["field-name"]))
+        self.assertFalse(mca_mod._fields_requested(["field-zzz*"]))
+        self.assertFalse(mca_mod._fields_requested(["cycles"]))
+        frame = pd.DataFrame({"address": [0x1001], "x": [1]})
+        insns = [
+            SimpleNamespace(address="bogus"),
+            SimpleNamespace(address=0x1001),
+        ]
+        rows = [(None, None, None), ("field", 2, 4)]
+        out = mca_mod._add_field_columns(frame, insns, rows)
+        self.assertEqual(out["field-name"].tolist(), ["field"])
+        self.assertEqual(out["field-offset"].tolist(), [2])
+        empty = mca_mod._add_field_columns(pd.DataFrame({"x": []}), [], [])
+        self.assertIn("field-name", empty.columns)
+
+    def test_add_depth_bad_addresses(self):
+        frame = pd.DataFrame({"address": ["bogus", 0x1000000]})
+        out = mca_mod._add_depth(frame, [])
+        self.assertEqual(out["depth"].tolist(), [0, 0])
+        self.assertEqual(mca_mod._add_depth("not-a-frame", []), "not-a-frame")
+
+    def test_timeout_and_deadline_forms(self):
+        self.assertEqual(mca_mod._resolve_timeout(timeout=2.5), 2.5)
+        for bad in (True, "bogus", -1, float("nan")):
+            with self.subTest(timeout=bad):
+                self.assertGreater(mca_mod._resolve_timeout(timeout=bad), 0)
+        self.assertEqual(mca_mod._explore_deadline(deadline=123.0), 123.0)
+        self.assertIsNone(mca_mod._explore_deadline(timeout=0))
+        self.assertIsNone(mca_mod._explore_deadline())
+
+    def test_target_ranges_and_collapse_guards(self):
+        project = SimpleNamespace(
+            loader=SimpleNamespace(
+                main_object=SimpleNamespace(min_addr="bogus", max_addr=0x200)
+            )
+        )
+        ranges = mca_mod._target_ranges(
+            project, [("bad", 1), (0x300, "bad"), (0x400, 0), (0x300, 0x10)]
+        )
+        self.assertEqual(ranges, [(0x300, 0x310)])
+        accesses = []
+        index = {}
+        mca_mod._collapse_access(accesses, index, 0x10, 0, 1)
+        mca_mod._collapse_access(accesses, index, 0x10, -4, 1)
+        self.assertEqual(accesses, [])
+        self.assertTrue(mca_mod._terminal(SimpleNamespace(addr="bad"), set(), ()))
+        self.assertFalse(mca_mod._terminal(SimpleNamespace(addr=5), set(), ((0, 10),)))
+        self.assertTrue(mca_mod._terminal(SimpleNamespace(addr=50), set(), ((0, 10),)))
+        with patch.object(mca_mod, "_state_branch_count", side_effect=TypeError("x")):
+            self.assertFalse(mca_mod._is_over_budget(SimpleNamespace(), 2))
+            self.assertTrue(mca_mod._prove_branchy([object()]))
+
+    def test_solution_key_and_cache_fallbacks(self):
+        with patch.object(mca_mod, "_stable", side_effect=RuntimeError("x")):
+            self.assertEqual(
+                mca_mod._solution_key({"state": SimpleNamespace(addr=5)}),
+                ("state", 5),
+            )
+            self.assertEqual(mca_mod._solution_key({"a": 1}), ("repr", "{'a': 1}"))
+        self.assertEqual(mca_mod._explore_cached([], lambda: 42), 42)
+        self.assertEqual(mca_mod._explore_cached(("k", 1), lambda: 43), 43)
+
+        class BadLen:
+            def __len__(self):
+                raise TypeError("x")
+
+            def __iter__(self):
+                return iter([])
+
+        self.assertEqual(mca_mod._models_cached(BadLen(), None, None), [])
+
+        class EvilArch:
+            @property
+            def _ANGR_ARCH_NAME(self):  # pylint: disable=invalid-name
+                raise RuntimeError("x")
+
+            def __repr__(self):
+                return "EvilArch()"
+
+        self.assertEqual(mca_mod._models_cached([], None, EvilArch()), [])
+
+    def test_warn_exploration_message(self):
+        buf = io.StringIO()
+        with patch("sys.stderr", buf):
+            mca_mod._warn_exploration("target", ValueError("boom"))
+        self.assertIn("cannot explore 'target': boom", buf.getvalue())
+        self.assertIn("unconstrained inputs", buf.getvalue())
+
+    def test_data_touches_stack_colon_and_bad_values(self):
+        arch = mca_mod.get_arch()
+        stack = int(getattr(arch, "_STACK_ADDR"))
+        self.assertTrue(
+            mca_mod._data_touches_stack({"mem": {f"0x{stack:x}:": 1}}, arch)
+        )
+        self.assertFalse(mca_mod._data_touches_stack({"regs": {"rax": "bogus"}}, arch))
+        self.assertFalse(mca_mod._data_touches_stack({}, arch))
+        self.assertIsNone(mca_mod._explore_asm_seed_key("nop", None, arch, None))
+
+    def test_static_snippet_features_fallbacks(self):
+        self.assertIsNone(mca_mod._static_snippet_features(""))
+        self.assertIsNone(mca_mod._static_snippet_features("not valid ???"))
+        self.assertEqual(
+            mca_mod._static_snippet_features("nop", setup=["nop"]),
+            {"branches": False, "memory": False},
+        )
+        prune_raises = SimpleNamespace(
+            normalize_asm=lambda code: code,
+            assemble=lambda code, base: b"\x90",
+            prune_features=lambda blob, base: (_ for _ in ()).throw(RuntimeError("x")),
+            _SETUP_BASE=0,
+        )
+        with patch.object(mca_mod, "get_arch", return_value=prune_raises):
+            self.assertIsNone(mca_mod._static_snippet_features("nop"))
+        empty_blob = SimpleNamespace(
+            normalize_asm=lambda code: code,
+            assemble=lambda code, base: b"",
+            prune_features=lambda blob, base: {"branches": True},
+            _SETUP_BASE=0,
+        )
+        with patch.object(mca_mod, "get_arch", return_value=empty_blob):
+            self.assertIsNone(mca_mod._static_snippet_features("nop"))
+
+    def test_setup_asm_for_skips_empty_names(self):
+        arch = mca_mod.get_arch()
+        self.assertIsNone(mca_mod._setup_asm_for(None, None, arch, None))
+        self.assertIsNone(mca_mod._setup_asm_for(None, None, arch, ["", None]))
+
+    def test_prune_for_target_debug_paths(self):
+        combos = [
+            {"func": {"order": "original"}, "branch": "predictable"},
+            {"func": {"order": "random"}, "branch": "predictable"},
+        ]
+        pruned = mca_mod._prune_for_target(None, None, "nop", combos, None, debug=True)
+        self.assertEqual(len(pruned), 1)
+        branch_combos = [{"branch": "predictable"}, {"branch": "unpredictable"}]
+        pruned = mca_mod._prune_for_target(
+            None, None, "nop", branch_combos, None, debug=True
+        )
+        self.assertEqual(len(pruned), 1)
+        modes = [{"mode": "latency"}, {"mode": "throughput"}]
+        self.assertEqual(
+            mca_mod._prune_for_target(None, None, "nop", modes, None, debug=True),
+            modes,
+        )
+        with patch.object(
+            mca_mod, "_target_features", side_effect=RuntimeError("boom")
+        ):
+            self.assertEqual(
+                mca_mod._prune_for_target(
+                    "prog", "main", None, branch_combos, None, debug=True
+                ),
+                branch_combos,
+            )
+
+    def test_budget_helpers(self):
+        self.assertEqual(mca_mod._fmt_explore_value("time_budget", "bogus"), "bogus")
+        self.assertEqual(mca_mod._fmt_explore_value("time_budget", 2.5), "2.5")
+        self.assertEqual(mca_mod._fmt_explore_value("time_budget", 2.0), "2")
+        hint = mca_mod._explore_budget_hint(("bogus", "steps", "steps"), {"steps": 10})
+        self.assertIn("backend.explore.steps from 10", hint)
+        budget, exhausted = mca_mod._budgets_from_metas(
+            [
+                None,
+                {"budget": {"steps": 9, "exhausted": ["states"]}},
+                {"exhausted": ["branches", "bogus"]},
+            ],
+            {"steps": 1},
+        )
+        self.assertEqual(budget["steps"], 9)
+        self.assertEqual(exhausted, ["states", "branches"])
+        simgr = SimpleNamespace(_perf_explore_budget={"steps": 1})
+        self.assertEqual(mca_mod._simgr_budget(simgr), {"steps": 1})
+        self.assertEqual(mca_mod._simgr_budget(SimpleNamespace()), {})
+
+    def test_explore_status_and_debug_with_broken_simgr(self):
+        class EvilList(list):
+            def __len__(self):
+                raise RuntimeError("x")
+
+        simgr = SimpleNamespace(
+            stashes={"active": EvilList([1]), "weird": 2}, found=[1]
+        )
+        status = mca_mod._explore_status(simgr)
+        self.assertEqual(status["active"], 0)
+        self.assertEqual(status["weird"], 0)
+        self.assertEqual(status["found"], 1)
+
+        class RaisingProps:
+            @property
+            def active(self):
+                raise RuntimeError("x")
+
+            @property
+            def errored(self):
+                raise RuntimeError("x")
+
+        self.assertEqual(mca_mod._explore_status(RaisingProps())["active"], 0)
+        logged = []
+        with patch.object(mca_mod, "_debug_log", logged.append):
+            mca_mod._debug_explore(
+                RaisingProps(),
+                steps_used=1,
+                total_steps=2,
+                max_states=3,
+                max_branches=4,
+                timeout=5,
+                exhausted=("steps",),
+            )
+            mca_mod._debug_explore(
+                SimpleNamespace(
+                    stashes={
+                        "extra-stash": [1, 2],
+                        "active": [],
+                        "found": [],
+                        "deadended": [],
+                        "pruned": [],
+                        "unsat": [],
+                        "unconstrained": [],
+                        "errored": [],
+                    },
+                    active=[],
+                    found=[],
+                    deadended=[],
+                    pruned=[],
+                    unsat=[],
+                    unconstrained=[],
+                    errored=[],
+                ),
+                steps_used=0,
+                total_steps=0,
+                max_states=0,
+                max_branches=0,
+                timeout="x",
+            )
+        self.assertTrue(any("extra-stash 2" in line for line in logged))
+
+
+class _FakeSimgr:
+    def __init__(self, active):
+        self.active = list(active)
+        self.found = []
+        self.pruned = []
+        self.deadended = []
+        self.errored = []
+        self.unsat = []
+        self.unconstrained = []
+        self.stashes = {"active": self.active, "found": self.found}
+        self.steps = 0
+
+    def move(self, from_stash, to_stash, filter_func=None):
+        source = getattr(self, from_stash)
+        target = getattr(self, to_stash)
+        keep = []
+        for state in source:
+            if filter_func is not None and filter_func(state):
+                target.append(state)
+            else:
+                keep.append(state)
+        setattr(self, from_stash, keep)
+        setattr(self, to_stash, target)
+        self.stashes[from_stash] = keep
+        self.stashes[to_stash] = target
+
+    def step(self):
+        self.steps += 1
+        if self.active:
+            self.active.pop(0)
+
+
+class TestExploreStatesImplFallbacks(unittest.TestCase):
+    def _project(self, simgr):
+        return SimpleNamespace(factory=SimpleNamespace(simgr=lambda state: simgr))
+
+    def test_bogus_budget_values_fall_back_to_config(self):
+        state = SimpleNamespace(addr=0x1000, globals={})
+        simgr = _FakeSimgr([state])
+        result = mca_mod._explore_states_impl(
+            self._project(simgr),
+            state,
+            [],
+            timeout="bogus",
+            steps="bogus",
+            states="bogus",
+            branches="bogus",
+        )
+        self.assertEqual(result._perf_explore_budget["time_budget"], 30.0)
+        self.assertIn(state, result.found)
+
+    def test_branch_budget_prunes_states(self):
+        state = SimpleNamespace(addr=0x1000, globals={"branches": 5}, history=None)
+        simgr = _FakeSimgr([state])
+        result = mca_mod._explore_states_impl(
+            self._project(simgr),
+            state,
+            [],
+            timeout=0,
+            steps=100,
+            states=100,
+            branches=2,
+        )
+        self.assertEqual(result._perf_explore_budget["exhausted"], ["branches"])
+        self.assertIn(state, result.pruned)
+
+    def test_state_and_step_limits_stop_exploration(self):
+        state = SimpleNamespace(addr=0x1000, globals={})
+
+        class StuckSimgr(_FakeSimgr):
+            def step(self):
+                self.steps += 1
+
+        simgr = StuckSimgr([state, state])
+        result = mca_mod._explore_states_impl(
+            self._project(simgr),
+            state,
+            [0x9999],
+            world=((0, 0x2000),),
+            timeout=0,
+            steps=100,
+            states=1,
+            branches=100,
+        )
+        self.assertEqual(simgr.steps, 0)
+        self.assertIn("states", result._perf_explore_budget["exhausted"])
+        simgr = StuckSimgr([state])
+        result = mca_mod._explore_states_impl(
+            self._project(simgr),
+            state,
+            [],
+            timeout=0,
+            steps=1,
+            states=100,
+            branches=100,
+        )
+        self.assertEqual(result._perf_explore_budget["steps"], 1)
+
+    def test_past_deadline_stops_before_stepping(self):
+        state = SimpleNamespace(addr=0x1000, globals={})
+        simgr = _FakeSimgr([state])
+        mca_mod._explore_states_impl(
+            self._project(simgr),
+            state,
+            [],
+            timeout=30,
+            steps=100,
+            states=100,
+            branches=100,
+            deadline=0.0,
+        )
+        self.assertEqual(simgr.steps, 0)
+
+    def test_debug_logging_with_bogus_budgets(self):
+        state = SimpleNamespace(addr=0x1000, globals={})
+        simgr = _FakeSimgr([])
+        logged = []
+        with patch.object(mca_mod, "_debug_log", logged.append):
+            mca_mod._explore_states_impl(
+                self._project(simgr),
+                state,
+                [],
+                timeout="bogus",
+                steps="bogus",
+                states="bogus",
+                branches="bogus",
+                debug=True,
+            )
+        self.assertTrue(any("explore config" in line for line in logged))
+
+
+class TestProveHelperFallbacks(unittest.TestCase):
+    def test_covers_and_branchy_fallbacks(self):
+        from angr import claripy
+
+        self.assertFalse(mca_mod._prove_covers([]))
+        self.assertFalse(mca_mod._prove_covers([object()]))
+        unconstrained = SimpleNamespace(solver=SimpleNamespace(constraints=[]))
+        self.assertTrue(mca_mod._prove_covers([unconstrained]))
+        bad_and = SimpleNamespace(solver=SimpleNamespace(constraints=[object()]))
+        self.assertFalse(mca_mod._prove_covers([bad_and]))
+
+        class BadSolver:
+            def add(self, *args, **kwargs):
+                raise RuntimeError("x")
+
+        with patch.object(mca_mod._claripy, "Solver", return_value=BadSolver()):
+            constrained = SimpleNamespace(
+                solver=SimpleNamespace(constraints=[claripy.BoolV(True)])
+            )
+            self.assertFalse(mca_mod._prove_covers([constrained]))
+
+    def test_window_equality_fallbacks(self):
+        class BadEq:
+            op = "__eq__"
+
+            @property
+            def args(self):
+                raise TypeError("x")
+
+        self.assertFalse(mca_mod._prove_window_equality(BadEq()))
+        bad_bvv = SimpleNamespace(op="BVV", args=("bogus",))
+        other = SimpleNamespace(op="BVS", variables=())
+        bad_eq = SimpleNamespace(op="__eq__", args=(bad_bvv, other))
+        self.assertFalse(mca_mod._prove_window_equality(bad_eq))
+
+        class BadVars:
+            op = "BVS"
+
+            @property
+            def variables(self):
+                raise RuntimeError("x")
+
+        good_bvv = SimpleNamespace(op="BVV", args=(mca_mod._ADDRESS_WINDOW[0] + 8,))
+        eq = SimpleNamespace(op="__eq__", args=(good_bvv, BadVars()))
+        self.assertFalse(mca_mod._prove_window_equality(eq))
+
+    def test_prove_pair_fallbacks(self):
+        from angr import claripy
+
+        self.assertEqual(
+            mca_mod._prove_pair(object(), object(), ["rax"]),
+            ("incomplete", {}),
+        )
+
+        def fake_state(value):
+            return SimpleNamespace(
+                solver=SimpleNamespace(constraints=[]),
+                registers=SimpleNamespace(load=lambda name: value),
+                globals={},
+                memory=SimpleNamespace(load=lambda addr, size: claripy.BVV(0, size)),
+            )
+
+        def raising_load(_name):
+            raise RuntimeError("load")
+
+        broken = SimpleNamespace(
+            solver=SimpleNamespace(constraints=[]),
+            registers=SimpleNamespace(load=raising_load),
+            globals={},
+        )
+        self.assertEqual(
+            mca_mod._prove_pair(broken, broken, ["rax"], memory=False)[0],
+            "incomplete",
+        )
+
+        class BadNe:
+            def __ne__(self, _other):
+                raise RuntimeError("ne")
+
+        self.assertEqual(
+            mca_mod._prove_pair(
+                fake_state(BadNe()), fake_state(BadNe()), ["rax"], memory=False
+            )[0],
+            "incomplete",
+        )
+        same = fake_state(claripy.BVV(1, 64))
+        self.assertEqual(
+            mca_mod._prove_pair(same, same, ["rax", "rax"], memory=False),
+            (None, {}),
+        )
+        status, detail = mca_mod._prove_pair(
+            fake_state(claripy.BVV(1, 64)),
+            fake_state(claripy.BVV(2, 64)),
+            ["rax"],
+            memory=False,
+        )
+        self.assertEqual(status, "mismatch")
+        self.assertEqual(detail["name"], "rax")
+        unsat_left = SimpleNamespace(
+            solver=SimpleNamespace(constraints=[claripy.BoolV(False)]),
+            registers=SimpleNamespace(load=lambda name: claripy.BVV(0, 64)),
+            globals={},
+        )
+        self.assertEqual(
+            mca_mod._prove_pair(
+                unsat_left, fake_state(claripy.BVV(0, 64)), ["rax"], memory=False
+            ),
+            (None, {}),
+        )
+
+    def test_prove_reads_and_memory_fallbacks(self):
+        from angr import claripy
+
+        solver = claripy.Solver()
+        self.assertEqual(
+            mca_mod._prove_reads(object(), object(), solver)[0], "incomplete"
+        )
+        left = SimpleNamespace(
+            globals={"reads": [(claripy.BVV(0, 64), 8, claripy.BVV(0, 8))]}
+        )
+        right = SimpleNamespace(globals={"reads": []})
+        self.assertEqual(mca_mod._prove_reads(left, right, solver)[0], "mismatch")
+        short_left = SimpleNamespace(globals={"reads": [("bad",)]})
+        short_right = SimpleNamespace(globals={"reads": [("bad",)]})
+        self.assertEqual(
+            mca_mod._prove_reads(short_left, short_right, solver)[0],
+            "incomplete",
+        )
+        len_right = SimpleNamespace(globals={"reads": [(claripy.BVV(0, 64), 4, 0)]})
+        len_left = SimpleNamespace(globals={"reads": [(claripy.BVV(0, 64), 8, 0)]})
+        self.assertEqual(
+            mca_mod._prove_reads(len_left, len_right, solver)[0], "mismatch"
+        )
+        equal = SimpleNamespace(globals={"reads": [(claripy.BVV(0, 64), 8, 0)]})
+        self.assertEqual(mca_mod._prove_reads(len_left, equal, solver), (None, {}))
+
+        class BadNe:
+            def __ne__(self, _other):
+                raise RuntimeError("x")
+
+        bad_left = SimpleNamespace(globals={"reads": [(BadNe(), 8, 0)]})
+        bad_right = SimpleNamespace(globals={"reads": [(BadNe(), 8, 0)]})
+        self.assertEqual(
+            mca_mod._prove_reads(bad_left, bad_right, solver)[0], "incomplete"
+        )
+        self.assertEqual(
+            mca_mod._prove_reads(len_left, equal, object())[0], "incomplete"
+        )
+        self.assertIsNone(mca_mod._prove_sat(object(), claripy.BoolV(True)))
+        self.assertIsNone(mca_mod._prove_counterexample(None, claripy.BoolV(True), {}))
+
+        def mem_state(writes, reads=()):
+            return SimpleNamespace(
+                globals={"reads": list(reads), "writes": list(writes)},
+                memory=SimpleNamespace(load=lambda addr, size: claripy.BVV(3, size)),
+            )
+
+        self.assertEqual(
+            mca_mod._prove_memory(mem_state([("x",)]), mem_state([]), solver)[0],
+            "incomplete",
+        )
+        self.assertEqual(
+            mca_mod._prove_memory(mem_state([(0, 999, 0)]), mem_state([]), solver)[0],
+            "incomplete",
+        )
+
+        class BadWritesGlobals(dict):
+            def get(self, *args, **kwargs):
+                key = args[0] if args else kwargs.get("key")
+                if key == "writes":
+                    raise RuntimeError("x")
+                return super().get(*args, **kwargs)
+
+        bad_writes = SimpleNamespace(
+            globals=BadWritesGlobals(reads=[]),
+            memory=SimpleNamespace(load=lambda addr, size: claripy.BVV(3, size)),
+        )
+        self.assertEqual(
+            mca_mod._prove_memory(bad_writes, mem_state([]), solver)[0],
+            "incomplete",
+        )
+        self.assertEqual(
+            mca_mod._prove_memory(
+                mem_state([(0, 8, 0)]), mem_state([(0, 8, 0)]), object()
+            )[0],
+            "incomplete",
+        )
+
+    def test_prove_counterexample_fallbacks(self):
+        from angr import claripy
+
+        sym = claripy.BVS("counterexample_reg", 64)
+        with patch.object(claripy.Solver, "eval", side_effect=RuntimeError("x")):
+            result = mca_mod._prove_counterexample(
+                claripy.Solver(), claripy.BoolV(True), {"rax": sym}
+            )
+        self.assertEqual(result, {"regs": {}})
+
+        class EmptySolver:
+            def eval(self, *args, **kwargs):
+                return []
+
+        self.assertEqual(
+            mca_mod._prove_counterexample(
+                EmptySolver(), claripy.BoolV(True), {"rax": sym}
+            ),
+            {"regs": {}},
+        )
+
+
+class TestModelEvaluatorFallbacks(unittest.TestCase):
+    def test_var_key_and_leaves_fallbacks(self):
+        evaluator = mca_mod._ModelEvaluator()
+
+        self.assertEqual(evaluator.leaves(object()), ())
+        self.assertEqual(evaluator._var_key(object())[1], 0)
+        non_str = SimpleNamespace(args=(123,), size=lambda: 8)
+        self.assertEqual(evaluator._var_key(non_str)[1], 8)
+        pruned = mca_mod._ModelEvaluator(prune_bounds=True)
+        wide = SimpleNamespace(args=tuple(range(10)))
+        self.assertIs(pruned._pruned_constraint(wide, {id(wide)}), wide)
+
+    def test_assignments_fallbacks(self):
+        from angr import claripy
+
+        evaluator = mca_mod._ModelEvaluator()
+        self.assertIsNone(evaluator.assignments(object()))
+        empty = SimpleNamespace(solver=SimpleNamespace(constraints=[]), globals={})
+        self.assertIsNone(evaluator.assignments(empty))
+        var = claripy.BVS("assign_var", 64)
+        state = SimpleNamespace(solver=SimpleNamespace(constraints=[var == 5]))
+        self.assertEqual(evaluator.assignments(state, needed=set()), {})
+
+        class FakeSolver:
+            def add(self, *args, **kwargs):
+                pass
+
+            def batch_eval(self, *args, **kwargs):
+                raise RuntimeError("batch")
+
+            def eval(self, node, count=1, **kwargs):
+                return [7]
+
+        fresh = mca_mod._ModelEvaluator()
+        with patch.object(mca_mod._claripy, "Solver", return_value=FakeSolver()):
+            values = fresh.assignments(state)
+        self.assertEqual(list(values.values()), [7])
+        bool_state = SimpleNamespace(
+            solver=SimpleNamespace(constraints=[claripy.BoolV(True)]),
+            globals={},
+        )
+        self.assertEqual(mca_mod._ModelEvaluator().assignments(bool_state), {})
+
+        class BadEvalSolver(FakeSolver):
+            def eval(self, node, count=1, **kwargs):
+                raise RuntimeError("eval")
+
+        with patch.object(mca_mod._claripy, "Solver", return_value=BadEvalSolver()):
+            values = mca_mod._ModelEvaluator().assignments(state)
+        self.assertEqual(list(values.values()), [None])
+
+    def test_value_fallbacks(self):
+        from angr import claripy
+
+        evaluator = mca_mod._ModelEvaluator()
+        state = SimpleNamespace(solver=claripy.Solver())
+        self.assertIsNone(evaluator.value(state, None, {}))
+        self.assertEqual(evaluator.value(state, 7, {}), 7)
+        var = claripy.BVS("value_var", 64)
+        self.assertEqual(evaluator.value(state, var, {evaluator._var_key(var): 3}), 3)
+        self.assertIsNone(evaluator.value(state, var, {}))
+        self.assertIsNone(evaluator.value(state, claripy.BoolV(True), {}))
+        other = claripy.BVS("value_other", 64)
+        self.assertIsNone(
+            evaluator.value(state, var + other, {evaluator._var_key(var): 1})
+        )
+        self.assertEqual(
+            evaluator.value(
+                state,
+                var + other,
+                {evaluator._var_key(var): 1, evaluator._var_key(other): 2},
+            ),
+            3,
+        )
+        with patch.object(mca_mod._claripy, "replace", side_effect=RuntimeError("x")):
+            self.assertIsNone(
+                evaluator.value(
+                    state,
+                    var + other,
+                    {
+                        evaluator._var_key(var): 1,
+                        evaluator._var_key(other): 2,
+                    },
+                )
+            )
+        with patch.object(
+            mca_mod._claripy, "replace", side_effect=lambda expr, *_a: expr
+        ):
+            self.assertIsNone(
+                evaluator.value(
+                    state,
+                    var + other,
+                    {
+                        evaluator._var_key(var): 1,
+                        evaluator._var_key(other): 2,
+                    },
+                )
+            )
+
+
+class TestMcaStateHelpers(unittest.TestCase):
+    def test_state_branch_count_from_history(self):
+        guard = SimpleNamespace(concrete=False)
+        history = SimpleNamespace(
+            jump_target=0x1000,
+            jump_source=1,
+            jump_guard=guard,
+            jumpkind="Ijk_Boring",
+            parent=None,
+        )
+        state = SimpleNamespace(globals={"branches": "bogus"}, history=history)
+        self.assertEqual(mca_mod._state_branch_count(state), 1)
+        self.assertEqual(mca_mod._state_branch_depth([state]), 1)
+        self.assertTrue(mca_mod._prove_branchy([state]))
+
+        class BadParent:
+            jump_target = 1
+            jump_source = 2
+            jump_guard = None
+            jumpkind = None
+
+            @property
+            def parent(self):
+                raise TypeError("x")
+
+        broken = SimpleNamespace(globals={}, history=BadParent())
+        self.assertEqual(mca_mod._state_branch_depth([broken]), 0)
+
+        class BadHistory:
+            parent = None
+
+            @property
+            def jump_target(self):
+                raise RuntimeError("x")
+
+        bad_state = SimpleNamespace(globals={}, history=BadHistory())
+        self.assertEqual(mca_mod._state_exit_records(bad_state), [])
+
+    def test_recorded_stats_with_concrete_addrs(self):
+        from angr import claripy
+
+        state = SimpleNamespace(
+            solver=claripy.Solver(),
+            globals={
+                "exits": [
+                    (claripy.BVV(0x2000, 64), "bogus"),
+                    (claripy.BVV(0x2001, 64), 0x1000),
+                ],
+                "accesses": [
+                    (claripy.BVV(0x3000, 64), "bogus", "r", 1),
+                    (claripy.BVV(0x3001, 64), 0x1000, "r", 1),
+                    (claripy.BVV(0x2001, 64), 0x9999, "r", 1),
+                ],
+            },
+        )
+        data, control, branches = mca_mod._recorded_stats(state)
+        self.assertEqual(data, {0x3000})
+        self.assertEqual(control, {0x3001})
+        self.assertEqual(branches, {0x2000, 0x2001})
+        self.assertEqual(
+            mca_mod._eval_addrs(state, [claripy.BVV(0x44, 64), 5, -1]),
+            [0x44, None, None],
+        )
+
+    def test_map_state_mem_pages_with_broken_memory(self):
+        class BadMemory:
+            def map_region(self, *args, **kwargs):
+                raise RuntimeError("map")
+
+            def store(self, *args, **kwargs):
+                raise RuntimeError("store")
+
+        state = SimpleNamespace(
+            memory=BadMemory(), arch=SimpleNamespace(memory_endness="Iend_BE")
+        )
+        mca_mod._map_state_mem_pages(
+            state,
+            {"bogus": 1, "0x1fffe": 5, "0x1fff0": [1], "0x2000": None},
+        )
+
+    def test_state_exits_and_nondet_options_fallbacks(self):
+        class BadGlobals(dict):
+            def get(self, *args, **kwargs):
+                raise RuntimeError("x")
+
+        history = SimpleNamespace(
+            jump_target=0x1111,
+            jump_source=0x1000,
+            jump_guard=None,
+            jumpkind="Ijk_Boring",
+            parent=None,
+        )
+        state = SimpleNamespace(globals=BadGlobals(), history=history)
+        self.assertEqual(mca_mod._state_exits(state), ((0x1111, 0x1000),))
+        with (
+            patch.object(mca_mod, "_install_address_window"),
+            patch.object(mca_mod, "_map_address_window"),
+            patch.object(mca_mod, "_install_memory_tracking"),
+            patch.object(mca_mod, "_track_branches"),
+        ):
+
+            class BadState:
+                @property
+                def globals(self):
+                    raise RuntimeError("x")
+
+            mca_mod._nondet_options(BadState())
+        mca_mod._install_address_window(SimpleNamespace(memory=None))
+        broken = SimpleNamespace(
+            memory=SimpleNamespace(
+                map_region=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))
+            )
+        )
+        mca_mod._map_address_window(broken)
+
+    def test_solution_records_and_return_helpers(self):
+        from angr import claripy
+
+        state = SimpleNamespace(
+            solver=claripy.Solver(),
+            globals={
+                "reads": [],
+                "writes": [],
+                "accesses": [(claripy.BVV(0x3000, 64), 0x1000, "r", 1)],
+                "exits": [(claripy.BVV(0x2000, 64), 0x1000)],
+            },
+            history=None,
+        )
+        records = mca_mod._solution_records(
+            [state], {"rax": claripy.BVS("record_reg", 64)}
+        )
+        self.assertEqual(records[0]["control_addrs"], {0x3000})
+        self.assertIsNone(mca_mod._return_sym(object()))
+        cond = claripy.BVS("ret_cond", 8)
+        ret = claripy.If(cond == 0, claripy.BVV(3, 64), claripy.BVV(1, 64))
+        self.assertEqual(mca_mod._return_values(ret), [1, 3])
+        self.assertEqual(mca_mod._return_values(claripy.BVS("ret_var", 64)), [])
+
+    def test_executed_bbl_addrs_skips_broken_histories(self):
+        class BadHist:
+            @property
+            def bbl_addrs(self):
+                raise RuntimeError("x")
+
+        class BadIter:
+            def __iter__(self):
+                raise RuntimeError("x")
+
+        solutions = [
+            {
+                "state": SimpleNamespace(
+                    history=SimpleNamespace(bbl_addrs=[1, "bogus", 1, 2])
+                )
+            },
+            {"state": BadHist()},
+            {"state": SimpleNamespace(history=SimpleNamespace(bbl_addrs=BadIter()))},
+            object(),
+        ]
+        self.assertEqual(mca_mod._executed_bbl_addrs(solutions), [1, 2])
+
+
+class TestMcaRenderAndLoopHelpers(unittest.TestCase):
+    def test_assembly_indents_with_broken_insns(self):
+        class BadIter:
+            def __bool__(self):
+                return True
+
+            def __iter__(self):
+                raise RuntimeError("x")
+
+        self.assertEqual(mca_mod._assembly_indents(BadIter()), [])
+
+        class BadAddress:
+            mnemonic = "nop"
+
+            @property
+            def address(self):
+                raise RuntimeError("x")
+
+        self.assertEqual(mca_mod._assembly_indents([BadAddress()]), [0])
+        with patch.object(mca_mod, "get_arch", side_effect=RuntimeError("x")):
+            insn = SimpleNamespace(address=0x1000, mnemonic="nop")
+            self.assertEqual(mca_mod._assembly_indents([insn]), [0])
+
+        class BadMnemonic:
+            address = 0x1000
+
+            @property
+            def mnemonic(self):
+                raise RuntimeError("x")
+
+        self.assertEqual(mca_mod._assembly_indents([BadMnemonic()]), [0])
+        insn = SimpleNamespace(address=0x1000, mnemonic="jmp")
+        raising_branch = SimpleNamespace(
+            is_branch=lambda mnemonic: (_ for _ in ()).throw(RuntimeError("x")),
+            branch_imm_targets=lambda item: (),
+        )
+        self.assertEqual(mca_mod._assembly_indents([insn], arch=raising_branch), [0])
+        raising_targets = SimpleNamespace(
+            is_branch=lambda mnemonic: True,
+            branch_imm_targets=lambda item: (_ for _ in ()).throw(RuntimeError("x")),
+        )
+        self.assertEqual(mca_mod._assembly_indents([insn], arch=raising_targets), [0])
+        bad_targets = SimpleNamespace(
+            is_branch=lambda mnemonic: True,
+            branch_imm_targets=lambda item: [object(), "bogus", 0x1000],
+        )
+        self.assertEqual(mca_mod._assembly_indents([insn], arch=bad_targets), [0])
+
+    def test_fast_can_head_loop_rejects_multi_entry_scc(self):
+        import networkx as nx
+
+        graph = nx.DiGraph([(0, 1), (0, 2), (1, 2), (2, 1), (2, 3), (3, 3)])
+        mca_mod._fast_can_head_loop.cache_clear()
+        self.addCleanup(mca_mod._fast_can_head_loop.cache_clear)
+        self.assertFalse(mca_mod._fast_can_head_loop(graph, frozenset({0, 1, 2, 3}), 0))
+
+    def test_render_att_lines_fallbacks(self):
+        insn = SimpleNamespace(mnemonic="nop", op_str="", bytes=b"\x90", address=0x1000)
+        decoder_raises = SimpleNamespace(
+            att_disassembler=lambda: (_ for _ in ()).throw(RuntimeError("x")),
+            is_branch_mnemonic=lambda mnemonic: False,
+        )
+        with patch.object(mca_mod, "get_arch", return_value=decoder_raises):
+            self.assertEqual(mca_mod._render_att_lines([insn], {}), ["nop"])
+
+        class BadDecoder:
+            def disasm(self, blob, addr):
+                raise RuntimeError("x")
+
+        insn_raises = SimpleNamespace(
+            att_disassembler=BadDecoder,
+            is_branch_mnemonic=lambda mnemonic: False,
+        )
+        with patch.object(mca_mod, "get_arch", return_value=insn_raises):
+            self.assertEqual(mca_mod._render_att_lines([insn], {}), ["nop"])
+
+    def test_sub_intel_labels_with_broken_labels(self):
+        class BadLabels(dict):
+            def get(self, *args, **kwargs):
+                raise ValueError("x")
+
+        self.assertEqual(
+            mca_mod._sub_intel_labels("jmp 0x1000", BadLabels()),
+            "jmp 0x1000",
+        )
+        self.assertEqual(
+            mca_mod._sub_intel_labels("jmp 0x1000", {0x1000: "loop"}),
+            "jmp loop",
+        )
+
+    def test_has_display_value_and_drop_empty_columns_fallbacks(self):
+        import numpy as np
+
+        self.assertTrue(mca_mod._has_display_value(np.array([1, 2])))
+        self.assertFalse(mca_mod._has_display_value({"a": [None, " "]}))
+        self.assertTrue(mca_mod._has_display_value({"a": "x"}))
+
+        class EvilFrame:
+            @property
+            def columns(self):
+                raise RuntimeError("x")
+
+        evil = EvilFrame()
+        self.assertIs(mca_mod._drop_empty_columns(evil), evil)
+        frame = pd.DataFrame({"a": [None], "b": [1]})
+        self.assertEqual(mca_mod._drop_empty_columns(frame).columns.tolist(), ["b"])
+
+    def test_symbolic_options_with_fake_state(self):
+        state = SimpleNamespace(options=set())
+        mca_mod._symbolic_options(state)
+        self.assertTrue(state.options)
+
+    def test_fast_min_int_fallbacks(self):
+        from angr import claripy
+
+        state = SimpleNamespace(solver=claripy.Solver())
+        self.assertIsNone(mca_mod._fast_min_int(state, None))
+        self.assertEqual(mca_mod._fast_min_int(state, claripy.BVV(7, 64)), 7)
+        self.assertIsNone(
+            mca_mod._fast_min_int(state, claripy.BVS("fast_min_cap", 32), cap=0)
+        )
+        self.assertIsNone(
+            mca_mod._fast_min_int(state, claripy.BVS("fast_min_wide", 128))
+        )
+        self.assertIsNone(mca_mod._fast_min_int(state, object()))
+
+        class BadMinSolver:
+            def min(self, *args, **kwargs):
+                raise RuntimeError("x")
+
+        bad_state = SimpleNamespace(solver=BadMinSolver())
+        self.assertIsNone(
+            mca_mod._fast_min_int(bad_state, claripy.BVS("fast_min_bad", 32))
+        )
+        var = claripy.BVS("fast_mins_var", 32)
+        self.assertEqual(
+            mca_mod._fast_min_ints(state, [None, claripy.BVV(3, 64), var, var]),
+            [None, 3, 1, 1],
+        )
+        self.assertEqual(mca_mod._fast_min_ints(state, [[1, 2]]), [None])
+
+    def test_address_window_concretize_fallbacks(self):
+        from angr import claripy
+
+        strategy = mca_mod._address_window_class()()
+
+        class FakeSolver:
+            def eval(self, addr, extra_constraints=None, **kwargs):
+                return 0x1234
+
+        memory = SimpleNamespace(state=SimpleNamespace(solver=FakeSolver()))
+        self.assertIsNone(strategy._concretize(memory, claripy.BVV(5, 8)))
+        self.assertIsNone(strategy._concretize(memory, object()))
+        self.assertEqual(
+            strategy._concretize(
+                memory,
+                claripy.BVS("window_addr", 64),
+                extra_constraints=(claripy.BoolV(True),),
+            ),
+            [0x1234],
+        )
+
+        class BadSolver:
+            def eval(self, *args, **kwargs):
+                raise RuntimeError("x")
+
+        bad_memory = SimpleNamespace(state=SimpleNamespace(solver=BadSolver()))
+        self.assertIsNone(
+            strategy._concretize(bad_memory, claripy.BVS("window_bad_addr", 64))
+        )
+
+
+class TestMcaBranchAndRetFallbacks(unittest.TestCase):
+    def test_branch_deps_with_broken_blocks_and_regs(self):
+        class Insn:
+            mnemonic = "je"
+            address = 0x4000
+
+            def reg_name(self, ident):
+                return {1: "rax", 2: "rcx"}[ident]
+
+        class BadBaseInsn:
+            mnemonic = "je"
+            address = 0x4000
+
+            def reg_name(self, ident):
+                raise RuntimeError("x")
+
+        class BadIndexInsn:
+            mnemonic = "je"
+            address = 0x4000
+
+            def reg_name(self, ident):
+                if ident == 2:
+                    raise RuntimeError("x")
+                return "rax"
+
+        def deps_for(insn, block_raises=False):
+            arch = SimpleNamespace(
+                canonical_register=lambda reg: reg,
+                block_insns=lambda block: [insn],
+            )
+
+            def block(addr):
+                if block_raises:
+                    raise RuntimeError("x")
+                return object()
+
+            project = SimpleNamespace(factory=SimpleNamespace(block=block))
+            state = SimpleNamespace(project=project)
+            with patch.object(
+                mca_mod,
+                "_cond_branch_analysis",
+                return_value=(set(), [(1, 2, 8, 16)]),
+            ):
+                return mca_mod._branch_deps(
+                    state,
+                    {"regs": {"rax": 0x1000, "rcx": 2}},
+                    {0x4000},
+                    arch=arch,
+                )
+
+        self.assertEqual(deps_for(Insn())[0x4000]["mem"], {4128})
+        self.assertEqual(deps_for(BadBaseInsn())[0x4000]["mem"], set())
+        self.assertEqual(deps_for(BadIndexInsn())[0x4000]["mem"], set())
+        self.assertEqual(deps_for(Insn(), block_raises=True), {})
+
+    def test_ret_addrs_at_fallbacks(self):
+        arch = mca_mod.get_arch()
+        loader = SimpleNamespace(
+            memory=SimpleNamespace(load=lambda addr, size: b"\xc3\x90\xc3")
+        )
+        project = SimpleNamespace(kb=SimpleNamespace(functions={}), loader=loader)
+        with patch.object(mca_mod, "_tail_jump_targets", return_value=()):
+            self.assertEqual(
+                mca_mod._ret_addrs_at(project, arch, 0x1000, 0x1003, {}, set()),
+                {0x1000, 0x1002},
+            )
+            seen = set()
+            mca_mod._ret_addrs_at(project, arch, 0x1000, 0x1003, {}, seen)
+            self.assertEqual(
+                mca_mod._ret_addrs_at(project, arch, 0x1000, 0x1003, {}, seen),
+                set(),
+            )
+            with patch.object(mca_mod, "get_arch", return_value=arch):
+                self.assertEqual(
+                    mca_mod._ret_addrs(
+                        project,
+                        0x1000,
+                        0x1003,
+                        {"a": ("bad", 1), "b": (0x1000,)},
+                    ),
+                    {0x1000, 0x1002},
+                )
+
+        class Func:
+            addr = 0x1000
+            blocks = [object()]
+
+        kb_project = SimpleNamespace(
+            kb=SimpleNamespace(functions={1: Func()}), loader=loader
+        )
+        fake_arch = SimpleNamespace(
+            block_insns=lambda block: [SimpleNamespace(address=0x1005, mnemonic="ret")],
+            is_return_mnemonic=lambda mnemonic: mnemonic == "ret",
+        )
+        with patch.object(mca_mod, "_tail_jump_targets", return_value=()):
+            self.assertEqual(
+                mca_mod._ret_addrs_at(kb_project, fake_arch, 0x1000, 0x1006, {}, set()),
+                {0x1005},
+            )
+
+    def test_tail_jump_targets_load_failure(self):
+        arch = mca_mod.get_arch()
+        project = SimpleNamespace(
+            loader=SimpleNamespace(
+                memory=SimpleNamespace(
+                    load=lambda addr, size: (_ for _ in ()).throw(RuntimeError("x"))
+                )
+            )
+        )
+        with patch.object(mca_mod, "get_arch", return_value=arch):
+            self.assertEqual(mca_mod._tail_jump_targets(project, 0x1000, 0x1003), ())

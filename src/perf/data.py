@@ -1641,7 +1641,7 @@ def _read_markdown(lines):
             if has_escape:
                 values = [_markdown_unescape(value) for value in values]
             data_cols.append(values)
-        frame = pd.DataFrame({index: values for index, values in enumerate(data_cols)})
+        frame = pd.DataFrame(dict(enumerate(data_cols)))
         frame.columns = columns
         converted = _convert_columns(frame)
     else:

@@ -1576,6 +1576,19 @@ class TestChooseType(unittest.TestCase):
         ):
             self.assertEqual(core.choose_type(["topdown-retiring"]), 8)
 
+    def test_multiple_common_types_prefer_the_affinity_pmu(self):
+        with (
+            patch.object(
+                core,
+                "_candidates",
+                side_effect=[[(4, 0, 0), (8, 0, 0)]],
+            ),
+            patch.object(
+                core, "pmu_cpus", side_effect=lambda t: [0, 1] if t == 4 else [6, 7]
+            ),
+        ):
+            self.assertEqual(core.choose_type(["topdown-retiring"], [0]), 4)
+
     def test_multiple_common_types_without_leaders_sort(self):
         with patch.object(
             core,

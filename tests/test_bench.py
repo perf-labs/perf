@@ -13999,5 +13999,602 @@ class TestBenchComboBackend(unittest.TestCase):
         self.assertEqual(combo["backend"]["samples"], 100)
 
 
+class TestConfigValidationPaths(unittest.TestCase):
+    def test_arch_validation(self):
+        self.assertEqual(bench.validate_spec({"arch": "native"}), {"arch": "native"})
+        with self.assertRaisesRegex(ValueError, "arch must be 'native'"):
+            bench.validate_spec({"arch": 123})
+        with self.assertRaisesRegex(ValueError, "arch must be 'native'"):
+            bench.validate_spec({"arch": [""]})
+        with self.assertRaisesRegex(ValueError, "use 'native'"):
+            bench.validate_spec({"arch": "host"})
+        with self.assertRaisesRegex(ValueError, "use 'native'"):
+            bench.validate_spec({"arch": ["auto"]})
+
+    def test_branch_validation_forms(self):
+        self.assertEqual(bench.validate_spec({"branch": [True]}), {"branch": [True]})
+        self.assertEqual(bench.validate_spec({"branch": False}), {"branch": False})
+        with self.assertRaisesRegex(ValueError, "125|branch config"):
+            bench.validate_spec({"branch": 123})
+        with self.assertRaisesRegex(ValueError, "branch config elements"):
+            bench.validate_spec({"branch": [123]})
+        with self.assertRaisesRegex(ValueError, "branch prediction"):
+            bench.validate_spec({"branch": "bogus"})
+
+    def test_backend_and_external_validation(self):
+        with self.assertRaisesRegex(ValueError, "backend.external config"):
+            bench.validate_spec({"backend": {"external": False}})
+        with self.assertRaisesRegex(ValueError, "backend.external.lib config"):
+            bench.validate_spec({"backend": {"external": {"lib": object()}}})
+        with self.assertRaisesRegex(ValueError, "backend.external.stdout config"):
+            bench.validate_spec({"backend": {"external": {"stdout": object()}}})
+        with self.assertRaisesRegex(ValueError, "unknown backend config"):
+            bench.validate_spec({"backend": 123})
+        with self.assertRaisesRegex(ValueError, "for mode 'latency'"):
+            bench.validate_spec({"backend": {"latency": "bogus"}})
+        self.assertEqual(
+            bench.validate_spec({"backend": {"loop": None}}),
+            {"backend": {"loop": None}},
+        )
+        with self.assertRaisesRegex(ValueError, "backend.loop config"):
+            bench.validate_spec({"backend": {"loop": 5}})
+        with self.assertRaisesRegex(ValueError, "backend.loop key"):
+            bench.validate_spec({"backend": {"loop": {"bogus": 1}}})
+        with self.assertRaisesRegex(ValueError, "backend.explore config"):
+            bench.validate_spec({"backend": {"explore": 5}})
+        with self.assertRaisesRegex(ValueError, "unknown backend 'bogus'"):
+            bench.validate_spec({"backend": {"bogus": {}}})
+
+    def test_cache_and_iterations_validation(self):
+        with self.assertRaisesRegex(ValueError, "unknown dcache config"):
+            bench.validate_spec({"dcache": object()})
+        with self.assertRaisesRegex(ValueError, "unknown icache config"):
+            bench.validate_spec({"icache": [True]})
+        with self.assertRaisesRegex(ValueError, "single value.*do not wrap"):
+            bench.validate_spec({"backend": {"iterations": [3]}})
+        with self.assertRaisesRegex(ValueError, "must be an integer"):
+            bench.validate_spec({"backend": {"iterations": "bogus"}})
+        self.assertEqual(
+            bench.validate_spec({"backend": {"iterations": None}}),
+            {"backend": {"iterations": None}},
+        )
+        with self.assertRaisesRegex(ValueError, "must be an integer"):
+            bench._validate_iterations_value(object())
+        with self.assertRaisesRegex(ValueError, "samples.*integer"):
+            bench._validate_scalar_key("samples", "x")
+        with self.assertRaisesRegex(ValueError, "seed.*integer or string"):
+            bench._validate_scalar_key("seed", object())
+        bench._validate_scalar_key("seed", None)
+        bench._validate_scalar_key("seed", "anything")
+
+    def test_thread_and_list_validation(self):
+        with self.assertRaisesRegex(ValueError, "config code alternatives"):
+            bench.validate_spec({"code": ["bogus"]})
+        with self.assertRaisesRegex(ValueError, "code.align must be a single"):
+            bench.validate_spec({"code": [{"align": [16]}]})
+        with self.assertRaisesRegex(ValueError, "unknown thread config"):
+            bench.validate_spec({"thread": "hot"})
+        with self.assertRaisesRegex(ValueError, "unknown thread config"):
+            bench.validate_spec({"thread": [5]})
+        with self.assertRaisesRegex(ValueError, "thread affinity"):
+            bench.validate_spec({"thread": [{"affinity": None}]})
+        with self.assertRaisesRegex(ValueError, "thread priority"):
+            bench.validate_spec({"thread": [[{"priority": None}]]})
+
+    def test_check_mode_and_leaf_alternatives(self):
+        with self.assertRaisesRegex(ValueError, "unknown mode"):
+            bench._check_mode("bogus")
+        self.assertEqual(bench._check_mode("latency"), "latency")
+        self.assertEqual(bench._leaf_alternatives("code", 16), [16])
+        with self.assertRaisesRegex(ValueError, "must be a single value"):
+            bench._leaf_alternatives("code", {"align": [16]})
+        with self.assertRaisesRegex(ValueError, "non-empty list of alternatives"):
+            bench._expand_config_spec({"branch": []})
+
+    def test_align_stack_heap_resolvers(self):
+        for value, where in [
+            (True, "code"),
+            ("bogus", "code"),
+            (object(), "code"),
+            (3, "code"),
+            (0, "code"),
+            ("native", "func"),
+            (True, "func"),
+            ("bogus", "func"),
+            (object(), "func"),
+            (3, "func"),
+        ]:
+            with self.subTest(value=value, where=where):
+                with self.assertRaises(ValueError):
+                    bench._resolve_align_value(value, where)
+        self.assertEqual(bench._resolve_align_value(16.0, "func"), 16)
+        self.assertEqual(bench._resolve_align_value("0x20", "code"), 32)
+        self.assertEqual(bench._resolve_stack_size(None), _DEFAULT_STACK_SIZE)
+        self.assertEqual(bench._resolve_stack_size("0x1000"), 4096)
+        for value in (True, "auto", "bogus", object(), 16):
+            with self.subTest(stack_size=value):
+                with self.assertRaises(ValueError):
+                    bench._resolve_stack_size(value)
+        self.assertEqual(bench._resolve_stack_align("native"), _DEFAULT_ALIGN)
+        self.assertEqual(bench._resolve_stack_align(None), _DEFAULT_ALIGN)
+        for value in (True, "bogus", object(), 3):
+            with self.subTest(stack_align=value):
+                with self.assertRaises(ValueError):
+                    bench._resolve_stack_align(value)
+        self.assertEqual(bench._resolve_heap_size("auto"), "auto")
+        self.assertEqual(bench._resolve_heap_size(9), 8)
+        for value in (True, "bogus", object(), 4):
+            with self.subTest(heap_size=value):
+                with self.assertRaises(ValueError):
+                    bench._resolve_heap_size(value)
+        self.assertIsNone(bench._stack_size({"stack": {"size": True}}))
+
+    def test_native_align_with_fake_arch(self):
+        with patch.object(
+            bench, "get_arch", return_value=SimpleNamespace(__name__="fake")
+        ):
+            with self.assertRaisesRegex(ValueError, "has no native"):
+                bench._native_align("code")
+        with patch.object(
+            bench,
+            "get_arch",
+            return_value=SimpleNamespace(
+                __name__="fake", native_align=lambda kind: "bogus"
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "has no native"):
+                bench._native_align("code")
+        with patch.object(
+            bench,
+            "get_arch",
+            return_value=SimpleNamespace(__name__="fake", native_align=lambda kind: 3),
+        ):
+            with self.assertRaisesRegex(ValueError, "power of two"):
+                bench._native_align("code")
+
+    def test_config_default_leaf_falls_back_on_error(self):
+        with patch.object(
+            bench._cfg, "benchmark_entry", side_effect=RuntimeError("boom")
+        ):
+            self.assertIsNone(bench._config_default_leaf("code", "align"))
+
+    def test_container_alternate_leaf(self):
+        entry = bench._container({"stack": {"size": [4096, 8192]}}, "stack")
+        self.assertIn(entry["size"], (4096, 8192))
+        entry = bench._container({"code": {"align": [16, 32]}}, "code")
+        self.assertIn(entry["align"], (16, 32))
+        with self.assertRaisesRegex(ValueError, "expand the combinations"):
+            bench._container({"code": [{"align": 16}, {"align": 32}]}, "code")
+
+    def test_argv_env_words_and_has_argv_data(self):
+        self.assertEqual(bench._argv_words("prog", ["", "x"]), ["prog", "x"])
+        self.assertEqual(bench._argv_words("prog", "a b"), ["a", "b"])
+        self.assertEqual(bench._argv_words(None, []), ["a.out"])
+        with self.assertRaisesRegex(ValueError, "KEY=VALUE"):
+            bench._env_words("NOEQUALS")
+        self.assertIsNone(bench._env_words([]))
+        self.assertEqual(bench._env_words("A=1"), ["A=1"])
+        self.assertFalse(bench._has_argv_data("not-a-dict"))
+        self.assertFalse(bench._has_argv_data({"regs": 5}))
+        self.assertTrue(bench._has_argv_data({"regs": {"rdi": 1}}))
+        self.assertTrue(bench._has_argv_data({"regs": {"edi": 1}}))
+        self.assertFalse(bench._has_argv_data({"regs": {"rax": 1}}))
+
+    def test_heap_helpers_reject_bad_values(self):
+        self.assertEqual(bench._heap_output_size({"heap": {"a": "bogus", "b": 16}}), 16)
+        heap = {}
+        bench._heap_record(heap, "k", "bogus")
+        self.assertEqual(heap, {})
+        heap = {"k": "bogus"}
+        bench._heap_record(heap, "k", 8)
+        self.assertEqual(heap["k"], 8)
+        bench._heap_record(heap, "k", 4)
+        self.assertEqual(heap["k"], 8)
+
+    def test_resolve_output_arch_fallbacks(self):
+        def raising(_value):
+            raise RuntimeError("boom")
+
+        fake = SimpleNamespace(_target_arch=raising)
+        with patch.object(bench, "get_arch", return_value=fake):
+            self.assertTrue(bench._resolve_output_arch(None))
+            self.assertEqual(bench._resolve_output_arch("custom"), "custom")
+            with patch.object(
+                bench.platform, "machine", side_effect=RuntimeError("boom")
+            ):
+                self.assertEqual(bench._resolve_output_arch(None), "unknown")
+        fake_none = SimpleNamespace(_target_arch=lambda value: None)
+        with patch.object(bench, "get_arch", return_value=fake_none):
+            self.assertEqual(bench._resolve_output_arch("custom"), "custom")
+
+    def test_canonical_helpers_with_fake_arch(self):
+        def raising(_key):
+            raise RuntimeError("boom")
+
+        fake = SimpleNamespace(canonical_data_reg=raising, canonical_register=raising)
+        self.assertEqual(bench._canonical_arg_reg(" RAX ", arch=fake), "rax")
+
+        def bad_names(_key):
+            raise KeyError(_key)
+
+        arch = SimpleNamespace(_ARG_REGS={"rdi"}, canonical_data_reg=bad_names)
+        self.assertFalse(bench._has_full_arg_reg({"regs": {"bogus": 1}}, arch))
+        arch_ok = SimpleNamespace(
+            _ARG_REGS={"rdi"},
+            canonical_data_reg=lambda key: {"edi": "rdi"}[key],
+        )
+        self.assertTrue(bench._has_full_arg_reg({"regs": {"edi": 1}}, arch_ok))
+
+        class BadArgRegs:
+            @property
+            def _ARG_REGS(self):  # pylint: disable=invalid-name
+                raise RuntimeError("boom")
+
+        self.assertFalse(bench._has_full_arg_reg({"regs": {"rdi": 1}}, BadArgRegs()))
+
+    def test_data_param_value_and_check_data_fallbacks(self):
+        self.assertEqual(bench.data_param_value({"mem": {"0x10": 7}}, "data.0x10"), 7)
+        self.assertEqual(bench.data_param_value({"regs": {"rax": 3}}, "data.rax"), 3)
+        self.assertIsNone(bench.data_param_value({}, "bogus"))
+        with patch.object(
+            bench, "_canonical_data_reg_key", side_effect=RuntimeError("boom")
+        ):
+            self.assertIsNone(bench.data_param_value({"regs": {}}, "data.bogus"))
+
+        def raising(_key):
+            raise RuntimeError("boom")
+
+        fake = SimpleNamespace(
+            _HARNESS_RESERVED_REGS=(),
+            _HARNESS_REGS=(),
+            canonical_data_reg=raising,
+            canonical_register=raising,
+        )
+        data = {"regs": {"RAX": 1}}
+        self.assertIs(bench.check_data(data, arch=fake), data)
+
+    def test_mem_entries_and_char_range_addrs(self):
+        self.assertEqual(list(bench._mem_entries("bogus", 1)), [])
+        self.assertEqual(list(bench._mem_entries("0x1000:", 7)), [("0x1000", 7)])
+        with self.assertRaisesRegex(ValueError, "byte range value"):
+            list(bench._mem_entries("0x1000:", 999))
+        with self.assertRaisesRegex(ValueError, "byte range value"):
+            list(bench._mem_entries("0x1000:", [1, 999]))
+        self.assertEqual(bench._char_range_addrs("bogus:", "ab"), ())
+        self.assertEqual(bench._char_range_addrs("0x10", "ab"), ())
+        self.assertEqual(bench._char_range_addrs("0x10:", "ab"), (0x10, 0x11))
+
+    def test_safe_arg_regs_fallbacks(self):
+        class BadArch:
+            @property
+            def _ARG_REGS(self):  # pylint: disable=invalid-name
+                raise RuntimeError("boom")
+
+            @property
+            def _HARNESS_REGS(self):  # pylint: disable=invalid-name
+                raise RuntimeError("boom")
+
+            canonical_data_reg = None
+
+        regs = bench._safe_arg_regs(BadArch())
+        self.assertIn("rdi", regs)
+
+        def raising(_name):
+            raise RuntimeError("boom")
+
+        fake = SimpleNamespace(
+            _ARG_REGS=["RAX", "rdi"],
+            _HARNESS_REGS=[],
+            canonical_data_reg=raising,
+        )
+        self.assertEqual(bench._safe_arg_regs(fake), ["rax", "rdi"])
+
+    def test_aggregate_and_throughput_rows(self):
+        out = bench._aggregate_over_runs(
+            np.array([[1.0, 10.0], [3.0, 20.0]]), ["cycles", "instructions"]
+        )
+        np.testing.assert_array_equal(out, np.array([1.0, 15.0]))
+        np.testing.assert_array_equal(
+            bench._throughput_sample_rows(
+                np.array([[1.0, 2.0], [3.0, 4.0]]),
+                "bogus",
+                "bogus",
+                ["cycles", "instructions"],
+            ),
+            np.array([[1.0, 3.0]]),
+        )
+        empty = bench._throughput_sample_rows(np.array([]), 2, 3, ["cycles"])
+        self.assertEqual(empty.shape, (2, 1))
+        self.assertTrue(np.all(np.isnan(empty)))
+        np.testing.assert_array_equal(
+            bench._throughput_sample_rows(
+                np.array([1.0, 2.0, 3.0, 4.0]), 2, 2, ["cycles"]
+            ),
+            np.array([[1.0], [3.0]]),
+        )
+        np.testing.assert_array_equal(
+            bench._throughput_sample_rows(np.array([[1.0], [3.0]]), 2, 1, ["cycles"]),
+            np.array([[1.0], [3.0]]),
+        )
+        np.testing.assert_array_equal(
+            bench._throughput_sample_rows(
+                np.array([[1.0], [2.0], [3.0], [5.0]]), 99, 2, ["cycles"]
+            ),
+            np.array([[1.0], [3.0]]),
+        )
+
+    def test_calibrated_overhead_and_memory_baseline_guards(self):
+        self.assertEqual(bench._calibrated_overhead(np.array([])).size, 0)
+        out = bench._calibrated_overhead(np.array([[np.nan, 1.0], [np.nan, 3.0]]))
+        self.assertTrue(np.isnan(out[0]))
+        self.assertEqual(out[1], 2.0)
+        one_d = np.array([4.0, 9.0])
+        self.assertIs(bench._apply_memory_baseline(one_d, ["a", "b"], {"a": 1}), one_d)
+        values = np.array([[5.0, 5.0]])
+        out = bench._apply_memory_baseline(values, ["x", "y"], {"y": 2})
+        np.testing.assert_array_equal(out, values)
+        self.assertEqual(
+            bench._apply_memory_baseline("bogus", ["cycles"], {"cycles": 1}),
+            "bogus",
+        )
+        bad_shape = np.array([[1.0, 2.0]])
+        self.assertIs(bench._zero_memory_overhead(bad_shape, ["cycles"]), bad_shape)
+
+    def test_fallback_all_nan_paths(self):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            diffs = np.array([[np.nan], [np.nan]])
+            result = np.array([np.nan])
+            bench._fallback_all_nan_to_raw(
+                diffs,
+                np.array([[10.0], [12.0]]),
+                result,
+                np.array([2.0]),
+                ["cycles"],
+                debug=True,
+            )
+            self.assertEqual(result[0], 8.0)
+            self.assertEqual(diffs[0, 0], 8.0)
+
+            diffs3 = np.full((2, 2, 1), np.nan)
+            result3 = np.full((2, 1), np.nan)
+            bench._fallback_all_nan_to_raw(
+                diffs3,
+                np.array([[10.0], [12.0]]),
+                result3,
+                np.array([2.0]),
+                ["cycles"],
+            )
+            np.testing.assert_array_equal(result3, np.array([[8.0], [8.0]]))
+
+            self.assertIsNone(
+                bench._fallback_all_nan_to_raw(
+                    np.array([[np.nan]]),
+                    np.array([1.0]),
+                    np.array([np.nan]),
+                    np.array([0.0]),
+                    ["x"],
+                )
+            )
+            self.assertIsNone(
+                bench._fallback_all_nan_to_raw(
+                    np.array([[np.nan]]),
+                    np.array([[np.nan]]),
+                    np.array([np.nan]),
+                    np.array([0.0]),
+                    ["x"],
+                )
+            )
+            bench._fallback_all_nan_to_raw_min(
+                np.array([[np.nan]]),
+                np.array([5.0]),
+                np.array(1.0),
+                np.array([0.0]),
+                [],
+            )
+            bench._fallback_all_nan_to_raw_min(
+                np.array([[np.nan]]),
+                object(),
+                np.array([np.nan]),
+                np.array([0.0]),
+                ["x"],
+            )
+            skipped = np.array([np.nan, np.nan])
+            bench._fallback_all_nan_to_raw_min(
+                np.full((1, 2), np.nan),
+                np.array([5.0]),
+                skipped,
+                np.array([0.0, 0.0]),
+                ["x", "y"],
+            )
+            self.assertEqual(skipped[0], 5.0)
+            self.assertTrue(np.isnan(skipped[1]))
+            short_result = np.array([np.nan])
+            bench._fallback_all_nan_to_raw_min(
+                np.full((1, 2), np.nan),
+                np.array([5.0, 6.0]),
+                short_result,
+                np.array([0.0, 0.0]),
+                ["x", "y"],
+            )
+            self.assertEqual(short_result[0], 5.0)
+            short_diffs = np.array([np.nan])
+            bench._fallback_all_nan_to_raw_min(
+                np.full((1, 1), np.nan),
+                np.array([5.0, 6.0]),
+                np.array([np.nan, np.nan]),
+                np.array([0.0, 0.0]),
+                ["x", "y"],
+            )
+            self.assertTrue(np.isnan(short_diffs[0]))
+            one_d = np.array([np.nan])
+            bench._fallback_all_nan_to_raw_min(
+                np.array([np.nan]),
+                np.array([5.0]),
+                one_d,
+                np.array([0.0]),
+                ["x"],
+            )
+            self.assertTrue(np.isnan(one_d[0]))
+
+    def test_throughput_fallback_by_sample_guards(self):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            diffs = np.full((4, 1), np.nan)
+            bench._throughput_fallback_by_sample(
+                diffs,
+                np.array([[10.0], [12.0], [20.0], [24.0]]),
+                np.array([2.0]),
+                ["cycles"],
+                2,
+                debug=True,
+            )
+            np.testing.assert_array_equal(
+                diffs, np.array([[8.0], [8.0], [18.0], [18.0]])
+            )
+            bench._throughput_fallback_by_sample(
+                np.array([[np.nan]]),
+                np.array([[1.0]]),
+                np.array([0.0]),
+                ["x"],
+                "bogus",
+            )
+            bench._throughput_fallback_by_sample(
+                np.array([np.nan]),
+                np.array([[1.0]]),
+                np.array([0.0]),
+                ["x"],
+                1,
+            )
+            bench._throughput_fallback_by_sample(
+                np.full((3, 1), np.nan),
+                np.ones((3, 1)),
+                np.array([0.0]),
+                ["x"],
+                2,
+            )
+            nan_raw = np.full((2, 1), np.nan)
+            bench._throughput_fallback_by_sample(
+                nan_raw.copy(),
+                np.array([[np.nan], [np.nan]]),
+                np.array([0.0]),
+                ["x"],
+                2,
+            )
+
+    def test_debug_json_and_json_key_fallbacks(self):
+        logged = []
+
+        class Unprintable:
+            def __str__(self):
+                raise RuntimeError("x")
+
+        unprintable = Unprintable()
+        with (
+            patch.object(bench, "dumps_json", side_effect=RuntimeError("boom")),
+            patch.object(bench, "_debug_log", logged.append),
+        ):
+            bench._debug_json("title", unprintable)
+        self.assertIn("<unprintable>", logged[0])
+
+        class Unhashable:
+            def __hash__(self):
+                raise TypeError("no hash")
+
+            def __repr__(self):
+                return "<unhashable>"
+
+        self.assertEqual(bench._json_key(Unhashable()), "<unhashable>")
+        self.assertEqual(bench._json_key({3, 1, 2}), (1, 2, 3))
+
+    def test_additional_fallback_branches(self):
+        import warnings
+
+        with self.assertRaisesRegex(ValueError, "backend.explore must be a dict"):
+            bench._validate_backend_setting("explore", 5)
+        with self.assertRaisesRegex(ValueError, "do not wrap it in a list"):
+            bench._validate_scalar_key("iterations", [3])
+        self.assertEqual(bench._resolve_heap_size(None), "auto")
+        self.assertEqual(bench._canonical_arg_reg("edi"), "rdi")
+        self.assertTrue(bench._has_full_arg_reg({"regs": {"rdi": 1}}))
+        self.assertFalse(bench._has_full_arg_reg({"regs": {"edi": 1}}))
+        self.assertEqual(
+            bench._expand_config_spec({"thread": "hot"}), [{"thread": "hot"}]
+        )
+
+        def raising(_key):
+            raise RuntimeError("boom")
+
+        fake_arch = SimpleNamespace(
+            _ARGV_REGS=("rdi", "rsi", "rdx"),
+            canonical_data_reg=lambda key: str(key).strip().lower(),
+            canonical_register=raising,
+        )
+        with patch.object(bench, "get_arch", return_value=fake_arch):
+            with self.assertRaisesRegex(ValueError, "argv already sets rdi"):
+                bench._check_argv_regs({"regs": {"RDI": 1}}, ["prog"])
+            self.assertTrue(bench._has_argv_data({"regs": {"rdi": 1}}))
+            self.assertFalse(bench._has_argv_data({"regs": {"rax": 1}}))
+
+        real_get_arch = bench.get_arch
+        calls = []
+
+        def flaky_get_arch():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            return real_get_arch()
+
+        no_canonical = SimpleNamespace(
+            _ARG_REGS=["rdi"], _HARNESS_REGS=[], canonical_data_reg=None
+        )
+        with patch.object(bench, "get_arch", side_effect=flaky_get_arch):
+            self.assertEqual(bench._safe_arg_regs(no_canonical), ["rdi"])
+        values = np.array([[5.0, 5.0]])
+        out = bench._apply_memory_baseline(
+            values, ["cycles", "instructions", "extra"], {"instructions": 1}
+        )
+        np.testing.assert_array_equal(out, values)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            diffs = np.full((1, 1, 1), np.nan)
+            result = np.array([[9.0]])
+            bench._fallback_all_nan_to_raw_min(
+                diffs, np.array([5.0]), result, np.array([0.0]), ["cycles"]
+            )
+            self.assertEqual(result[0, 0], 9.0)
+            mismatched = np.array([np.nan])
+            bench._fallback_all_nan_to_raw_min(
+                np.full((1, 1, 2), np.nan),
+                np.array([5.0, 6.0]),
+                mismatched,
+                np.array([0.0, 0.0]),
+                ["x", "y"],
+            )
+            self.assertTrue(np.isnan(mismatched[0]))
+            satisfied = np.array([9.0, 9.0])
+            bench._fallback_all_nan_to_raw_min(
+                np.full((1, 1, 2), np.nan),
+                np.array([5.0, 6.0]),
+                satisfied,
+                np.array([0.0, 0.0]),
+                ["x", "y"],
+            )
+            np.testing.assert_array_equal(satisfied, np.array([9.0, 9.0]))
+            other_ndim = np.full((1, 1, 1), np.nan)
+            bench._fallback_all_nan_to_raw_min(
+                diffs,
+                np.array([5.0]),
+                other_ndim,
+                np.array([0.0]),
+                ["cycles"],
+            )
+            self.assertTrue(np.isnan(other_ndim[0, 0, 0]))
+
+
 if __name__ == "__main__":
     unittest.main()

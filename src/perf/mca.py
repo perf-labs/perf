@@ -5511,6 +5511,7 @@ def _track_memory_class(base):
     class _TrackedMemory(base):
         _perf_memory_tracking = True
 
+        # pylint: disable-next=keyword-arg-before-vararg
         def load(self, addr, size=None, *args, **kwargs):
             result = super().load(addr, size, *args, **kwargs)
             if kwargs.get("inspect", True):
@@ -5528,6 +5529,7 @@ def _track_memory_class(base):
                     pass
             return result
 
+        # pylint: disable-next=keyword-arg-before-vararg
         def store(self, addr, data, size=None, *args, **kwargs):
             result = super().store(addr, data, size, *args, **kwargs)
             if kwargs.get("inspect", True):

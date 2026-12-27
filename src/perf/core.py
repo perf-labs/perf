@@ -654,7 +654,7 @@ def with_leader(events):
     return [f"{target}/{leader}/"] + names
 
 
-def choose_type(events):
+def choose_type(events, cpus=None):
     sets = []
     for e in events or []:
         if not isinstance(e, str) or _is_duration_event(e) or _is_memory_event(e):
@@ -673,6 +673,12 @@ def choose_type(events):
         return None
     if len(common) == 1:
         return next(iter(common))
+    if cpus:
+        matching = [t for t in common if set(pmu_cpus(t) or ()) & set(cpus)]
+        if matching:
+            common = set(matching)
+            if len(common) == 1:
+                return matching[0]
     needed = {
         _leader_for(_event_base(e))
         for e in events
