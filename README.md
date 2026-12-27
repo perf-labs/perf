@@ -40,7 +40,7 @@ pip install perf-labs # git+https://github.com/perf-labs/perf.git
 
 See [Development](tests/README.md).
 
-## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](3D2a476e886bef3e8944355fc8ee660b92c4b7314a72ee2ba7970590013ea2a413afd36062cab5e5e665e9f8576692de6d4fb71bfdb11a06d5d2cb3deb1b305f117762bfaeffd7fc32dd59ad4aa2655f771a9911d1c68ba773736476c2796f2703eaccf645d687d4d2729cc978af266c9e1ac12d6e4503e70024ccdaae607f408d33a1d65f271e5785b29da605809f9860c72ad8d17954a6458fc413cbff0b5a625e1463cd6b76bbb468b610336271ec281cac9b0acddba2a0d0397c2e48cda0685d9d2708379c74c2aa5a754d1c53d59f59b5e927992f81816e8e8e9dd970386389d0f77e878f69eaab81e3ce6b1157bf5421ab428c3dc39943dbd856374ac156)
+## Quick start [![Try it online](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/notebook#fileId=https%3A//storage.googleapis.com/kaggle-colab-exported-notebooks/krisjusiak/perf-labs-perf.241d802f-8bd0-40cf-8851-fae6eea00e57.ipynb%3FX-Goog-Algorithm%3DGOOG4-RSA-SHA256%26X-Goog-Credential%3Dgcp-kaggle-com%2540kaggle-161607.iam.gserviceaccount.com/20261227/auto/storage/goog4_request%26X-Goog-Date%3D20261227T205157Z%26X-Goog-Expires%3D259200%26X-Goog-SignedHeaders%3Dhost%26X-Goog-Signature%3D59f21834243f9e7f5b0299271c60dd19717d0931facb7936441ca2569579cab9b3ff1d32f9721ac520c430316ee12fda7f635884a8a0ec6cc34669ab464b69c0d2fe39b904da2a36991e8e48be9395c0fd289eafcc8044aba6e6714fa84cb6d247d2f6c9b6b45685115a05f37fe636d2dd0adce76dcc7907795c27c47e5e1adef6e87550b825edc3daef50256686e00d629562caa50edeec143c9e965495e6fd86e8cd84408eb933b76321f7895aed35ef5b84e49d9026fdf02120cb4509c1386323870646df2019a65bc0a1837601f454add10a9d3b6d95ef9acdbc6b891ce558a9514a06ca07277abc361016f538194009e1af6a7cccdc453d6fc292b83090)
 
 ```sh
 perf system info # -e cpu,core,L1d
@@ -69,12 +69,19 @@ perf stat -- ./a.out.opt
 
 See [CLI reference](bin/README.md), [Config reference](etc/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
 
+## Agentic
+
+```text
+@perf optimize examples/*/hot_path.cpp for p99 latency
+```
+
+See [Skills](skills/README.md).
+
 ## Further Reading
 
 - [Tutorial](TUTORIAL.md) - End-to-end walkthrough
 - [Examples](examples/README.md) - Self-contained C, C++, Rust, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
-- [Skills](skills/README.md) - Performance engineering skills
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
 ---
 - [Intel](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - Software Developer's Manual

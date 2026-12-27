@@ -55,7 +55,7 @@ category/flag is unsupported, use plain `perf list` and grep/check
 - Modifiers (`:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`) and raw events
   (`rXXXX`) follow perf event syntax. perf-labs aliases (`@core`, `@topdown`,
   `@ipc`, ...) are separate aliases defined in `etc/perfconfig`, not output of
-  `perf list`; see [`README.md`](../README.md#events-and-metric-aliases).
+  `perf list`; see [`etc/README.md`](../../etc/README.md#aliases).
 
 ## Verify support before relying on an event
 

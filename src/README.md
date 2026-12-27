@@ -1156,7 +1156,6 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 
 ## Resources
 
-- [skills](../skills/README.md) - Performance-engineering workflows for linux-perf and perf-labs/perf
 - [angr](https://angr.io/) - Binary analysis platform
 - [linux-perf](https://perfwiki.github.io/main) - `perf script` for `perf.data` and `perf <command>` dispatch
 - [uops](https://uops.info/xml.html) - Instruction latency and throughput data

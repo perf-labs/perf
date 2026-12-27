@@ -78,7 +78,7 @@ perf view -e 'size/latency' -- analyze.json
 ```
 
 - Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`, ...) are
-  defined in `etc/perfconfig`; see [`README.md`](../README.md#events-and-metric-aliases).
+  defined in `etc/perfconfig`; see [`etc/README.md`](../../etc/README.md#aliases).
   They evaluate only when the columns they reference are present in the data.
 - `-e` names must match existing columns after expression evaluation; a
   missing dependency fails with `events not found in data: ...; available:
