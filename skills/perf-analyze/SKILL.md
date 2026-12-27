@@ -43,18 +43,18 @@ before/after the symbol during exploration.
 
 ## What the columns mean
 
-| Column / event                                           | Meaning and caveats                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `index`, `address`, `size`                               | Instruction order, address, and byte size                                                               |
-| `encoding`                                               | Instruction bytes/encoding                                                                              |
-| `assembly-intel`, `assembly-att`                         | Disassembly syntax; a lone assembly column gets `.intel_syntax`/`.att_syntax` header                    |
-| `latency`, `throughput`                                  | uops.info **models**, in cycles (latency) / cycles per instruction (throughput); not measurements       |
-| `uops`, `ports`                                          | uops.info model fields; blank when model/arch unknown                                                   |
-| `depth`                                                  | Branch nesting level (`0`, `1`, `2`, ...)                                                               |
-| `source`, `source-debug`, `source-decompile-{c,go,rust}` | DWARF/source or decompiler pseudocode column; multiple source events can be combined                    |
-| `field-name`, `field-offset`, `field-size`               | DWARF struct field touched by a memory operand (nested structs/arrays included); blank without DWARF    |
-| `data.*`                                                 | Concrete/synthesized input values from the same exploration as `perf benchmark`                         |
-| joined events from inputs                                | Measured counter/sample weights joined by `ip`/address from `-- DATA` inputs                            |
+| Column / event                                           | Meaning and caveats                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `index`, `address`, `size`                               | Instruction order, address, and byte size                                                            |
+| `encoding`                                               | Instruction bytes/encoding                                                                           |
+| `assembly-intel`, `assembly-att`                         | Disassembly syntax; a lone assembly column gets `.intel_syntax`/`.att_syntax` header                 |
+| `latency`, `throughput`                                  | uops.info **models**, in cycles (latency) / cycles per instruction (throughput); not measurements    |
+| `uops`, `ports`                                          | uops.info model fields; blank when model/arch unknown                                                |
+| `depth`                                                  | Branch nesting level (`0`, `1`, `2`, ...)                                                            |
+| `source`, `source-debug`, `source-decompile-{c,go,rust}` | DWARF/source or decompiler pseudocode column; multiple source events can be combined                 |
+| `field-name`, `field-offset`, `field-size`               | DWARF struct field touched by a memory operand (nested structs/arrays included); blank without DWARF |
+| `data.*`                                                 | Concrete/synthesized input values from the same exploration as `perf benchmark`                      |
+| joined events from inputs                                | Measured counter/sample weights joined by `ip`/address from `-- DATA` inputs                         |
 
 The cost model is static: it does **not** include cache misses, branch
 mispredictions, port conflicts with surrounding code, or dynamic frequency.

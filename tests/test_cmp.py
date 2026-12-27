@@ -1491,9 +1491,10 @@ class TestAnalyzeCompare(unittest.TestCase):
             )
             with self.assertRaises(SystemExit):
                 cli._load_explore_file_config(str(bad_explore))
-            empty = Path(tmp, "empty.json")
-            empty.write_text(json.dumps({"other": 1}), encoding="utf-8")
-            self.assertEqual(cli._load_explore_file_config(str(empty)), {})
+            unknown = Path(tmp, "unknown.json")
+            unknown.write_text(json.dumps({"other": 1}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                cli._load_explore_file_config(str(unknown))
             valid = Path(tmp, "valid.json")
             valid.write_text(
                 json.dumps({"backend": {"explore": {"time_budget": 2}}}),
@@ -1506,7 +1507,22 @@ class TestAnalyzeCompare(unittest.TestCase):
             legacy.write_text(
                 json.dumps({"explore": {"time_budget": 2}}), encoding="utf-8"
             )
-            self.assertEqual(cli._load_explore_file_config(str(legacy)), {})
+            with self.assertRaises(SystemExit):
+                cli._load_explore_file_config(str(legacy))
+            ini = Path(tmp, "compare.perfconfig")
+            ini.write_text(
+                "[compare]\nalpha = 0.1\nbackend.explore.time_budget = 2\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                cli._load_explore_file_config(str(ini)), {"time_budget": 2}
+            )
+            self.assertEqual(
+                cli._load_explore_file_config(
+                    json.dumps({"backend": {"explore": {"steps": 3}}})
+                ),
+                {"steps": 3},
+            )
 
     def test_prove_equivalent_analyze_files(self):
         with tempfile.TemporaryDirectory() as tmp:

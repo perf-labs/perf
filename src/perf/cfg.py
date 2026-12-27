@@ -24,9 +24,11 @@ import argparse
 import configparser
 import copy
 import functools
+import json
 import math
 import os
 import re
+import sys
 import sysconfig
 from pathlib import Path
 from types import FunctionType
@@ -40,6 +42,7 @@ __all__ = [
     "benchmark_config",
     "benchmark_entry",
     "config_columns",
+    "deep_merge",
     "default_stack_size",
     "event_defaults",
     "expand_config_args",
@@ -57,8 +60,10 @@ __all__ = [
     "iterations_max",
     "iterations_min",
     "list_hint",
+    "load_config_file",
     "normalize_config",
     "optimize_config",
+    "parse_override_value",
     "parse_value",
     "perfconfig_aliases",
     "perfconfig_entries",
@@ -118,6 +123,14 @@ def parse_value(text):
     return _parse_scalar(v)
 
 
+def parse_override_value(text):
+    raw = str(text)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return parse_value(raw)
+
+
 def _perfconfig_file_signature(path=None):
     files = _perfconfig_files(path)
     return tuple((str(file), _perfconfig_stamp(file)) for file in files)
@@ -166,23 +179,9 @@ def perfconfig_section(section, path=None):
 @functools.cache
 def _perfconfig_section_cached(section, signature):
     aliases = dict(_perfconfig_aliases_cached(signature))
-    out = {}
-    for key, raw in _perfconfig_entries_cached(section, signature).items():
-        values = raw if isinstance(raw, list) else [raw]
-        parsed = [_parse_section_value(key, value, aliases) for value in values]
-        if len(parsed) == 1:
-            value = parsed[0]
-        elif str(key).rsplit(".", maxsplit=1)[-1].lower() in ("event",):
-            value = []
-            for item in parsed:
-                if isinstance(item, list):
-                    value.extend(item)
-                else:
-                    value.append(item)
-        else:
-            value = parsed
-        _set_section_key(out, key, value)
-    return out
+    return _section_from_entries(
+        _perfconfig_entries_cached(section, signature), aliases
+    )
 
 
 def perfconfig_keys(section, key=None, path=None):
@@ -987,13 +986,7 @@ def _perfconfig_stamp(path):
     return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
-@functools.cache
-def _perfconfig_parser_cached(path, _mtime_ns, _size, _ino):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-    except (UnicodeDecodeError, OSError):
-        return None
+def _perfconfig_parser_from_text(text, source="<config>"):
     parser = configparser.ConfigParser(
         interpolation=None,
         strict=False,
@@ -1001,14 +994,24 @@ def _perfconfig_parser_cached(path, _mtime_ns, _size, _ino):
         inline_comment_prefixes=_PERFCONFIG_COMMENTS,
         dict_type=_PerfconfigDict,
     )
+    parser.read_string(
+        _hoist_top_level_aliases(_join_line_continuations(text)),
+        source=str(source),
+    )
+    return parser
+
+
+@functools.cache
+def _perfconfig_parser_cached(path, _mtime_ns, _size, _ino):
     try:
-        parser.read_string(
-            _hoist_top_level_aliases(_join_line_continuations(text)),
-            source=str(path),
-        )
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (UnicodeDecodeError, OSError):
+        return None
+    try:
+        return _perfconfig_parser_from_text(text, source=path)
     except (configparser.Error, ValueError):
         return None
-    return parser
 
 
 def _perfconfig_parser(path):
@@ -1026,8 +1029,7 @@ def _history(parser, section):
     return history
 
 
-def _entries_from_file(section, path):
-    parser = _perfconfig_parser(path)
+def _parser_entries(parser, section):
     if parser is None or not parser.has_section(section):
         return {}
     entries = {}
@@ -1046,8 +1048,11 @@ def _entries_from_file(section, path):
     return entries
 
 
-def _aliases_from_file(path):
-    parser = _perfconfig_parser(path)
+def _entries_from_file(section, path):
+    return _parser_entries(_perfconfig_parser(path), section)
+
+
+def _parser_aliases(parser):
     if parser is None or not parser.has_section(_GLOBAL_ALIASES):
         return {}
     aliases = {}
@@ -1057,6 +1062,10 @@ def _aliases_from_file(path):
         if name and value:
             aliases[name.lower()] = value
     return aliases
+
+
+def _aliases_from_file(path):
+    return _parser_aliases(_perfconfig_parser(path))
 
 
 def _normalize_perfconfig_value(value):
@@ -1077,6 +1086,26 @@ def _parse_section_value(key, raw, aliases):
     except Exception:
         value = text
     return _normalize_perfconfig_value(value)
+
+
+def _section_from_entries(entries, aliases):
+    out = {}
+    for key, raw in entries.items():
+        values = raw if isinstance(raw, list) else [raw]
+        parsed = [_parse_section_value(key, value, aliases) for value in values]
+        if len(parsed) == 1:
+            value = parsed[0]
+        elif str(key).rsplit(".", maxsplit=1)[-1].lower() in ("event",):
+            value = []
+            for item in parsed:
+                if isinstance(item, list):
+                    value.extend(item)
+                else:
+                    value.append(item)
+        else:
+            value = parsed
+        _set_section_key(out, key, value)
+    return out
 
 
 def _pin_first(value):
@@ -1110,6 +1139,83 @@ def _set_section_key(out, key, value):
     for part in parts[:-1]:
         node = _descend(node, part)
     node[parts[-1]] = value
+
+
+def _looks_like_json_object(text):
+    return str(text).lstrip().startswith("{")
+
+
+def _parse_config_text(text, label, is_json):
+    if is_json:
+        try:
+            loaded = json.loads(text)
+        except ValueError as ex:
+            raise ValueError(f"invalid JSON in --config {label!r}: {ex}") from ex
+        if not isinstance(loaded, dict):
+            raise ValueError("config file must contain a JSON object")
+        return loaded
+    try:
+        return _perfconfig_parser_from_text(text, source=label)
+    except (configparser.Error, ValueError) as ex:
+        raise ValueError(f"invalid perfconfig in --config {label!r}: {ex}") from ex
+
+
+@functools.cache
+def _config_file_cached(path, _mtime_ns, _size, _ino):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError as ex:
+        return f"cannot read --config {path!r}: {ex}"
+    is_json = Path(path).suffix.lower() == ".json" or _looks_like_json_object(text)
+    try:
+        return _parse_config_text(text, path, is_json)
+    except ValueError as ex:
+        return str(ex)
+
+
+def load_config_file(source, section=None, *, ini_omit=()):
+    if source is None:
+        return {}
+    label = str(source)
+    if label == "-":
+        text = sys.stdin.read()
+        payload = _parse_config_text(text, label, _looks_like_json_object(text))
+    else:
+        stamp = _perfconfig_stamp(label)
+        if stamp is not None:
+            payload = _config_file_cached(label, *stamp)
+            if isinstance(payload, str):
+                raise ValueError(payload)
+        elif label.lstrip().startswith(("{", "[")):
+            payload = _parse_config_text(label, label, True)
+        else:
+            try:
+                Path(label).read_text(encoding="utf-8", errors="replace")
+            except OSError as ex:
+                raise ValueError(f"cannot read --config {label!r}: {ex}") from ex
+            raise ValueError(f"cannot read --config {label!r}")
+    if isinstance(payload, dict):
+        return copy.deepcopy(payload)
+    parser = payload
+    if section is None:
+        names = [name for name in parser.sections() if name != _GLOBAL_ALIASES]
+        if len(names) == 1:
+            section = names[0]
+        elif not names:
+            return {}
+        else:
+            raise ValueError(
+                f"perfconfig --config {label!r} has multiple sections; "
+                "pass the command section matching the command"
+            )
+    if not section or not parser.has_section(section):
+        raise ValueError(f"missing [{section}] section in --config {label!r}")
+    aliases = dict(perfconfig_aliases())
+    aliases.update(_parser_aliases(parser))
+    loaded = _section_from_entries(_parser_entries(parser, section), aliases)
+    omit = {str(key) for key in (ini_omit or ())}
+    return {key: value for key, value in loaded.items() if key not in omit}
 
 
 def _parse_explore_defaults(raw):
@@ -1390,3 +1496,6 @@ def _deep_merge(base, override):
         else:
             out[key] = val
     return out
+
+
+deep_merge = _deep_merge

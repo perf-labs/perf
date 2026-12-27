@@ -769,6 +769,24 @@ class TestCli(unittest.TestCase):
             self.assertEqual(args.config["layout"], {"align": 32, "order": "as-is"})
             self.assertEqual(args.config["opt"], list(_PASSES))
 
+    def test_cli_config_file_accepts_perfconfig_and_inline_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "optimize.perfconfig"
+            path.write_text(
+                "[optimize]\nlayout.align = 64\nopt = [layout]\n",
+                encoding="utf-8",
+            )
+            args = cli.parse_exec_args(
+                cli._build_parser(), ["a.out", "--config", str(path)]
+            )
+            self.assertEqual(args.config["layout"]["align"], 64)
+            self.assertEqual(args.config["opt"], ["layout"])
+        args = cli.parse_exec_args(
+            cli._build_parser(),
+            ["a.out", "--config", '{"layout": {"align": 32}}'],
+        )
+        self.assertEqual(args.config["layout"]["align"], 32)
+
 
 class TestPeepholeSafety(unittest.TestCase):
     def test_xchg_subregs_preserved(self):

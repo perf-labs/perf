@@ -14,51 +14,51 @@ sequence, controls, evidence rules, and experiment record.
 
 ## Skills used by the loop
 
-| Skill                                   | Use for                                                                                               |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| [`perf-system`](../perf-system/SKILL.md)     | Host inventory, tuning/rollback, PMU/RDPMC permissions, known-answer `perf system test`               |
-| [`perf-list`](../perf-list/SKILL.md)         | Verify events, PMUs, metrics, top-down support, and hybrid event names before measuring               |
-| [`perf-stat`](../perf-stat/SKILL.md)         | Whole-process counters/rates, repeated/grouped runs, software events, `perf stat --topdown`            |
-| [`perf-top`](../perf-top/SKILL.md)           | Quick interactive live hot-spot orientation (not a saved artifact)                                    |
-| [`perf-record`](../perf-record/SKILL.md)     | Statistical whole-process sampling, call graphs, `perf mem`/`perf c2c`, `perf.data`                   |
-| [`perf-report`](../perf-report/SKILL.md)     | Symbol/call-graph attribution from `perf.data`; self vs inclusive cost                                |
-| [`perf-annotate`](../perf-annotate/SKILL.md) | Instruction/source sample annotation inside a hot symbol                                               |
-| [`perf-probe`](../perf-probe/SKILL.md)       | Dynamic kprobe/uprobe tracepoints for `stat`/`record`/`top`                                            |
-| [`perf-benchmark`](../perf-benchmark/SKILL.md) | Isolated target cost, pinned config/input controls, top-down attribution, canonical `PIN`             |
-| [`perf-profile`](../perf-profile/SKILL.md)   | Live marker/function/region timing and counters without recompilation                                 |
-| [`perf-analyze`](../perf-analyze/SKILL.md)   | Disassembly, instruction models, source/DWARF, `perf.data` counter joins, `llvm-mca`, CFGs, proofs    |
-| [`perf-optimize`](../perf-optimize/SKILL.md) | Hotness-guided ELF rewrites (`peephole`, `branch`, `layout`, `align`) with equivalence fallback       |
-| [`perf-compare`](../perf-compare/SKILL.md)   | Statistical A/B verdicts and symbolic equivalence proofs                                              |
-| [`perf-view`](../perf-view/SKILL.md)         | Reshape, filter, group, aggregate, and project saved/piped results                                    |
-| [`perf-plot`](../perf-plot/SKILL.md)         | ECDF/distribution/scaling charts and analyze CFG plots                                                |
+| Skill                                          | Use for                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`perf-system`](../perf-system/SKILL.md)       | Host inventory, tuning/rollback, PMU/RDPMC permissions, known-answer `perf system test`            |
+| [`perf-list`](../perf-list/SKILL.md)           | Verify events, PMUs, metrics, top-down support, and hybrid event names before measuring            |
+| [`perf-stat`](../perf-stat/SKILL.md)           | Whole-process counters/rates, repeated/grouped runs, software events, `perf stat --topdown`        |
+| [`perf-top`](../perf-top/SKILL.md)             | Quick interactive live hot-spot orientation (not a saved artifact)                                 |
+| [`perf-record`](../perf-record/SKILL.md)       | Statistical whole-process sampling, call graphs, `perf mem`/`perf c2c`, `perf.data`                |
+| [`perf-report`](../perf-report/SKILL.md)       | Symbol/call-graph attribution from `perf.data`; self vs inclusive cost                             |
+| [`perf-annotate`](../perf-annotate/SKILL.md)   | Instruction/source sample annotation inside a hot symbol                                           |
+| [`perf-probe`](../perf-probe/SKILL.md)         | Dynamic kprobe/uprobe tracepoints for `stat`/`record`/`top`                                        |
+| [`perf-benchmark`](../perf-benchmark/SKILL.md) | Isolated target cost, pinned config/input controls, top-down attribution, canonical `PIN`          |
+| [`perf-profile`](../perf-profile/SKILL.md)     | Live marker/function/region timing and counters without recompilation                              |
+| [`perf-analyze`](../perf-analyze/SKILL.md)     | Disassembly, instruction models, source/DWARF, `perf.data` counter joins, `llvm-mca`, CFGs, proofs |
+| [`perf-optimize`](../perf-optimize/SKILL.md)   | Hotness-guided ELF rewrites (`peephole`, `branch`, `layout`, `align`) with equivalence fallback    |
+| [`perf-compare`](../perf-compare/SKILL.md)     | Statistical A/B verdicts and symbolic equivalence proofs                                           |
+| [`perf-view`](../perf-view/SKILL.md)           | Reshape, filter, group, aggregate, and project saved/piped results                                 |
+| [`perf-plot`](../perf-plot/SKILL.md)           | ECDF/distribution/scaling charts and analyze CFG plots                                             |
 
 ## Choose a route
 
-| Starting question                         | Route through skills                                                                                              |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| New host or session                       | `perf-system` → `perf-list` → `perf-system info/status/test`                                                      |
+| Starting question                         | Route through skills                                                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| New host or session                       | `perf-system` → `perf-list` → `perf-system info/status/test`                                                                                     |
 | Why is the whole application slow?        | `perf-stat` / `perf-top` / `perf-record` → `perf-report` / `perf-annotate` → `perf-benchmark` / `perf-profile` → `perf-analyze` → `perf-compare` |
-| What does this function or region cost?   | `perf-benchmark` with `PIN` → `perf-view` → change one variable → `perf-compare`                                 |
-| Does it cost this much in the real app?   | `perf-profile` → compare with isolated `perf-benchmark` (and `perf-stat` for whole-program)                      |
-| Memory-bound or false sharing?            | `perf-record` (`perf mem` / `perf c2c`) → `perf-stat` / `perf-benchmark` with cache/TLB events and `PIN`          |
-| Can the binary improve without a rebuild? | `perf-optimize` (hotness from data for this ELF) → `perf-analyze` proof → `perf-benchmark` → `perf-compare`       |
-| Is this change faster?                    | `perf-benchmark` with identical `PIN` on both sides → `perf-compare` → `perf-view` / `perf-plot` for inspection   |
-| Event unsupported or missing?             | `perf-list` / `perf-system`; fall back to raw counters or report the capability gap                               |
-| Need dynamic/off-CPU events?              | `perf-probe` → `perf-stat` / `perf-record` / `perf-report`                                                         |
-| Inspect or present results                | `perf-view` for tables, `perf-plot` for charts; `perf-compare` only for verdicts                                  |
+| What does this function or region cost?   | `perf-benchmark` with `PIN` → `perf-view` → change one variable → `perf-compare`                                                                 |
+| Does it cost this much in the real app?   | `perf-profile` → compare with isolated `perf-benchmark` (and `perf-stat` for whole-program)                                                      |
+| Memory-bound or false sharing?            | `perf-record` (`perf mem` / `perf c2c`) → `perf-stat` / `perf-benchmark` with cache/TLB events and `PIN`                                         |
+| Can the binary improve without a rebuild? | `perf-optimize` (hotness from data for this ELF) → `perf-analyze` proof → `perf-benchmark` → `perf-compare`                                      |
+| Is this change faster?                    | `perf-benchmark` with identical `PIN` on both sides → `perf-compare` → `perf-view` / `perf-plot` for inspection                                  |
+| Event unsupported or missing?             | `perf-list` / `perf-system`; fall back to raw counters or report the capability gap                                                              |
+| Need dynamic/off-CPU events?              | `perf-probe` → `perf-stat` / `perf-record` / `perf-report`                                                                                       |
+| Inspect or present results                | `perf-view` for tables, `perf-plot` for charts; `perf-compare` only for verdicts                                                                 |
 
 ## The loop
 
-| Step        | Question                                                   | Artifact / skill                                                                                         |
-| ----------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| OBSERVE     | What is the host, target, and current cost?                | `perf-system`, `perf-list`, `perf-benchmark`, `perf-stat`, `perf-record`, `perf-profile`                 |
-| RECALL      | What did we already measure on this state?                 | append-only experiment ledger                                                                             |
-| HYPOTHESIZE | What single mechanism explains the dominant bound?         | top-down slots, raw counters, samples, `perf-analyze` disassembly/models                                  |
-| PREDICT     | Which metric moves, in which direction, by what threshold? | written reasoning record                                                                                  |
-| EXPERIMENT  | What one variable changes?                                 | one pinned benchmark observation or one code/binary change                                                |
-| EVALUATE    | Is the delta real and in the predicted direction?          | `perf-compare` (statistics or symbolic equivalence)                                                       |
-| REMEMBER    | What is the verdict and where is the evidence?             | append-only ledger record                                                                                 |
-| DECIDE      | Accept, reject, or inconclusive; what next?                | reasoning record and next bottleneck                                                                      |
+| Step        | Question                                                   | Artifact / skill                                                                         |
+| ----------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| OBSERVE     | What is the host, target, and current cost?                | `perf-system`, `perf-list`, `perf-benchmark`, `perf-stat`, `perf-record`, `perf-profile` |
+| RECALL      | What did we already measure on this state?                 | append-only experiment ledger                                                            |
+| HYPOTHESIZE | What single mechanism explains the dominant bound?         | top-down slots, raw counters, samples, `perf-analyze` disassembly/models                 |
+| PREDICT     | Which metric moves, in which direction, by what threshold? | written reasoning record                                                                 |
+| EXPERIMENT  | What one variable changes?                                 | one pinned benchmark observation or one code/binary change                               |
+| EVALUATE    | Is the delta real and in the predicted direction?          | `perf-compare` (statistics or symbolic equivalence)                                      |
+| REMEMBER    | What is the verdict and where is the evidence?             | append-only ledger record                                                                |
+| DECIDE      | Accept, reject, or inconclusive; what next?                | reasoning record and next bottleneck                                                     |
 
 Evidence hierarchy — never promote a weaker item to a stronger one:
 
@@ -134,16 +134,16 @@ workload. On hybrid CPUs, choose a CPU capable of the intended PMU and keep it.
 
 There is no single state file. Build the record from actual artifacts:
 
-| Field                    | Source                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------- |
-| target, mode, operations | benchmark/profile envelope (`file`, `name`, `mode`, `operations`)                   |
-| binary identity          | `file` label and ELF hash; collect data for the exact binary/build                  |
-| inputs and controls      | resolved `config.*` and `data.*` in the envelope                                    |
-| environment              | `info.cpu`, `info.hostname`, `info.system`, `perf system info/status`               |
-| top-down                 | `perf benchmark -e 'topdown-*'` or `perf stat --topdown`                            |
-| disassembly              | `perf analyze --json` records                                                       |
-| hotness                  | `perf optimize --list --json` records                                               |
-| verdict                  | `perf compare --json` records                                                       |
+| Field                    | Source                                                                |
+| ------------------------ | --------------------------------------------------------------------- |
+| target, mode, operations | benchmark/profile envelope (`file`, `name`, `mode`, `operations`)     |
+| binary identity          | `file` label and ELF hash; collect data for the exact binary/build    |
+| inputs and controls      | resolved `config.*` and `data.*` in the envelope                      |
+| environment              | `info.cpu`, `info.hostname`, `info.system`, `perf system info/status` |
+| top-down                 | `perf benchmark -e 'topdown-*'` or `perf stat --topdown`              |
+| disassembly              | `perf analyze --json` records                                         |
+| hotness                  | `perf optimize --list --json` records                                 |
+| verdict                  | `perf compare --json` records                                         |
 
 A result belongs to the exact binary, host, tuning profile, inputs, target
 region, mode, and event set that produced it; a new build or host is a new state.
@@ -199,30 +199,30 @@ perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-boun
    for whole-program samples).
 5. Predict both the cost metric and the slot/counter that should move.
 
-| Signal                                                   | Meaning / next discriminator                                      |
-| -------------------------------------------------------- | ----------------------------------------------------------------- |
-| IPC far below machine width                              | dependency chain or port pressure; inspect latency/throughput     |
-| `branch-misses` high per branch                          | unpredictable control flow; bad speculation                       |
-| `L1-dcache-load-misses` >> `LLC-load-misses`             | L1 capacity/conflict, not DRAM                                    |
-| `dcache=cold` >> `dcache=hot`                            | working set does not fit L1                                       |
-| `dtlb=cold` gap >> `dtlb=hot` gap                        | page-walk bound; fewer/huge pages, better locality                |
-| `topdown-fe-bound` high with a small `itlb` gap          | decoder/branch density/instruction footprint, not TLB             |
-| `topdown-be-bound` high                                  | memory/back-end bound; split with cache/TLB/dependency evidence   |
-| `topdown-retiring` high with low IPC                     | issue width or a dependency chain                                 |
-| `topdown-retiring` near machine width / no dominant slot | stop; do not optimize noise                                       |
-| `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                     |
+| Signal                                                   | Meaning / next discriminator                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------- |
+| IPC far below machine width                              | dependency chain or port pressure; inspect latency/throughput   |
+| `branch-misses` high per branch                          | unpredictable control flow; bad speculation                     |
+| `L1-dcache-load-misses` >> `LLC-load-misses`             | L1 capacity/conflict, not DRAM                                  |
+| `dcache=cold` >> `dcache=hot`                            | working set does not fit L1                                     |
+| `dtlb=cold` gap >> `dtlb=hot` gap                        | page-walk bound; fewer/huge pages, better locality              |
+| `topdown-fe-bound` high with a small `itlb` gap          | decoder/branch density/instruction footprint, not TLB           |
+| `topdown-be-bound` high                                  | memory/back-end bound; split with cache/TLB/dependency evidence |
+| `topdown-retiring` high with low IPC                     | issue width or a dependency chain                               |
+| `topdown-retiring` near machine width / no dominant slot | stop; do not optimize noise                                     |
+| `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                   |
 
-| Dominant slot                           | First observation                              | Experiment                                               | Accept when                                                |
-| --------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------- |
-| `bad-spec`                              | `branch-misses`; predictable vs unpredictable  | `--config.branch=predictable,unpredictable`              | unpredictable is significantly slower and bad-spec rises   |
-| `fe-bound` with an icache gap           | `icache=hot` vs `cold`, iTLB, code size        | `--config.icache=hot,cold`                               | cold is significantly slower and fe-bound rises            |
-| `fe-bound` with an alignment/layout gap | code alignment, function order, hotness        | one code change (`perf optimize ... --opt layout,align`) | change clears `perf compare` and fe-bound/icache improves  |
-| `be-bound` with a dcache gap            | L1d misses vs LLC misses                       | `--config.dcache=hot,cold`                               | cold is significantly slower and L1d misses rise           |
-| `be-bound` with a dtlb gap              | `dtlb=hot` vs `cold`, dTLB misses              | observation only; test a code change that reduces pages  | change clears `perf compare` and dTLB misses fall          |
-| `be-bound` without cache/TLB gap        | per-instruction latency, IPC                   | `perf analyze`; one code change                          | change clears `perf compare` and IPC/field moves           |
-| `retiring` with low IPC                 | latency vs throughput, per-instruction latency | one code change; `perf analyze`                          | change clears `perf compare` and IPC rises                 |
-| `retiring` near machine width           | no dominant slot                               | stop; do not optimize noise                              | no experiment is justified                                 |
-| `null` / unsupported                    | raw counters only                              | do not guess a bottleneck                                | only a measured code change is accepted                    |
+| Dominant slot                           | First observation                              | Experiment                                               | Accept when                                               |
+| --------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------- |
+| `bad-spec`                              | `branch-misses`; predictable vs unpredictable  | `--config.branch=predictable,unpredictable`              | unpredictable is significantly slower and bad-spec rises  |
+| `fe-bound` with an icache gap           | `icache=hot` vs `cold`, iTLB, code size        | `--config.icache=hot,cold`                               | cold is significantly slower and fe-bound rises           |
+| `fe-bound` with an alignment/layout gap | code alignment, function order, hotness        | one code change (`perf optimize ... --opt layout,align`) | change clears `perf compare` and fe-bound/icache improves |
+| `be-bound` with a dcache gap            | L1d misses vs LLC misses                       | `--config.dcache=hot,cold`                               | cold is significantly slower and L1d misses rise          |
+| `be-bound` with a dtlb gap              | `dtlb=hot` vs `cold`, dTLB misses              | observation only; test a code change that reduces pages  | change clears `perf compare` and dTLB misses fall         |
+| `be-bound` without cache/TLB gap        | per-instruction latency, IPC                   | `perf analyze`; one code change                          | change clears `perf compare` and IPC/field moves          |
+| `retiring` with low IPC                 | latency vs throughput, per-instruction latency | one code change; `perf analyze`                          | change clears `perf compare` and IPC rises                |
+| `retiring` near machine width           | no dominant slot                               | stop; do not optimize noise                              | no experiment is justified                                |
+| `null` / unsupported                    | raw counters only                              | do not guess a bottleneck                                | only a measured code change is accepted                   |
 
 For whole-program attribution, keep scope consistent: do not compare a
 whole-process top-down mix with an isolated target's mix and call it a mechanism.
@@ -298,13 +298,13 @@ before looking at results (defaults in `etc/perfconfig [compare]`, see
 bootstrap, or median difference. Use [`perf-compare`](../perf-compare/SKILL.md)
 for field semantics and symbolic proofs.
 
-| Compare result                                                       | Verdict                                           |
-| -------------------------------------------------------------------- | ------------------------------------------------- |
-| `significant: true`, desired direction, mechanism/slot moved         | candidate for `accept`                            |
-| `significant: false`, or no finite `p_value`/`p_adjusted`            | `inconclusive`; report "no measurable difference" |
-| `significant: true`, opposite direction                              | `reject`                                          |
-| `<2` usable samples/side, no shared mode, or below `n_required`      | `inconclusive`; collect more data                 |
-| binary, host, config, inputs, or mode changed unexpectedly           | invalid comparison; re-baseline and record `inconclusive` |
+| Compare result                                                  | Verdict                                                   |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| `significant: true`, desired direction, mechanism/slot moved    | candidate for `accept`                                    |
+| `significant: false`, or no finite `p_value`/`p_adjusted`       | `inconclusive`; report "no measurable difference"         |
+| `significant: true`, opposite direction                         | `reject`                                                  |
+| `<2` usable samples/side, no shared mode, or below `n_required` | `inconclusive`; collect more data                         |
+| binary, host, config, inputs, or mode changed unexpectedly      | invalid comparison; re-baseline and record `inconclusive` |
 
 `diff` is signed percentage change: negative is faster for cost metrics
 (`cycles/operations`, `duration_time/operations`, `instructions/operations`),
@@ -357,13 +357,13 @@ jq -c --arg target "$TARGET" \
 printf '%s\n' "$RECORD_JSON" >> .perf/experiments.jsonl
 ```
 
-| Ledger finding                                    | Action                                                     |
-| ------------------------------------------------- | ---------------------------------------------------------- |
-| `accept`, same binary/config/data/system          | reuse the conclusion; do not re-run                       |
-| `reject`, same state and hypothesis               | do not retry; change the mechanism                        |
-| `inconclusive`                                    | not evidence; retry only after fixing the cause in `notes` |
-| same bottleneck/system, different binary/inputs   | treat as a prior; revalidate on the current state         |
-| no match                                          | form a new hypothesis; do not invent a past result        |
+| Ledger finding                                  | Action                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| `accept`, same binary/config/data/system        | reuse the conclusion; do not re-run                        |
+| `reject`, same state and hypothesis             | do not retry; change the mechanism                         |
+| `inconclusive`                                  | not evidence; retry only after fixing the cause in `notes` |
+| same bottleneck/system, different binary/inputs | treat as a prior; revalidate on the current state          |
+| no match                                        | form a new hypothesis; do not invent a past result         |
 
 Write the reasoning record before the experiment; if a line cannot be filled,
 do not run:
@@ -414,23 +414,23 @@ verdict:      accept; ledger id H-1
 
 ## Quick reference
 
-| Question                                  | Command / skill                                                                                      |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| What is this machine?                     | `perf system info` — [`perf-system`](../perf-system/SKILL.md)                                        |
-| Are events/top-down supported?            | `perf list` — [`perf-list`](../perf-list/SKILL.md)                                                  |
+| Question                                  | Command / skill                                                                                                        |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| What is this machine?                     | `perf system info` — [`perf-system`](../perf-system/SKILL.md)                                                          |
+| Are events/top-down supported?            | `perf list` — [`perf-list`](../perf-list/SKILL.md)                                                                     |
 | What does a snippet/function/region cost? | `perf benchmark TARGET -m latency\|throughput -e cycles,instructions` — [`perf-benchmark`](../perf-benchmark/SKILL.md) |
-| Does it depend on input?                  | `--data.arg0=1` / `--data.arg0='[1,3,5]'` (observation)                                             |
-| Branch mispredicts?                       | `--config.branch=predictable,unpredictable` with `branch-misses`                                    |
-| Cache bound?                              | `--config.dcache=hot,warm,cool,cold` with `L1-dcache-load-misses,LLC-load-misses`                   |
-| TLB bound?                                | `--config.dtlb=hot,cold` with `dTLB-load-misses,iTLB-load-misses`                                   |
-| Microarchitectural bound?                 | `-e 'topdown-*'`                                                                                     |
-| Whole-program counters?                   | `taskset -c 0 perf stat -r 5 -e cycles:u,instructions:u -- ./app` — [`perf-stat`](../perf-stat/SKILL.md) |
-| Which symbols/instructions are hot?       | `perf record` → `perf report` → `perf annotate` — [`perf-record`](../perf-record/SKILL.md)           |
-| Live marked label/region cost?            | `perf profile -f work -e cycles --json live.json -- ./app` — [`perf-profile`](../perf-profile/SKILL.md) |
-| Which instructions explain the bound?     | `perf analyze a.out:func` — [`perf-analyze`](../perf-analyze/SKILL.md)                              |
-| Rewrite the binary from hotness?          | `perf optimize ./app -- bench.json` — [`perf-optimize`](../perf-optimize/SKILL.md)                   |
-| Is the change real?                       | `perf compare -b old -- old.json new.json` — [`perf-compare`](../perf-compare/SKILL.md)             |
-| Inspect/aggregate/chart results?          | `perf view` / `perf plot` — [`perf-view`](../perf-view/SKILL.md), [`perf-plot`](../perf-plot/SKILL.md) |
+| Does it depend on input?                  | `--data.arg0=1` / `--data.arg0='[1,3,5]'` (observation)                                                                |
+| Branch mispredicts?                       | `--config.branch=predictable,unpredictable` with `branch-misses`                                                       |
+| Cache bound?                              | `--config.dcache=hot,warm,cool,cold` with `L1-dcache-load-misses,LLC-load-misses`                                      |
+| TLB bound?                                | `--config.dtlb=hot,cold` with `dTLB-load-misses,iTLB-load-misses`                                                      |
+| Microarchitectural bound?                 | `-e 'topdown-*'`                                                                                                       |
+| Whole-program counters?                   | `taskset -c 0 perf stat -r 5 -e cycles:u,instructions:u -- ./app` — [`perf-stat`](../perf-stat/SKILL.md)               |
+| Which symbols/instructions are hot?       | `perf record` → `perf report` → `perf annotate` — [`perf-record`](../perf-record/SKILL.md)                             |
+| Live marked label/region cost?            | `perf profile -f work -e cycles --json live.json -- ./app` — [`perf-profile`](../perf-profile/SKILL.md)                |
+| Which instructions explain the bound?     | `perf analyze a.out:func` — [`perf-analyze`](../perf-analyze/SKILL.md)                                                 |
+| Rewrite the binary from hotness?          | `perf optimize ./app -- bench.json` — [`perf-optimize`](../perf-optimize/SKILL.md)                                     |
+| Is the change real?                       | `perf compare -b old -- old.json new.json` — [`perf-compare`](../perf-compare/SKILL.md)                                |
+| Inspect/aggregate/chart results?          | `perf view` / `perf plot` — [`perf-view`](../perf-view/SKILL.md), [`perf-plot`](../perf-plot/SKILL.md)                 |
 
 Defaults live in `etc/perfconfig` (installed as `perf/perfconfig`); read them
 with `perf <command> -h` rather than duplicating them. Common metric aliases

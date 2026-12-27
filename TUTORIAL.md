@@ -11,15 +11,15 @@ columns.
 - Toolchain: GCC/G++, Rust, Zig, `llvm-mca`, Python 3.12+
 - Build: `-O3` (Rust `-C opt-level=3`, Zig `-O ReleaseFast`)
 
-| Goal                         | Reference                                  |
-| ---------------------------- | ------------------------------------------ |
-| Use the CLI                  | [CLI reference](bin/README.md)             |
-| Script from Python           | [Python API](src/README.md#api)            |
-| Mark regions in code         | [Code markers](lib/README.md)              |
-| Follow the full method       | [Skills](skills/README.md)                  |
-| Study real microarchitecture | [Studies](studies/README.md)               |
-| Run standalone examples      | [x86-64 examples](examples/x86_64/)        |
-| Find papers and manuals      | [Further reading](#further-reading)        |
+| Goal                         | Reference                           |
+| ---------------------------- | ----------------------------------- |
+| Use the CLI                  | [CLI reference](bin/README.md)      |
+| Script from Python           | [Python API](src/README.md#api)     |
+| Mark regions in code         | [Code markers](lib/README.md)       |
+| Follow the full method       | [Skills](skills/README.md)          |
+| Study real microarchitecture | [Studies](studies/README.md)        |
+| Run standalone examples      | [x86-64 examples](examples/x86_64/) |
+| Find papers and manuals      | [Further reading](#further-reading) |
 
 ---
 
@@ -63,7 +63,9 @@ also sets the default `[compare] event`, so comparison examples pass `-e`
 explicitly for the metrics they compare. To customize defaults for
 your project or user, create a local `.perfconfig` containing only the keys to
 override; the first one found walking up from the current directory wins (the
-search stops at `$HOME`, with `~/.perfconfig` as fallback). See
+search stops at `$HOME`, with `~/.perfconfig` as fallback). Commands accepting
+`--config` also take a JSON object or perfconfig INI section, inline JSON, or
+`-` for stdin, with `--config.KEY=VALUE` overrides winning. See
 [etc/README.md](etc/README.md). The build block at the end of
 this section compiles every file with `-O3`.
 
@@ -1313,22 +1315,22 @@ assembly files with runnable `RUN:` commands. Each file is a `lit` test and is
 linked from the matching section below; see [`examples/README.md`](examples/README.md) for how to
 run one or all of them.
 
-| Example                                                        | Language | Demonstrates                                                                         |
-| -------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ |
-| [`examples/x86_64/algorithm.rs`](examples/x86_64/algorithm.rs) | Rust     | dependency chains, threads, `HashMap` vs `BTreeMap`, sorting, string hashing         |
-| [`examples/x86_64/aliasing.c`](examples/x86_64/aliasing.c)     | C        | 4 KiB store/load aliasing (4092 vs 4160 byte offsets)                                |
-| [`examples/x86_64/alignment.c`](examples/x86_64/alignment.c)   | C        | alignment attributes, profile → `perf optimize`, equivalence proof                   |
-| [`examples/x86_64/branch.cpp`](examples/x86_64/branch.cpp)     | C++      | predictable vs unpredictable branches vs branchless, `compare`, `analyze`            |
-| [`examples/x86_64/dispatch.cpp`](examples/x86_64/dispatch.cpp) | C++      | virtual, template/static, CRTP, function-table, and `std::function` dispatch         |
-| [`examples/x86_64/hot_path.cpp`](examples/x86_64/hot_path.cpp) | C++      | one `PERF_LABEL` region profiled in a process vs benchmarked in isolation            |
-| [`examples/x86_64/inline.c`](examples/x86_64/inline.c)         | C        | `noinline` vs inlined helper in a hot loop                                           |
-| [`examples/x86_64/layout.rs`](examples/x86_64/layout.rs)       | Rust     | `--func.align`, `--func.order`, `--icache`, code layout                              |
-| [`examples/x86_64/linalg.c`](examples/x86_64/linalg.c)         | C        | scalar/SIMD dot product, matmul loop order, OpenMP scaling                           |
-| [`examples/x86_64/memory.c`](examples/x86_64/memory.c)         | C        | cache-tier sweep, AoS vs SoA, cache-set conflicts, DWARF field analysis              |
-| [`examples/x86_64/prefetch.c`](examples/x86_64/prefetch.c)     | C        | software prefetch in a dependent pointer chase                                       |
-| [`examples/x86_64/spec.s`](examples/x86_64/spec.s)             | asm      | CPU-op snippets, latency/throughput models, `@core`, `--code.align` sweep            |
-| [`examples/x86_64/spinlock.rs`](examples/x86_64/spinlock.rs)   | Rust     | atomic/spinlock contention, padded vs packed false sharing                           |
-| [`examples/x86_64/topdown.rs`](examples/x86_64/topdown.rs)     | Rust     | all four L1 top-down slots                                                           |
+| Example                                                        | Language | Demonstrates                                                                 |
+| -------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------- |
+| [`examples/x86_64/algorithm.rs`](examples/x86_64/algorithm.rs) | Rust     | dependency chains, threads, `HashMap` vs `BTreeMap`, sorting, string hashing |
+| [`examples/x86_64/aliasing.c`](examples/x86_64/aliasing.c)     | C        | 4 KiB store/load aliasing (4092 vs 4160 byte offsets)                        |
+| [`examples/x86_64/alignment.c`](examples/x86_64/alignment.c)   | C        | alignment attributes, profile → `perf optimize`, equivalence proof           |
+| [`examples/x86_64/branch.cpp`](examples/x86_64/branch.cpp)     | C++      | predictable vs unpredictable branches vs branchless, `compare`, `analyze`    |
+| [`examples/x86_64/dispatch.cpp`](examples/x86_64/dispatch.cpp) | C++      | virtual, template/static, CRTP, function-table, and `std::function` dispatch |
+| [`examples/x86_64/hot_path.cpp`](examples/x86_64/hot_path.cpp) | C++      | one `PERF_LABEL` region profiled in a process vs benchmarked in isolation    |
+| [`examples/x86_64/inline.c`](examples/x86_64/inline.c)         | C        | `noinline` vs inlined helper in a hot loop                                   |
+| [`examples/x86_64/layout.rs`](examples/x86_64/layout.rs)       | Rust     | `--func.align`, `--func.order`, `--icache`, code layout                      |
+| [`examples/x86_64/linalg.c`](examples/x86_64/linalg.c)         | C        | scalar/SIMD dot product, matmul loop order, OpenMP scaling                   |
+| [`examples/x86_64/memory.c`](examples/x86_64/memory.c)         | C        | cache-tier sweep, AoS vs SoA, cache-set conflicts, DWARF field analysis      |
+| [`examples/x86_64/prefetch.c`](examples/x86_64/prefetch.c)     | C        | software prefetch in a dependent pointer chase                               |
+| [`examples/x86_64/spec.s`](examples/x86_64/spec.s)             | asm      | CPU-op snippets, latency/throughput models, `@core`, `--code.align` sweep    |
+| [`examples/x86_64/spinlock.rs`](examples/x86_64/spinlock.rs)   | Rust     | atomic/spinlock contention, padded vs packed false sharing                   |
+| [`examples/x86_64/topdown.rs`](examples/x86_64/topdown.rs)     | Rust     | all four L1 top-down slots                                                   |
 
 ## Controlled experiments
 

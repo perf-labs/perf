@@ -509,7 +509,8 @@ def _build_parser():
         "--config",
         dest="config",
         default=None,
-        help="config JSON file (merged over defaults; list leaves sweep every "
+        help="config file (JSON or perfconfig INI section, inline JSON, or "
+        "`-` for stdin; merged over defaults; list leaves sweep every "
         "combination via cartesian product, e.g. "
         "--config.dcache.L1=[{hit_rate:100},{hit_rate:50}] runs both hit rates; "
         "single values run once (--config.dcache.L1=hit_rate:100, "

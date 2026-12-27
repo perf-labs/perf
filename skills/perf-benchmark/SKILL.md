@@ -18,17 +18,17 @@ statistical verdict use [`compare`](../perf-compare/SKILL.md).
 
 A target is one `CODE` argument:
 
-| Target                                | Example                                      |
-| ------------------------------------- | -------------------------------------------- |
-| raw Intel-syntax asm snippet          | `'imul eax, 42'`                             |
-| assembly source symbol                | `foo.s:foo`                                  |
-| assembly source region                | `fizz.s:fizz_buzz..fizz_end`                 |
-| object/archive/binary symbol          | `work.o:work`, `lib.a:func`, `a.out:func`    |
-| binary label region                   | `a.out:hot_begin..hot_end`                   |
-| binary region with offsets            | `a.out:func..func+0x20`                      |
-| address range                         | `a.out:0x401000..0x401020`                   |
-| shared-library symbol                 | `./libwork.so:func`                          |
-| program entry point (with `-- ARGS`)  | `/usr/bin/tree:main -- /path/to/dir`         |
+| Target                               | Example                                   |
+| ------------------------------------ | ----------------------------------------- |
+| raw Intel-syntax asm snippet         | `'imul eax, 42'`                          |
+| assembly source symbol               | `foo.s:foo`                               |
+| assembly source region               | `fizz.s:fizz_buzz..fizz_end`              |
+| object/archive/binary symbol         | `work.o:work`, `lib.a:func`, `a.out:func` |
+| binary label region                  | `a.out:hot_begin..hot_end`                |
+| binary region with offsets           | `a.out:func..func+0x20`                   |
+| address range                        | `a.out:0x401000..0x401020`                |
+| shared-library symbol                | `./libwork.so:func`                       |
+| program entry point (with `-- ARGS`) | `/usr/bin/tree:main -- /path/to/dir`      |
 
 List targets before naming one:
 
@@ -55,10 +55,10 @@ refused there because the process ABI sets them.
 
 ## Modes: latency vs throughput
 
-| Mode         | What is measured                                                                 | Row meaning                                             |
-| ------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `latency`    | One target call/snippet per loop trip; dependency-chain/critical-path question   | One row per timed call (`operations` is 1 per row)      |
-| `throughput` | `backend.loop.count` copies per loop trip; iteration-throughput question         | One row per sample, the minimum of whole-loop runs      |
+| Mode         | What is measured                                                               | Row meaning                                        |
+| ------------ | ------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `latency`    | One target call/snippet per loop trip; dependency-chain/critical-path question | One row per timed call (`operations` is 1 per row) |
+| `throughput` | `backend.loop.count` copies per loop trip; iteration-throughput question       | One row per sample, the minimum of whole-loop runs |
 
 Throughput repeats the target `backend.loop.count` times per trip and includes
 that factor in `operations`. The throughput row is the minimum over
@@ -165,24 +165,24 @@ Defaults live in `etc/perfconfig`; the accepted keys are documented in
 [`etc/README.md`](../../etc/README.md) and
 [`bin/README.md`](../../bin/README.md).
 
-| Axis / key                 | Accurate meaning                                                                                                  |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `mode` / `-m`              | `latency`, `throughput`, or both; combines with config alternatives                                               |
-| `backend` / `--backend`    | `loop` or `unroll` (latency-only differential; N vs 2N snippets or N calls vs N `ret` stubs); default from config |
-| `backend.loop.*`           | `count` copies per throughput trip, `probes`, `runs` minima, `target` calibration error                           |
-| `backend.unroll.*`         | `count`, `probes`, `runs`, `target` for unroll differential                                                       |
-| `backend.seed/samples`     | RNG seed and number of throughput samples (`samples` rows per side)                                               |
-| `backend.iterations.*`     | Loop trip count: fixed integer or `{min,max}` window chosen by probes                                             |
-| `backend.external.*`       | `lib` (model libs), `stdout`/`stderr` passthrough; keep output off when JSON owns stdout                          |
-| `backend.explore.*`        | Symbolic exploration `steps`, `states`, `branches`, `time_budget` (`0` = unlimited; `time_budget` seconds otherwise) |
-| `branch`                   | `predictable`, `unpredictable`, bool, or dict with prediction and per-memory/register overrides                   |
-| `dcache`                   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3` and address/register overrides      |
-| `icache`, `dtlb`, `itlb`   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                      |
+| Axis / key                 | Accurate meaning                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode` / `-m`              | `latency`, `throughput`, or both; combines with config alternatives                                                                               |
+| `backend` / `--backend`    | `loop` or `unroll` (latency-only differential; N vs 2N snippets or N calls vs N `ret` stubs); default from config                                 |
+| `backend.loop.*`           | `count` copies per throughput trip, `probes`, `runs` minima, `target` calibration error                                                           |
+| `backend.unroll.*`         | `count`, `probes`, `runs`, `target` for unroll differential                                                                                       |
+| `backend.seed/samples`     | RNG seed and number of throughput samples (`samples` rows per side)                                                                               |
+| `backend.iterations.*`     | Loop trip count: fixed integer or `{min,max}` window chosen by probes                                                                             |
+| `backend.external.*`       | `lib` (model libs), `stdout`/`stderr` passthrough; keep output off when JSON owns stdout                                                          |
+| `backend.explore.*`        | Symbolic exploration `steps`, `states`, `branches`, `time_budget` (`0` = unlimited; `time_budget` seconds otherwise)                              |
+| `branch`                   | `predictable`, `unpredictable`, bool, or dict with prediction and per-memory/register overrides                                                   |
+| `dcache`                   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3` and address/register overrides                                      |
+| `icache`, `dtlb`, `itlb`   | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                      |
 | `code.align`               | Measured-code alignment for snippets, labels, binary functions, and binary regions (`native` or explicit power of two >= 1; `1` emits no padding) |
-| `func.align`, `func.order` | Function alignment power of two >= 1 and `original`/`random` order for binaries                                      |
-| `stack`                    | `size` (bytes), `align` (`native` or power of two >= 1)                                                             |
-| `heap`                     | `size` (`auto` grows to fit inferred input bounds, or bytes >= 8)                                                 |
-| `thread`                   | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs                   |
+| `func.align`, `func.order` | Function alignment power of two >= 1 and `original`/`random` order for binaries                                                                   |
+| `stack`                    | `size` (bytes), `align` (`native` or power of two >= 1)                                                                                           |
+| `heap`                     | `size` (`auto` grows to fit inferred input bounds, or bytes >= 8)                                                                                 |
+| `thread`                   | Placement alternatives; each entry has `affinity`, `numa`, `priority`; counters pin to PMU CPUs                                                   |
 
 Cache/TLB semantics worth knowing before interpreting numbers:
 
@@ -324,41 +324,41 @@ config and `perf compare` for a code change.
 
 ### Signal and experiment tables
 
-| Signal                                                   | Meaning / next discriminator                                      |
-| -------------------------------------------------------- | ----------------------------------------------------------------- |
-| IPC far below machine width                              | dependency chain or port pressure; inspect latency/throughput     |
-| `branch-misses` high per branch                          | unpredictable control flow; bad speculation                       |
-| `L1-dcache-load-misses` >> `LLC-load-misses`             | L1 capacity/conflict, not DRAM                                    |
-| `dcache=cold` >> `dcache=hot`                            | working set does not fit L1                                       |
-| `dtlb=cold` gap >> `dtlb=hot` gap                        | page-walk bound; fewer/huge pages, better locality                |
-| `topdown-fe-bound` high with a small `itlb` gap          | decoder/branch density/instruction footprint, not TLB             |
-| `topdown-be-bound` high                                  | memory/back-end bound; split with cache/TLB/dependency evidence   |
-| `topdown-retiring` high with low IPC                     | issue width or a dependency chain                                 |
-| `topdown-retiring` near machine width / no dominant slot | stop; do not optimize noise                                       |
-| `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                     |
+| Signal                                                   | Meaning / next discriminator                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------- |
+| IPC far below machine width                              | dependency chain or port pressure; inspect latency/throughput   |
+| `branch-misses` high per branch                          | unpredictable control flow; bad speculation                     |
+| `L1-dcache-load-misses` >> `LLC-load-misses`             | L1 capacity/conflict, not DRAM                                  |
+| `dcache=cold` >> `dcache=hot`                            | working set does not fit L1                                     |
+| `dtlb=cold` gap >> `dtlb=hot` gap                        | page-walk bound; fewer/huge pages, better locality              |
+| `topdown-fe-bound` high with a small `itlb` gap          | decoder/branch density/instruction footprint, not TLB           |
+| `topdown-be-bound` high                                  | memory/back-end bound; split with cache/TLB/dependency evidence |
+| `topdown-retiring` high with low IPC                     | issue width or a dependency chain                               |
+| `topdown-retiring` near machine width / no dominant slot | stop; do not optimize noise                                     |
+| `null` / unsupported slot                                | raw counters only; do not invent a bottleneck                   |
 
-| Dominant slot                           | First observation                              | Experiment                                               | Accept when                                                |
-| --------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------- |
-| `bad-spec`                              | `branch-misses`; predictable vs unpredictable  | `--config.branch=predictable,unpredictable`              | unpredictable is significantly slower and bad-spec rises   |
-| `fe-bound` with an icache gap           | `icache=hot` vs `cold`, iTLB, code size        | `--config.icache=hot,cold`                               | cold is significantly slower and fe-bound rises            |
-| `fe-bound` with alignment/layout gap    | code alignment, function order, hotness        | one code change (`perf optimize ... --opt layout,align`) | change clears `perf compare` and fe-bound/icache improves  |
-| `be-bound` with a dcache gap            | L1d misses vs LLC misses                       | `--config.dcache=hot,cold`                               | cold is significantly slower and L1d misses rise           |
-| `be-bound` with a dtlb gap              | `dtlb=hot` vs `cold`, dTLB misses              | observation only; test a code change that reduces pages  | change clears `perf compare` and dTLB misses fall          |
-| `be-bound` without cache/TLB gap        | per-instruction latency, IPC                   | `perf analyze`; one code change                          | change clears `perf compare` and IPC/field moves           |
-| `retiring` with low IPC                 | latency vs throughput, per-instruction latency | one code change; `perf analyze`                          | change clears `perf compare` and IPC rises                 |
-| `retiring` near machine width           | no dominant slot                               | stop; do not optimize noise                              | no experiment is justified                                 |
-| `null` / unsupported                    | raw counters only                              | do not guess a bottleneck                                | only a measured code change is accepted                    |
+| Dominant slot                        | First observation                              | Experiment                                               | Accept when                                               |
+| ------------------------------------ | ---------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------- |
+| `bad-spec`                           | `branch-misses`; predictable vs unpredictable  | `--config.branch=predictable,unpredictable`              | unpredictable is significantly slower and bad-spec rises  |
+| `fe-bound` with an icache gap        | `icache=hot` vs `cold`, iTLB, code size        | `--config.icache=hot,cold`                               | cold is significantly slower and fe-bound rises           |
+| `fe-bound` with alignment/layout gap | code alignment, function order, hotness        | one code change (`perf optimize ... --opt layout,align`) | change clears `perf compare` and fe-bound/icache improves |
+| `be-bound` with a dcache gap         | L1d misses vs LLC misses                       | `--config.dcache=hot,cold`                               | cold is significantly slower and L1d misses rise          |
+| `be-bound` with a dtlb gap           | `dtlb=hot` vs `cold`, dTLB misses              | observation only; test a code change that reduces pages  | change clears `perf compare` and dTLB misses fall         |
+| `be-bound` without cache/TLB gap     | per-instruction latency, IPC                   | `perf analyze`; one code change                          | change clears `perf compare` and IPC/field moves          |
+| `retiring` with low IPC              | latency vs throughput, per-instruction latency | one code change; `perf analyze`                          | change clears `perf compare` and IPC rises                |
+| `retiring` near machine width        | no dominant slot                               | stop; do not optimize noise                              | no experiment is justified                                |
+| `null` / unsupported                 | raw counters only                              | do not guess a bottleneck                                | only a measured code change is accepted                   |
 
 ## Reading results
 
-| Column                         | Meaning                                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `file`/`name`/`mode`           | Identity of the run                                                                       |
-| `config.*`                     | Every non-backend config parameter that produced the row, fully resolved to scalar values |
-| `data.*`                       | Scalar/explored inputs; latency rows carry the slot input                                 |
-| `operations`                   | Denominator for every ratio; `1` in a latency row, loop factor in throughput              |
-| `cycles`, `instructions`, ...  | Measured counters; `null` means unread, not zero                                          |
-| `latency`, `throughput`, ...   | Costs in `perf analyze`, not measured counters                                            |
+| Column                        | Meaning                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `file`/`name`/`mode`          | Identity of the run                                                                       |
+| `config.*`                    | Every non-backend config parameter that produced the row, fully resolved to scalar values |
+| `data.*`                      | Scalar/explored inputs; latency rows carry the slot input                                 |
+| `operations`                  | Denominator for every ratio; `1` in a latency row, loop factor in throughput              |
+| `cycles`, `instructions`, ... | Measured counters; `null` means unread, not zero                                          |
+| `latency`, `throughput`, ...  | Costs in `perf analyze`, not measured counters                                            |
 
 The resolved backend and its `seed`/`samples`/`iterations` remain in the pandas
 frame as `df.attrs["config"]["backend"]`. `@config` expands to the standard

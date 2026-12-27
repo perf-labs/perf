@@ -41,6 +41,7 @@ _, obj, _, _ = bench._bench_project(
     config,
     bench._container(config, "stack"),
     bench._container(config, "func"),
+    target="stack_check",
 )
 addr = obj.stack_top - 0x100
 for mode in ("latency", "throughput"):

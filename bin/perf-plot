@@ -34,8 +34,11 @@ from perf.cfg import (
     _restore_option_spaces as _cfg_restore_spaces,
     _truthy,
     apply_perfconfig as _cfg_apply_perfconfig,
+    deep_merge,
     expand_config_args as _cfg_expand_config_args,
     groupby_default,
+    load_config_file,
+    parse_override_value,
     perfconfig_list,
     perfconfig_scalar,
 )
@@ -52,7 +55,6 @@ from perf.data import (
     expand_names,
     generic_frame,
     load,
-    loads_json,
     metric_columns,
     resolve_groupby,
     stdin_is_pipe,
@@ -77,6 +79,7 @@ __all__ = [
     "_optional_value",
     "_truthy",
     "generic_frame",
+    "parse_value",
     "table_to_df",
 ]
 
@@ -337,30 +340,30 @@ def _resolve_plot_config(args, unknown):
     config = {}
     if getattr(args, "config", None):
         try:
-            with open(args.config, encoding="utf-8") as f:
-                loaded = loads_json(f.read())
-        except OSError as ex:
-            raise SystemExit(f"cannot read --config {args.config!r}: {ex}") from ex
+            loaded = load_config_file(
+                args.config,
+                _COMMAND,
+                ini_omit=("type", "group-by"),
+            )
         except ValueError as ex:
-            raise SystemExit(f"invalid JSON in --config {args.config!r}: {ex}") from ex
-        if not isinstance(loaded, dict):
-            raise SystemExit("--config file must contain a JSON object")
-        config.update(loaded)
+            raise SystemExit(str(ex)) from ex
+        config = deep_merge(config, loaded)
     unknown = [
         f"--config.{arg[2:]}"
         if arg.startswith("--") and "=" in arg and not arg.startswith("--config.")
         else arg
         for arg in (unknown or ())
     ]
+    overrides = {}
     for arg in unknown:
         if "=" not in arg or not arg.startswith("--config."):
             raise SystemExit(f"unknown argument: {arg}")
         key, value = arg[len("--config.") :].split("=", 1)
         try:
-            parsed = parse_value(value)
+            parsed = parse_override_value(value)
         except ValueError as ex:
             raise SystemExit(str(ex)) from ex
-        node = config
+        node = overrides
         parts = key.split(".")
         for part in parts[:-1]:
             nxt = node.get(part)
@@ -369,6 +372,7 @@ def _resolve_plot_config(args, unknown):
                 node[part] = nxt
             node = nxt
         node[parts[-1]] = parsed
+    config = deep_merge(config, overrides)
     _reject_unknown_plot_keys(config)
     return config
 
@@ -508,7 +512,8 @@ def _build_parser():
         "--config",
         dest="config",
         default=None,
-        help="plot config JSON file (matplotlib style/rcParams; --config.* overrides "
+        help="plot config file (JSON or perfconfig INI section, inline JSON, or "
+        "`-` for stdin; matplotlib style/rcParams; --config.* overrides "
         "win, e.g. --config.backend=sixel or --config.logx=true); "
         "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
         "native option (e.g. --backend=sixel)",

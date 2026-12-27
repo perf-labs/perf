@@ -425,7 +425,9 @@ def parse_target_args(
     _branch_value = bench_module._branch_value
     _canonical_data_reg_key = bench_module._canonical_data_reg_key
     _char_range_addrs = bench_module._char_range_addrs
-    _deep_merge = cfg_module._deep_merge
+    deep_merge = cfg_module.deep_merge
+    load_config_file = cfg_module.load_config_file
+    parse_override_value = cfg_module.parse_override_value
     _is_mem_addr_key = bench_module._is_mem_addr_key
     _mem_entries = bench_module._mem_entries
     _merge_data = bench_module._merge_data
@@ -448,6 +450,13 @@ def parse_target_args(
     def _cli_value(value):
         try:
             return parse_value(value)
+        except ValueError as ex:
+            parser.error(str(ex))
+            return None
+
+    def _config_value(value):
+        try:
+            return parse_override_value(value)
         except ValueError as ex:
             parser.error(str(ex))
             return None
@@ -733,15 +742,20 @@ def parse_target_args(
 
     data = {"regs": {}, "mem": {}}
     if getattr(args, "config", None):
+        ini_omit = tuple(
+            name.lstrip("-")
+            for action in getattr(parser, "_actions", ())
+            for name in {action.dest, *action.option_strings}
+            if name and name.lstrip("-") not in config_keys
+        )
         try:
-            with open(args.config, encoding="utf-8") as f:
-                loaded = loads_json(f.read())
-        except OSError as ex:
-            parser.error(f"cannot read --config {args.config!r}: {ex}")
+            loaded = load_config_file(
+                args.config,
+                section,
+                ini_omit=ini_omit,
+            )
         except ValueError as ex:
-            parser.error(f"invalid JSON in --config {args.config!r}: {ex}")
-        if not isinstance(loaded, dict):
-            parser.error("config file must contain a JSON object")
+            parser.error(str(ex))
         if "data" in loaded:
             arg_reg = get_arch().argument_register(0)
             parser.error(
@@ -749,7 +763,7 @@ def parse_target_args(
                 f"--data.{arg_reg}=15 or --data '{{\"{arg_reg}\": 15}}')"
             )
         explicit.update(loaded.keys())
-        merged = _deep_merge(config, loaded)
+        merged = deep_merge(config, loaded)
         if _backend_mode_map(loaded.get("backend")):
             backend = merged["backend"]
             for name in backends:
@@ -775,7 +789,7 @@ def parse_target_args(
             key, value = arg[len("--config.") :].split("=", 1)
             if not key:
                 parser.error(f"unknown argument: {arg}")
-            _apply_config_override(key, _cli_value(value))
+            _apply_config_override(key, _config_value(value))
             continue
         parser.error(f"unknown argument: {arg}")
 

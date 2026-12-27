@@ -340,7 +340,8 @@ def _build_parser():
         "--config",
         dest="config",
         default=None,
-        help="config JSON file (merged over defaults, e.g. --config.stack.size=...); "
+        help="config file (JSON or perfconfig INI section, inline JSON, or "
+        "`-` for stdin; merged over defaults, e.g. --config.stack.size=...); "
         "--config.* overrides win (e.g. --config.dcache=hot); "
         "--config.mode=auto|disassemble|trace|explore selects analysis work; "
         "--config.arch=SKX pins the uops.info microarchitecture, using native "

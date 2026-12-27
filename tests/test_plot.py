@@ -2381,6 +2381,30 @@ class TestPlotCliConfig(unittest.TestCase):
             config = cli._resolve_plot_config(args, [])
         self.assertEqual(config["style"], "dark_background")
 
+    def test_resolve_plot_config_deep_merges_file_and_overrides(self):
+        import json
+
+        cli = self._cli()
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as fh:
+            json.dump({"axes": {"grid": True, "spines": {"top": False}}}, fh)
+            fh.flush()
+            config = cli._resolve_plot_config(
+                Mock(config=fh.name), ["--config.axes.grid=False"]
+            )
+        self.assertIs(config["axes"]["grid"], False)
+        self.assertIs(config["axes"]["spines"]["top"], False)
+
+    def test_resolve_plot_config_perfconfig_and_inline_json(self):
+        cli = self._cli()
+        with tempfile.NamedTemporaryFile("w", suffix=".perfconfig") as fh:
+            fh.write("[plot]\nstyle = dark_background\naxes.grid = false\n")
+            fh.flush()
+            config = cli._resolve_plot_config(Mock(config=fh.name), [])
+        self.assertEqual(config["style"], "dark_background")
+        self.assertIs(config["axes"]["grid"], False)
+        inline = cli._resolve_plot_config(Mock(config='{"logx": false}'), [])
+        self.assertIs(inline["logx"], False)
+
     def test_generic_frame_reads_split_orientation(self):
         cli = self._cli()
         frame = cli.generic_frame(

@@ -45,16 +45,16 @@ for f in /sys/devices/{cpu,cpu_core,cpu_atom}/rdpmc; do
 done
 ```
 
-| Check                  | Meaning                                                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `duration_time`        | In-process `rdtsc`; needs no PMU, `perf_event_open`, `rdpmc`, or root. It is elapsed wall time (ns).                                 |
-| hardware events        | Need a working PMU, `perf_event_open`, and PMU support for the event; user-space events need `:u`/privileges                         |
-| user-space RDPMC       | Required for timed hardware events in `perf benchmark` and events in `perf profile`; `perf system tune` sets it                      |
-| `rdpmc` sysfs          | `0` disables user-space RDPMC; `2` enables it (`1` is restricted). `perf system tune --profile=performance` writes `2` when exposed. |
-| `topdown-*`            | Needs a PMU exporting the top-down events (and a supported CPU/perf build); otherwise `unknown event`, not zeros                     |
-| `perf_event_paranoid`  | Kernel/perf policy gates event access; loosening it requires root/`CAP_PERFMON`; `perf system tune` lowers it                        |
-| `kptr_restrict`        | Hides kernel symbols/addresses when set; affects kernel symbol attribution, not user-space counters                                  |
-| `perf_event_mlock_kb`  | Limits locked perf buffers; raise it (or use root) if `perf record` reports ENOMEM/mmap failures                                     |
+| Check                 | Meaning                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `duration_time`       | In-process `rdtsc`; needs no PMU, `perf_event_open`, `rdpmc`, or root. It is elapsed wall time (ns).                                 |
+| hardware events       | Need a working PMU, `perf_event_open`, and PMU support for the event; user-space events need `:u`/privileges                         |
+| user-space RDPMC      | Required for timed hardware events in `perf benchmark` and events in `perf profile`; `perf system tune` sets it                      |
+| `rdpmc` sysfs         | `0` disables user-space RDPMC; `2` enables it (`1` is restricted). `perf system tune --profile=performance` writes `2` when exposed. |
+| `topdown-*`           | Needs a PMU exporting the top-down events (and a supported CPU/perf build); otherwise `unknown event`, not zeros                     |
+| `perf_event_paranoid` | Kernel/perf policy gates event access; loosening it requires root/`CAP_PERFMON`; `perf system tune` lowers it                        |
+| `kptr_restrict`       | Hides kernel symbols/addresses when set; affects kernel symbol attribution, not user-space counters                                  |
+| `perf_event_mlock_kb` | Limits locked perf buffers; raise it (or use root) if `perf record` reports ENOMEM/mmap failures                                     |
 
 `perf benchmark` obtains `topdown-*` as one grouped read outside the timed loop
 after a `duration_time` run, so it does not need a distinct RDPMC index for

@@ -37,16 +37,25 @@ Config is merged key-by-key in this order (later wins):
    the search stops at `$HOME` when the directory is under it (so files above
    home are never read); otherwise it walks to the filesystem root and then
    falls back to `~/.perfconfig`
-3. explicit `--config FILE` JSON (commands that accept it)
+3. explicit `--config FILE` (JSON object or perfconfig INI section; also
+   inline JSON object or `-` for stdin; commands that accept it)
 4. CLI flags and `--config.KEY=VALUE` overrides
 5. Python API `config=` dict overrides
 
 A local `.perfconfig` overrides the installed defaults key-by-key, and explicit
-CLI or Python `config=` values override the file. Lists and scalars are replaced
-as whole values when overridden. Dotted perfconfig keys such as
-`backend.explore.steps` or `layout.align` update only that leaf; dotted keys
-inside list-backed containers (`code`, `stack`, `heap`, `func`, `thread`) pin
-the first alternative and update the leaf.
+CLI or Python `config=` values override the file. Nested dicts merge key-by-key;
+lists and scalars are replaced as whole values when overridden. Dotted
+perfconfig keys such as `backend.explore.steps` or `layout.align` update only
+that leaf; dotted keys inside list-backed containers (`code`, `stack`, `heap`,
+`func`, `thread`) pin the first alternative and update the leaf.
+
+`--config FILE` is distinct from `--config.KEY=VALUE`: the former takes a file
+path (or inline JSON or `-` for stdin), the latter is a dotted override.
+`--config FILE` auto-detects JSON by `.json` suffix or a leading `{`; otherwise
+it parses the command's section from perfconfig INI syntax. Unknown config keys
+are rejected. `--config.KEY=VALUE` values try JSON first (`null`, quoted
+strings, arrays) and fall back to perfconfig shorthand (`cold,hot`,
+`hit_rate:100`, `0x1000`).
 
 ## File format
 
@@ -91,6 +100,8 @@ over the same files and override keys the same way.
 ```sh
 perf benchmark a.out:func --config.dcache=cold,hot
 perf benchmark a.out:func --config.backend.explore.time_budget=5
+perf benchmark a.out:func --config '{"dcache": "cold"}'
+perf benchmark a.out:func --config - < config.json
 perf analyze a.out:func --config.mode=trace
 perf optimize a.out --config.layout.align=64 -- data/
 perf compare --config.backend.explore.time_budget=2 -- a.json b.json

@@ -3258,7 +3258,7 @@ class TestMcaExecutionHelpers(unittest.TestCase):
         kwargs = explored.call_args.kwargs
         self.assertEqual(args[1], "cache")
         self.assertEqual(args[5], "derived")
-        self.assertEqual(kwargs["teardown_asm"], "teardown")
+        self.assertEqual(kwargs["teardown_asm"], "derived")
         self.assertTrue(kwargs["errors"])
         executed.assert_called_once()
         self.assertEqual(
@@ -3338,7 +3338,7 @@ class TestMcaExecutionHelpers(unittest.TestCase):
         self.assertEqual(calls[1][0][5], "mov rdi, 1\nnop")
         self.assertEqual(calls[1][0][9], 16)
         self.assertEqual(calls[1][0][10], 8)
-        self.assertEqual(calls[1][1]["teardown_asm"], "ret")
+        self.assertEqual(calls[1][1]["teardown_asm"], "derived")
 
     def test_explored_binary_addrs_warns_when_both_attempts_fail(self):
         buf = io.StringIO()
@@ -4229,6 +4229,33 @@ class TestExploreConfig(unittest.TestCase):
                     config=config,
                 )
         self.assertEqual(explored.call_count, 2)
+
+    def test_asm_cache_key_includes_teardown_and_errors(self):
+        from perf.mca import _explore_asm_cached, _explore_cached
+
+        _explore_cached.cache_clear()
+        self.addCleanup(_explore_cached.cache_clear)
+        arch = get_arch()
+        with patch.object(mca_mod, "explore_asm", return_value=[]) as explored:
+            for teardown, errors in (
+                (None, False),
+                ("ret", False),
+                (None, True),
+                (None, False),
+            ):
+                _explore_asm_cached(
+                    "nop",
+                    None,
+                    {"regs": {}, "mem": {}},
+                    arch,
+                    16,
+                    16,
+                    "zero",
+                    0,
+                    teardown_asm=teardown,
+                    errors=errors,
+                )
+        self.assertEqual(explored.call_count, 3)
 
     def test_target_cache_key_includes_teardown_and_errors(self):
         from perf.mca import _explore_cached, _explore_target_cached

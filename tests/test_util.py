@@ -552,6 +552,20 @@ class TestSharedCliCoverage(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self._parse(["mov eax, 42", "--config", str(has_data)])
 
+    def test_config_file_perfconfig_and_inline_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bench.perfconfig"
+            path.write_text(
+                "[benchmark]\ndcache = cold\nmode = latency\n",
+                encoding="utf-8",
+            )
+            args = self._parse(["mov eax, 42", "--config", str(path)])
+            self.assertEqual(args.config["dcache"], "cold")
+        args = self._parse(["mov eax, 42", "--config", '{"dcache": "hot"}'])
+        self.assertEqual(args.config["dcache"], "hot")
+        args = self._parse(["mov eax, 42", "--config.dcache.L1=hit_rate:75"])
+        self.assertEqual(args.config["dcache"]["L1"]["hit_rate"], 75)
+
     def test_data_pointer_and_char_range_and_unknown_argument(self):
         args = self._parse(
             [

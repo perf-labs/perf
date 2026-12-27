@@ -2770,6 +2770,7 @@ def _explored_binary_addrs(
     keep_ranges = ranges or _followed_ranges(project, label, start, end, funcs)
     prototype = _func_prototype(prototypes.get(label), data)
     setup_asm = _setup_asm_for(project, project.loader.main_object, arch, setup)
+    teardown_asm = _setup_asm_for(project, project.loader.main_object, arch, teardown)
     cache_id = _bench._project_cache_id(path, spec)
     stack_size = _bench._stack_size(spec)
     stack_align = _bench._stack_align(spec)
@@ -2792,7 +2793,7 @@ def _explored_binary_addrs(
             stack_seed,
             config=spec,
             debug=debug,
-            teardown_asm=teardown,
+            teardown_asm=teardown_asm,
             errors=True,
         )
 
@@ -3891,6 +3892,7 @@ def _nondet_options(state):
     _install_address_window(state)
     _map_address_window(state)
     _install_memory_tracking(state)
+    _track_branches(state)
     try:
         state.globals[_SAT_MARKER] = True
     except Exception:
@@ -3979,9 +3981,6 @@ def _collapse_access(accesses, index, addr, length, value, last=False):
     if length <= 0:
         return
     value = int(value)
-    # Reads/writes longer than a word (e.g. strlen) arrive as one wide
-    # big-endian integer; split into word-sized entries at their addresses
-    # instead of masking away all but the low word.
     for off in range(0, length, 8):
         chunk_len = min(8, length - off)
         shift = 8 * (length - off - chunk_len)
@@ -4195,11 +4194,15 @@ def _explore_asm_cached(
     stack_seed=None,
     config=None,
     debug=False,
+    teardown_asm=None,
+    errors=False,
 ):
     key = (
         "asm",
         str(code),
         str(setup_asm or ""),
+        str(teardown_asm or ""),
+        bool(errors),
         _stable(data),
         int(stack_size or 0),
         int(stack_align or 0),
@@ -4216,6 +4219,8 @@ def _explore_asm_cached(
             return _explore_asm(
                 code,
                 setup_asm=setup_asm,
+                teardown_asm=teardown_asm,
+                errors=errors,
                 data=data,
                 arch=arch,
                 stack_size=stack_size,
@@ -5506,6 +5511,16 @@ def _track_mem_access(state):
     state.inspect.b("mem_write", when=_angr.BP_AFTER, action=_on_write)
 
 
+def _tracked_memory_instruction(state):
+    ins_addr = getattr(state.scratch, "ins_addr", None)
+    try:
+        if int(getattr(state, "addr", ins_addr)) != int(ins_addr):
+            return None
+    except (TypeError, ValueError):
+        return ins_addr
+    return ins_addr
+
+
 @functools.cache
 def _track_memory_class(base):
     class _TrackedMemory(base):
@@ -5523,7 +5538,7 @@ def _track_memory_class(base):
                         addr,
                         size,
                         result,
-                        getattr(self.state.scratch, "ins_addr", None),
+                        _tracked_memory_instruction(self.state),
                     )
                 except Exception:
                     pass
@@ -5541,7 +5556,7 @@ def _track_memory_class(base):
                         addr,
                         size,
                         data,
-                        getattr(self.state.scratch, "ins_addr", None),
+                        _tracked_memory_instruction(self.state),
                     )
                 except Exception:
                     pass

@@ -6778,7 +6778,10 @@ def _bench_measure(
     if solutions:
         if debug:
             try:
-                _debug_json("synthesised data (models)", models)
+                _debug_json(
+                    "synthesised data (models)",
+                    _mca._models_cached(solutions, branch_cfg, arch),
+                )
             except Exception:
                 pass
         if models:
@@ -8155,6 +8158,8 @@ def _bench_one(**kwargs):
                 _config_seed_int(config),
                 config=config,
                 debug=debug,
+                teardown_asm=teardown or None,
+                errors=False,
             )
         )
         _all_solutions = asm_solutions or []
@@ -8462,6 +8467,8 @@ def _bench_one(**kwargs):
                         _config_seed_int(config),
                         config=config,
                         debug=debug,
+                        teardown_asm=teardown or None,
+                        errors=False,
                     )
                 except Exception as ex:  # pragma: no cover
                     _mca._warn_exploration(target_label, ex)

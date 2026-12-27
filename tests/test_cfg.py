@@ -23,6 +23,7 @@
 # pylint: disable=protected-access
 
 import argparse
+import io
 import os
 import tempfile
 import unittest
@@ -1230,3 +1231,72 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertEqual(
             cg.apply_perfconfig(parser, ["nop"], "benchmark", path), ["nop"]
         )
+
+
+class TestConfigFileLoader(unittest.TestCase):
+    def _write(self, text, suffix=".perfconfig"):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=suffix, delete=False, encoding="utf-8"
+        )
+        with handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_parse_override_value_tries_json_first(self):
+        self.assertIsNone(cg.parse_override_value("null"))
+        self.assertEqual(cg.parse_override_value('"quoted"'), "quoted")
+        self.assertEqual(cg.parse_override_value('["a", "b"]'), ["a", "b"])
+        self.assertEqual(cg.parse_override_value("cold,hot"), ["cold", "hot"])
+        self.assertEqual(cg.parse_override_value("hit_rate:100"), {"hit_rate": 100})
+        self.assertEqual(cg.parse_override_value("0x10"), 16)
+        self.assertEqual(cg.parse_override_value("{a: 1}"), {"a": 1})
+
+    def test_load_json_inline_stdin_and_ini(self):
+        path = self._write('{"dcache": "cold"}', ".json")
+        self.assertEqual(cg.load_config_file(path, "benchmark"), {"dcache": "cold"})
+        self.assertEqual(
+            cg.load_config_file('{"dcache":"warm"}', "benchmark"), {"dcache": "warm"}
+        )
+        with patch.object(cg.sys, "stdin", io.StringIO('{"dcache": "hot"}')):
+            self.assertEqual(cg.load_config_file("-", "benchmark"), {"dcache": "hot"})
+        ini = self._write("[benchmark]\ndcache = cold\nmode = latency\n")
+        self.assertEqual(
+            cg.load_config_file(ini, "benchmark", ini_omit=("mode",)),
+            {"dcache": "cold"},
+        )
+        plot = self._write("[plot]\nstyle = dark_background\naxes.grid = false\n")
+        self.assertEqual(
+            cg.load_config_file(plot, "plot"),
+            {"style": "dark_background", "axes": {"grid": False}},
+        )
+        sniff = self._write('{"style": "dark_background"}', ".txt")
+        self.assertEqual(
+            cg.load_config_file(sniff, "plot"), {"style": "dark_background"}
+        )
+
+    def test_load_errors_and_file_cache(self):
+        with self.assertRaises(ValueError) as ctx:
+            cg.load_config_file("/nonexistent/config.json")
+        self.assertIn("cannot read --config", str(ctx.exception))
+        bad_json = self._write("{bad", ".json")
+        with self.assertRaises(ValueError) as ctx:
+            cg.load_config_file(bad_json)
+        self.assertIn("invalid JSON in --config", str(ctx.exception))
+        non_object = self._write("[1, 2]", ".json")
+        with self.assertRaises(ValueError) as ctx:
+            cg.load_config_file(non_object)
+        self.assertIn("JSON object", str(ctx.exception))
+        bad_ini = self._write("[benchmark\nnope\n")
+        with self.assertRaises(ValueError) as ctx:
+            cg.load_config_file(bad_ini, "benchmark")
+        self.assertIn("invalid perfconfig in --config", str(ctx.exception))
+        missing_section = self._write("[plot]\nlogx = false\n")
+        with self.assertRaises(ValueError) as ctx:
+            cg.load_config_file(missing_section, "benchmark")
+        self.assertIn("missing [benchmark] section", str(ctx.exception))
+        cached = self._write('{"dcache": "cold"}', ".json")
+        before = cg._config_file_cached.cache_info().hits
+        cg.load_config_file(cached, "benchmark")
+        cg.load_config_file(cached, "benchmark")
+        self.assertGreater(cg._config_file_cached.cache_info().hits, before)

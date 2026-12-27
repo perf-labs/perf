@@ -73,13 +73,13 @@ safe-input probe and also retries faulting measurement models with safe inputs.
 
 Options shared by most commands; see each command section for the supported subset.
 
-| Option                | Meaning                                                                                                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `--json [FILE]`       | JSON envelope to FILE, or to stdout without FILE                                                                                          |
-| `-i`, `--interactive` | IPython session with `df`                                                                                                                 |
-| `-e EVENT`            | events, columns, or expressions (comma-separated/repeatable)                                                                              |
-| `-f FILTER`           | pandas query filter (`view`, `compare`, `plot`); `profile` uses `-f` for symbols                                                          |
-| `--list`              | list targets/functions instead of running (`benchmark`, `analyze`, `profile`, `optimize`)                                                 |
+| Option                | Meaning                                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--json [FILE]`       | JSON envelope to FILE, or to stdout without FILE                                                                                                               |
+| `-i`, `--interactive` | IPython session with `df`                                                                                                                                      |
+| `-e EVENT`            | events, columns, or expressions (comma-separated/repeatable)                                                                                                   |
+| `-f FILTER`           | pandas query filter (`view`, `compare`, `plot`); `profile` uses `-f` for symbols                                                                               |
+| `--list`              | list targets/functions instead of running (`benchmark`, `analyze`, `profile`, `optimize`)                                                                      |
 | `-q`, `--quiet`       | hide the progress bar on stderr (shown by default on a terminal during benchmark/analyze/compare/optimize/profile, labelled `file:name@stage` (file optional)) |
 
 `-e` is command-specific: `benchmark` and `profile` read events (a repeated `-e` is a
@@ -183,16 +183,16 @@ perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder
 perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::size() const'
 ```
 
-| Option            | Meaning                                                     |
-| ----------------- | ----------------------------------------------------------- |
-| `-m MODE`         | `latency`, `throughput`, or both (default from perfconfig)  |
-| `--backend`       | `loop` or `unroll`                                          |
-| `--config ...`    | JSON file plus dotted overrides                             |
-| `--data ...`      | JSON file/string plus dotted overrides                      |
-| `--setup CODE`    | run once before the loop                                    |
-| `--teardown CODE` | run once after the loop                                     |
-| `--env KEY=VALUE` | environment variable for the target                         |
-| `--debug`         | print config, solutions, data, assembly, and runs to stderr |
+| Option            | Meaning                                                        |
+| ----------------- | -------------------------------------------------------------- |
+| `-m MODE`         | `latency`, `throughput`, or both (default from perfconfig)     |
+| `--backend`       | `loop` or `unroll`                                             |
+| `--config ...`    | JSON/perfconfig file, inline JSON, `-` stdin, dotted overrides |
+| `--data ...`      | JSON file/string plus dotted overrides                         |
+| `--setup CODE`    | run once before the loop                                       |
+| `--teardown CODE` | run once after the loop                                        |
+| `--env KEY=VALUE` | environment variable for the target                            |
+| `--debug`         | print config, solutions, data, assembly, and runs to stderr    |
 
 ### Modes
 

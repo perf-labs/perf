@@ -26,19 +26,19 @@ perf optimize ./app -o ./app.opt --opt layout --config.layout.align=64 -- data/
 perf optimize ./app -o ./app.opt -- bench.json profile.json perf.data
 ```
 
-| Option / config                | Meaning                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `EXEC`                         | 64-bit x86-64 ELF binary to rewrite                                                               |
-| `DATA ...`                     | benchmark/profile/analyze JSON, a directory of result files, or `perf.data` (via `perf script`)   |
-| `-o`, `--output PATH`          | output binary path; default `EXEC.opt<EXT>` (e.g. `a.opt.out`)                                    |
-| `--json [FILE]`                | write optimization report JSON to FILE or stdout instead of the table                             |
-| `--opt LIST` / `config.opt`    | passes: `peephole`, `branch`, `layout`, `align` (default from `[optimize] opt`)                   |
-| `--config.layout.align=N`      | function alignment power of two for `layout`/`align`                                              |
-| `--config.layout.order=...`    | `hot-first` or `as-is` function order                                                             |
-| `--dry-run`                    | plan/report without writing output                                                                |
-| `--list`                       | list functions with hotness instead of optimizing; still requires data                            |
-| `--debug`                      | print config, exploration states, and proof results to stderr                                     |
-| `-q`, `--quiet`                | hide terminal progress bar on stderr                                                              |
+| Option / config             | Meaning                                                                                         |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `EXEC`                      | 64-bit x86-64 ELF binary to rewrite                                                             |
+| `DATA ...`                  | benchmark/profile/analyze JSON, a directory of result files, or `perf.data` (via `perf script`) |
+| `-o`, `--output PATH`       | output binary path; default `EXEC.opt<EXT>` (e.g. `a.opt.out`)                                  |
+| `--json [FILE]`             | write optimization report JSON to FILE or stdout instead of the table                           |
+| `--opt LIST` / `config.opt` | passes: `peephole`, `branch`, `layout`, `align` (default from `[optimize] opt`)                 |
+| `--config.layout.align=N`   | function alignment power of two for `layout`/`align`                                            |
+| `--config.layout.order=...` | `hot-first` or `as-is` function order                                                           |
+| `--dry-run`                 | plan/report without writing output                                                              |
+| `--list`                    | list functions with hotness instead of optimizing; still requires data                          |
+| `--debug`                   | print config, exploration states, and proof results to stderr                                   |
+| `-q`, `--quiet`             | hide terminal progress bar on stderr                                                            |
 
 Data is collected from measured artifacts; hotness is normalized per source and
 combined by symbol. Use data for the **same binary** you are rewriting. A
@@ -50,17 +50,18 @@ results are also accepted.
 
 ## Passes and guarantees
 
-| Pass        | What it does                                                                                     | Limits / guarantees                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `peephole`  | Local instruction-level rewrites guided by hotness                                               | Preserves function size; each changed function is proven equivalent before it is kept; unproven rewrites fall back to original bytes |
-| `branch`    | Branch folding/rewrites guided by hotness                                                        | Preserves function size; same per-function equivalence proof and fallback                                                            |
-| `layout`    | Reorder whole functions, fix references, align functions according to hotness/options            | Skipped for non-PIE binaries or unsafe images (original layout kept; report gives reason)                                            |
-| `align`     | Function alignment from hotness/config                                                           | Power-of-two alignment; same layout safety constraints                                                                               |
+| Pass       | What it does                                                                          | Limits / guarantees                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `peephole` | Local instruction-level rewrites guided by hotness                                    | Preserves function size; each changed function is proven equivalent before it is kept; unproven rewrites fall back to original bytes |
+| `branch`   | Branch folding/rewrites guided by hotness                                             | Preserves function size; same per-function equivalence proof and fallback                                                            |
+| `layout`   | Reorder whole functions, fix references, align functions according to hotness/options | Skipped for non-PIE binaries or unsafe images (original layout kept; report gives reason)                                            |
+| `align`    | Function alignment from hotness/config                                                | Power-of-two alignment; same layout safety constraints                                                                               |
 
 - Pass selection combines `--opt` (comma list or repeated) with `[optimize]`
-  config; `config.layout.align` / `layout.order` tune layout/align. Dotted
-  overrides win over a `--config FILE`; `--KEY=VALUE` is shorthand for
-  `--config.KEY=VALUE` when not a native option.
+  config; `config.layout.align` / `layout.order` tune layout/align. `--config`
+  takes JSON or perfconfig INI, inline JSON, or `-` stdin; dotted overrides win
+  over `--config FILE`; `--KEY=VALUE` is shorthand for `--config.KEY=VALUE` when
+  not a native option.
 - Equivalence checks are symbolic (`perf.mca.prove`); exploration limits come
   from `backend.explore.*` (0 = unlimited steps/states/branches/time budget;
   time budget is in seconds when nonzero). If exploration cannot prove a rewrite, the original bytes are kept;

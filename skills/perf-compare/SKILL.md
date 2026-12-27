@@ -62,18 +62,18 @@ shared mode, or no finite p-value, it is reported as an `inconclusive` row with
 
 ## Reading columns
 
-| Column                       | Meaning                                                                                         |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- |
-| `baseline`, `challenger`     | Variant names (`name`, or `file` when names are not distinct)                                   |
-| `event`                      | Measured or derived metric (`cycles/operations`, `@ipc`, ...)                                   |
-| `diff`                       | Signed percentage change, challenger vs baseline                                                |
-| `ci_low`, `ci_high`          | Percentage CI bounds; use `significant` for the decision, not the interval alone                |
-| `p_value`                    | Max of finite Welch/permutation p-values; `NaN`/null means untestable                           |
-| `p_adjusted`                 | `p_value` after `holm`/`bh`/`none` correction                                                   |
-| `alpha`                      | Significance threshold used                                                                     |
-| `significant`                | Whether `p_adjusted < alpha` and a finite effect exists                                         |
-| `n_a`, `n_b`                 | Usable sample counts per side                                                                   |
-| `n_required`                 | Per-side sample count for 80% power against observed effect                                     |
+| Column                   | Meaning                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `baseline`, `challenger` | Variant names (`name`, or `file` when names are not distinct)                    |
+| `event`                  | Measured or derived metric (`cycles/operations`, `@ipc`, ...)                    |
+| `diff`                   | Signed percentage change, challenger vs baseline                                 |
+| `ci_low`, `ci_high`      | Percentage CI bounds; use `significant` for the decision, not the interval alone |
+| `p_value`                | Max of finite Welch/permutation p-values; `NaN`/null means untestable            |
+| `p_adjusted`             | `p_value` after `holm`/`bh`/`none` correction                                    |
+| `alpha`                  | Significance threshold used                                                      |
+| `significant`            | Whether `p_adjusted < alpha` and a finite effect exists                          |
+| `n_a`, `n_b`             | Usable sample counts per side                                                    |
+| `n_required`             | Per-side sample count for 80% power against observed effect                      |
 
 Direction depends on the metric:
 
@@ -88,14 +88,14 @@ Direction depends on the metric:
 Decision table (the `perf compare` table records these fields; null/`NaN` means
 untestable, not zero):
 
-| Observation                                                         | Verdict                                                    |
-| ------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `significant: true`, desired direction, mechanism/slot also moved   | candidate `accept`                                         |
-| `significant: false`, or `diff` absent/`NaN`                        | `inconclusive` (no measurable difference)                  |
-| `significant: true`, opposite direction                             | `reject`                                                   |
-| `p_value`/`p_adjusted` null/`NaN`, or `<2` usable samples per side  | `inconclusive`; fix measurement/collect data               |
-| `n_a`/`n_b` below `n_required` and non-significant                  | `inconclusive`; collect at least `n_required` per side     |
-| binary, host, config, inputs, or mode changed unexpectedly          | invalid comparison; re-baseline and record `inconclusive`  |
+| Observation                                                        | Verdict                                                   |
+| ------------------------------------------------------------------ | --------------------------------------------------------- |
+| `significant: true`, desired direction, mechanism/slot also moved  | candidate `accept`                                        |
+| `significant: false`, or `diff` absent/`NaN`                       | `inconclusive` (no measurable difference)                 |
+| `significant: true`, opposite direction                            | `reject`                                                  |
+| `p_value`/`p_adjusted` null/`NaN`, or `<2` usable samples per side | `inconclusive`; fix measurement/collect data              |
+| `n_a`/`n_b` below `n_required` and non-significant                 | `inconclusive`; collect at least `n_required` per side    |
+| binary, host, config, inputs, or mode changed unexpectedly         | invalid comparison; re-baseline and record `inconclusive` |
 
 A statistically significant delta is not automatically an accepted
 optimization: it must also have a mechanism (top-down slot, counter, sample, or

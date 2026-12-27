@@ -32,13 +32,14 @@ from perf.cfg import (
     _protect_option_spaces as _cfg_protect_spaces,
     _restore_option_spaces as _cfg_restore_spaces,
     apply_perfconfig as _cfg_apply_perfconfig,
+    deep_merge,
     expand_config_args as _cfg_expand_config_args,
-    parse_value,
+    load_config_file,
+    parse_override_value,
 )
 from perf.data import (
     emit_json,
     format_frame,
-    loads_json,
 )
 from perf.opt import default_output, describe, merge_config, report_json
 from perf.util import split_after_dashes
@@ -80,15 +81,9 @@ def parse_exec_args(parser, argv):
     config = {}
     if getattr(args, "config", None):
         try:
-            with open(args.config, encoding="utf-8") as fh:
-                loaded = loads_json(fh.read())
-        except OSError as ex:
-            parser.error(f"cannot read --config {args.config!r}: {ex}")
+            config = load_config_file(args.config, _COMMAND)
         except ValueError as ex:
-            parser.error(f"invalid JSON in --config {args.config!r}: {ex}")
-        if not isinstance(loaded, dict):
-            parser.error("config file must contain a JSON object")
-        config = loaded
+            parser.error(str(ex))
     for arg in unknown:
         if not arg.startswith("--config.") or "=" not in arg:
             parser.error(f"unknown argument: {arg}")
@@ -97,11 +92,13 @@ def parse_exec_args(parser, argv):
             parser.error(f"unknown argument: {arg}")
         try:
             try:
-                parsed = parse_value(value)
+                parsed = parse_override_value(value)
             except ValueError as ex:
                 parser.error(str(ex))
                 continue
-            _set_config(config, key, parsed)
+            overlays = {}
+            _set_config(overlays, key, parsed)
+            config = deep_merge(config, overlays)
         except ValueError as ex:
             parser.error(str(ex))
     try:
@@ -323,7 +320,8 @@ def _build_parser():
         "--config",
         dest="config",
         default=None,
-        help="config JSON file (merged over defaults) with `opt` and a "
+        help="config file (JSON or perfconfig INI section, inline JSON, or `-` "
+        "for stdin; merged over defaults) with `opt` and a "
         "`layout` object (`align`, `order`); dotted overrides win, e.g. "
         "--config.layout.align=64, --config.layout.order=as-is, "
         "--config.opt=peephole,branch; --KEY=VALUE is shorthand for "
