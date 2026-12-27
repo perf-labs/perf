@@ -729,6 +729,7 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertEqual(cg.perfconfig_value("benchmark", "backend.explore.steps"), 0)
         self.assertEqual(cg.perfconfig_scalar("compare", "alpha"), 0.05)
         self.assertEqual(cg.perfconfig_scalar("compare", "correction"), "holm")
+        self.assertIsNone(cg.perfconfig_value("compare", "on"))
         self.assertIsNone(cg.perfconfig_value("system", "iterations"))
         self.assertIsNone(cg.perfconfig_value("system", "samples"))
         self.assertEqual(cg.perfconfig_value("system", "cpu"), 1)

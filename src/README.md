@@ -478,7 +478,6 @@ perf.compare(
     event=None,
     baseline=None,
     alpha=None,
-    on=None,
     variant=None,
     filter=None,
     correction=None,

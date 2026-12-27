@@ -141,7 +141,7 @@ Keys below are the accepted names; default values live only in
 - `[analyze]`: `event`, `mode` (`auto`, `disassemble`, `trace`, `explore`),
   `arch` (`native` or a uops.info architecture/brand; no `auto`/`host` aliases),
   plus the benchmark keys above.
-- `[compare]`: `event`, `group-by`, `on`, `alpha`, `correction` (`holm`, `bh`,
+- `[compare]`: `event`, `group-by`, `alpha`, `correction` (`holm`, `bh`,
   `none`), `power`, `resamples`, `permutations`, and `backend.explore.*`.
 - `[optimize]`: `opt`, `layout.align`, `layout.order`, `backend.explore.*`.
 - `[view]`: `event`, `group-by`, `stat`.

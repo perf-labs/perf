@@ -338,7 +338,6 @@ def compare(
     event=None,
     baseline=None,
     alpha=None,
-    on=None,
     variant=None,
     filter=None,
     correction=None,
@@ -366,24 +365,20 @@ def compare(
         rec["name"] = rec["sym"].astype(str)
         if "mode" not in rec.columns:
             rec["mode"] = "record"
+    if groupby is None:
+        groupby = ",".join(_cfg.groupby_default("compare"))
     try:
         index_names = {str(n) for n in (rec.index.names or []) if n is not None}
-        requested_on = (
-            _cfg.perfconfig_list("compare", "on")
-            if on is None
-            else _split_list(expand_aliases(on), expand=False)
-        )
-        if index_names & ({"name", "file", "mode"} | set(requested_on or ())):
+        requested_groupby = split_spec(expand_aliases(groupby))
+        if index_names & ({"name", "file", "mode"} | set(requested_groupby or ())):
             rec = rec.reset_index()
     except Exception:
         pass
-    if groupby is None and on is None:
-        groupby = ",".join(_cfg.groupby_default("compare"))
-    if groupby:
-        on = resolve_groupby(rec, groupby, default_groupby=[])
     if variant is None:
         variant = _detect_variant(rec)
-    keys = [c for c in _resolve_on(rec, on) if c != variant]
+    keys = [
+        c for c in resolve_groupby(rec, groupby, default_groupby=[]) if c != variant
+    ]
     if variant not in rec.columns:
         raise ValueError(f"variant column {variant!r} not found in data")
     if event is None:
@@ -425,10 +420,6 @@ def compare(
 
     all_variants = {_label(v): True for v in rec[variant].tolist()}
     base_label = _resolve_baseline(all_variants, baseline)
-    if on is None:
-        for column in _param_columns(rec, exclude=[variant]):
-            if column not in keys:
-                keys.append(column)
     if "mode" in keys and "mode" in rec.columns:
         modes = list(pd.unique(rec["mode"].dropna()))
         nulls = rec["mode"].isna()
@@ -788,7 +779,6 @@ def compare(
     except Exception:
         pass
     out.attrs["alpha"] = alpha
-    out.attrs["on"] = keys
     out.attrs["variant"] = variant
     out.attrs["correction"] = correction
     end_stage()
@@ -1551,14 +1541,6 @@ def _adjust_pvalues(values, method="holm"):
             running = max(running, value)
             adjusted[index] = running
     return adjusted.tolist()
-
-
-def _resolve_on(df, on=None):
-    if on is None:
-        on = _cfg.perfconfig_list("compare", "on")
-    on = split_spec(expand_aliases(on))
-    rec = df.reset_index() if isinstance(df.index, pd.MultiIndex) else df
-    return [c for c in on if c in rec.columns]
 
 
 def _resolve_baseline(variants, baseline=None):

@@ -403,7 +403,7 @@ class TestStatEdgeCases(unittest.TestCase):
             compare(df)
         out = compare(_df(), event="cycles")
         self.assertGreater(len(out), 0)
-        out = compare(_df(), on="name,mode")
+        out = compare(_df(), groupby="name,mode")
         self.assertGreater(len(out), 0)
 
     def test_compare_label_fallback(self):
@@ -412,7 +412,7 @@ class TestStatEdgeCases(unittest.TestCase):
         self.assertGreater(len(out), 0)
 
     def test_compare_mode_branch(self):
-        out = compare(_df(), on="name")
+        out = compare(_df(), groupby="name")
         self.assertGreater(len(out), 0)
         self.assertIn("latency", out["mode"].tolist())
 
@@ -429,7 +429,7 @@ class TestStatEdgeCases(unittest.TestCase):
                 ),
             }
         )
-        out = compare(df, event=["cycles"], on="name")
+        out = compare(df, event=["cycles"], groupby="name")
         self.assertEqual(out["baseline"].unique().tolist(), ["base"])
         self.assertEqual(out["challenger"].unique().tolist(), ["fast"])
         self.assertEqual(out["mode"].unique().tolist(), [""])
@@ -449,7 +449,7 @@ class TestStatEdgeCases(unittest.TestCase):
                 ),
             }
         )
-        out = compare(df, event=["cycles"], on="name", groupby="file")
+        out = compare(df, event=["cycles"], groupby="file")
         self.assertEqual(out["baseline"].tolist(), ["base", "fast"])
         self.assertEqual(out["challenger"].tolist(), ["", ""])
         self.assertEqual(out["mode"].tolist(), ["latency", "throughput"])
@@ -474,7 +474,7 @@ class TestStatEdgeCases(unittest.TestCase):
                 ),
             }
         )
-        out = compare(df, event=["cycles"], on="name")
+        out = compare(df, event=["cycles"], groupby="name")
         by_mode = {r["mode"]: r for _, r in out.iterrows()}
         self.assertEqual(sorted(by_mode), ["latency", "throughput"])
         self.assertTrue(math.isnan(float(by_mode["latency"]["p_value"])))
@@ -785,14 +785,6 @@ class TestCompare(unittest.TestCase):
                 "n_required",
                 "diff",
             ],
-        )
-
-    def test_groupby_matches_explicit_on(self):
-        expected = compare(_df(), event=["cycles"], baseline="base", on="name")
-        grouped = compare(_df(), event=["cycles"], baseline="base", groupby="name")
-        self.assertEqual(
-            grouped[["baseline", "challenger", "event"]].to_dict("records"),
-            expected[["baseline", "challenger", "event"]].to_dict("records"),
         )
 
     def test_smart_diff(self):
@@ -2214,7 +2206,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
     def test_compare_with_sym_and_no_event_uses_metrics(self):
         df = _df()
         df["sym"] = "f"
-        out = compare(df, on="name")
+        out = compare(df, groupby="name")
         self.assertEqual(sorted(out["event"].unique().tolist()), ["cycles"])
 
     def test_compare_accepts_sym_only_profile_frames(self):
@@ -2231,7 +2223,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
         self.assertEqual(out["baseline"].unique().tolist(), ["a"])
         self.assertEqual(out["challenger"].unique().tolist(), ["b"])
 
-    def test_compare_honours_a_single_level_index_named_in_on(self):
+    def test_compare_honours_a_single_level_index_named_in_groupby(self):
         rng = np.random.default_rng(82)
         df = pd.DataFrame(
             {
@@ -2240,7 +2232,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
                 "cycles": rng.normal(100.0, 5.0, 160),
             }
         ).set_index("pid")
-        out = compare(df, event=["cycles"], on="pid")
+        out = compare(df, event=["cycles"], groupby="pid")
         self.assertEqual(sorted(out["pid"].unique().tolist()), ["1", "2"])
 
     def test_compare_duplicate_events_are_compared_once(self):
@@ -2261,7 +2253,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
         self.assertIn("no metric columns", str(ctx.exception))
 
     def test_compare_without_group_keys_compares_all(self):
-        out = compare(_df(), event=["cycles"], on="")
+        out = compare(_df(), event=["cycles"], groupby="")
         self.assertGreater(len(out), 0)
         self.assertEqual(out["baseline"].unique().tolist(), ["base"])
 
@@ -2270,7 +2262,9 @@ class TestCompareAdditionalBranches(unittest.TestCase):
         df["file"] = ["base"] * 100 + ["same"] * 100 + ["fast"] * 100
         df["name"] = "f"
         df["mode"] = None
-        out = compare(df, event=["cycles"], baseline="base", variant="file", on="name")
+        out = compare(
+            df, event=["cycles"], baseline="base", variant="file", groupby="name"
+        )
         self.assertEqual(sorted(out["challenger"].unique().tolist()), ["fast", "same"])
         self.assertEqual(out["mode"].unique().tolist(), [""])
 
@@ -2284,7 +2278,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
                 "cycles": rng.normal(100.0, 5.0, 160),
             }
         )
-        out = compare(df, event=["cycles"], baseline="base", on="name")
+        out = compare(df, event=["cycles"], baseline="base", groupby="name")
         self.assertNotIn("data.rsi", out.columns)
         self.assertEqual(len(out), 1)
         self.assertEqual(out["baseline"].unique().tolist(), ["base"])
@@ -2302,7 +2296,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
             }
         )
         with patch("perf.cmp._stratified_groups", side_effect=RuntimeError("boom")):
-            out = compare(df, event=["cycles"], baseline="base", on="name")
+            out = compare(df, event=["cycles"], baseline="base", groupby="name")
         self.assertEqual(len(out), 1)
         self.assertNotIn("data.rsi", out.columns)
 
@@ -2342,7 +2336,7 @@ class TestCompareAdditionalBranches(unittest.TestCase):
 
     def test_compare_strata_column_probe_failure_is_ignored(self):
         with patch("perf.cmp._data_columns", side_effect=RuntimeError("boom")):
-            out = compare(_df(), event=["cycles"], on="mode")
+            out = compare(_df(), event=["cycles"], groupby="mode")
         self.assertGreater(len(out), 0)
 
     def test_group_frames_copy_failure_returns_single_frame(self):
@@ -2539,15 +2533,6 @@ class TestCompHashableAndStrata(unittest.TestCase):
             out = welch_ttest([1.0], [2.0])
         self.assertTrue(math.isnan(out["diff_pct"]))
 
-    def test_resolve_on_variants(self):
-        from perf.cmp import _resolve_on
-
-        df = pd.DataFrame({"name": ["a"], "mode": ["latency"], "cycles": [1.0]})
-        self.assertEqual(_resolve_on(df, "name, missing, mode"), ["name", "mode"])
-        indexed = df.set_index(["name", "mode"])
-        self.assertEqual(_resolve_on(indexed, "name"), ["name"])
-        self.assertEqual(_resolve_on(df), ["mode"])
-
 
 def _frame(names=("a", "b"), modes=("latency",), rows=35):
     records = []
@@ -2573,14 +2558,14 @@ class TestComparePaths(unittest.TestCase):
             _frame(modes=("latency", "throughput")),
             event=["cycles"],
             baseline="a",
-            on=[],
+            groupby=[],
         )
         self.assertFalse(out.empty)
         self.assertIn("mode", out.columns)
 
     def test_compare_with_data_strata(self):
         out = comp.compare(
-            _frame(), event=["cycles"], baseline="a", on=["mode", "data.rdi"]
+            _frame(), event=["cycles"], baseline="a", groupby=["mode", "data.rdi"]
         )
         self.assertFalse(out.empty)
 

@@ -148,7 +148,6 @@ backend.explore.time_budget = 30.0 # 0=unlimited|<seconds>
 [compare]
 event = [duration_time/operations]
 group-by = [mode,@config,data.*]
-on = [mode]
 alpha = 0.05
 correction = holm # holm|bh|none
 power = 0.8
