@@ -74,6 +74,14 @@ _active_progress = contextvars.ContextVar("perf_progress", default=None)
 _DOTTED_KEYS = ("config.", "data.")
 
 
+def _progress_label(label="", file=None):
+    name = str(label or "")
+    file = str(file or "")
+    if file and name:
+        return f"{file}:{name}"
+    return file or name
+
+
 class Progress:
     def __init__(self, total=None, description="", *, quiet=False):
         self._total = total
@@ -140,9 +148,8 @@ class Progress:
             self._bar.update(self._task, description=escape(self._description))
             self._refresh()
 
-    def set_label(self, label):
-        self._label = str(label or "")
-        self.update(self._label)
+    def set_label(self, label="", file=None):
+        self.update(_progress_label(label, file))
 
     def set_total(self, total):
         self._dynamic = False
@@ -157,7 +164,7 @@ class Progress:
     def begin(self, stage):
         if stage:
             stage = str(stage)
-            self._description = f"{self._label}/{stage}" if self._label else stage
+            self._description = f"{self._label}@{stage}" if self._label else stage
             if self._bar is not None and self._task is not None:
                 self._bar.update(self._task, description=escape(self._description))
                 self._refresh()
@@ -195,10 +202,10 @@ def end_stage():
         progress.end()
 
 
-def set_label(label):
+def set_label(label="", file=None):
     progress = _active_progress.get()
     if progress is not None:
-        progress.set_label(label)
+        progress.set_label(_progress_label(label, file))
 
 
 def set_total(total):

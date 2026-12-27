@@ -80,7 +80,7 @@ Options shared by most commands; see each command section for the supported subs
 | `-e EVENT`            | events, columns, or expressions (comma-separated/repeatable)                                                                              |
 | `-f FILTER`           | pandas query filter (`view`, `compare`, `plot`); `profile` uses `-f` for symbols                                                          |
 | `--list`              | list targets/functions instead of running (`benchmark`, `analyze`, `profile`, `optimize`)                                                 |
-| `-q`, `--quiet`       | hide the progress bar on stderr (shown by default on a terminal during benchmark/analyze/compare/optimize/profile, labelled `name/stage`) |
+| `-q`, `--quiet`       | hide the progress bar on stderr (shown by default on a terminal during benchmark/analyze/compare/optimize/profile, labelled `file:name@stage` (file optional)) |
 
 `-e` is command-specific: `benchmark` and `profile` read events (a repeated `-e` is a
 separate measurement; a comma keeps events in one measurement), while `analyze`, `view`,

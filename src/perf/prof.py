@@ -206,7 +206,7 @@ class RingReader:  # pylint: disable=too-few-public-methods
 
 @_serialized
 @_fork_serialized
-@with_progress(3, "profiling")
+@with_progress(3, "profile...")
 def profile(
     cmd,
     event=None,
@@ -230,7 +230,7 @@ def profile(
         filter = _cfg.perfconfig_value("profile", "filter")
     if buffer_size is None:
         buffer_size = _cfg.perfconfig_scalar("profile", "buffer-size")
-    set_label(cmd[0])
+    set_label(file=cmd[0])
     if isinstance(buffer_size, bool):
         raise ValueError("buffer_size must be an integer >= 2")
     if isinstance(buffer_size, float) and not buffer_size.is_integer():

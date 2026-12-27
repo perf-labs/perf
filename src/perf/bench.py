@@ -160,6 +160,7 @@ from .util import (
     region,
     set_label,
     set_total,
+    target_text,
     with_progress,
 )
 
@@ -544,7 +545,7 @@ def check_data(data, arch=None):
     return data
 
 
-@with_progress(None, "benchmarking")
+@with_progress(None, "benchmark...")
 def benchmark(
     target=None,
     name=None,
@@ -630,14 +631,14 @@ def benchmark(
     frame_combos = []
     per_mode = _mode_backends(backend)
     _total = len(combos) * len(modes)
-    _label = str(
+    _name = str(
         name
         or (resolved_target if isinstance(resolved_target, str) else None)
+        or target_text(resolved_target)
         or code
-        or file
-        or "benchmarking"
+        or ""
     )
-    set_label(_label)
+    set_label(_name or ("" if file else "benchmark..."), file=file)
     set_total(_total)
     for m in modes:
         begin_stage(m)

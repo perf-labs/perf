@@ -296,7 +296,7 @@ def plan(config=None, opt=None):
     return _plan_from(merge_config(config), opt)
 
 
-@with_progress(None, "optimizing")
+@with_progress(None, "optimize...")
 def optimize(
     exec=None,
     output=None,
@@ -340,7 +340,7 @@ def optimize(
             "profiling data is required (non-empty); pass DATA after '--' or "
             "data=[...] (benchmark/profile/analyze JSON, a DataFrame, or perf.data)"
         )
-    set_label(str(file))
+    set_label(file=str(file))
     begin_stage("collect")
     scores, _details = collect_hotness(data_paths)
     if not scores:

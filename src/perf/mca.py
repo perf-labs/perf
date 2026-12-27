@@ -101,6 +101,7 @@ from .util import (
     begin_stage,
     end_stage,
     set_label,
+    target_text,
     with_progress,
 )
 
@@ -228,7 +229,7 @@ for _quiet_logger, _quiet_level in (
         pass
 
 
-@with_progress(None, "analyzing")
+@with_progress(None, "analyze...")
 def analyze(
     target=None,
     name=None,
@@ -276,14 +277,14 @@ def analyze(
     strict = bool(columns)
     records = {}
     debug_map = {}
-    _label = str(
+    _name = str(
         name
         or (resolved_target if isinstance(resolved_target, str) else None)
+        or target_text(resolved_target)
         or snippet
-        or file
-        or "analyzing"
+        or ""
     )
-    set_label(_label)
+    set_label(_name or ("" if file else "analyze..."), file=file)
     if snippet is not None:
         code, insns = _asm_instructions(
             snippet,

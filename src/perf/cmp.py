@@ -332,7 +332,7 @@ def clt_test(a, b, alpha=None):
     return out
 
 
-@with_progress(3, "comparing")
+@with_progress(3, "compare...")
 def compare(
     df,
     event=None,

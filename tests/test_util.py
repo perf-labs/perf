@@ -211,12 +211,71 @@ class TestProgress(unittest.TestCase):
                 quiet=True,
                 config={"branch": "predictable"},
             )
-        self.assertEqual(seen["init"], (None, "benchmarking", True))
-        self.assertEqual(seen["labels"], ["benchmarking", "fizz_buzz"])
+        self.assertEqual(seen["init"], (None, "benchmark...", True))
+        self.assertEqual(seen["labels"], ["benchmark...", "fizz_buzz"])
         self.assertEqual(seen["bar"]._total, seen["totals"][0])
         self.assertGreater(seen["totals"][0], 0)
         self.assertEqual(seen["begins"], ["latency"])
         self.assertEqual(seen["advances"], seen["totals"][0])
+
+    def test_benchmark_label_includes_file_when_non_empty(self):
+        from perf import bench
+
+        seen = {}
+
+        def fake_one(**kw):
+            return pd.DataFrame([{"mode": kw["mode"]}])
+
+        with (
+            patch.object(util, "Progress", self._recording_bar(seen)),
+            patch.object(bench, "_bench_one", fake_one),
+            patch.object(
+                bench,
+                "_resolve_target",
+                return_value=("fizz.out", "buzz", None, None, "fizz.out:buzz"),
+            ),
+        ):
+            bench.benchmark(
+                target={"file": "fizz.out", "symbol": "buzz"},
+                mode=["latency"],
+                quiet=True,
+                config={"branch": "predictable"},
+            )
+        self.assertEqual(seen["labels"], ["benchmark...", "fizz.out:buzz"])
+        self.assertEqual(seen["bar"]._description, "fizz.out:buzz@latency")
+
+    def test_benchmark_label_includes_file_with_region_and_name(self):
+        from perf import bench
+
+        seen = {}
+
+        def fake_one(**kw):
+            return pd.DataFrame([{"mode": kw["mode"]}])
+
+        with (
+            patch.object(util, "Progress", self._recording_bar(seen)),
+            patch.object(bench, "_bench_one", fake_one),
+            patch.object(
+                bench,
+                "_resolve_target",
+                return_value=(
+                    "fizz.out",
+                    ("hot_begin", "hot_end"),
+                    None,
+                    None,
+                    "fizz.out:hot_begin..hot_end",
+                ),
+            ),
+        ):
+            bench.benchmark(
+                target={"file": "fizz.out", "region": ["hot_begin", "hot_end"]},
+                mode=["latency"],
+                quiet=True,
+                config={"branch": "predictable"},
+            )
+        self.assertEqual(
+            seen["labels"], ["benchmark...", "fizz.out:hot_begin..hot_end"]
+        )
 
     def test_compare_stages(self):
         from perf.cmp import compare
@@ -234,7 +293,7 @@ class TestProgress(unittest.TestCase):
         with patch.object(util, "Progress", self._recording_bar(seen)):
             out = compare(df, event="cycles")
         self.assertGreater(len(out), 0)
-        self.assertEqual(seen["init"], (3, "comparing", False))
+        self.assertEqual(seen["init"], (3, "compare...", False))
         self.assertEqual(seen["begins"], ["prepare", "compare", "adjust"])
         self.assertEqual(seen["advances"], 3)
 
@@ -245,10 +304,39 @@ class TestProgress(unittest.TestCase):
         with patch.object(util, "Progress", self._recording_bar(seen)):
             df = mca.analyze(target={"asm": "nop"}, name="fizz_buzz", quiet=True)
         self.assertEqual(len(df), 1)
-        self.assertEqual(seen["init"], (None, "analyzing", True))
-        self.assertEqual(seen["labels"], ["analyzing", "fizz_buzz"])
+        self.assertEqual(seen["init"], (None, "analyze...", True))
+        self.assertEqual(seen["labels"], ["analyze...", "fizz_buzz"])
         self.assertEqual(seen["begins"], ["disassemble"])
         self.assertEqual(seen["advances"], 1)
+
+    def test_set_label_formats_optional_file(self):
+        with util.Progress(None, "initial", quiet=True) as progress:
+            util.set_label("fizz", file="a.out")
+            self.assertEqual(progress._description, "a.out:fizz")
+            util.set_label("fizz")
+            self.assertEqual(progress._description, "fizz")
+            util.set_label(file="a.out")
+            self.assertEqual(progress._description, "a.out")
+            util.set_label("", file="")
+            self.assertEqual(progress._description, "")
+
+    def test_analyze_label_includes_file_when_non_empty(self):
+        from perf import mca
+
+        seen = {}
+        with (
+            patch.object(util, "Progress", self._recording_bar(seen)),
+            patch.object(
+                mca._bench,
+                "_resolve_target",
+                return_value=("fizz.out", "buzz", "nop", None, "fizz.out:buzz"),
+            ),
+        ):
+            df = mca.analyze(
+                target={"file": "fizz.out", "symbol": "buzz"}, quiet=True
+            )
+        self.assertEqual(len(df), 1)
+        self.assertEqual(seen["labels"], ["analyze...", "fizz.out:buzz"])
 
     def test_with_progress_suppresses_for_debug_and_quiet(self):
         seen = []
@@ -297,7 +385,7 @@ class TestProgress(unittest.TestCase):
                 quiet=True,
             )
         self.assertEqual(len(df), 1)
-        self.assertEqual(seen["init"], (None, "analyzing", True))
+        self.assertEqual(seen["init"], (None, "analyze...", True))
         self.assertEqual(seen["begins"], ["trace", "explore"])
         self.assertEqual(seen["advances"], 2)
         self.assertEqual(seen["bar"]._total, 2)
@@ -315,7 +403,7 @@ class TestProgress(unittest.TestCase):
                 name="fizz_buzz",
                 quiet=True,
             )
-        self.assertEqual(seen["init"], (None, "analyzing", True))
+        self.assertEqual(seen["init"], (None, "analyze...", True))
         self.assertEqual(seen["begins"], ["disassemble", "explore"])
         self.assertEqual(seen["advances"], 2)
         self.assertEqual(seen["bar"]._total, 2)
@@ -326,7 +414,7 @@ class TestProgressRegression(unittest.TestCase):
         with util.Progress(None, "initial", quiet=True) as progress:
             progress.update("renamed")
             progress.begin("stage")
-            self.assertEqual(progress._description, "renamed/stage")
+            self.assertEqual(progress._description, "renamed@stage")
 
     def test_stage_advances_when_body_raises(self):
         with util.Progress(None, "work", quiet=True) as progress:
