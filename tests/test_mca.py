@@ -61,8 +61,8 @@ cli = _cli()
 
 
 _MODEL = {
-    "mov": (1.0, 0.2, 1.0, "1*p0156B"),
-    "imul": (3.0, 1.0, 1.0, "1*p1"),
+    "mov": (1.0, 0.2, 1.0, [0, 1, 5, 6, 11]),
+    "imul": (3.0, 1.0, 1.0, [1]),
     "nop": (float("nan"), 0.25, 0.0, None),
 }
 _BLANK = (float("nan"), float("nan"), float("nan"), None)
@@ -265,7 +265,7 @@ class TestAsm(unittest.TestCase):
 
         def fake(insns, target=None):
             seen.append(target)
-            return [(1.0, 0.5, 1.0, "1*p0") for _ in insns]
+            return [(1.0, 0.5, 1.0, [0]) for _ in insns]
 
         with patch.object(mca_mod, "_arch_costs", fake):
             perf.analyze(target={"asm": "nop"}, config={"arch": "SKX"})

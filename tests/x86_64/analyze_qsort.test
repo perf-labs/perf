@@ -3,7 +3,7 @@
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: endbr64
-# CHECK: xor r8d, r8d 1.000 0.310 1.000 1*p0156
+# CHECK: xor r8d, r8d 1.000 0.310 1.000 [0, 1, 5, 6]
 # CHECK: jmp .L{{[0-9a-f]+}}
 # CHECK: endbr64
 # CHECK-NOT: Traceback

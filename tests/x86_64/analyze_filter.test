@@ -8,7 +8,7 @@
 # REJECT: unknown argument: --filter
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: mov eax, 0x2a 0.330 1.000 1*p0156
+# CHECK: mov eax, 0x2a 0.330 1.000 [0, 1, 5, 6]
 # CHECK-NOT: Traceback
 # CHECK: Empty DataFrame
 # CHECK: Columns: [assembly-intel, latency, throughput, uops, ports]
@@ -16,11 +16,11 @@
 # CHECK-NOT: Traceback
 # CHECK-NOT: mov eax, 1
 # CHECK: assembly-intel size latency throughput uops ports
-# CHECK: add eax, 2 3.000 1.000 0.250 1.000 1*p0156
-# CHECK: ret 1.000 15.690 6.000 3p015+1p06+3p23+1p4
+# CHECK: add eax, 2 3.000 1.000 0.250 1.000 [0, 1, 5, 6]
+# CHECK: ret 1.000 15.690 6.000 [0, 1, 2, 3, 4, 5, 6]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel data.rdi latency throughput uops ports
 # CHECK: mov rax, rdi [15] 0.000 0.310 0.000
-# CHECK: add rax, 1 [15] 1.000 0.250 1.000 1*p0156
-# CHECK: ret [15] 15.690 6.000 3p015+1p06+3p23+1p4
+# CHECK: add rax, 1 [15] 1.000 0.250 1.000 [0, 1, 5, 6]
+# CHECK: ret [15] 15.690 6.000 [0, 1, 2, 3, 4, 5, 6]
 # CHECK-NOT: Traceback

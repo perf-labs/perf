@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: push rax 11.000 1.000 2.000 1p237+1p4
+# CHECK: push rax 11.000 1.000 2.000 [2, 3, 4, 7]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: pop rax 5.000 0.500 1.000 1*p23
+# CHECK: pop rax 5.000 0.500 1.000 [2, 3]
 # CHECK-NOT: Traceback

@@ -5,13 +5,13 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: 0 mov eax, 0x2a 0.330 1.000 1*p0156
-# CHECK: 1 add eax, ebx 1.000 0.310 1.000 1*p0156
+# CHECK: 0 mov eax, 0x2a 0.330 1.000 [0, 1, 5, 6]
+# CHECK: 1 add eax, ebx 1.000 0.310 1.000 [0, 1, 5, 6]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: mov eax, 0x2a 0.330 1.000 1*p0156
-# CHECK: add eax, ebx 1.000 0.310 1.000 1*p0156
+# CHECK: mov eax, 0x2a 0.330 1.000 [0, 1, 5, 6]
+# CHECK: add eax, ebx 1.000 0.310 1.000 [0, 1, 5, 6]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: 0 xor eax, eax 1.000 0.310 1.000 1*p0156
+# CHECK: 0 xor eax, eax 1.000 0.310 1.000 [0, 1, 5, 6]
 # CHECK-NOT: Traceback

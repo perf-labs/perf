@@ -7,12 +7,22 @@
 # CHECK: "latency": 1.0
 # CHECK: "throughput": 0.25
 # CHECK: "uops": 1.0
-# CHECK: "ports": "1*p0156"
+# CHECK: "ports": [
+# CHECK: 0,
+# CHECK: 1,
+# CHECK: 5,
+# CHECK: 6
+# CHECK: ]
 # CHECK-NOT: Traceback
 # CHECK: "name": "custom-{{[0-9a-f]+}}"
 # CHECK: "assembly-intel": "mov eax, 0x2a"
 # CHECK: "latency": null
 # CHECK: "throughput": 0.33
 # CHECK: "uops": 1.0
-# CHECK: "ports": "1*p0156"
+# CHECK: "ports": [
+# CHECK: 0,
+# CHECK: 1,
+# CHECK: 5,
+# CHECK: 6
+# CHECK: ]
 # CHECK-NOT: Traceback

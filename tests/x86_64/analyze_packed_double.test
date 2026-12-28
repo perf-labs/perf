@@ -2,7 +2,7 @@
 # RUN: perf analyze 'addpd xmm0, xmm1; mulpd xmm0, xmm1; divpd xmm0, xmm1' -e assembly-intel,latency,throughput,uops,ports --arch=skylake 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: addpd xmm0, xmm1 4.000 0.500 1.000 1*p01
-# CHECK: mulpd xmm0, xmm1 4.000 0.500 1.000 1*p01
-# CHECK: divpd xmm0, xmm1 15.000 4.030 1.000 1*p0
+# CHECK: addpd xmm0, xmm1 4.000 0.500 1.000 [0, 1]
+# CHECK: mulpd xmm0, xmm1 4.000 0.500 1.000 [0, 1]
+# CHECK: divpd xmm0, xmm1 15.000 4.030 1.000 [0]
 # CHECK-NOT: Traceback

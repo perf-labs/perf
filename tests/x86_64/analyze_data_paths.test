@@ -9,6 +9,6 @@
 # CHECK: name assembly-intel cycles latency throughput uops ports
 # CHECK: hot-1
 # CHECK: endbr64 10
-# CHECK: test edi, edi 1.000 0.310 1.000 1*p0156
+# CHECK: test edi, edi 1.000 0.310 1.000 [0, 1, 5, 6]
 # CHECK: does not exist
 # CHECK-NOT: Traceback

@@ -4,16 +4,16 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: add rax, rbx 1.000 0.310 1.000 1*p0156
-# CHECK: sub rax, rbx 1.000 0.310 1.000 1*p0156
-# CHECK: xor rax, rax 1.000 0.310 1.000 1*p0156
-# CHECK: and rax, rbx 1.000 0.310 1.000 1*p0156
-# CHECK: or rax, rbx 1.000 0.310 1.000 1*p0156
+# CHECK: add rax, rbx 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: sub rax, rbx 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: xor rax, rax 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: and rax, rbx 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: or rax, rbx 1.000 0.310 1.000 [0, 1, 5, 6]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: inc rax 1.000 0.310 1.000 1*p0156
-# CHECK: dec rbx 1.000 0.310 1.000 1*p0156
-# CHECK: neg rax 1.000 0.310 1.000 1*p0156
-# CHECK: not rbx 1.000 0.310 1.000 1*p0156
-# CHECK: adc rax, rbx 1.000 0.500 1.000 1*p06
+# CHECK: inc rax 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: dec rbx 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: neg rax 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: not rbx 1.000 0.310 1.000 [0, 1, 5, 6]
+# CHECK: adc rax, rbx 1.000 0.500 1.000 [0, 6]
 # CHECK-NOT: Traceback

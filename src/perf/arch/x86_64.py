@@ -209,7 +209,7 @@ __all__ = [
 
 COLUMNS = ("latency", "throughput", "uops", "ports")
 _MISSING = (float("nan"), float("nan"), float("nan"), None)
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 _OFFLINE = frozenset({"0", "false", "no", "none", "off", "disabled"})
 _NATIVE = frozenset({"", "native"})
 _DATA_TIERS = ("L1d", "L2", "L3")
@@ -1368,6 +1368,26 @@ def _reg_class(value):
     return "gpr"
 
 
+def _ports(value):
+    if not value:
+        return None
+    ports = set()
+    for part in str(value).split("+"):
+        part = part.strip()
+        if "*" in part:
+            part = part.split("*", 1)[1]
+        if part.upper().startswith("FP"):
+            part = part[2:]
+        elif part[:1].lower() == "p":
+            part = part[1:]
+        for ch in part:
+            if ch.isdigit():
+                ports.add(int(ch))
+            elif ch.isalpha() and ch.upper() != "P":
+                ports.add(ord(ch.upper()) - ord("A") + 10)
+    return sorted(ports) or None
+
+
 def _cost(measure):
     values = []
     for entry in measure.findall("latency"):
@@ -1395,7 +1415,7 @@ def _cost(measure):
         max(values) if values else None,
         throughput,
         _float(measure.get("uops")),
-        measure.get("ports"),
+        _ports(measure.get("ports")),
     ]
 
 

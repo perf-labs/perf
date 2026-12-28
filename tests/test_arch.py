@@ -177,15 +177,15 @@ def _uops_stamp(path):
 class TestUopsInfo:
     def test_reads_all_model_columns(self, uops_model):
         costs = arch_mod.costs(_uops_insns("mov eax, 42; imul ecx, edx; nop"))
-        assert costs[0] == (1.0, 0.2, 1.0, "1*p0156B")
-        assert costs[1] == (3.0, 1.0, 1.0, "1*p1")
+        assert costs[0] == (1.0, 0.2, 1.0, [0, 1, 5, 6, 11])
+        assert costs[1] == (3.0, 1.0, 1.0, [1])
         assert math.isnan(costs[2][0])
         assert costs[2][1:] == (0.25, 0.0, None)
 
     def test_matches_condition_aliases(self, uops_model):
         latency, throughput, uops, ports = arch_mod.costs(_uops_insns("je 0x1010"))[0]
         assert math.isnan(latency)
-        assert (throughput, uops, ports) == (0.5, 1.0, "1*p06")
+        assert (throughput, uops, ports) == (0.5, 1.0, [0, 6])
 
     def test_string_ops_are_skipped(self, uops_model):
         latency, throughput, uops, ports = arch_mod.costs(_uops_insns("rep movsb"))[0]
@@ -199,7 +199,7 @@ class TestUopsInfo:
             1.0,
             0.2,
             1.0,
-            "1*p0156B",
+            [0, 1, 5, 6, 11],
         )
 
     def test_scalar_sse_matches_by_register_class(self, uops_model):
@@ -207,7 +207,7 @@ class TestUopsInfo:
             11.0,
             4.0,
             1.0,
-            "1*p0",
+            [0],
         )
 
     def test_unknown_instruction_is_blank(self, uops_model):

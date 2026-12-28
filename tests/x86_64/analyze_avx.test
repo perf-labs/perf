@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: vpaddd xmm0, xmm0, xmm1 1.000 0.330 1.000 1*p015
+# CHECK: vpaddd xmm0, xmm0, xmm1 1.000 0.330 1.000 [0, 1, 5]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: vmulps ymm0, ymm0, ymm1 4.000 0.500 1.000 1*p01
+# CHECK: vmulps ymm0, ymm0, ymm1 4.000 0.500 1.000 [0, 1]
 # CHECK-NOT: Traceback

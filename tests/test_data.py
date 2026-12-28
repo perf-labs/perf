@@ -1023,18 +1023,18 @@ class TestTableFixedWidth(unittest.TestCase):
         frame = pd.DataFrame(
             {
                 "size": [4, 6],
-                "ports": ["1*p06+1*p23A", ""],
+                "ports": [[0, 2, 3, 6, 10], None],
             }
         )
         text = pr.format_frame(frame)
         lines = text.splitlines()
-        self.assertEqual(lines[0], "|   | size | ports        |")
-        self.assertEqual(lines[1], "|--:|-----:|:-------------|")
-        self.assertEqual(lines[2], "| 0 |    4 | 1*p06+1*p23A |")
-        self.assertEqual(lines[3], "| 1 |    6 |              |")
+        self.assertEqual(lines[0], "|   | size | ports            |")
+        self.assertEqual(lines[1], "|--:|-----:|:-----------------|")
+        self.assertEqual(lines[2], "| 0 |    4 | [0, 2, 3, 6, 10] |")
+        self.assertEqual(lines[3], "| 1 |    6 |                  |")
         self.assertNotIn("\\*", text)
         parsed = pr.table_to_df(text)
-        self.assertEqual(parsed["ports"].tolist()[0], "1*p06+1*p23A")
+        self.assertEqual(parsed["ports"].tolist()[0], "[0, 2, 3, 6, 10]")
 
     def test_markdown_helpers_handle_escapes_and_alignment(self):
         self.assertEqual(pr._markdown_escape("a*b|c"), "a*b\\|c")
