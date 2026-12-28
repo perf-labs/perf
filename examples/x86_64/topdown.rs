@@ -20,12 +20,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHERWISE
-// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-// DEALINGS IN THE SOFTWARE.
 // REQUIRES: x86_64, rustc, topdown, pmu
 // RUN: rustc --edition 2021 --emit=obj --crate-type lib -C panic=abort -C opt-level=3 topdown.rs -o topdown.rs.o
 // RUN: perf benchmark topdown.rs.o:bad_speculations --data.arg0=50000 -m latency -e 'topdown-*' -n bad_speculations --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --config.thread.affinity=none --json > topdown.bad_speculations.json

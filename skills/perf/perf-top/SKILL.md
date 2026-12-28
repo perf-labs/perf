@@ -96,5 +96,10 @@ perf top -e cycles:u --percent-limit 1.0
 - **Wrong event.** With no `-e`, linux-perf chooses a default event that may
   vary by host/build; specify it explicitly and verify with `perf list`.
 
-See [`bin/README.md`](../../bin/README.md) and
-[`TUTORIAL.md`](../../TUTORIAL.md).
+See [`bin/README.md`](../../../bin/README.md) and
+[`TUTORIAL.md`](../../../TUTORIAL.md).
+
+## Python API
+
+No perf-labs Python API; `perf top` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

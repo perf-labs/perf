@@ -34,21 +34,22 @@ perf plot --json -- bench.json
 
 ## Options
 
-| Option                  | Meaning                                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-e`, `--event SPEC`    | Metric/expression to plot; comma in one `-e` overlays on the same chart; repeated `-e` adds a new column                                              |
-| `-x`, `--xaxis COL`     | X-axis column (default `time`); `data.*`/`config.*` columns are available per run                                                                     |
-| `-y`, `--yaxis COL`     | Y-axis column, overriding the event (default: the event itself)                                                                                       |
-| `-t`, `--type TYPE`     | Chart type(s) and layout (`auto`, `ecdf`, `hist`, `kde`, `rug`, `box`, `boxen`, `violin`, `strip`, `swarm`, `bar`, `point`, `scatter`, `line`, `cfg`) |
-| `-g`, `--group-by KEYS` | Grouping for hues; default `file,name,mode` plus config/data parameters; `-g ''` draws one series/scaling line                                        |
-| `-f`, `--filter EXPR`   | Pandas query filter applied to rows (same syntax as `perf view`)                                                                                      |
-| `--config CONFIG`       | Plot config JSON or perfconfig file, inline JSON, or `-` stdin (matplotlib style/rcParams, `backend`, `logx`/`logy`, figure options)                  |
-| `--json`                | Write plotted JSON records to stdout instead of drawing charts                                                                                        |
-| `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                                                             |
-| `-i`, `--interactive`   | Open IPython with `perf`, `df`, and `plt`                                                                                                             |
+| Option                  | Meaning                                                                                                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-e`, `--event SPEC`    | Metric/expression(s) to plot; each metric gets its own chart, with all groups/variants (baseline/challenger) combined on it (`auto/operations` expands to every measured event per operation) |
+| `-x`, `--xaxis COL`     | X-axis column (default `time`); `data.*`/`config.*` columns are available per run                                                                                                             |
+| `-y`, `--yaxis COL`     | Y-axis column, overriding the event (default: the event itself)                                                                                                                               |
+| `-t`, `--type TYPE`     | Chart type(s) and layout (`auto`, `ecdf`, `hist`, `kde`, `rug`, `box`, `boxen`, `violin`, `strip`, `swarm`, `bar`, `point`, `scatter`, `line`, `cfg`)                                         |
+| `-g`, `--group-by KEYS` | Grouping for hues; default `file,name,mode` plus config/data parameters; `-g ''` draws one series/scaling line                                                                                |
+| `-f`, `--filter EXPR`   | Pandas query filter applied to rows (same syntax as `perf view`)                                                                                                                              |
+| `--config CONFIG`       | Plot config JSON or perfconfig file, inline JSON, or `-` stdin (matplotlib style/rcParams, `backend`, `logx`/`logy`, figure options)                                                          |
+| `--sort-by COLS`        | Sort plotted records by columns; `+`/`-` prefix sets ascending/descending (e.g. `--sort-by=-cycles,+name`)                                                                                    |
+| `--json`                | Write plotted JSON records to stdout instead of drawing charts                                                                                                                                |
+| `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                                                                                                     |
+| `-i`, `--interactive`   | Open IPython with `perf`, `df`, and `plt`                                                                                                                                                     |
 
 Defaults come from `[plot]` in `etc/perfconfig` (see
-[`etc/README.md`](../../etc/README.md)); `--config.KEY=VALUE` overrides a
+[`etc/README.md`](../../../etc/README.md)); `--config.KEY=VALUE` overrides a
 key, and `--KEY=VALUE` is shorthand unless `KEY` is a native option (for
 example `--backend=sixel`, `--logx=true`). `--json` writes the processed rows
 used for plotting, which is useful to inspect inputs in non-graphical contexts.
@@ -80,8 +81,9 @@ perf plot -t kde --config.logx=true -e 'cycles/operations' -- bench.json
 - `,` places chart types in separate axes in the same row (e.g. `-t ecdf,hist`).
 - Repeated `-t` starts a new row (e.g. `-t ecdf -t hist`), and combinations
   work (`-t ecdf+hist+line -t bar`).
-- Multiple `-e` groups plot separate columns of subplots; comma-separated
-  metrics in one `-e` overlay on the same chart.
+- Metrics from `-e` (comma-separated or repeated) are charted separately per
+  metric; the same metric across groups/variants is combined on one chart. The
+  default event is `auto/operations` over whatever events the data contains.
 - `-t cfg` requires instruction rows with `address`, `size`, and
   `assembly-intel` or `assembly-att` columns; an analyze envelope contains
   these by default, while a narrowed pipe must include them.
@@ -90,7 +92,7 @@ Terminal rendering uses sixel when available, otherwise ASCII (if available) or
 matplotlib; the interactive backend can be selected with plot config (for
 example `--backend=ascii` or `--backend=sixel`). For saved image/SVG/PNG output
 use the Python API `perf.plot(..., output=PATH)` (see
-[`src/README.md#perfplot`](../../src/README.md#perfplot)).
+[`src/README.md#perfplot`](../../../src/README.md#perfplot)).
 
 ## Grouping, filtering, and inputs
 
@@ -131,6 +133,10 @@ perf plot -t ecdf -e cycles -g '' --config.style=dark_background -- bench.json
   obscure distributions; filter (`-f`) or group deliberately, and check the
   row/group selection with `perf view` before charting.
 
-See [`bin/README.md`](../../bin/README.md#perf-plot),
-[`etc/README.md`](../../etc/README.md), and
-[`TUTORIAL.md`](../../TUTORIAL.md).
+See [`bin/README.md`](../../../bin/README.md#perf-plot),
+[`etc/README.md`](../../../etc/README.md), and
+[`TUTORIAL.md`](../../../TUTORIAL.md).
+
+## Python API
+
+`perf.plot(...)`. See [`src/README.md`](../../../src/README.md#api).

@@ -50,7 +50,7 @@ without measuring the rest of the function.
 #include "perf/perf.h"
 
 int work(int n) {
-    int s = 1;
+    auto s = 1;
     PERF_LABEL(loop_begin);
     for (int i = 0; i < n; i++) {
       s = s * 3 + i;

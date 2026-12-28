@@ -144,7 +144,8 @@ rather than fabricating a HITM result.
   controlled runs and [`compare`](../perf-compare/SKILL.md).
 - `perf stat` counters (`L1-dcache-load-misses`, `LLC-load-misses`,
   `dTLB-load-misses`, ...) quantify miss rates for the whole process
-  ([`stat`](../perf-stat/SKILL.md)); `perf benchmark` with pinned `dcache`/`dtlb` and
+  ([`stat`](../perf-stat/SKILL.md)); `perf benchmark` with a controlled
+  `dcache`/`dtlb` sweep (or a pin only when explicitly requested) and
   cache/TLB events isolates a target ([`benchmark`](../perf-benchmark/SKILL.md)).
 - For instruction-level candidates, join a `perf.data` capture with
   `perf analyze` ([`analyze`](../perf-analyze/SKILL.md)) and use `perf optimize` only when
@@ -184,7 +185,7 @@ perf analyze work:work -e index,address,size,assembly-intel,cycles \
   then form a hypothesis and test with `perf benchmark` + `perf compare`.
 - The same join accepts benchmark/profile/analyze JSON envelopes and result
   tables; see [`analyze`](../perf-analyze/SKILL.md) and
-  [`bin/README.md`](../../bin/README.md#perf-analyze).
+  [`bin/README.md`](../../../bin/README.md#perf-analyze).
 
 ### Hotness-guided rewrites: `perf optimize -- perf.data`
 
@@ -222,6 +223,11 @@ inputs and call `perf-<command>` directly.
   are keyed by addresses/symbols; recollection is required when the binary
   changes.
 
-See [`bin/README.md`](../../bin/README.md#linux-perf-interop),
-[`src/README.md`](../../src/README.md), and
-[`TUTORIAL.md`](../../TUTORIAL.md).
+See [`bin/README.md`](../../../bin/README.md#linux-perf-interop),
+[`src/README.md`](../../../src/README.md), and
+[`TUTORIAL.md`](../../../TUTORIAL.md).
+
+## Python API
+
+No perf-labs Python API; `perf record` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

@@ -24,38 +24,42 @@ SOFTWARE.
 
 # Skills
 
-Reusable performance-engineering skills, combining [linux-perf](https://perfwiki.github.io/main) with [perf-labs/perf](https://github.com/perf-labs/perf). 
-Start with the end-to-end workflow in [`perf`](perf/SKILL.md).
+Performance-engineering study.
 
-| Skill                                       | Command / use when                                                                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| [`perf`](perf/SKILL.md)                     | End-to-end workflow — tune, verify events, profile, benchmark, analyze, and optimize one change at a time            |
-| [`perf-system`](perf-system/SKILL.md)       | `perf system` — characterize, tune, and validate the system; PMU/RDPMC permissions and self-test                     |
-| [`perf-stat`](perf-stat/SKILL.md)           | `perf stat` — whole-process counters/rates, grouped/repeated runs, software events, top-down slots                   |
-| [`perf-top`](perf-top/SKILL.md)             | `perf top` — quick interactive live sampling of a process or CPUs                                                    |
-| [`perf-record`](perf-record/SKILL.md)       | `perf record` — sampled profiles, call graphs, `perf mem`/`perf c2c`, dynamic probe events, and the `perf.data` flow |
-| [`perf-report`](perf-report/SKILL.md)       | `perf report` — symbol/call-graph sample attribution, inclusive/self cost, hierarchy                                 |
-| [`perf-annotate`](perf-annotate/SKILL.md)   | `perf annotate` — per-instruction/source sample annotations                                                          |
-| [`perf-probe`](perf-probe/SKILL.md)         | `perf probe` — dynamic kprobe/uprobe tracepoints for `perf stat`/`perf record`/`perf top`                            |
-| [`perf-list`](perf-list/SKILL.md)           | `perf list` — discover events/PMUs/metrics and verify top-down or hybrid support                                     |
-| [`perf-benchmark`](perf-benchmark/SKILL.md) | `perf benchmark` — isolated target cost, config/input control, top-down attribution                                  |
-| [`perf-profile`](perf-profile/SKILL.md)     | `perf profile` — trace marked labels/functions/regions in a live process                                             |
-| [`perf-analyze`](perf-analyze/SKILL.md)     | `perf analyze` — disassembly, models, source/DWARF, counter joins, `llvm-mca`, CFGs, proofs                          |
-| [`perf-optimize`](perf-optimize/SKILL.md)   | `perf optimize` — hotness-guided ELF rewrites (`peephole`, `branch`, `layout`, `align`)                              |
-| [`perf-compare`](perf-compare/SKILL.md)     | `perf compare` — statistical verdicts and symbolic equivalence proofs                                                |
-| [`perf-view`](perf-view/SKILL.md)           | `perf view` — reshape, filter, group, aggregate, and project saved/piped results                                     |
-| [`perf-plot`](perf-plot/SKILL.md)           | `perf plot` — ECDF/distribution/scaling charts and `perf analyze` CFG plots                                          |
+| Skill                                            | Command / use when                                                         |
+| ------------------------------------------------ | -------------------------------------------------------------------------- |
+| [`perf`](perf/SKILL.md)                          | End-to-end workflow                                                        |
+
+Performance-engineering skills, combining [linux-perf](https://perfwiki.github.io/main) with [perf-labs/perf](https://github.com/perf-labs/perf).
+
+| Skill                                            | Command / use when                                                         |
+| ------------------------------------------------ | -------------------------------------------------------------------------- |
+| [`perf-system`](perf/perf-system/SKILL.md)       | `perf system` - `info/tune/test`                                           |
+| [`perf-list`](perf/perf-list/SKILL.md)           | `perf list` - supported `events`                                           |
+| [`perf-probe`](perf/perf-probe/SKILL.md)         | `perf probe` - uprobe tracepoints for `perf stat`/`perf record`/`perf top` |
+| [`perf-top`](perf/perf-top/SKILL.md)             | `perf top` - live sampling of a process or CPUs                            |
+| [`perf-stat`](perf/perf-stat/SKILL.md)           | `perf stat` - stats of process counters                                    |
+| [`perf-profile`](perf/perf-profile/SKILL.md)     | `perf profile` - trace `regions/functions` in a live process               |
+| [`perf-benchmark`](perf/perf-benchmark/SKILL.md) | `perf benchmark` - symbolic benchmarking                                   |
+| [`perf-record`](perf/perf-record/SKILL.md)       | `perf record` - sampled profiles                                           |
+| [`perf-report`](perf/perf-report/SKILL.md)       | `perf report` - sample attribution                                         |
+| [`perf-annotate`](perf/perf-annotate/SKILL.md)   | `perf annotate` - per-instruction sample annotations                       |
+| [`perf-analyze`](perf/perf-analyze/SKILL.md)     | `perf analyze` - per-instruction `disassembly/decompile/debug`             |
+| [`perf-compare`](perf/perf-compare/SKILL.md)     | `perf compare` - statistical verification                                  |
+| [`perf-optimize`](perf/perf-optimize/SKILL.md)   | `perf optimize` - data-guided binary rewrites                              |
+| [`perf-view`](perf/perf-view/SKILL.md)           | `perf view` - filter, group, sort, aggregate                               |
+| [`perf-plot`](perf/perf-plot/SKILL.md)           | `perf plot` - `ECDF/box/bar/hist/cfg/...` plots                            |
 
 ## Install
 
 ```sh
-cp -r skills/perf* ~/.<AGENT>/skills/
+cp -r skills/perf <AGENT>/skills/
 ```
 
 ## Example
 
 ```text
-@perf optimize examples/*/hot_path.cpp for p99 latency
+@perf optimize <target> for p99 latency
 @perf-system check whether this system is ready to benchmark <workload>
 @perf-list verify @topdown and @ipc support before profiling <workload>
 @perf-profile trace the hot function in <workload>

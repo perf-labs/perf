@@ -224,7 +224,7 @@ class TestModuleConstants(unittest.TestCase):
                 "name",
                 "mode",
                 "operations",
-                "duration_time/operations",
+                "auto/operations",
             ],
         )
 
@@ -2494,7 +2494,16 @@ class TestViewCmd(unittest.TestCase):
         out = self._main(self._args(), _view_df())
         self.assertEqual(
             out.columns.tolist(),
-            ["file", "name", "mode", "data.rdi", "stat", "duration_time/operations"],
+            [
+                "file",
+                "name",
+                "mode",
+                "data.rdi",
+                "stat",
+                "duration_time/operations",
+                "cycles/operations",
+                "instructions/operations",
+            ],
         )
         self.assertEqual(out["duration_time/operations"].tolist(), [10.0, 20.0])
 
@@ -2528,6 +2537,8 @@ class TestViewCmd(unittest.TestCase):
                 "data.rdi",
                 "stat",
                 "duration_time/operations",
+                "cycles/operations",
+                "instructions/operations",
             ],
         )
         self.assertEqual(out["config.dcache"].tolist(), ["cold", "hot", "cold", "hot"])
@@ -2544,7 +2555,6 @@ class TestViewCmd(unittest.TestCase):
                 "duration_time",
                 "cycles",
                 "instructions",
-                "instructions/cycles",
             ],
         )
 

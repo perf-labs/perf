@@ -9,31 +9,35 @@ description: "Decide whether a measured performance change is real with perf com
 linux-perf `perf diff` symbol deltas are observations, not statistical
 verdicts. Fix `--alpha` and `--correction` before looking at the result; defaults
 live in `etc/perfconfig` (`[compare]`), see
-[`etc/README.md`](../../etc/README.md).
+[`etc/README.md`](../../../etc/README.md).
 
 ## Comparing benchmark/profile measurements
 
-`PIN` below is the pinned config from [`benchmark`](../perf-benchmark/SKILL.md); keep it
-identical on both sides.
+Benchmark both sides with identical arguments — same mode, events, data, and
+config (the default sweep; explicit pinning only in a narrowed
+investigation; see [`benchmark`](../perf-benchmark/SKILL.md)). Keep it identical
+on both sides.
 
 ```sh
-perf benchmark a.old:func -n old -m latency -e cycles,instructions \
-  "${PIN[@]}" --json > old.json
-perf benchmark a.new:func -n new -m latency -e cycles,instructions \
-  "${PIN[@]}" --json > new.json
+perf benchmark a.old:func -n old -m latency -e cycles,instructions --json > old.json
+perf benchmark a.new:func -n new -m latency -e cycles,instructions --json > new.json
 perf compare -b old --json > compare.json -- old.json new.json
 
-# e.g. compare derived metrics and sort by largest change
-perf compare -e '@ipc,@branch-miss-rate' --sort-by=diff -- old.json new.json
+# default: --sort-by=-diff (largest diff first); use +diff or name,diff for others
+perf compare -e '@ipc,@branch-miss-rate' --sort-by=+diff -- old.json new.json
+perf compare --sort-by=-name,+diff -- old.json new.json
 perf compare --alpha 0.05 --correction holm -- old.json new.json
 perf compare -g 'mode,@config,data.*' -- old.json new.json
 ```
 
 Runs match on the `-g/--group-by` keys (default: `mode` plus standard
 config/data parameters), **not** on name or binary. Give distinct `-n` names (or
-distinct `file` labels) and a `-b/--baseline`; each group needs at least two
-usable samples per side and a shared `mode`. A differing `config.*` or `data.*`
-creates a separate group rather than a baseline-vs-challenger row.
+distinct `file` labels) and a `-b/--baseline FILE:NAME` (required when the same
+function name exists in multiple binaries; otherwise a unique variant label is
+accepted); each group needs at least two usable samples per side and a shared
+`mode`. A differing `config.*` or `data.*` creates a separate group rather than
+a baseline-vs-challenger row. The compare output is pipeable into `perf view`
+and `perf plot`, and `--json` emits record JSON.
 
 ## What the test computes
 
@@ -143,3 +147,7 @@ A proof says the binaries are equivalent, **not** that either is faster; use
   equivalence/semantics; it does not measure runtime.
 - **Forgetting `--output`.** `--output FILE` writes the table or `--json`
   verdict records to FILE instead of stdout (`-` means stdout).
+
+## Python API
+
+`perf.compare(...)`. See [`src/README.md`](../../../src/README.md#api).

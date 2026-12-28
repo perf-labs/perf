@@ -121,49 +121,32 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 - Use `--debug` to print resolved config, found solutions, synthesized data,
   full harness assembly, and per-run results to stderr.
 
-## Pin the controlled experiment
+## Default sweep
 
 The shipped `etc/perfconfig` sweeps several axes by default (mode, branch,
-dcache, icache, dtlb, itlb, code alignment, func layout). Inspect the defaults
-through `perf benchmark -h` and [`etc/README.md`](../../etc/README.md);
-do not rely on a default sweep as a controlled A/B.
+dcache, icache, dtlb, itlb, code alignment, func layout). **Always use the
+default sweep and never pin unless the user explicitly asks to pin a value** —
+benchmark the whole spectrum of options; performance is not a number.
+Inspect the defaults through `perf benchmark -h` and
+[`etc/README.md`](../../../etc/README.md). See the
+[notebook contract](../SKILL.md#notebook-contract) for the sweep policy in
+notebooks/studies: omit `config` entirely there.
 
-A canonical pinned invocation for a binary function:
-
-```sh
-PIN=(
-  --backend loop
-  --config.backend.loop.runs=10
-  --config.backend.seed=0
-  --config.branch=predictable
-  --config.dcache=hot
-  --config.dtlb=hot
-  --config.icache=hot
-  --config.itlb=hot
-  --config.code.align=16
-  --config.func.align=16
-  --config.func.order=original
-  --config.thread.affinity=0
-)
-
-perf benchmark a.old:fizz_buzz -n old -m latency -e cycles,instructions \
-  --data.arg0=1000000 "${PIN[@]}" --json > old.json
-perf benchmark a.new:fizz_buzz -n new -m latency -e cycles,instructions \
-  --data.arg0=1000000 "${PIN[@]}" --json > new.json
-perf compare -b old -e cycles/operations,instructions/operations -- old.json new.json
-```
+Explicit pinning is not part of the default workflow and is reserved for a
+narrowed investigation explicitly requested by the user; do not include a
+canonical `PIN` block in the skill or copy it into a notebook.
 
 Targets that cannot observe an axis skip it; explicit data keeps cache/branch
 axes. When loop-trip count affects the workload, pin
 `--config.backend.iterations` too. Use the same target/mode/events/backend and
-the same binary for config-sensitivity observations; for a code A/B keep `PIN`
-identical and change only the binary.
+the same binary for config-sensitivity observations; for a code A/B keep every
+config argument identical and change only the binary.
 
 ### Config controls
 
 Defaults live in `etc/perfconfig`; the accepted keys are documented in
-[`etc/README.md`](../../etc/README.md) and
-[`bin/README.md`](../../bin/README.md).
+[`etc/README.md`](../../../etc/README.md) and
+[`bin/README.md`](../../../bin/README.md).
 
 | Axis / key                 | Accurate meaning                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -208,7 +191,8 @@ Cache/TLB semantics worth knowing before interpreting numbers:
 A config sweep (`--config.dcache=hot,cold`) is an **observation** of
 sensitivity; it is not proof that a code change improved anything. Use
 `perf view` grouped by the swept axis to see the effect, then formulate a
-mechanism and measure a binary/code change with a single pinned config:
+mechanism and measure a binary/code change with identical arguments on both
+sides (the default sweep; explicit pinning only in a narrowed investigation):
 
 ```sh
 perf benchmark 'mov rax, [rdi]' -m latency -e cycles,L1-dcache-load-misses,LLC-load-misses \
@@ -230,9 +214,8 @@ read them as a set, and confirm the suspected mechanism with raw counters and
 disassembly. Do not guess a bound the PMU does not export.
 
 ```sh
-# PIN is the pinned config defined above
 perf benchmark work.o:work -n v1 -m throughput -e 'topdown-*' \
-  --data.arg0=1000 "${PIN[@]}" --json > v1-topdown.json
+  --data.arg0=1000 --json > v1-topdown.json
 
 perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-bound' \
   -g 'file,name,mode' --stat median -- v1-topdown.json
@@ -262,7 +245,8 @@ perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-boun
 ### Top-down workflow
 
 1. **Measure all four level-1 slots** on the unchanged baseline and candidate,
-   on the same pinned config.
+   with identical arguments on both sides (default sweep; explicit pinning only
+   in a narrowed investigation).
 2. **Name the dominant slot** and the hypothesis it suggests.
 3. **Measure the raw counters that discriminate it** (branch misses, cache/TLB
    miss rates, IPC, stall cycles, etc.).
@@ -284,43 +268,27 @@ mix to an isolated target's mix and call it a mechanism.
 
 ### Recommended config experiment order
 
-Define the fixed axes (`PIN` above minus `branch`, `dcache`, and `dtlb`):
-
-```sh
-AXES=(
-  --backend loop
-  --config.backend.loop.runs=10
-  --config.backend.seed=0
-  --config.icache=hot
-  --config.itlb=hot
-  --config.code.align=16
-  --config.func.align=16
-  --config.func.order=original
-  --config.thread.affinity=0
-)
-```
-
-Vary one axis and keep the rest pinned:
+Vary one axis as a list; leave every other axis at its default — do not pin
+the rest to `hot`:
 
 ```sh
 # branch
 perf benchmark work.o:work -m throughput -e cycles,branch-misses \
-  --config.branch=predictable,unpredictable --config.dcache=hot --config.dtlb=hot \
-  "${AXES[@]}"
+  --config.branch=predictable,unpredictable
 
 # caches
 perf benchmark work.o:work -m throughput -e cycles,L1-dcache-load-misses,LLC-load-misses \
-  --config.branch=predictable --config.dcache=hot,cold --config.dtlb=hot \
-  "${AXES[@]}"
+  --config.dcache=hot,cold
 
 # TLB
 perf benchmark work.o:work -m throughput -e cycles,dTLB-load-misses \
-  --config.branch=predictable --config.dcache=hot --config.dtlb=hot,cold \
-  "${AXES[@]}"
+  --config.dtlb=hot,cold
 ```
 
-Config sweeps are **observations**, not a speedup verdict; use a single pinned
-config and `perf compare` for a code change.
+Config sweeps are **observations**, not a speedup verdict; benchmark old and
+new with identical arguments (default sweep) and decide with `perf compare`
+per matched config group. Explicit pinning is reserved for a narrowed
+investigation explicitly requested by the user.
 
 ### Signal and experiment tables
 
@@ -370,16 +338,20 @@ Store artifacts with `--json --output FILE` (or `--json > FILE`); inspect with
 
 - **Mixing modes or populations.** Latency and throughput answer different
   questions; `perf compare` matches runs on `mode`, config, and `data.*`.
-- **Unpinned default sweep.** The shipped config sweeps branch/cache/TLB/code/
-  func axes; a table with many config columns is not a single A/B.
+- **Reading a sweep as one number.** The shipped config sweeps
+  branch/cache/TLB/code/func axes; group by `config.*` (`perf compare` matches
+  on it) instead of cherry-picking one row — or pinning axes to make the
+  table small.
 - **Per-call overhead vs loop cost.** Check latency vs throughput; use the
   explicit unroll differential for sub-timer snippets.
 - **Percentiles from one sample.** Latency reports one row per trip; throughput
   takes minima over runs per sample, so sample count controls power.
 - **Zero is a measurement; null is not.** Zero deltas are kept; negative timer
   noise is clamped; raw fallback applies only when corrected values are unread.
-- **Cache state you did not choose.** Pin `dcache`/`dtlb`; remember `icache`
-  cold is best-effort via the data hierarchy, not an L1i flush.
+- **Cache state you did not choose.** Leave `dcache`/`dtlb` at the default
+  sweep unless the axis is under study (sweep it as a list) or the user asked
+  for a pin; remember `icache` cold is best-effort via the data hierarchy, not
+  an L1i flush.
 - **Attributing harness cost to the target.** Harness overhead is subtracted
   differentially; a large target prologue is still target cost.
 - **Changing inputs with the code.** Keep `--data` identical; a new list/value
@@ -396,7 +368,11 @@ Store artifacts with `--json --output FILE` (or `--json > FILE`); inspect with
   think about stderr) so the JSON on stdout stays clean; use `--output FILE` to
   write JSON to a file independently of target stdout, or redirect `>`.
 
-See [`bin/README.md`](../../bin/README.md),
-[`TUTORIAL.md`](../../TUTORIAL.md),
-[`examples/README.md`](../../examples/README.md), and
-[`studies/README.md`](../../studies/README.md) for worked examples.
+See [`bin/README.md`](../../../bin/README.md),
+[`TUTORIAL.md`](../../../TUTORIAL.md),
+[`examples/README.md`](../../../examples/README.md), and
+[`studies/README.md`](../../../studies/README.md) for worked examples.
+
+## Python API
+
+`perf.benchmark(...)`. See [`src/README.md`](../../../src/README.md#api).

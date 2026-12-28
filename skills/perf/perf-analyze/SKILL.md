@@ -165,8 +165,9 @@ is semantics, not speed; benchmark the change for cost.
 2. Use `perf analyze` to inspect the relevant instructions, dependency chains,
    modeled latency/throughput, branch depth, source, and DWARF fields.
 3. Write a falsifiable prediction for a code change and a control metric.
-4. Build the change, benchmark old vs new with one pinned config, and decide
-   with `perf compare`.
+4. Build the change, benchmark old vs new with identical arguments on both
+   sides (default sweep; explicit pinning only in a narrowed investigation),
+   and decide with `perf compare`.
 5. Confirm the mechanism with counters/top-down (and/or a proof when the change
    is semantic-preserving binary rewriting).
 
@@ -192,5 +193,9 @@ is semantics, not speed; benchmark the change for cost.
 - **Using `perf compare` proof as a speed claim.** It establishes equivalence,
   not performance.
 
-See [`bin/README.md`](../../bin/README.md#perf-analyze) and
-[`src/README.md`](../../src/README.md#api) for options and Python API.
+See [`bin/README.md`](../../../bin/README.md#perf-analyze) and
+[`src/README.md`](../../../src/README.md#api) for options and Python API.
+
+## Python API
+
+`perf.analyze(...)`. See [`src/README.md`](../../../src/README.md#api).

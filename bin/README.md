@@ -390,11 +390,12 @@ perf view -e 'size/latency' -- analyze.json
 
 Defaults: group by `file,name,mode` plus the standard config/data parameters;
 aggregate with
-`min,median,p10,p50,p90,p99,max`; show per-operation duration. Use `-s ''` for raw rows.
+`min,median,p10,p50,p90,p99,max`; show every measured event per operation
+(`auto/operations`). Use `-s ''` for raw rows.
 Analyze input is shown as the instruction table by default; `-e` selects columns or
 evaluates expressions over the analyzed rows.
 `--sort-by` sorts after aggregation by comma-separated columns; prefix a column with
-`-` or suffix it with `:desc` for descending.
+`+` (ascending) or `-` (descending), or suffix it with `:asc`/`:desc`.
 
 Event and metric aliases are documented in [etc/README.md](../etc/README.md).
 
@@ -488,10 +489,10 @@ perf optimize a.out -- perf.data
 `perf.data` parsing uses system `perf script` (found on `PATH`, then
 `/usr/bin/perf`, `/usr/sbin/perf`). Joined sample weights are not normalized
 cycle counts; unmapped samples are reported and left out. See
-[skills/perf-record/SKILL.md](../skills/perf-record/SKILL.md),
-[skills/perf-report/SKILL.md](../skills/perf-report/SKILL.md),
-[skills/perf-annotate/SKILL.md](../skills/perf-annotate/SKILL.md),
-[skills/perf-stat/SKILL.md](../skills/perf-stat/SKILL.md), and
+[skills/perf/perf-record/SKILL.md](../skills/perf/perf-record/SKILL.md),
+[skills/perf/perf-report/SKILL.md](../skills/perf/perf-report/SKILL.md),
+[skills/perf/perf-annotate/SKILL.md](../skills/perf/perf-annotate/SKILL.md),
+[skills/perf/perf-stat/SKILL.md](../skills/perf/perf-stat/SKILL.md), and
 [skills/README.md](../skills/README.md) for full workflows.
 
 ## Resources

@@ -1697,11 +1697,11 @@ The warning is useful: samples outside the target are left out rather than
 silently attributed. These `cycles` values are joined sample weights, not a
 normalized cycle count. For whole-program triage with linux-perf (`perf stat`,
 `top`, `record`, `report`, `annotate`, `mem`, `probe`, `list`, `script`) and
-more `perf.data` handling, see [skills/perf-stat/SKILL.md](skills/perf-stat/SKILL.md),
-[skills/perf-record/SKILL.md](skills/perf-record/SKILL.md),
-[skills/perf-report/SKILL.md](skills/perf-report/SKILL.md),
-[skills/perf-annotate/SKILL.md](skills/perf-annotate/SKILL.md), and
-[skills/perf-analyze/SKILL.md](skills/perf-analyze/SKILL.md). The same join works with
+more `perf.data` handling, see [skills/perf/perf-stat/SKILL.md](skills/perf/perf-stat/SKILL.md),
+[skills/perf/perf-record/SKILL.md](skills/perf/perf-record/SKILL.md),
+[skills/perf/perf-report/SKILL.md](skills/perf/perf-report/SKILL.md),
+[skills/perf/perf-annotate/SKILL.md](skills/perf/perf-annotate/SKILL.md), and
+[skills/perf/perf-analyze/SKILL.md](skills/perf/perf-analyze/SKILL.md). The same join works with
 perf-labs envelopes:
 
 ```sh
@@ -2466,8 +2466,8 @@ moves, then confirm it with raw counters and `perf analyze`.
 functions, and [`branch.cpp`](examples/x86_64/branch.cpp) drives the branch workflow
 below. Never guess a
 bound the PMU does not export; if `topdown-*` is unknown on this host, use raw
-counters and say so. See [skills/perf-benchmark/SKILL.md](skills/perf-benchmark/SKILL.md)
-and [skills/perf-stat/SKILL.md](skills/perf-stat/SKILL.md) for the full attribution and
+counters and say so. See [skills/perf/perf-benchmark/SKILL.md](skills/perf/perf-benchmark/SKILL.md)
+and [skills/perf/perf-stat/SKILL.md](skills/perf/perf-stat/SKILL.md) for the full attribution and
 falsification workflow. The method and its slot
 definitions are documented in the
 [Top-down Microarchitecture Analysis](https://github.com/andikleen/pmu-tools/wiki/toplev-manual)

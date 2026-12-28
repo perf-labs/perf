@@ -26,20 +26,20 @@ perf optimize ./app -o ./app.opt --opt layout --config.layout.align=64 -- data/
 perf optimize ./app -o ./app.opt -- bench.json profile.json perf.data
 ```
 
-| Option / config             | Meaning                                                                                         |
-| --------------------------- | ----------------------------------------------------------------------------------------------- |
-| `EXEC`                      | 64-bit x86-64 ELF binary to rewrite                                                             |
-| `DATA ...`                  | benchmark/profile/analyze JSON, a directory of result files, or `perf.data` (via `perf script`) |
-| `-o`, `--output-binary PATH` | output binary path; default `EXEC.opt<EXT>` (e.g. `a.opt.out`)                                 |
-| `--json`                    | write optimization report JSON to stdout instead of the table                                   |
-| `--output FILE`             | write report output to FILE instead of stdout (`-` means stdout)                                |
-| `--opt LIST` / `config.opt` | passes: `peephole`, `branch`, `layout`, `align` (default from `[optimize] opt`)                 |
-| `--config.layout.align=N`   | function alignment power of two for `layout`/`align`                                            |
-| `--config.layout.order=...` | `hot-first` or `as-is` function order                                                           |
-| `--dry-run`                 | plan/report without writing output                                                              |
-| `--list`                    | list functions with hotness instead of optimizing; still requires data                          |
-| `--debug`                   | print config, exploration states, and proof results to stderr                                   |
-| `-q`, `--quiet`             | hide terminal progress bar on stderr                                                            |
+| Option / config              | Meaning                                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `EXEC`                       | 64-bit x86-64 ELF binary to rewrite                                                             |
+| `DATA ...`                   | benchmark/profile/analyze JSON, a directory of result files, or `perf.data` (via `perf script`) |
+| `-o`, `--output-binary PATH` | output binary path; default `EXEC.opt<EXT>` (e.g. `a.opt.out`)                                  |
+| `--json`                     | write optimization report JSON to stdout instead of the table                                   |
+| `--output FILE`              | write report output to FILE instead of stdout (`-` means stdout)                                |
+| `--opt LIST` / `config.opt`  | passes: `peephole`, `branch`, `layout`, `align` (default from `[optimize] opt`)                 |
+| `--config.layout.align=N`    | function alignment power of two for `layout`/`align`                                            |
+| `--config.layout.order=...`  | `hot-first` or `as-is` function order                                                           |
+| `--dry-run`                  | plan/report without writing output                                                              |
+| `--list`                     | list functions with hotness instead of optimizing; still requires data                          |
+| `--debug`                    | print config, exploration states, and proof results to stderr                                   |
+| `-q`, `--quiet`              | hide terminal progress bar on stderr                                                            |
 
 Data is collected from measured artifacts; hotness is normalized per source and
 combined by symbol. Use data for the **same binary** you are rewriting. A
@@ -82,13 +82,14 @@ results are also accepted.
    perf analyze ./app.opt:hot -e assembly-intel --json > new.json
    perf compare --json > proof.json -- old.json new.json
    ```
-2. **Measured speed:** benchmark original and optimized with identical pinned
-   config/inputs/mode/events, then decide with `perf compare`; check that the
-   expected slot/counter moved (see [`README.md`](../README.md),
-   [`benchmark`](../perf-benchmark/SKILL.md) for `PIN`, and [`compare`](../perf-compare/SKILL.md)).
+2. **Measured speed:** benchmark original and optimized with identical
+   arguments on both sides (default sweep; explicit pinning only in a narrowed
+   investigation), then decide with `perf compare`; check that the
+   expected slot/counter moved (see [`benchmark`](../perf-benchmark/SKILL.md)
+   and [`compare`](../perf-compare/SKILL.md)).
    ```sh
-   perf benchmark ./app:hot -n old -m throughput -e cycles,instructions "${PIN[@]}" --json > old-bench.json
-   perf benchmark ./app.opt:hot -n new -m throughput -e cycles,instructions "${PIN[@]}" --json > new-bench.json
+   perf benchmark ./app:hot -n old -m throughput -e cycles,instructions --json > old-bench.json
+   perf benchmark ./app.opt:hot -n new -m throughput -e cycles,instructions --json > new-bench.json
    perf compare -b old -e cycles/operations,instructions/operations -- old-bench.json new-bench.json
    ```
 3. Keep the original binary until the change is accepted; remove scratch
@@ -115,5 +116,9 @@ results are also accepted.
   algorithmic, memory-hierarchy, or threading design problem; go back to
   attribution if the dominant bound is elsewhere.
 
-See [`bin/README.md`](../../bin/README.md#perf-optimize) and
-[`src/README.md`](../../src/README.md#optimize).
+See [`bin/README.md`](../../../bin/README.md#perf-optimize) and
+[`src/README.md`](../../../src/README.md#optimize).
+
+## Python API
+
+`perf.optimize(...)`. See [`src/README.md`](../../../src/README.md#api).

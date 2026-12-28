@@ -108,5 +108,10 @@ perf top -e probe:do_sys_open --pid 12345
 - **Treating probe hits as a verdict.** Use a controlled A/B and
   [`compare`](../perf-compare/SKILL.md) to decide whether a change helped.
 
-See [`bin/README.md`](../../bin/README.md) and the `perf-probe(1)` man
+See [`bin/README.md`](../../../bin/README.md) and the `perf-probe(1)` man
 page for the full probe syntax.
+
+## Python API
+
+No perf-labs Python API; `perf probe` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

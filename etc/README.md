@@ -152,11 +152,13 @@ Keys below are the accepted names; default values live only in
 - `[analyze]`: `event`, `mode` (`auto`, `disassemble`, `trace`, `explore`),
   `arch` (`native` or a uops.info architecture/brand; no `auto`/`host` aliases),
   plus the benchmark keys above.
-- `[compare]`: `event`, `group-by`, `alpha`, `correction` (`holm`, `bh`,
+- `[compare]`: `event`, `group-by`, `sort-by` (default `-diff`), `alpha`,
+  `correction` (`holm`, `bh`,
   `none`), `power`, `resamples`, `permutations`, and `backend.explore.*`.
 - `[optimize]`: `opt`, `layout.align`, `layout.order`, `backend.explore.*`.
 - `[view]`: `event`, `group-by`, `stat`.
-- `[plot]`: `type`, `group-by`, `backend`, `style`, `figure.figsize`, `logx`,
+- `[plot]`: `type`, `event` (default `auto/operations`), `group-by`, `backend`,
+  `style`, `figure.figsize`, `logx`,
   `logy`, and matplotlib rcParams keys such as `axes.grid` and `grid.alpha`.
 - `[profile]`: `buffer-size`, `event`, `filter`.
 - `[system]`: `test` (path to the system test script, `{arch}` expands),

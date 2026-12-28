@@ -134,5 +134,10 @@ For controlled target-level top-down use `perf benchmark -e 'topdown-*'`
   enough repetitions and [`compare`](../perf-compare/SKILL.md) semantics before accepting
   a change.
 
-See [`bin/README.md`](../../bin/README.md), [`etc/README.md`](../../etc/README.md),
-and [`TUTORIAL.md`](../../TUTORIAL.md).
+See [`bin/README.md`](../../../bin/README.md), [`etc/README.md`](../../../etc/README.md),
+and [`TUTORIAL.md`](../../../TUTORIAL.md).
+
+## Python API
+
+No perf-labs Python API; `perf stat` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

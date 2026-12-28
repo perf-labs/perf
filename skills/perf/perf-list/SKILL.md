@@ -55,7 +55,7 @@ category/flag is unsupported, use plain `perf list` and grep/check
 - Modifiers (`:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`) and raw events
   (`rXXXX`) follow perf event syntax. perf-labs aliases (`@core`, `@topdown`,
   `@ipc`, ...) are separate aliases defined in `etc/perfconfig`, not output of
-  `perf list`; see [`etc/README.md`](../../etc/README.md#aliases).
+  `perf list`; see [`etc/README.md`](../../../etc/README.md#aliases).
 
 ## Verify support before relying on an event
 
@@ -91,6 +91,11 @@ perf stat -e cycles:u -- ./app
 - **Guessing missing events.** If a feature/event is absent, say so and use
   software/raw alternatives or fix the environment; do not fabricate a name.
 
-See [`bin/README.md`](../../bin/README.md),
-[`etc/README.md`](../../etc/README.md), and
-[`TUTORIAL.md`](../../TUTORIAL.md).
+See [`bin/README.md`](../../../bin/README.md),
+[`etc/README.md`](../../../etc/README.md), and
+[`TUTORIAL.md`](../../../TUTORIAL.md).
+
+## Python API
+
+No perf-labs Python API; `perf list` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

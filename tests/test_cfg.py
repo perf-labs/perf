@@ -894,6 +894,25 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertNotIn("sort-by", cfg)
         self.assertNotIn("sort_by", cfg)
 
+    def test_bundled_config_system_section_precedes_profile(self):
+        path = Path(__file__).resolve().parent.parent / "etc" / "perfconfig"
+        text = path.read_text(encoding="utf-8")
+        self.assertLess(text.index("[system]"), text.index("[profile]"))
+
+    def test_bundled_auto_event_and_sort_defaults(self):
+        self.assertEqual(cg.perfconfig_list("plot", "event"), ["auto/operations"])
+        self.assertEqual(cg.perfconfig_list("view", "event")[-1], "auto/operations")
+        self.assertEqual(cg.perfconfig_list("compare", "event"), ["auto/operations"])
+        self.assertEqual(cg.perfconfig_scalar("compare", "sort-by"), "-diff")
+
+    def test_bundled_docs_describe_auto_and_sort_defaults(self):
+        root = Path(__file__).resolve().parent.parent
+        etc = (root / "etc" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("`[compare]`: `event`, `group-by`, `sort-by`", etc)
+        self.assertIn("`[plot]`: `type`, `event`", etc)
+        cli_readme = (root / "bin" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("every measured event per operation", cli_readme)
+
     def test_line_continuations(self):
         path = self._write(
             "@long = config.branch,\\\n"
@@ -955,7 +974,7 @@ class TestPerfconfigLayering(unittest.TestCase):
             self.assertEqual(entries["stat"], "near")
             self.assertNotEqual(entries["group-by"], "homekey")
             self.assertNotIn("aboveevent", str(entries["event"]))
-            self.assertIn("duration_time/operations", str(entries["event"]))
+            self.assertIn("auto/operations", str(entries["event"]))
 
     def test_home_perfconfig_used_when_no_local_file(self):
         with tempfile.TemporaryDirectory() as tmp:

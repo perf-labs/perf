@@ -93,5 +93,10 @@ perf annotate -i perf.data --stdio -s work --skip-missing
   rate, binary, and workload; otherwise differences may be sampling/scope
   rather than code cost. Verify with `perf compare`.
 
-See [`bin/README.md`](../../bin/README.md),
-[`TUTORIAL.md`](../../TUTORIAL.md), and [`record`](../perf-record/SKILL.md).
+See [`bin/README.md`](../../../bin/README.md),
+[`TUTORIAL.md`](../../../TUTORIAL.md), and [`record`](../perf-record/SKILL.md).
+
+## Python API
+
+No perf-labs Python API; `perf annotate` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

@@ -43,19 +43,19 @@ Benchmark/profile input is aggregated by default.
 
 ## Options
 
-| Option                  | Meaning                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `-e`, `--event SPEC`    | Columns/expressions to show/aggregate; comma-separated or repeated; `*` expands a pattern (e.g. `data*`) |
-| `-g`, `--group-by KEYS` | Pandas groupby keys; default `file,name,mode` plus config/data parameters; `config.*`/`data.*` expand    |
-| `-f`, `--filter EXPR`   | Pandas query filter applied to rows, e.g. `--filter 'config.dcache == "cold"'`                           |
-| `-s`, `--stat SPEC`     | Aggregation functions; default `min,median,p10,p50,p90,p99,max`; pass `''` for raw rows                  |
-| `--sort-by COLS`        | Sort rows by comma-separated columns; prefix `-` or suffix `:desc` for descending                        |
-| `--json`                | Write JSON records to stdout instead of the table                                                        |
-| `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                |
-| `-i`, `--interactive`   | Open IPython with `perf` and the result frame `df`                                                       |
+| Option                  | Meaning                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `-e`, `--event SPEC`    | Columns/expressions to show/aggregate; comma-separated or repeated; `*` expands a pattern (e.g. `data*`)  |
+| `-g`, `--group-by KEYS` | Pandas groupby keys; default `file,name,mode` plus config/data parameters; `config.*`/`data.*` expand     |
+| `-f`, `--filter EXPR`   | Pandas query filter applied to rows, e.g. `--filter 'config.dcache == "cold"'`                            |
+| `-s`, `--stat SPEC`     | Aggregation functions; default `min,median,p10,p50,p90,p99,max`; pass `''` for raw rows                   |
+| `--sort-by COLS`        | Sort rows by comma-separated columns; `+`/`-` prefix sets ascending/descending (or suffix `:asc`/`:desc`) |
+| `--json`                | Write JSON records to stdout instead of the table                                                         |
+| `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                 |
+| `-i`, `--interactive`   | Open IPython with `perf` and the result frame `df`                                                        |
 
 Defaults for `-e`, `-g`, and `-s` come from `[view]` in `etc/perfconfig` (see
-[`etc/README.md`](../../etc/README.md)). Every name in `-e` must exist in
+[`etc/README.md`](../../../etc/README.md)). Every name in `-e` must exist in
 the data (or be a computable expression); missing events fail with the
 available column list rather than producing an empty column.
 
@@ -79,7 +79,7 @@ perf view -e 'size/latency' -- analyze.json
 ```
 
 - Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`, ...) are
-  defined in `etc/perfconfig`; see [`etc/README.md`](../../etc/README.md#aliases).
+  defined in `etc/perfconfig`; see [`etc/README.md`](../../../etc/README.md#aliases).
   They evaluate only when the columns they reference are present in the data.
 - `-e` names must match existing columns after expression evaluation; a
   missing dependency fails with `events not found in data: ...; available:
@@ -114,9 +114,11 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 - Grouping by config/data identity splits rows into separate groups; to compare
   baseline and challenger across those keys, use [`compare`](../perf-compare/SKILL.md) and
   its `-g` semantics instead of reading a view table as a verdict.
-- `--sort-by` applies to the displayed/aggregated columns; prefix `-` or suffix
-  `:desc` for descending (e.g. `--sort-by=-cycles/operations`). Quote the
-  argument if it contains shell metacharacters.
+- `--sort-by` applies to the displayed/aggregated columns; prefix `+` or `-` for
+  ascending/descending (e.g. `--sort-by=-cycles/operations` or
+  `--sort-by=-name,+diff`). Quote the argument if it contains shell
+  metacharacters. `-e auto/operations` expands to every event available in the
+  data divided by `operations`.
 
 ## JSON output and interactive use
 
@@ -151,6 +153,11 @@ analysis; changes in the interactive session are not written back to artifacts.
 - **Profile thread grouping.** For live multi-threaded profile data, group by
   `tid` when per-thread behavior matters rather than collapsing all threads.
 
-See [`bin/README.md`](../../bin/README.md#perf-view),
-[`etc/README.md`](../../etc/README.md), and
-[`TUTORIAL.md`](../../TUTORIAL.md).
+See [`bin/README.md`](../../../bin/README.md#perf-view),
+[`etc/README.md`](../../../etc/README.md), and
+[`TUTORIAL.md`](../../../TUTORIAL.md).
+
+## Python API
+
+No perf-labs Python API; `perf view` is CLI-only.
+See [`bin/README.md`](../../../bin/README.md).

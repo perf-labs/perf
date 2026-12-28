@@ -118,5 +118,9 @@ perf view -e 'cycles/operations' --stat min,median -- live.json iso.json
 measure the changed code with `perf benchmark` + `perf compare` (or compare
 whole-program runs with linux-perf [`stat`](../perf-stat/SKILL.md) / [`record`](../perf-record/SKILL.md)
 plus enough repetitions and `perf compare` where the data supports it). See
-[`bin/README.md`](../../bin/README.md#perf-profile) and
-[`lib/README.md`](../../lib/README.md).
+[`bin/README.md`](../../../bin/README.md#perf-profile) and
+[`lib/README.md`](../../../lib/README.md).
+
+## Python API
+
+`perf.profile(...)`. See [`src/README.md`](../../../src/README.md#api).

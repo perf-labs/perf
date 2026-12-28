@@ -84,6 +84,11 @@ directory.
 - **Using a report as a significance test.** Use repeated controlled runs and
   [`compare`](../perf-compare/SKILL.md).
 
-See [`bin/README.md`](../../bin/README.md),
-[`TUTORIAL.md`](../../TUTORIAL.md), and
+See [`bin/README.md`](../../../bin/README.md),
+[`TUTORIAL.md`](../../../TUTORIAL.md), and
 [`record`](../perf-record/SKILL.md) for `perf.data` creation and export.
+
+## Python API
+
+No perf-labs Python API; `perf report` is a linux-perf/CLI command.
+See [`bin/README.md`](../../../bin/README.md).

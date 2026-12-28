@@ -146,3 +146,8 @@ numbers.
 - Restore the saved profile after tuning, clean up scratch binaries/data, and
   record any host condition that could not be controlled (VM, container,
   shared machine, external load).
+
+## Python API
+
+`perf.system.info(...)`, `perf.system.status(...)`, `perf.system.tune(...)`,
+`perf.system.test(...)`. See [`src/README.md`](../../../src/README.md#api).
