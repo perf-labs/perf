@@ -4358,10 +4358,20 @@ def _ifunc_end(project, start):
         def _padding(insn):
             return arch.is_padding_insn(insn)
 
+        insns = list(arch.disassembler().disasm(bytes(blob), start))
         targets = set()
+        for insn in insns:
+            for target in arch.branch_imm_targets(insn):
+                try:
+                    value = int(target)
+                except (TypeError, ValueError):
+                    continue
+                if start <= value < end:
+                    targets.add(value)
+
         last_ret = None
         pending = None
-        for insn in arch.disassembler().disasm(bytes(blob), start):
+        for insn in insns:
             addr = int(insn.address)
             size = int(insn.size)
             if pending is not None:
@@ -4373,13 +4383,6 @@ def _ifunc_end(project, start):
                 if padding >= 8 and addr not in targets:
                     return ret_end
                 last_ret = ret_end
-            for target in arch.branch_imm_targets(insn):
-                try:
-                    value = int(target)
-                except (TypeError, ValueError):
-                    continue
-                if start <= value < end:
-                    targets.add(value)
             if arch.is_return_mnemonic(insn.mnemonic):
                 pending = [addr + size, 0]
         if pending is not None:

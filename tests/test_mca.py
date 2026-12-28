@@ -192,15 +192,12 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
+                "depth",
                 "assembly-intel",
                 "source",
             ],
         )
-        self.assertNotIn("depth", df.columns)
-        with_depth = perf.analyze(
-            target={"asm": "mov eax, 42; add eax, ebx"}, event=["depth"]
-        )
-        self.assertEqual(with_depth["depth"].tolist(), [0, 0])
+        self.assertEqual(df["depth"].tolist(), [0, 0])
         self.assertEqual(df.index.tolist(), [0, 1])
         self.assertEqual(len(df), 2)
         self.assertNotIn("mode", df.columns)
@@ -224,6 +221,7 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
+                "depth",
                 "assembly-intel",
                 "data.*",
                 "field.*",
@@ -369,6 +367,7 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
+                "depth",
                 "assembly-intel",
                 "source",
             ],

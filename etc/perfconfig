@@ -89,6 +89,15 @@
           config.thread.affinity,\
           config.thread.numa,\
           config.thread.priority
+@mca = address,\
+       encoding,
+       size,\
+       latency,\
+       throughput,\
+       uops,\
+       ports,\
+       depth,\
+       @asm
 
 [system]
 test = {arch}/perf-system-test
@@ -149,7 +158,7 @@ backend.explore.time_budget = 30.0 # 0=unlimited|<seconds>
 [analyze]
 mode = auto # auto|disassemble|trace|explore
 arch = native # native|<uops.info arch or brand>
-event = [address,encoding,size,latency,throughput,uops,ports,assembly-intel,data.*,field.*,source]
+event = [@mca,data.*,field.*,source]
 stack = [{size:2097152,align:native}] # align: native|power-of-two
 heap = [{size:auto}] # size: auto|bytes
 backend.seed = 0 # <integer>|random
