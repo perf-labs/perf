@@ -75,6 +75,7 @@ __all__ = [
     "format_table",
     "format_trace_table",
     "generic_frame",
+    "is_compare_frame",
     "is_duration_col",
     "is_record",
     "json_frame",
@@ -744,6 +745,27 @@ def expand_auto(df, names):
 
 def data_columns(df):
     return [c for c in df.columns if str(c).startswith("data.")]
+
+
+def is_compare_frame(df):
+    try:
+        columns = {str(column) for column in df.columns}
+    except Exception:
+        return False
+    if not {"baseline", "challenger", "event"} <= columns:
+        return False
+    return bool(
+        columns
+        & {
+            "diff",
+            "p_value",
+            "p_adjusted",
+            "significant",
+            "equivalent",
+            "proven",
+            "status",
+        }
+    )
 
 
 def _metric_columns_for_key(key):

@@ -1904,6 +1904,28 @@ class TestExpandAuto(unittest.TestCase):
         self.assertEqual(events, ["cycles", "instructions"])
 
 
+class TestIsCompareFrame(unittest.TestCase):
+    def test_detects_compare_result_frames(self):
+        base = {"baseline": ["a"], "challenger": ["b"], "event": ["cycles"]}
+        self.assertTrue(pr.is_compare_frame(pd.DataFrame({**base, "diff": [1.0]})))
+        self.assertTrue(pr.is_compare_frame(pd.DataFrame({**base, "status": ["ok"]})))
+        self.assertFalse(pr.is_compare_frame(pd.DataFrame({**base, "cycles": [1.0]})))
+        self.assertFalse(
+            pr.is_compare_frame(
+                pd.DataFrame({"baseline": ["a"], "challenger": ["b"], "diff": [1.0]})
+            )
+        )
+
+    def test_invalid_frame_returns_false(self):
+        class BadFrame:
+            @property
+            def columns(self):
+                raise RuntimeError("boom")
+
+        self.assertFalse(pr.is_compare_frame(BadFrame()))
+        self.assertFalse(pr.is_compare_frame(None))
+
+
 class TestDataFormattingAndTypeChecks(unittest.TestCase):
     def test_format_char_handles_nan_objects_and_negative_numbers(self):
         self.assertEqual(pr._format_char(float("nan")), "")

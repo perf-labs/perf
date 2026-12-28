@@ -2556,6 +2556,14 @@ class TestViewCmd(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._main(self._args(event=["cycles/nope"]), _view_df())
 
+    def test_present_evaluates_expression_events(self):
+        df = _view_df()
+        self.assertEqual(
+            cli.v._present(df, ["cycles+instructions"]), ["cycles+instructions"]
+        )
+        self.assertEqual(cli.v._present(df, ["cycles/nope"]), [])
+        self.assertEqual(cli.v._present(df, ["missing"]), [])
+
     def test_view_missing_context_column_exits(self):
         with self.assertRaises(SystemExit):
             self._main(

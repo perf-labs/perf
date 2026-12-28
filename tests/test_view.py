@@ -504,6 +504,120 @@ class TestThreadsView(unittest.TestCase):
         self.assertEqual(grouped.loc[2], 30.0)
 
 
+class TestCompareView(unittest.TestCase):
+    def _df(self):
+        return pd.DataFrame(
+            {
+                "baseline": ["a", "a"],
+                "challenger": ["b", "c"],
+                "event": ["cycles", "cycles"],
+                "diff": [-2.0, 3.0],
+                "p_value": [0.1, 0.01],
+            }
+        )
+
+    def test_compare_view_passes_plain_text_through(self):
+        import io
+        from unittest.mock import patch
+
+        args = SimpleNamespace(
+            event=None,
+            groupby=None,
+            stat=None,
+            sort_by=None,
+            json=False,
+            interactive=False,
+        )
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            handled = cli._view_compare(args, self._df(), raw="raw table\n")
+        self.assertTrue(handled)
+        self.assertEqual(buf.getvalue(), "raw table\n")
+
+    def test_compare_view_filter_blocks_raw_passthrough(self):
+        from unittest.mock import patch
+
+        args = SimpleNamespace(
+            event=None,
+            groupby=None,
+            stat=None,
+            sort_by=None,
+            json=False,
+            interactive=False,
+            filter="diff > 0",
+        )
+        with patch.object(cli, "print_table") as table:
+            handled = cli._view_compare(args, self._df(), raw="raw table\n")
+        self.assertTrue(handled)
+        table.assert_called_once()
+
+    def test_compare_view_dispatches_and_sorts_json(self):
+        import io
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "compare.json")
+            path.write_text(
+                json.dumps(self._df().to_dict(orient="records")),
+                encoding="utf-8",
+            )
+            args = SimpleNamespace(
+                paths=[str(path)],
+                data=None,
+                event=None,
+                filter=None,
+                sort_by="-diff",
+                json=True,
+                interactive=False,
+            )
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args)
+        records = json.loads(buf.getvalue())
+        self.assertEqual([row["challenger"] for row in records], ["c", "b"])
+
+    def test_compare_view_returns_false_for_custom_options(self):
+
+        df = self._df()
+        self.assertFalse(cli._view_compare(SimpleNamespace(event=["cycles"]), df))
+        self.assertFalse(
+            cli._view_compare(SimpleNamespace(event=None, groupby="name"), df)
+        )
+        self.assertFalse(
+            cli._view_compare(SimpleNamespace(event=None, groupby=None, stat="min"), df)
+        )
+
+    def test_compare_view_interactive_embeds_and_prints_json(self):
+        import io
+        from unittest.mock import patch
+
+        args = SimpleNamespace(
+            event=None,
+            groupby=None,
+            stat=None,
+            sort_by="diff",
+            json=False,
+            interactive=True,
+        )
+        with (
+            patch.object(cli, "print_table") as table,
+            patch.object(cli, "embed") as embed,
+        ):
+            handled = cli._view_compare(args, self._df(), raw="[1]")
+        self.assertTrue(handled)
+        table.assert_called_once()
+        embed.assert_called_once()
+        args.json = True
+        args.interactive = False
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            handled = cli._view_compare(args, self._df())
+        self.assertTrue(handled)
+        self.assertEqual(
+            [row["challenger"] for row in json.loads(buf.getvalue())], ["b", "c"]
+        )
+
+
 class TestAnalyzeView(unittest.TestCase):
     def _df(self):
         import perf

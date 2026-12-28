@@ -56,6 +56,7 @@ from perf.data import (
     expand_auto,
     expand_names,
     format_duration,
+    is_compare_frame,
     format_number,
     format_table,
     load,
@@ -151,6 +152,10 @@ def main(args):
     df = apply_filter(df, getattr(args, "filter", None))
     if is_analyze_frame(df):
         _view_analyze(args, df, raw_input[0] if raw_input else None)
+        return
+    if is_compare_frame(df) and _view_compare(
+        args, df, raw_input[0] if raw_input else None
+    ):
         return
     spec = split_spec(getattr(args, "event", None))
     given = bool(spec)
@@ -263,6 +268,42 @@ def _view_analyze(args, df, raw=None):
         print(format_analyze_table(frame))
     if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})
+
+
+def _view_compare(args, df, raw=None):
+    event = split_spec(getattr(args, "event", None))
+    if event:
+        return False
+    groupby = getattr(args, "groupby", None)
+    default_groupby = ",".join(groupby_default(_COMMAND))
+    if groupby not in (None, default_groupby):
+        return False
+    stat = getattr(args, "stat", None)
+    default_stats = perfconfig_list(_COMMAND, "stat")
+    stat_list = split_list(stat) if stat is not None else default_stats
+    if stat not in (None, "", ",".join(default_stats)) and stat_list != default_stats:
+        return False
+    sort_by = getattr(args, "sort_by", None)
+    is_json = bool(getattr(args, "json", False))
+    interactive = bool(getattr(args, "interactive", False))
+    if (
+        raw is not None
+        and str(raw).lstrip()[:1] not in ("{", "[")
+        and not sort_by
+        and not is_json
+        and not interactive
+        and not getattr(args, "filter", None)
+    ):
+        sys.stdout.write(raw if raw.endswith("\n") else f"{raw}\n")
+        return True
+    frame = apply_sort(df, sort_by) if sort_by else df
+    if is_json:
+        emit_json(frame.to_dict(orient="records"))
+    else:
+        print_table(frame)
+    if interactive:
+        embed({"perf": perf, "df": df})
+    return True
 
 
 def print_table(df):
@@ -399,7 +440,19 @@ def _aggregate(df, groupby, events, stats, auto_mode=True):
 
 def _present(df, names):
     available = set(df.columns) | set(derived_metrics(df))
-    return [n for n in names if n in available]
+    out = []
+    for name in names:
+        if name in available:
+            out.append(name)
+            continue
+        if isinstance(name, str) and any(ch in name for ch in "()+-*/%"):
+            try:
+                _frame, evaluated = eval_events(df, [name])
+            except (Exception, SystemExit):
+                evaluated = []
+            if name in evaluated:
+                out.append(name)
+    return out
 
 
 def _select(df, spec):
@@ -457,8 +510,7 @@ def _build_parser():
         "--stat",
         dest="stat",
         default=default_stats,
-        help=f"how to aggregate (default: {default_stats}; "
-        "pass '' for raw rows)",
+        help=f"how to aggregate (default: {default_stats}; pass '' for raw rows)",
     )
     add_sort_argument(parser)
     parser.add_argument(
