@@ -157,7 +157,7 @@ _FIELD_PATTERNS = {
     "sym": r"(?P<sym>.+?)",
     "dso": r"(?P<dso>\([^)]*\)|\S+)",
 }
-_TABLE_EMPTY = frozenset({"", "nan", "none", "nat", "null"})
+_TABLE_EMPTY = frozenset({"", "-", "nan", "none", "nat", "null"})
 _DURATION_SCALE = {"ns": 1.0, "us": 1e3, "ms": 1e6, "s": 1e9}
 _DURATION_RE = re.compile(r"^([-+]?(\d+(?:\.\d*)?|\.\d+))(ns|us|ms|s)$")
 _DURATION_SCORE_RE = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:ns|us|ms|s)")
@@ -1089,6 +1089,13 @@ def _system_perf():
 def _table_number(value, duration=False):
     if isinstance(value, str) and value.strip().lower() in _TABLE_EMPTY:
         return float("nan")
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith("%"):
+            try:
+                return float(text[:-1].strip())
+            except ValueError:
+                return value
     if duration:
         match = _DURATION_RE.match(str(value).strip())
         if match:
@@ -1779,7 +1786,7 @@ def _layout_score(rows):
             if not value:
                 continue
             try:
-                float(value)
+                float(value[:-1] if value.endswith("%") else value)
                 score += 1
                 continue
             except ValueError:
@@ -1834,11 +1841,10 @@ def _parse_fixed(data, spans, kinds, durations, dedupe):
             kind = kinds[index]
             if value:
                 if kind == "num":
-                    try:
-                        append[index](float(value))
+                    number = _table_number(value)
+                    if isinstance(number, float):
+                        append[index](number)
                         continue
-                    except ValueError:
-                        pass
                 elif kind == "dur":
                     match = _DURATION_RE.match(value)
                     if match:
@@ -1931,7 +1937,11 @@ def _classify(series, duration):
             except (TypeError, ValueError):
                 pass
         try:
-            float(value)
+            text = value if isinstance(value, str) else str(value).strip()
+            if isinstance(value, str) and text.endswith("%"):
+                float(text[:-1].strip())
+            else:
+                float(value)
             current = "num"
         except (TypeError, ValueError):
             if duration and _DURATION_RE.match(
@@ -1984,6 +1994,13 @@ def _convert_column(series, duration, kind, trimmed=None, blank=None):
         blank = _blank_mask(series, trimmed)
     if kind == "num":
         numbers = pd.to_numeric(trimmed, errors="coerce")
+        if bool((numbers.notna() | blank).all()):
+            return numbers.astype(float)
+        parsed = pd.Series(
+            [_table_number(value, False) for value in series.tolist()],
+            index=series.index,
+        )
+        numbers = pd.to_numeric(parsed, errors="coerce")
         if bool((numbers.notna() | blank).all()):
             return numbers.astype(float)
     elif kind == "dur":

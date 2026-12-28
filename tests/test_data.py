@@ -839,7 +839,10 @@ class TestTableHelpers(unittest.TestCase):
 
     def test_table_number(self):
         self.assertTrue(pd.isna(pr._table_number("  ")))
+        self.assertTrue(pd.isna(pr._table_number("-")))
         self.assertEqual(pr._table_number("10"), 10.0)
+        self.assertEqual(pr._table_number("12.5%"), 12.5)
+        self.assertEqual(pr._table_number("%"), "%")
         self.assertEqual(pr._table_number("1.50us", duration=True), 1500.0)
         self.assertEqual(pr._table_number("1.50", duration=True), 1.5)
         self.assertEqual(pr._table_number("hot"), "hot")
@@ -991,6 +994,21 @@ class TestTableFixedWidth(unittest.TestCase):
         df = pr.table_to_df(text)
         self.assertEqual(df["duration_time"].tolist()[0], 1.0)
         self.assertEqual(df["duration_time"].tolist()[512], "oops")
+
+    def test_percentage_values_and_dash_placeholders(self):
+        df = pr.table_to_df("name,value\na,10%\nb,-\nc,20%\n")
+        self.assertEqual(df["value"].tolist()[0], 10.0)
+        self.assertTrue(pd.isna(df["value"].tolist()[1]))
+        self.assertEqual(df["value"].tolist()[2], 20.0)
+        self.assertTrue(pd.api.types.is_numeric_dtype(df["value"]))
+
+    def test_fixed_width_percentage_values_and_dash_placeholders(self):
+        df = pr.table_to_df("name value\na    10%\nb    -\nc    20%\n")
+        self.assertEqual(df["name"].tolist(), ["a", "b", "c"])
+        self.assertEqual(df["value"].tolist()[0], 10.0)
+        self.assertTrue(pd.isna(df["value"].tolist()[1]))
+        self.assertEqual(df["value"].tolist()[2], 20.0)
+        self.assertTrue(pd.api.types.is_numeric_dtype(df["value"]))
 
     def test_markdown_round_trip_keeps_leading_whitespace(self):
         frame = pd.DataFrame(
