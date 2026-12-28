@@ -39,6 +39,7 @@ from .data import (
     data_columns as _data_columns_all,
     derived_metrics,
     expand_aliases,
+    expand_auto,
     expand_names,
     metric_columns,
     query,
@@ -399,7 +400,9 @@ def compare(
             requested = [event] if isinstance(event, str) else list(event or [])
     if requested:
         requested = expand_names(
-            rec, requested, pool=metric_columns(rec) + _data_columns_all(rec)
+            rec,
+            expand_auto(rec, requested),
+            pool=metric_columns(rec) + _data_columns_all(rec),
         )
     rec, events = _eval_events(rec, requested)
     events = list(
@@ -789,14 +792,27 @@ def _configured_events(df):
     expr_list = _cfg.perfconfig_list("compare", "event")
     if not expr_list:
         return None
-    refs = set()
-    for expr in expr_list:
-        refs.update(
+    try:
+        expanded = expand_auto(df, split_spec(expand_aliases(expr_list)))
+    except Exception:
+        expanded = list(expr_list)
+    if not expanded:
+        return None
+    columns = {str(column) for column in df.columns}
+    for expr in expanded:
+        if str(expr) in columns:
+            continue
+        refs = set(
+            re.findall(r"(?<![\w.])([A-Za-z_][A-Za-z0-9_-]*)(?!\s*\()", str(expr))
+        )
+        split_refs = set(
             re.findall(r"(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()", str(expr))
         )
-    if refs and refs <= set(df.columns):
-        return expr_list
-    return None
+        if refs <= columns or split_refs <= columns:
+            continue
+        if refs or split_refs:
+            return None
+    return expanded
 
 
 def _inconclusive_row(match, extra, event, baseline, challenger, mode, alpha):
@@ -928,6 +944,7 @@ def _eval_events(df, events):
         except TypeError:
             wanted = [events]
     wanted = split_spec(expand_aliases(wanted))
+    wanted = expand_auto(df, wanted)
     if not wanted:
         try:
             wanted = metric_columns(df) + derived_metrics(df)

@@ -335,6 +335,8 @@ def plot(
         raise ValueError("plot expects a pandas DataFrame")
     if filter:
         df = _data.query(df, filter)
+    if event is None:
+        event = _cfg.perfconfig_list("plot", "event") or ["auto/operations"]
     event = _data.expand_aliases(event)
     xaxis = _data.expand_aliases(xaxis)
     yaxis = _data.expand_aliases(yaxis)
@@ -377,30 +379,42 @@ def plot(
         type_rows = [row for row in type_rows if row]
         if not type_rows:
             return saved
-    if event is None and "duration_time" not in df.columns:
-        try:
-            fallback = _data.metric_columns(df)
-            if fallback:
-                event = [[c] for c in fallback]
-        except Exception:
-            pass
-    event_groups = _split_groups(event, ["duration_time"])
-    missing_exprs = list(
-        dict.fromkeys(
-            name
-            for row in event_groups
-            for name in row
-            if name not in df.columns and _data._expression_like(name)
+    raw_groups = _split_groups(event, ["duration_time"])
+    requested = []
+    for group in raw_groups:
+        for name in group:
+            if name not in requested:
+                requested.append(name)
+    try:
+        requested = _data.expand_auto(df, requested)
+        requested = _data.expand_names(
+            df,
+            requested,
+            pool=_data.metric_columns(df) + _data.data_columns(df),
         )
-    )
+    except Exception:
+        pass
+    requested = list(dict.fromkeys(str(name) for name in requested))
+    if not requested:
+        raise KeyError(
+            "event(s) not found in data: no metric columns found; "
+            "pass an explicit event"
+        )
+    missing_exprs = [
+        name
+        for name in requested
+        if name not in df.columns and _data._expression_like(name)
+    ]
     if missing_exprs:
         try:
             df, _evaluated = _data.eval_events(df, missing_exprs)
         except (Exception, SystemExit):
             pass
-    missing = [e for row in event_groups for e in row if e not in df.columns]
+    missing = [e for e in requested if e not in df.columns]
     if missing:
         raise KeyError(f"event(s) not found in data: {', '.join(missing)}")
+    df = _coerce_bool_event_columns(df, requested)
+    event_groups = [[name] for name in requested]
     df, sample_keys = _resolve_group_keys(df, groupby)
     df = _sample_rows(df, sample_keys, _sample_cap(type_rows))
     if xaxis is not None:
@@ -553,6 +567,39 @@ def plot(
     if res is not None:
         saved.append(res)
     return saved
+
+
+def _coerce_bool_event_columns(df, events):
+    out = df
+    for event in events:
+        if event not in out.columns:
+            continue
+        series = out[event]
+        try:
+            if pd.api.types.is_bool_dtype(series):
+                values = [
+                    float("nan") if pd.isna(value) else float(bool(value))
+                    for value in series.tolist()
+                ]
+            else:
+                raw = [value for value in series.tolist() if not pd.isna(value)]
+                if not raw:
+                    continue
+                texts = {str(value).strip().lower() for value in raw}
+                if not texts <= {"true", "false"}:
+                    continue
+                values = []
+                for value in series.tolist():
+                    if pd.isna(value):
+                        values.append(float("nan"))
+                        continue
+                    values.append(1.0 if str(value).strip().lower() == "true" else 0.0)
+            if out is df:
+                out = df.copy()
+            out[event] = values
+        except Exception:
+            continue
+    return out
 
 
 def _tight_layout(fig):
@@ -1845,8 +1892,8 @@ def _split_config(config):
     flat.pop("backend", None)
     for key in _BEHAVIOR:
         flat.pop(key, None)
-    flat.pop("type", None)
-    flat.pop("group-by", None)
+    for key in ("type", "group-by", "event", "sort-by", "sort_by"):
+        flat.pop(key, None)
     return flat, style
 
 

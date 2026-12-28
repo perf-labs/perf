@@ -23,7 +23,6 @@
 # SOFTWARE.
 
 import argparse
-import copy
 import sys
 
 import perf
@@ -47,7 +46,6 @@ from perf.core import _DURATION_TIME, _split_groups
 # pylint: disable-next=unused-import
 from perf.data import (
     _as_records,
-    _read_result_paths,
     add_output_argument,
     add_sort_argument,
     apply_filter,
@@ -55,11 +53,14 @@ from perf.data import (
     data_columns,
     emit_json,
     eval_events,
+    expand_aliases,
+    expand_auto,
     expand_names,
     generic_frame,
     load,
     metric_columns,
     resolve_groupby,
+    split_spec,
     stdin_is_pipe,
     table_to_df,
     with_output,
@@ -127,24 +128,6 @@ def main(args):
         type_value = perfconfig_scalar(_COMMAND, "type")
     type_groups = _split_type_rows(type_value, ["auto"]) if type_value else [[["auto"]]]
     auto_types = _has_auto_rows(type_groups)
-    if (
-        auto_types
-        and not getattr(args, "json", False)
-        and not getattr(args, "interactive", False)
-        and not _stdin_has_data()
-    ):
-        try:
-            files = _read_result_paths(args.data)
-        except (Exception, SystemExit):
-            files = []
-        if len(files) > 1:
-            for path, _ in files:
-                single = copy.copy(args)
-                single.data = [str(path)]
-                single.paths = [str(path)]
-                single.output = None
-                main(single)
-            return
     loaded = apply_filter(_as_records(load(args)), getattr(args, "filter", None))
     if auto_types:
         type_groups = _expand_type_rows(
@@ -163,34 +146,28 @@ def main(args):
     if groupby_arg is None:
         groupby_arg = ",".join(groupby_default(_COMMAND))
     groupby = resolve_groupby(df, groupby_arg)
-    if args.event:
-        event_groups = groups(args.event, expand=False)
-        event_groups = [
-            expand_names(df, g, pool=metric_columns(df) + data_columns(df))
-            for g in event_groups
-        ]
-        event_groups = groups(event_groups)
-        requested = [e for g in event_groups for e in g]
-    else:
-        event_groups = None
-        measured = [c for c in metric_columns(df) if "/" not in str(c)]
-        requested = (
-            [f"{m}/operations" for m in measured]
-            if "operations" in df.columns and measured
-            else None
-        )
-    if requested is None and not metric_columns(df):
+    event_value = getattr(args, "event", None)
+    if event_value is None:
+        event_value = perfconfig_list(_COMMAND, "event")
+    if not event_value:
+        event_value = ["auto/operations"]
+    requested = split_spec(expand_aliases(event_value))
+    requested = expand_auto(df, requested)
+    requested = expand_names(
+        df, requested, pool=metric_columns(df) + data_columns(df)
+    )
+    if not requested and not metric_columns(df):
         raise SystemExit(_metric_requirement(df, auto_types))
     df, metrics = eval_events(df, requested)
-    if event_groups is None:
-        if not metrics:
-            raise SystemExit(_metric_requirement(df, auto_types))
-        perop = [m for m in metrics if str(m).endswith("/operations")]
-        event_groups = [[m] for m in (perop or metrics)]
-    event_groups = [[e for e in g if e in df.columns] for g in event_groups]
-    event_groups = [g for g in event_groups if g]
-    if not event_groups:
+    if not metrics:
         raise SystemExit(_metric_requirement(df, auto_types))
+    missing = [name for name in requested if name not in metrics]
+    if missing:
+        raise SystemExit(
+            f"events not found in data: {', '.join(str(m) for m in missing)}; "
+            f"available: {', '.join(str(c) for c in metric_columns(df))}"
+        )
+    event_groups = [[name] for name in dict.fromkeys(metrics)]
     df, xaxis = _resolve_axis(df, getattr(args, "xaxis", None))
     df, yaxis = _resolve_axis(df, getattr(args, "yaxis", None))
     sort_by = getattr(args, "sort_by", None)
@@ -355,7 +332,7 @@ def _resolve_plot_config(args, unknown):
             loaded = load_config_file(
                 args.config,
                 _COMMAND,
-                ini_omit=("type", "group-by"),
+                ini_omit=("type", "group-by", "event", "sort-by", "sort_by"),
             )
         except ValueError as ex:
             raise SystemExit(str(ex)) from ex
@@ -471,9 +448,9 @@ def _build_parser():
         dest="event",
         action="append",
         default=None,
-        help="event metric/expression to plot; comma in one -e overlays on the same "
-        "chart, repeated -e adds a new column (default: one column per measured "
-        "event as <event>/operations)",
+        help="event metric/expression to plot, comma-separated or repeated; "
+        "each metric gets its own chart with all groups/variants combined on it "
+        "(default: auto/operations, i.e. every measured event per operation)",
     )
     parser.add_argument(
         "-x",

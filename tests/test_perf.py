@@ -2498,6 +2498,22 @@ class TestViewCmd(unittest.TestCase):
         )
         self.assertEqual(out["duration_time/operations"].tolist(), [10.0, 20.0])
 
+    def test_view_expands_auto_event(self):
+        out = self._main(self._args(event=["auto/operations"]), _view_df())
+        self.assertEqual(
+            out.columns.tolist(),
+            [
+                "file",
+                "name",
+                "mode",
+                "data.rdi",
+                "stat",
+                "duration_time/operations",
+                "cycles/operations",
+                "instructions/operations",
+            ],
+        )
+
     def test_view_default_groupby_includes_config(self):
         df = _view_df()
         df["config.dcache"] = ["hot", "cold", "hot", "cold"]
@@ -2707,7 +2723,61 @@ class TestPlotCmd(unittest.TestCase):
             paths=[],
         )
         cli.p.main(args)
-        self.assertEqual(mock_plot.call_args[0][2], [["data.rdi", "cycles"]])
+        self.assertEqual(mock_plot.call_args[0][2], [["data.rdi"], ["cycles"]])
+
+    @patch.object(cli.perf, "plot")
+    @patch.object(cli.p, "load")
+    def test_plot_expands_auto_event_per_metric(self, mock_load, mock_plot):
+        mock_load.return_value = _view_df()
+        args = SimpleNamespace(
+            event=["auto/operations"],
+            groupby="file,name,mode",
+            type=None,
+            filter=None,
+            plot_config={},
+            xaxis=None,
+            yaxis=None,
+            output=None,
+            logx=False,
+            logy=False,
+            interactive=False,
+            config=None,
+            unknown=[],
+            paths=[],
+        )
+        cli.p.main(args)
+        self.assertEqual(
+            mock_plot.call_args[0][2],
+            [
+                ["duration_time/operations"],
+                ["cycles/operations"],
+                ["instructions/operations"],
+            ],
+        )
+
+    @patch.object(cli.perf, "plot")
+    @patch.object(cli.p, "load")
+    def test_plot_rejects_unknown_event(self, mock_load, mock_plot):
+        mock_load.return_value = _view_df()
+        args = SimpleNamespace(
+            event=["cycles", "nope"],
+            groupby="file,name,mode",
+            type=None,
+            filter=None,
+            plot_config={},
+            xaxis=None,
+            yaxis=None,
+            output=None,
+            logx=False,
+            logy=False,
+            interactive=False,
+            config=None,
+            unknown=[],
+            paths=[],
+        )
+        with self.assertRaisesRegex(SystemExit, "events not found in data"):
+            cli.p.main(args)
+        mock_plot.assert_not_called()
 
     @patch.object(cli.perf, "plot")
     @patch.object(cli.p, "load")

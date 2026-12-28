@@ -553,6 +553,14 @@ class TestAnalyzeView(unittest.TestCase):
         self.assertIn("mov eax", text)
         self.assertNotIn("add eax", text)
 
+    def test_analyze_view_expands_auto_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "analyze.json")
+            path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
+            text = self._run(self._args([str(path)], event=["auto"]))
+        self.assertIn("latency", text)
+        self.assertIn("throughput", text)
+
     def test_analyze_envelope_event_selects_and_evaluates(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "analyze.json")

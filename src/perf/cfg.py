@@ -503,7 +503,9 @@ def config_columns(path=None):
 def plot_config(config=None, path=None):
     raw = perfconfig_section("plot", path)
     base_raw = {
-        key: value for key, value in raw.items() if key not in ("type", "group-by")
+        key: value
+        for key, value in raw.items()
+        if key not in ("type", "group-by", "event", "sort-by", "sort_by")
     }
     base = normalize_config(base_raw)
     if config is None:

@@ -1836,6 +1836,74 @@ class TestSortArgument(unittest.TestCase):
         self.assertIn("custom help", custom.format_help())
 
 
+class TestExpandAuto(unittest.TestCase):
+    def _df(self):
+        return pd.DataFrame(
+            {
+                "name": ["a", "b"],
+                "cycles": [1.0, 2.0],
+                "instructions": [3.0, 4.0],
+                "operations": [1, 2],
+            }
+        )
+
+    def test_no_auto_and_edge_inputs(self):
+        df = self._df()
+        self.assertEqual(pr.expand_auto(df, None), [])
+        self.assertEqual(pr.expand_auto(df, ["cycles", None]), ["cycles"])
+        self.assertEqual(pr.expand_auto(df, 42), [42])
+        self.assertEqual(pr.expand_auto(df, "cycles"), ["cycles"])
+
+    def test_auto_expands_metrics_and_dedupes_explicit(self):
+        df = self._df()
+        self.assertEqual(
+            pr.expand_auto(df, ["auto", "cycles"]), ["cycles", "instructions"]
+        )
+        self.assertEqual(
+            pr.expand_auto(df, ["auto/operations"]),
+            ["cycles/operations", "instructions/operations"],
+        )
+        self.assertEqual(pr.expand_auto(df, ["auto/nope"]), ["cycles", "instructions"])
+        self.assertEqual(pr.expand_auto(df, "auto"), ["cycles", "instructions"])
+
+    def test_auto_without_metrics_is_dropped(self):
+        df = pd.DataFrame({"name": ["a"], "data.x": [1]})
+        self.assertEqual(pr.expand_auto(df, ["auto", "cycles", "cycles"]), ["cycles"])
+        with patch.object(pr, "metric_columns", return_value=[]):
+            self.assertEqual(pr.expand_auto(df, ["auto"]), [])
+
+    def test_auto_keeps_existing_suffixed_metrics(self):
+        df = pd.DataFrame({"name": ["a"], "cycles": [1.0], "operations": [1]})
+        with patch.object(
+            pr, "metric_columns", return_value=["duration_time/operations"]
+        ):
+            self.assertEqual(
+                pr.expand_auto(df, ["auto/operations"]),
+                ["duration_time/operations"],
+            )
+
+    def test_auto_metric_fallback_uses_numeric_then_boolean_columns(self):
+        numeric = pd.DataFrame({"name": ["a"], "cycles": [1.0], "flag": [True]})
+        with patch.object(pr, "metric_columns", return_value=[]):
+            self.assertEqual(pr._auto_metric_columns(numeric), ["cycles"])
+        bools = pd.DataFrame({"name": ["a", "b"], "flag": [True, False]})
+        with patch.object(pr, "metric_columns", return_value=[]):
+            self.assertEqual(pr._auto_metric_columns(bools), ["flag"])
+
+    def test_bool_like_column_detection(self):
+        self.assertTrue(pr._bool_like_column(pd.DataFrame({"b": [True, False]}), "b"))
+        self.assertTrue(
+            pr._bool_like_column(pd.DataFrame({"b": ["true", "FALSE"]}), "b")
+        )
+        self.assertFalse(pr._bool_like_column(pd.DataFrame({"b": []}), "b"))
+        self.assertFalse(pr._bool_like_column(pd.DataFrame({"b": ["yes"]}), "b"))
+        self.assertFalse(pr._bool_like_column(pd.DataFrame({"b": ["yes"]}), "missing"))
+
+    def test_eval_events_expands_auto(self):
+        _df, events = pr.eval_events(self._df(), ["auto"])
+        self.assertEqual(events, ["cycles", "instructions"])
+
+
 class TestDataFormattingAndTypeChecks(unittest.TestCase):
     def test_format_char_handles_nan_objects_and_negative_numbers(self):
         self.assertEqual(pr._format_char(float("nan")), "")

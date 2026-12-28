@@ -53,6 +53,7 @@ from perf.data import (
     derived_metrics,
     emit_json,
     eval_events,
+    expand_auto,
     expand_names,
     format_duration,
     format_number,
@@ -154,9 +155,15 @@ def main(args):
     spec = split_spec(getattr(args, "event", None))
     given = bool(spec)
     if given:
-        spec = expand_names(df, spec)
+        spec = expand_names(df, expand_auto(df, spec))
     else:
-        spec = _present(df, expand_names(df, perfconfig_list(_COMMAND, "event")))
+        spec = _present(
+            df,
+            expand_names(
+                df,
+                expand_auto(df, perfconfig_list(_COMMAND, "event")),
+            ),
+        )
     columns, events = _select(df, spec)
     groupby_arg = args.groupby
     if groupby_arg is None:
@@ -223,7 +230,7 @@ def _view_analyze(args, df, raw=None):
     df = prepare_analyze_frame(df, explicit=given)
     attrs = dict(getattr(df, "attrs", {}) or {})
     if given:
-        spec = expand_names(df, event_spec)
+        spec = expand_names(df, expand_auto(df, event_spec))
         _columns, events = _select(df, spec)
         evaluated = []
         if events:

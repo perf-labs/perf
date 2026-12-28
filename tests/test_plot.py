@@ -869,7 +869,7 @@ class TestChartRegistry(unittest.TestCase):
             plt.close("all")
 
     @patch("perf.plot._plt.show")
-    def test_comma_events_overlay_same_chart(self, mock_show):
+    def test_comma_events_make_separate_charts(self, mock_show):
 
         df = self._df().assign(inst=[1, 2, 3, 4])
         try:
@@ -877,7 +877,8 @@ class TestChartRegistry(unittest.TestCase):
                 df, ["line"], ["cycles,instructions".replace("instructions", "inst")]
             )
             fig = plt.gcf()
-            self.assertEqual(len(fig.axes), 1)
+            self.assertEqual(len(fig.axes), 2)
+            self.assertEqual([ax.get_ylabel() for ax in fig.axes], ["cycles", "inst"])
             self.assertEqual(fig.axes[0].get_title(), "")
             mock_show.assert_called_once()
         finally:
@@ -1821,7 +1822,7 @@ class TestPlotLayout(unittest.TestCase):
                 [["cycles"], ["inst"], ["cycles"], ["inst"]],
             )
             fig = plt.gcf()
-            self.assertEqual(len(fig.axes), 4)
+            self.assertEqual(len(fig.axes), 2)
             self.assertTrue(fig.axes[0].get_ylabel())
         finally:
             plt.close("all")
@@ -2479,6 +2480,20 @@ class TestPlotCliConfig(unittest.TestCase):
             argv = cli.apply_perfconfig(cli._build_parser(), [], config_path=fh.name)
         self.assertIn("--type=bar", argv)
 
+    def test_non_style_perfconfig_keys_are_ignored(self):
+        cli = self._cli()
+        with tempfile.NamedTemporaryFile("w", suffix=".perfconfig") as fh:
+            fh.write(
+                "[plot]\nevent = [auto/operations]\nsort-by = -cycles\n"
+                "sort_by = -cycles\nlogy = true\n"
+            )
+            fh.flush()
+            config = cli._resolve_plot_config(Mock(config=fh.name), [])
+        self.assertIs(config["logy"], True)
+        self.assertNotIn("event", config)
+        self.assertNotIn("sort-by", config)
+        self.assertNotIn("sort_by", config)
+
     def test_type_is_not_a_plot_config_key(self):
         cli = self._cli()
         with self.assertRaises(SystemExit) as ctx:
@@ -2564,7 +2579,7 @@ class TestPlotCliConfig(unittest.TestCase):
         self.assertEqual(records[0]["source_label"], "start")
         self.assertEqual(records[0]["target_label"], "end")
 
-    def test_main_plots_each_file_with_auto_type(self):
+    def test_main_plots_mixed_files_with_auto_type_as_cfg(self):
         import json
 
         cli = self._cli()
@@ -2609,8 +2624,9 @@ class TestPlotCliConfig(unittest.TestCase):
                 return tuple(rows)
 
         chart_types = {_norm(call.args[1]) for call in plot.call_args_list}
-        self.assertEqual(plot.call_count, 2)
-        self.assertEqual(chart_types, {((("ecdf",),),), ((("cfg",),),)})
+        self.assertEqual(plot.call_count, 1)
+        self.assertEqual(chart_types, {((("cfg",),),)})
+        self.assertIsNone(plot.call_args_list[0].args[2])
 
 
 class TestBackendSelection(unittest.TestCase):
@@ -3151,6 +3167,64 @@ class TestPlotDataResolution(_PlotTestBase):
         self.assertEqual(_data._group_series(pd.Series([1, 2])).tolist(), ["1", "2"])
 
 
+class TestPlotAutoEvents(_PlotTestBase):
+    def _events_df(self):
+        return pd.DataFrame(
+            {
+                "name": ["a", "a", "b", "b"],
+                "samples": [0, 1, 0, 1],
+                "cycles": [10.0, 20.0, 30.0, 40.0],
+                "instructions": [20.0, 30.0, 40.0, 50.0],
+                "operations": [1, 2, 1, 2],
+                "flag": [True, False, True, False],
+            }
+        )
+
+    @patch("perf.plot._plt.show")
+    def test_plot_uses_configured_auto_event(self, mock_show):
+        with patch.object(pl._cfg, "perfconfig_list", return_value=["auto/operations"]):
+            pl.plot(self._events_df(), ["line"])
+        axes = [ax for ax in plt.gcf().axes if ax.get_visible()]
+        self.assertEqual(
+            [ax.get_ylabel() for ax in axes],
+            ["cycles/operations", "instructions/operations"],
+        )
+        self.assertEqual(mock_show.call_count, 1)
+
+    def test_plot_rejects_empty_auto_event(self):
+        with self.assertRaisesRegex(KeyError, "no metric columns found"):
+            pl.plot(
+                pd.DataFrame({"name": ["a"]}),
+                ["line"],
+                event=["auto/operations"],
+            )
+
+    def test_coerce_bool_event_columns(self):
+        df = pd.DataFrame(
+            {
+                "flag": [True, False],
+                "status": ["true", "FALSE"],
+                "text": ["yes", "no"],
+                "empty": [float("nan"), float("nan")],
+            }
+        )
+        out = pl._coerce_bool_event_columns(
+            df, ["flag", "status", "text", "empty", "missing"]
+        )
+        self.assertEqual(out["flag"].tolist(), [1.0, 0.0])
+        self.assertEqual(out["status"].tolist(), [1.0, 0.0])
+        self.assertEqual(out["text"].tolist(), ["yes", "no"])
+        self.assertTrue(out["empty"].isna().all())
+
+    @patch("perf.plot._plt.show")
+    def test_plot_accepts_boolean_event_column(self, mock_show):
+        df = self._events_df()[["name", "samples", "cycles", "flag"]]
+        pl.plot(df, ["line"], event=["flag"])
+        axes = [ax for ax in plt.gcf().axes if ax.get_visible()]
+        self.assertEqual([ax.get_ylabel() for ax in axes], ["flag"])
+        mock_show.assert_called_once()
+
+
 class TestPlotConfigHelpers(_PlotTestBase):
     def test_split_config_from_dict_and_object(self):
         from types import SimpleNamespace
@@ -3172,6 +3246,18 @@ class TestPlotConfigHelpers(_PlotTestBase):
         flat, style = pl._split_config(SimpleNamespace(logy=True, backend="agg"))
         self.assertEqual(flat, base)
         self.assertEqual(style, "dark_background")
+        flat, _style = pl._split_config(
+            {
+                "event": ["cycles"],
+                "sort-by": "-cycles",
+                "sort_by": "-cycles",
+                "type": "ecdf",
+                "group-by": "name",
+                "axes.grid": False,
+            }
+        )
+        for key in ("event", "sort-by", "sort_by", "type", "group-by"):
+            self.assertNotIn(key, flat)
 
     def test_config_backend_and_flags(self):
         from types import SimpleNamespace
@@ -3997,8 +4083,8 @@ class TestPlotPaths(unittest.TestCase):
             patch("perf.data.metric_columns", side_effect=RuntimeError),
             patch.object(pl._plt, "show"),
         ):
-            with self.assertRaises(KeyError):
-                pl.plot(df, ["line"])
+            pl.plot(df, ["line"])
+        self.assertEqual(plt.gcf().axes[0].get_ylabel(), "cycles")
 
     @patch.object(pl, "_CHART", new_callable=dict)
     def test_cap_samples_after_per_group_quota(self, charts):

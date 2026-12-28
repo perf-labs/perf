@@ -67,6 +67,7 @@ __all__ = [
     "envelope_frame",
     "eval_events",
     "expand_aliases",
+    "expand_auto",
     "expand_names",
     "format_duration",
     "format_frame",
@@ -645,6 +646,102 @@ def expand_names(df, names, pool=None):
     return out
 
 
+_AUTO_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])auto(?![A-Za-z0-9_.-])")
+_AUTO_SUFFIX_RE = re.compile(r"^\s*auto\s*/\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*$")
+
+
+def _bool_like_column(df, column):
+    try:
+        if pd.api.types.is_bool_dtype(df[column]):
+            return True
+    except Exception:
+        pass
+    try:
+        values = df[column].dropna().tolist()
+    except Exception:
+        return False
+    if not values:
+        return False
+    texts = {str(value).strip().lower() for value in values}
+    return texts <= {"true", "false"}
+
+
+def _auto_metric_columns(df):
+    try:
+        columns = list(metric_columns(df))
+    except Exception:
+        columns = []
+    base = [column for column in columns if "/" not in str(column)]
+    if base:
+        return base
+    if columns:
+        return columns
+    fallback = []
+    bools = []
+    try:
+        names = list(df.columns)
+    except Exception:
+        return fallback
+    for column in names:
+        name = str(column)
+        if name.startswith(("data.", "config.")):
+            continue
+        if name in _NON_METRIC_COLUMNS or "/" in name:
+            continue
+        try:
+            if _is_numeric(df, column):
+                fallback.append(column)
+                continue
+        except Exception:
+            continue
+        if _bool_like_column(df, column):
+            bools.append(column)
+    return fallback or bools
+
+
+def expand_auto(df, names):
+    if names is None:
+        return []
+    if isinstance(names, str):
+        tokens = [names]
+    else:
+        try:
+            tokens = list(names)
+        except TypeError:
+            tokens = [names]
+    tokens = [token for token in tokens if token is not None]
+    if not any(
+        isinstance(token, str) and _AUTO_TOKEN_RE.search(token) for token in tokens
+    ):
+        return tokens
+    auto_metrics = _auto_metric_columns(df)
+    out = []
+    for token in tokens:
+        if not (isinstance(token, str) and _AUTO_TOKEN_RE.search(token)):
+            if token not in out:
+                out.append(token)
+            continue
+        if not auto_metrics:
+            continue
+        match = _AUTO_SUFFIX_RE.match(token)
+        if match and match.group(1) not in df.columns:
+            token_for_expansion = "auto"
+        else:
+            token_for_expansion = token
+        for metric in auto_metrics:
+            metric = str(metric)
+            suffix = match.group(1) if match else None
+            if suffix and metric.endswith(f"/{suffix}"):
+                candidate = metric
+            else:
+                candidate = _AUTO_TOKEN_RE.sub(
+                    lambda _m, m=metric: m, token_for_expansion
+                )
+            if candidate not in out:
+                out.append(candidate)
+    return out
+
+
 def data_columns(df):
     return [c for c in df.columns if str(c).startswith("data.")]
 
@@ -904,7 +1001,7 @@ def eval_events(df, events):
     else:
         events = expand_names(
             df,
-            split_spec(expand_aliases(events)),
+            expand_auto(df, split_spec(expand_aliases(events))),
             pool=metric_columns(df) + data_columns(df),
         )
     events = _split_list(events) or (metric_columns(df) + derived_metrics(df))

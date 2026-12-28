@@ -2573,6 +2573,82 @@ def _frame(names=("a", "b"), modes=("latency",), rows=35):
     return pd.DataFrame(records)
 
 
+class TestCompareAutoEvents(unittest.TestCase):
+    def _df(self):
+        rng = np.random.default_rng(3)
+        n = 30
+        return pd.DataFrame(
+            {
+                "name": ["base"] * n + ["fast"] * n,
+                "mode": ["latency"] * (2 * n),
+                "operations": [1] * (2 * n),
+                "cycles": np.concatenate([rng.normal(100, 2, n), rng.normal(90, 2, n)]),
+                "instructions": np.concatenate(
+                    [rng.normal(200, 2, n), rng.normal(190, 2, n)]
+                ),
+            }
+        )
+
+    def test_compare_expands_auto_event_specs(self):
+        out = compare(self._df(), event=["auto/operations"], baseline="base")
+        self.assertEqual(
+            sorted(out["event"].unique().tolist()),
+            ["cycles/operations", "instructions/operations"],
+        )
+
+    def test_eval_events_expands_auto(self):
+        from perf.cmp import _eval_events
+
+        out, events = _eval_events(self._df(), ["auto/operations"])
+        self.assertEqual(
+            sorted(events), ["cycles/operations", "instructions/operations"]
+        )
+        self.assertIn("cycles/operations", out.columns)
+
+    def test_configured_events_expand_and_validate(self):
+        from perf.cmp import _configured_events
+
+        df = self._df()
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=["auto/operations"]):
+            self.assertEqual(
+                _configured_events(df),
+                ["cycles/operations", "instructions/operations"],
+            )
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=["cycles/operations"]):
+            self.assertEqual(_configured_events(df), ["cycles/operations"])
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=["cycles/missing"]):
+            self.assertIsNone(_configured_events(df))
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=["cycles"]):
+            self.assertEqual(_configured_events(df), ["cycles"])
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=[]):
+            self.assertIsNone(_configured_events(df))
+        with (
+            patch("perf.cmp._cfg.perfconfig_list", return_value=["cycles"]),
+            patch("perf.cmp.expand_auto", side_effect=RuntimeError("boom")),
+        ):
+            self.assertEqual(_configured_events(df), ["cycles"])
+
+    def test_configured_events_accept_hyphenated_refs(self):
+        from perf.cmp import _configured_events
+
+        df = self._df()
+        with patch(
+            "perf.cmp._cfg.perfconfig_list", return_value=["cycles-instructions"]
+        ):
+            self.assertEqual(_configured_events(df), ["cycles-instructions"])
+        hyphenated = df.assign(**{"LLC-loads": [1.0] * len(df)})
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=["LLC-loads"]):
+            self.assertEqual(_configured_events(hyphenated), ["LLC-loads"])
+
+    def test_compare_without_config_uses_per_operation_events(self):
+        with patch("perf.cmp._cfg.perfconfig_list", return_value=[]):
+            out = compare(self._df(), baseline="base")
+        self.assertEqual(
+            sorted(out["event"].unique().tolist()),
+            ["cycles/operations", "instructions/operations"],
+        )
+
+
 class TestComparePaths(unittest.TestCase):
     def test_compare_without_mode_grouping(self):
         out = comp.compare(

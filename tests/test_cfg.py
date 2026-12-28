@@ -883,6 +883,17 @@ class TestPerfconfigLayering(unittest.TestCase):
         self.assertIs(overridden["logx"], False)
         self.assertEqual(overridden["figure.figsize"], (25, 20))
 
+    def test_plot_config_excludes_event_and_sort_keys(self):
+        path = self._write(
+            "[plot]\nevent = [auto/operations]\nsort-by = -cycles\n"
+            "sort_by = -cycles\nlogy = true\n"
+        )
+        cfg = cg.plot_config(path=path)
+        self.assertIs(cfg["logy"], True)
+        self.assertNotIn("event", cfg)
+        self.assertNotIn("sort-by", cfg)
+        self.assertNotIn("sort_by", cfg)
+
     def test_line_continuations(self):
         path = self._write(
             "@long = config.branch,\\\n"
