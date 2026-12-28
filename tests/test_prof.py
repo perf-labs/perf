@@ -326,6 +326,28 @@ class TestProfileCmd(unittest.TestCase):
         args = parser.parse_args(["--filter", "hot"])
         self.assertEqual(args.filter, ["hot"])
 
+    def test_json_sort_by_sorts_payload_and_handles_empty(self):
+        import io
+
+        payload = [{"name": "b", "count": 1}, {"name": "a", "count": 3}]
+        args = self._args(command=["/bin/true"], json=True)
+        args.sort_by = "-count"
+        with patch.object(
+            cli, "profile", return_value=SimpleNamespace(attrs={"payload": payload})
+        ):
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args)
+        records = json.loads(buf.getvalue())
+        self.assertEqual([row["count"] for row in records], [3, 1])
+        with patch.object(
+            cli, "profile", return_value=SimpleNamespace(attrs={"payload": []})
+        ):
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args)
+        self.assertEqual(json.loads(buf.getvalue()), [])
+
     def test_buffer_size_is_validated(self):
         for value in (0, -1, "many"):
             with self.subTest(value=value), self.assertRaises(ValueError):

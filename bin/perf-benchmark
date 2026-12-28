@@ -52,6 +52,8 @@ from perf.data import (
     _list_patterns,
     _resolve_list_columns,
     add_output_argument,
+    add_sort_argument,
+    apply_sort,
     emit_json,
     format_table,
     format_trace_table,
@@ -238,6 +240,9 @@ def _list_targets(args):
         )
         df = _filter_list_df(df, pats)
         df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
+        sort_by = getattr(args, "sort_by", None)
+        if sort_by:
+            df = apply_sort(df, sort_by)
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"))
         else:
@@ -256,6 +261,9 @@ def _list_targets(args):
             ) from ex
         df = _filter_list_df(df, _list_patterns(target))
         df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
+        sort_by = getattr(args, "sort_by", None)
+        if sort_by:
+            df = apply_sort(df, sort_by)
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"))
         else:
@@ -303,7 +311,19 @@ def _event_groups(args):
 
 
 def _print_result(args, df, event_groups):
+    sort_by = getattr(args, "sort_by", None)
     if getattr(args, "json", False):
+        if sort_by:
+            try:
+                rec = _as_records(df)
+            except Exception:
+                rec = df
+            rec = apply_sort(rec, sort_by)
+            try:
+                rec.attrs.update(getattr(df, "attrs", {}) or {})
+            except Exception:  # pragma: no cover
+                pass
+            df = rec
         write_json_text(_benchmark_frame(df).to_json(indent=2))
         return
     try:
@@ -316,6 +336,8 @@ def _print_result(args, df, event_groups):
     except Exception:
         pass
     rec = _ensure_perop(rec)
+    if sort_by:
+        rec = apply_sort(rec, sort_by)
     try:
         rec.attrs.update(getattr(df, "attrs", {}) or {})
     except Exception:  # pragma: no cover
@@ -323,7 +345,7 @@ def _print_result(args, df, event_groups):
     print_table(rec)
 
 
-def _interactive_df(df, event_groups=None):
+def _interactive_df(df, event_groups=None, sort_by=None):
     try:
         rec = _as_records(df)
     except Exception:
@@ -337,6 +359,8 @@ def _interactive_df(df, event_groups=None):
     except Exception:
         pass
     rec = _ensure_perop(rec)
+    if sort_by:
+        rec = apply_sort(rec, sort_by)
     for key, value in (getattr(df, "attrs", {}) or {}).items():
         try:
             rec.attrs[key] = value
@@ -362,7 +386,14 @@ def _measure(args, run, event_groups):
         raise SystemExit(short) from ex
     _print_result(args, df, event_groups)
     if args.interactive:
-        embed({"perf": perf, "df": _interactive_df(df, event_groups)})
+        embed(
+            {
+                "perf": perf,
+                "df": _interactive_df(
+                    df, event_groups, getattr(args, "sort_by", None)
+                ),
+            }
+        )
     return df
 
 
@@ -553,6 +584,7 @@ def _build_parser():
     parser.add_argument(
         "-e", "--event", action="append", default=None, help=_event_help
     )
+    add_sort_argument(parser)
     parser.add_argument(
         "--json",
         dest="json",

@@ -897,8 +897,8 @@ class TestCompareCmd(unittest.TestCase):
 
     def test_compare_accepts_sort_by(self):
         parser = cli._build_parser()
-        self.assertIsNone(parser.parse_args([]).sort_by)
-        self.assertEqual(parser.parse_args(["--sort-by=diff"]).sort_by, "diff")
+        self.assertEqual(parser.parse_args([]).sort_by, "-diff")
+        self.assertEqual(parser.parse_args(["--sort-by=+diff"]).sort_by, "+diff")
         self.assertEqual(
             parser.parse_args(["--sort-by=-p_adjusted"]).sort_by, "-p_adjusted"
         )
@@ -912,6 +912,11 @@ class TestCompareCmd(unittest.TestCase):
                     encoding="utf-8",
                 )
             args = self._args(tmp, json=True, event=["cycles"])
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                cli.main(args)
+            records = json.loads(buf.getvalue())
+            self.assertEqual([r["challenger"] for r in records], ["c", "b"])
             args.sort_by = "diff"
             buf = io.StringIO()
             with patch("sys.stdout", buf):

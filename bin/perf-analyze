@@ -43,6 +43,8 @@ from perf.data import (
     _read_result_paths,
     _resolve_list_columns,
     add_output_argument,
+    add_sort_argument,
+    apply_sort,
     emit_json,
     envelope_frame,
     format_trace_table,
@@ -223,6 +225,9 @@ def main(args, paths):
         )
     except Exception as ex:
         raise SystemExit(str(ex) or f"cannot analyze {file!r}") from ex
+    sort_by = getattr(args, "sort_by", None)
+    if sort_by:
+        df = apply_sort(df, sort_by)
     if getattr(args, "json", False):
         emit_json(_record_envelope(df))
     else:
@@ -273,6 +278,9 @@ def _list_targets(args):
         df = _resolve_list_columns(
             df, _list_events(getattr(args, "event", None)), strict=False
         )
+        sort_by = getattr(args, "sort_by", None)
+        if sort_by:
+            df = apply_sort(df, sort_by)
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"))
         else:
@@ -292,6 +300,9 @@ def _list_targets(args):
         df = _resolve_list_columns(
             df, _list_events(getattr(args, "event", None)), strict=False
         )
+        sort_by = getattr(args, "sort_by", None)
+        if sort_by:
+            df = apply_sort(df, sort_by)
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"))
         else:
@@ -394,6 +405,7 @@ def _build_parser():
         help="list available symbols instead of analyzing: `perf analyze a.out "
         "--list` lists all, `perf analyze a.out:foo --list` filters by regex `foo`",
     )
+    add_sort_argument(parser)
     parser.add_argument(
         "--json",
         dest="json",

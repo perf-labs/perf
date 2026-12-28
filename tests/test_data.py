@@ -1821,6 +1821,21 @@ class TestApplySort(unittest.TestCase):
             pr.apply_sort(_BadFrame(), "value")
 
 
+class TestSortArgument(unittest.TestCase):
+    def test_sets_default_help_and_metavar(self):
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        pr.add_sort_argument(parser)
+        self.assertIsNone(parser.parse_args([]).sort_by)
+        self.assertEqual(parser.parse_args(["--sort-by=+cycles"]).sort_by, "+cycles")
+        self.assertEqual(parser._actions[-1].metavar, "COLS")
+        custom = argparse.ArgumentParser()
+        pr.add_sort_argument(custom, default="-diff", help_text="custom help")
+        self.assertEqual(custom.parse_args([]).sort_by, "-diff")
+        self.assertIn("custom help", custom.format_help())
+
+
 class TestDataFormattingAndTypeChecks(unittest.TestCase):
     def test_format_char_handles_nan_objects_and_negative_numbers(self):
         self.assertEqual(pr._format_char(float("nan")), "")

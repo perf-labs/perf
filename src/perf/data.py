@@ -57,6 +57,7 @@ from .util import (
 
 __all__ = [
     "add_output_argument",
+    "add_sort_argument",
     "apply_filter",
     "apply_sort",
     "bench_code",
@@ -462,6 +463,19 @@ def add_output_argument(parser, *, help_text=None):
         metavar="FILE",
         help=help_text
         or "write the output to FILE instead of stdout (`-` means stdout)",
+    )
+
+
+def add_sort_argument(parser, *, help_text=None, default=None):
+    parser.add_argument(
+        "--sort-by",
+        dest="sort_by",
+        default=default,
+        metavar="COLS",
+        help=help_text
+        or "sort rows by column(s), comma-separated; prefix a column with `+` "
+        "(ascending) or `-` (descending), e.g. --sort-by=+diff or "
+        "--sort-by=-name,+diff (columns without a prefix sort ascending)",
     )
 
 

@@ -49,7 +49,9 @@ from perf.data import (
     _as_records,
     _read_result_paths,
     add_output_argument,
+    add_sort_argument,
     apply_filter,
+    apply_sort,
     data_columns,
     emit_json,
     eval_events,
@@ -191,6 +193,9 @@ def main(args):
         raise SystemExit(_metric_requirement(df, auto_types))
     df, xaxis = _resolve_axis(df, getattr(args, "xaxis", None))
     df, yaxis = _resolve_axis(df, getattr(args, "yaxis", None))
+    sort_by = getattr(args, "sort_by", None)
+    if sort_by:
+        df = apply_sort(df, sort_by)
     if getattr(args, "json", False):
         emit_json(df.to_dict(orient="records"))
     else:
@@ -313,6 +318,9 @@ def _flow_records(df):
 
 def _main_flow(args, config, type_groups, df):
     _require_flow(df)
+    sort_by = getattr(args, "sort_by", None)
+    if sort_by:
+        df = apply_sort(df, sort_by)
     if getattr(args, "json", False):
         emit_json(_flow_records(df))
     else:
@@ -512,6 +520,7 @@ def _build_parser():
         default=None,
         help="pandas query filter for rows, e.g. --filter 'name == \"fizz_buzz\"'",
     )
+    add_sort_argument(parser)
     parser.add_argument(
         "--config",
         dest="config",

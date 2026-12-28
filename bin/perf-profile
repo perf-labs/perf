@@ -26,6 +26,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import pandas as pd
+
 import perf
 from perf.cfg import (
     apply_perfconfig as _cfg_apply_perfconfig,
@@ -37,6 +39,8 @@ from perf.data import (
     _list_patterns,
     _resolve_list_columns,
     add_output_argument,
+    add_sort_argument,
+    apply_sort,
     emit_json,
     format_trace_table,
     with_output,
@@ -97,9 +101,17 @@ def main(args):
     except KeyboardInterrupt as exc:
         print("perf profile interrupted", file=sys.stderr)
         raise SystemExit(130) from exc
+    sort_by = getattr(args, "sort_by", None)
     if getattr(args, "json", False):
-        emit_json((getattr(df, "attrs", {}) or {}).get("payload", []))
+        payload = (getattr(df, "attrs", {}) or {}).get("payload", [])
+        if sort_by and isinstance(payload, list) and payload:
+            payload = apply_sort(pd.DataFrame(payload), sort_by).to_dict(
+                orient="records"
+            )
+        emit_json(payload)
     else:
+        if sort_by:
+            df = apply_sort(df, sort_by)
         table = format_trace_table(df)
         if table:
             print()
@@ -157,6 +169,9 @@ def _list_targets(args, cmd):
         raise SystemExit(str(ex)) from ex
     df = _filter_list_df(df, _list_patterns(raw_targets))
     df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
+    sort_by = getattr(args, "sort_by", None)
+    if sort_by:
+        df = apply_sort(df, sort_by)
     if getattr(args, "json", False):
         emit_json(df.to_dict(orient="records"))
     else:
@@ -201,6 +216,7 @@ def _build_parser():
         action="store_true",
         help="write the JSON envelope to stdout instead of the table",
     )
+    add_sort_argument(parser)
     add_output_argument(parser)
     parser.add_argument(
         "--buffer-size",

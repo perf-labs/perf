@@ -1095,6 +1095,12 @@ class TestInteractiveBenchDf(unittest.TestCase):
         self.assertEqual(rec.attrs["data"], {"regs": {"rdi": 15}, "mem": {}})
         self.assertEqual(rec.attrs["config"], {"backend": {"samples": 2}})
 
+    def test_sort_by_sorts_interactive_frame(self):
+        rec = cli.bm._interactive_df(
+            self._bench_df(), [["duration_time"]], sort_by="-duration_time"
+        )
+        self.assertEqual(rec["duration_time"].tolist(), [2.0, 1.0])
+
 
 class TestIsTraceNumeric(unittest.TestCase):
     def test_numeric(self):
@@ -1557,6 +1563,20 @@ class TestPrintResult(unittest.TestCase):
         self.assertTrue(data["name"].startswith("fizz-"))
         self.assertEqual(data["name"], f"fizz-{data['id']}")
         self.assertIn("output", data)
+
+    def test_sort_by_sorts_json_and_table_result(self):
+        args = SimpleNamespace(json=True, sort_by="-duration_time")
+        fake = io.StringIO()
+        with patch("sys.stdout", fake):
+            cli.bm._print_result(args, _env_df(), [["duration_time"]])
+        data = json.loads(fake.getvalue())
+        self.assertEqual([row["duration_time"] for row in data["output"]], [3.0, 2.0])
+        args = SimpleNamespace(json=False, sort_by="-duration_time")
+        fake = io.StringIO()
+        with patch("sys.stdout", fake):
+            cli.bm._print_result(args, _env_df(), [["duration_time"]])
+        text = fake.getvalue()
+        self.assertLess(text.index("3.00ns"), text.index("2.00ns"))
 
 
 class TestFindBaselineRows(unittest.TestCase):
@@ -2396,6 +2416,38 @@ class TestCpuInfoFreq(unittest.TestCase):
     def test_missing_freq_column_is_a_noop(self):
         df = cli.perf.system.info()[["cpu"]]
         self.assertNotIn("freq", cli.s.format_trace_table(df))
+
+
+class TestSortByOption(unittest.TestCase):
+    def test_all_commands_accept_sort_by(self):
+        cases = (
+            (cli.a._build_parser(), ["--sort-by=-size"], "-size"),
+            (cli.bm._build_parser(), ["--sort-by=-cycles"], "-cycles"),
+            (cli.p._build_parser(), ["--sort-by=-cycles"], "-cycles"),
+            (cli.t._build_parser(), ["--sort-by=-count"], "-count"),
+            (cli.v._build_parser(), ["--sort-by=-cycles"], "-cycles"),
+        )
+        for parser, argv, expected in cases:
+            with self.subTest(argv=argv):
+                self.assertEqual(parser.parse_args(argv).sort_by, expected)
+        system_parser = cli.s._build_parser()
+        for subcommand in ("info", "status", "tune"):
+            with self.subTest(subcommand=subcommand):
+                args = system_parser.parse_args([subcommand, "--sort-by=-cpu"])
+                self.assertEqual(args.sort_by, "-cpu")
+        optimize = _cmd("optimize")
+        args = optimize.parse_exec_args(
+            optimize._build_parser(), ["--sort-by=-hotness"]
+        )
+        self.assertEqual(args.sort_by, "-hotness")
+
+    def test_system_tune_frame_sorts_list_payload(self):
+        df = pd.DataFrame({"setting": ["b", "a"]})
+        payload = [{"setting": "b"}, {"setting": "a"}]
+        args = SimpleNamespace(json=True, sort_by="setting", interactive=False)
+        with patch.object(cli.s, "emit_json") as emit:
+            cli.s._emit_tune_frame(args, df, payload)
+        emit.assert_called_once_with([{"setting": "a"}, {"setting": "b"}])
 
 
 class TestViewCmd(unittest.TestCase):
