@@ -50,21 +50,17 @@ perf system test # measured vs documented
 
 ```sh
 perf benchmark 'mov rax, [rdi]' | less -S
-perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' | perf view
+perf benchmark lib.a:0x401140..0x401160 -e 'topdown-*' --json
 perf benchmark obj.o:begin..end -e instructions,cycles | perf view -e @ipc
 perf benchmark /usr/lib/x86_64-linux-gnu/libc.so:strlen | perf plot
-perf benchmark /usr/bin/true:main -m latency --json --
+perf benchmark /usr/bin/uname:main -- -a | perf plot -t ecdf+hist
 ```
 
 ```sh
-perf record -o perf.data -- ./a.out
-perf profile -e cycles --json --output profile.json -- ./a.out
-perf benchmark a.out:func_v1 --json > v1.json
-perf benchmark a.out:func_v2 --json > v2.json
-perf compare --baseline func_v1 -- v1.json v2.json
-perf analyze a.out:func_v2 -e assembly-intel | llvm-mca
-perf optimize a.out -o a.out.opt -- profile.json v2.json perf.data
-perf stat -- ./a.out.opt
+perf analyze a.out:func -e assembly-intel | llvm-mca
+perf profile -e cache-misses,cache-references -- ./a.out
+perf compare -- gcc_v1.json rust_v1.json
+perf optimize a.out -- profile.json bench.json perf.data
 ```
 
 See [CLI reference](bin/README.md), [Config reference](etc/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
@@ -83,15 +79,6 @@ See [Skills](skills/README.md).
 - [Examples](examples/README.md) - Self-contained C, C++, Rust, and assembly examples
 - [Studies](studies/README.md) - Top-down microarchitecture analysis method
 - [How it works](src/README.md#how-it-works) - Symbolic exploration, JIT harness, CPU control, hardware counters
----
-- [Intel](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - Software Developer's Manual
-- [AMD](https://docs.amd.com) - Reference Manual
-- [ARM](https://developer.arm.com/documentation/ddi0487/latest) - Architecture Reference Manual
-- [Nvidia](https://docs.nvidia.com) - Reference Manual
-- [RISC-V](https://docs.riscv.org) - Ratified Specifications
----
-- [ABI, DWARF, ELF](https://refspecs.linuxbase.org) - Referenced Specifications
-- [Kernel](https://docs.kernel.org) - The Linux Kernel documentation
 
 ## License
 
