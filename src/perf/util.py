@@ -76,7 +76,7 @@ _DOTTED_KEYS = ("config.", "data.")
 
 def _progress_label(label="", file=None):
     name = str(label or "")
-    file = str(file or "")
+    file = os.path.basename(str(file or ""))
     if file and name:
         return f"{file}:{name}"
     return file or name

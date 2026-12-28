@@ -296,7 +296,7 @@ def plan(config=None, opt=None):
     return _plan_from(merge_config(config), opt)
 
 
-@with_progress(None, "optimize...")
+@with_progress(None, "optimize")
 def optimize(
     exec=None,
     output=None,

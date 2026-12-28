@@ -206,7 +206,7 @@ class RingReader:  # pylint: disable=too-few-public-methods
 
 @_serialized
 @_fork_serialized
-@with_progress(3, "profile...")
+@with_progress(3, "profile")
 def profile(
     cmd,
     event=None,

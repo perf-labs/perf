@@ -229,7 +229,7 @@ for _quiet_logger, _quiet_level in (
         pass
 
 
-@with_progress(None, "analyze...")
+@with_progress(None, "analyze")
 def analyze(
     target=None,
     name=None,
@@ -284,7 +284,7 @@ def analyze(
         or snippet
         or ""
     )
-    set_label(_name or ("" if file else "analyze..."), file=file)
+    set_label(_name or ("" if file else "analyze"), file=file)
     if snippet is not None:
         code, insns = _asm_instructions(
             snippet,

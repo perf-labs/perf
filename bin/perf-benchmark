@@ -623,7 +623,7 @@ def _isolated_library_run(args):
     env = dict(os.environ)
     env["_PERF_BENCH_ISOLATED"] = "1"
     with _ProgressBar(
-        None, f"benchmark... {file}", quiet=bool(getattr(args, "quiet", False))
+        None, f"benchmark {file}", quiet=bool(getattr(args, "quiet", False))
     ) as _bar:
         done = subprocess.run(
             [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],

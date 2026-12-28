@@ -545,7 +545,7 @@ def check_data(data, arch=None):
     return data
 
 
-@with_progress(None, "benchmark...")
+@with_progress(None, "benchmark")
 def benchmark(
     target=None,
     name=None,
@@ -638,7 +638,7 @@ def benchmark(
         or code
         or ""
     )
-    set_label(_name or ("" if file else "benchmark..."), file=file)
+    set_label(_name or ("" if file else "benchmark"), file=file)
     set_total(_total)
     for m in modes:
         begin_stage(m)

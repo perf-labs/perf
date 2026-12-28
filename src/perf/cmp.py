@@ -332,7 +332,7 @@ def clt_test(a, b, alpha=None):
     return out
 
 
-@with_progress(3, "compare...")
+@with_progress(3, "compare")
 def compare(
     df,
     event=None,
@@ -467,7 +467,7 @@ def compare(
                     _inconclusive(match, event, base_name, "", mode_out)
 
     end_stage()
-    begin_stage("compare")
+    begin_stage("diff")
     for sub in groups:
         if group_keys:
             try:

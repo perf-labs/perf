@@ -219,7 +219,7 @@ other commands produce.
 
 ### compare
 
-- A transient progress bar on stderr (`compare...@stage`) tracks `prepare`, `compare`, and `adjust` through result assembly; `quiet=True`/`--quiet` disables it.
+- A transient progress bar on stderr (`compare@stage`) tracks `prepare`, `diff`, and `adjust` through result assembly; `quiet=True`/`--quiet` disables it.
 - Welch t-tests on the mean and geometric mean, plus permutation tests.
 - `p_value` is the maximum of the finite tests; `p_adjusted` applies `holm`, `bh`, or
   `none`.
