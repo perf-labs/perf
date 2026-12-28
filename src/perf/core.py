@@ -2879,6 +2879,8 @@ def _check_growth(iterations, map_name=None, index=None, used=None, budget=None)
     if used is None:
         used = _run_memory()
     projected, per_call, threads, calls_seen = _projected_memory_growth(iterations)
+    if used > budget:
+        budget = max(budget, _available_memory())
     left = budget - used
     if used + projected <= budget:
         return

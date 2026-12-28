@@ -17,8 +17,8 @@ body:
       label: Baseline and candidate
       description: Hypothesis
       placeholder: |
-        perf benchmark a.old:func -m latency -e cycles --json old.json
-        perf benchmark a.new:func -m latency -e cycles --json new.json
+        perf benchmark a.old:func -m latency -e cycles --json > old.json
+        perf benchmark a.new:func -m latency -e cycles --json > new.json
         perf compare -- old.json new.json
     validations:
       required: true

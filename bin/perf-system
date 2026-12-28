@@ -46,8 +46,10 @@ from perf.cfg import (
 )
 from perf.data import (
     _json_records,
+    add_output_argument,
     emit_json,
     format_trace_table,
+    with_output,
 )
 from perf.tune import _system_test_script, resolve_profile
 from perf.util import (
@@ -199,6 +201,7 @@ def sudo_command(argv):
     return [sudo, sys.executable, script, *argv]
 
 
+@with_output
 def main(args):
     cmd = (getattr(args, "command", None) or "").strip()
     if cmd == "info":
@@ -232,7 +235,7 @@ def _info(args):
     except Exception as ex:
         raise SystemExit(str(ex).splitlines()[0] or "cannot inspect cpu") from ex
     if getattr(args, "json", False):
-        emit_json(_json_records(df), args.json)
+        emit_json(_json_records(df))
     else:
         table = df
         if "freq" in table.columns:
@@ -297,13 +300,16 @@ def _run_test(argv):
     except ValueError as ex:
         raise SystemExit(str(ex)) from ex
     configured = perfconfig_scalar("system", "json")
-    json_given = any(arg == "--json" or arg.startswith("--json=") for arg in forwarded)
+    json_given = "--json" in forwarded
     if not json_given and configured is not None:
         enabled = _truthy(configured)
-        if enabled is True:
+        if enabled is None:
+            raise SystemExit(
+                f"invalid [system] json = {configured!r}; expected a boolean "
+                "(true/false)"
+            )
+        if enabled:
             forwarded.append("--json")
-        elif enabled is None and str(configured).strip():
-            forwarded.append(f"--json={configured}")
     try:
         completed = subprocess.run([str(path), *forwarded], check=False)
     except OSError as ex:
@@ -317,7 +323,7 @@ def _test(args):
 
 def _emit_tune_frame(args, df, payload=None):
     if getattr(args, "json", False):
-        emit_json(_json_records(df) if payload is None else payload, args.json)
+        emit_json(_json_records(df) if payload is None else payload)
     else:
         print(format_trace_table(df))
     try:
@@ -356,13 +362,10 @@ def _build_parser():
     info.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write JSON records to FILE, or to stdout without FILE, instead of "
-        "the table",
+        action="store_true",
+        help="write JSON records to stdout instead of the table",
     )
+    add_output_argument(info)
     info.add_argument("-i", "--interactive", action="store_true")
     status = sub.add_parser(
         "status",
@@ -383,13 +386,11 @@ def _build_parser():
     status.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write the current values as a JSON tuning profile to FILE, or to "
-        "stdout without FILE; with --profile, write that resolved profile",
+        action="store_true",
+        help="write the current values as a JSON tuning profile to stdout; "
+        "with --profile, write that resolved profile",
     )
+    add_output_argument(status)
     status.add_argument(
         "--user",
         action="store_true",
@@ -426,13 +427,10 @@ def _build_parser():
     tune.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write JSON records to FILE, or to stdout without FILE, instead of "
-        "the table",
+        action="store_true",
+        help="write JSON records to stdout instead of the table",
     )
+    add_output_argument(tune)
     tune.add_argument("-i", "--interactive", action="store_true")
     test = sub.add_parser(
         "test",

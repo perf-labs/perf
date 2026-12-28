@@ -47,6 +47,7 @@ from perf.data import (
     _SOURCE_COL,
     _as_records,
     _write_frame,
+    add_output_argument,
     apply_filter,
     apply_sort,
     emit_json,
@@ -60,6 +61,7 @@ from perf.data import (
     strip_run_id,
     table_to_df as table_to_df,
     to_float,
+    with_output,
 )
 from perf.util import (
     embed as _embed,
@@ -327,6 +329,7 @@ def _load_explore_file_config(path):
     return dict(explore)
 
 
+@with_output
 def main(args, unknown=None):
     explore_cli, _remaining = _explore_config_from_unknown(unknown or [])
     try:
@@ -363,7 +366,7 @@ def main(args, unknown=None):
                 raise SystemExit(str(ex)) from ex
             out = apply_sort(out, getattr(args, "sort_by", None))
             if getattr(args, "json", False):
-                emit_json(out.to_dict(orient="records"), args.json)
+                emit_json(out.to_dict(orient="records"))
             else:
                 _write_frame(out)
             if getattr(args, "interactive", False):
@@ -404,7 +407,7 @@ def main(args, unknown=None):
         raise SystemExit(str(ex)) from ex
     out = apply_sort(out, getattr(args, "sort_by", None))
     if getattr(args, "json", False):
-        emit_json(out.to_dict(orient="records"), args.json)
+        emit_json(out.to_dict(orient="records"))
     else:
         _write_frame(_format_cmp_table(out))
     if args.interactive:
@@ -531,8 +534,8 @@ def _build_parser():
         prog="perf compare",
         description="compare benchmark names via Welch t-tests, permutation "
         "tests, and bootstrap intervals (stdin or -- data paths); "
-        "analyze outputs (`perf analyze ... --json a.json` and "
-        "`perf analyze ... --json b.json`) are compared via symbolic proof "
+        "analyze outputs (`perf analyze ... --json > a.json` and "
+        "`perf analyze ... --json > b.json`) are compared via symbolic proof "
         "(`perf compare -- a.json b.json`)",
     )
     parser.add_argument("--version", action="version", version=perf.__version__)
@@ -595,13 +598,10 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write JSON verdict records to FILE, or to stdout without FILE, "
-        "instead of the table",
+        action="store_true",
+        help="write JSON verdict records to stdout instead of the table",
     )
+    add_output_argument(parser)
     parser.add_argument(
         "--config",
         dest="config",

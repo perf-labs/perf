@@ -235,7 +235,7 @@ other commands produce.
 - `status`: tuning values for a profile without writing.
 - `tune`: apply `performance`, `powersave`, `latency`, `throughput`, or a JSON profile.
 - `test`: known-answer checks; `attrs["ok"]` is true only when all pass.
-- `status --json FILE` captures current values so `tune --profile=FILE` restores them.
+- `status --json --output current.json` (or `status --json > current.json`) captures current values so `tune --profile=FILE` restores them.
 
 # API
 

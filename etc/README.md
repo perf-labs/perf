@@ -160,8 +160,9 @@ Keys below are the accepted names; default values live only in
   `logy`, and matplotlib rcParams keys such as `axes.grid` and `grid.alpha`.
 - `[profile]`: `buffer-size`, `event`, `filter`.
 - `[system]`: `test` (path to the system test script, `{arch}` expands),
-  `cpu` (CPU id or comma-separated CPU ids; default `0`), `json`, `profile`
-  (default tuning profile name), and `profile.*` tuning overrides.
+  `cpu` (CPU id or comma-separated CPU ids; default `0`), `json` (boolean;
+  emit JSON to stdout), `output` (write output to a file instead of stdout),
+  `profile` (default tuning profile name), and `profile.*` tuning overrides.
   `perf system test` accepts `--cpu <cpu>` to override the CPU list; it leaves
   the iteration and sample counts to the benchmark defaults.
 - `backend.explore.steps|states|branches|time_budget`: symbolic exploration

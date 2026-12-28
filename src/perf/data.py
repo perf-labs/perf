@@ -56,6 +56,7 @@ from .util import (
 )
 
 __all__ = [
+    "add_output_argument",
     "apply_filter",
     "apply_sort",
     "bench_code",
@@ -97,6 +98,7 @@ __all__ = [
     "table_to_df",
     "target_text",
     "to_float",
+    "with_output",
     "write_json_text",
 ]
 
@@ -444,29 +446,42 @@ def table_to_df(text):
     return _read_fixed(lines, header)
 
 
-def write_json_text(text, path=None, *, stdout=None):
-    target = None
-    if path not in (None, True, False):
-        target = str(path).strip()
-        if target in ("", "-"):
-            target = None
-    if target is None:
-        print(text, file=stdout, flush=True)
-        return None
-    file = Path(target)
-    try:
-        if str(file.parent) not in ("", "."):
-            file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text, encoding="utf-8")
-    except OSError as ex:
-        raise SystemExit(f"cannot write --json {str(file)!r}: {ex}") from ex
-    return str(file)
+def write_json_text(text, *, stdout=None):
+    print(text, file=stdout, flush=True)
 
 
-def emit_json(payload, path=None, *, indent=2, stdout=None):
-    return write_json_text(
-        dumps_json_bytes(payload, indent=indent).decode(), path, stdout=stdout
+def emit_json(payload, *, indent=2, stdout=None):
+    write_json_text(dumps_json_bytes(payload, indent=indent).decode(), stdout=stdout)
+
+
+def add_output_argument(parser, *, help_text=None):
+    parser.add_argument(
+        "--output",
+        dest="output",
+        default=None,
+        metavar="FILE",
+        help=help_text
+        or "write the output to FILE instead of stdout (`-` means stdout)",
     )
+
+
+def with_output(fn):
+    @functools.wraps(fn)
+    def wrapped(args, *a, **kw):
+        output = getattr(args, "output", None)
+        target = "" if output in (None, True, False) else str(output).strip()
+        if target in ("", "-"):
+            return fn(args, *a, **kw)
+        file = Path(target)
+        try:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            handle = file.open("w", encoding="utf-8")
+        except OSError as ex:
+            raise SystemExit(f"cannot write --output {str(file)!r}: {ex}") from ex
+        with handle, contextlib.redirect_stdout(handle):
+            return fn(args, *a, **kw)
+
+    return wrapped
 
 
 def to_float(value):

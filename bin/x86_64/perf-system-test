@@ -46,8 +46,10 @@ from perf.cfg import (
 )
 from perf.data import (
     _json_records,
+    add_output_argument,
     emit_json,
     format_trace_table,
+    with_output,
 )
 
 
@@ -1272,21 +1274,19 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write JSON records to FILE, or to stdout without FILE, instead of "
-        "the table",
+        action="store_true",
+        help="write JSON records to stdout instead of the table",
     )
+    add_output_argument(parser)
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser
 
 
+@with_output
 def _run(args):
     df = st_test(cpu=getattr(args, "cpu", None))
     if getattr(args, "json", False):
-        emit_json(_json_records(df), args.json)
+        emit_json(_json_records(df))
     else:
         print(format_trace_table(df), flush=True)
     if args.interactive:
@@ -1300,9 +1300,16 @@ def main(argv=None):
     parser = _build_parser()
     args = parser.parse_args(argv)
     configured = perfconfig_scalar("system", "json")
-    if configured is not None and args.json is None:
+    if configured is not None and not args.json:
         enabled = _truthy(configured)
-        args.json = enabled if enabled is not None else str(configured).strip()
+        if enabled is None:
+            parser.error(
+                f"invalid [system] json = {configured!r}; expected a boolean "
+                "(true/false)"
+            )
+        args.json = enabled
+    if args.output is None:
+        args.output = perfconfig_scalar("system", "output")
     _run(args)
 
 

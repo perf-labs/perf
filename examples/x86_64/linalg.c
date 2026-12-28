@@ -23,15 +23,15 @@
 // REQUIRES: x86_64, gcc
 // RUN: gcc -O3 -march=native -std=c2x -pthread -c linalg.c -o linalg.c.o
 // RUN: gcc -O3 -march=native -std=c2x -fopenmp -fPIC -shared linalg.c -o linalg.omp.so
-// RUN: perf benchmark linalg.c.o:dot_scalar --data.arg0=256 -m throughput -n scalar --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.dot_scalar.json
-// RUN: perf benchmark linalg.c.o:dot_simd --data.arg0=256 -m throughput -n simd --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.dot_simd.json
+// RUN: perf benchmark linalg.c.o:dot_scalar --data.arg0=256 -m throughput -n scalar --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > linalg.c.dot_scalar.json
+// RUN: perf benchmark linalg.c.o:dot_simd --data.arg0=256 -m throughput -n simd --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > linalg.c.dot_simd.json
 // RUN: perf compare --baseline scalar -e duration_time/operations -- linalg.c.dot_scalar.json linalg.c.dot_simd.json
-// RUN: perf benchmark linalg.c.o:matmul_ijk --data.arg0=96 -m latency -n ijk --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.ijk.json
-// RUN: perf benchmark linalg.c.o:matmul_ikj --data.arg0=96 -m latency -n ikj --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.ikj.json
+// RUN: perf benchmark linalg.c.o:matmul_ijk --data.arg0=96 -m latency -n ijk --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > linalg.c.ijk.json
+// RUN: perf benchmark linalg.c.o:matmul_ikj --data.arg0=96 -m latency -n ikj --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > linalg.c.ikj.json
 // RUN: perf compare --baseline ijk -e duration_time/operations -- linalg.c.ijk.json linalg.c.ikj.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- linalg.c.ijk.json linalg.c.ikj.json
-// RUN: perf benchmark linalg.c.o:sum_serial --data.arg0=65536 --thread.affinity=none -m latency -n serial --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json linalg.c.serial.json
-// RUN: perf benchmark linalg.omp.so:sum_omp --data.arg0=65536 --thread.affinity=none --branch=predictable --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m latency -n omp --config.backend.iterations=10 --config.backend.samples=2 --json linalg.c.omp.json
+// RUN: perf benchmark linalg.c.o:sum_serial --data.arg0=65536 --thread.affinity=none -m latency -n serial --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > linalg.c.serial.json
+// RUN: perf benchmark linalg.omp.so:sum_omp --data.arg0=65536 --thread.affinity=none --branch=predictable --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m latency -n omp --config.backend.iterations=10 --config.backend.samples=2 --json > linalg.c.omp.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- linalg.c.serial.json linalg.c.omp.json
 // TIP: sweep --data.arg0='[64,96,128]'; [[gnu::vector_size(32)]] gives explicit SIMD; block matmul for large n; threads need --thread.affinity=none; OpenMP targets pin one config and iterations because libgomp is not fork-safe across perf probes
 

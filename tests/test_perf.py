@@ -465,32 +465,37 @@ class TestJsonFlag(unittest.TestCase):
             (cli.v, "v", []),
             (cli.p, "p", []),
             (cli.t, "t", []),
+            (_cmd("optimize"), "o", []),
         )
         for mod, prog, prefix in modules:
             with self.subTest(prog=prog):
                 parser = mod._build_parser()
                 args = parser.parse_args([*prefix, "--json"])
-                self.assertTrue(args.json, prog)
-                args = parser.parse_args([*prefix, "--json", "out.json"])
-                self.assertEqual(args.json, "out.json", prog)
+                self.assertIs(args.json, True, prog)
+                with patch("sys.stderr", new=io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parser.parse_args([*prefix, "--json=out.json"])
 
-    def test_non_optimize_commands_reject_output(self):
+    def test_all_commands_accept_output(self):
         modules = (
             (cli.bm, "bm", []),
             (cli.a, "a", []),
             (cli.s, "s:info", ["info"]),
+            (cli.s, "s:status", ["status"]),
             (cli.s, "s:tune", ["tune"]),
             (cli.c2, "c2", []),
             (cli.v, "v", []),
             (cli.p, "p", []),
             (cli.t, "t", []),
+            (_cmd("optimize"), "o", []),
         )
         for mod, prog, prefix in modules:
             with self.subTest(prog=prog):
                 parser = mod._build_parser()
-                with patch("sys.stderr", new=io.StringIO()):
-                    with self.assertRaises(SystemExit):
-                        parser.parse_args([*prefix, "--output", "out.json"])
+                args = parser.parse_args([*prefix, "--output", "out.json"])
+                self.assertEqual(args.output, "out.json", prog)
+                args = parser.parse_args([*prefix, "--output", "-"])
+                self.assertEqual(args.output, "-", prog)
 
     def test_benchmark_json_skips_the_table(self):
         args = SimpleNamespace(json=True)
@@ -499,16 +504,6 @@ class TestJsonFlag(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["file"], "bin@abc")
         self.assertNotIn("duration_time", out.getvalue().splitlines()[0])
-
-    def test_benchmark_json_writes_file(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "bench.json"
-            args = SimpleNamespace(json=str(path))
-            with patch("sys.stdout", new=io.StringIO()) as out:
-                cli.bm._print_result(args, _env_df(), None)
-            self.assertEqual(out.getvalue(), "")
-            payload = json.loads(path.read_text())
-            self.assertEqual(payload["file"], "bin@abc")
 
     def test_system_info_without_cpu_flag(self):
         parser = cli.s._build_parser()
@@ -3316,8 +3311,8 @@ class TestOptionHelpers(unittest.TestCase):
     def test_flag_only(self):
         parser = _PerfconfigParser.parser("plot")
         self.assertFalse(cli.p._flag_only(parser, "logx"))
-        self.assertFalse(cli.p._flag_only(parser, "json"))
-        self.assertTrue(cli.p._optional_value(parser, "json"))
+        self.assertTrue(cli.p._flag_only(parser, "json"))
+        self.assertFalse(cli.p._optional_value(parser, "json"))
         tune = cli.s._subparser(cli.s._build_parser(), "tune")
         self.assertTrue(cli.p._flag_only(tune, "dry-run"))
 
@@ -3328,24 +3323,21 @@ class TestOptionHelpers(unittest.TestCase):
             ["mov eax, 42"],
             config_path=_write_perfconfig(self, "[analyze]\njson = true\n"),
         )
-        self.assertEqual(argv, ["mov eax, 42", "--json"])
+        self.assertEqual(argv, ["--json", "mov eax, 42"])
         args, unknown = parser.parse_known_args(argv)
         self.assertEqual(args.code, "mov eax, 42")
         self.assertTrue(args.json)
         self.assertEqual(unknown, [])
 
-    def test_json_config_path_is_used_when_cli_is_absent(self):
+    def test_json_config_rejects_a_path(self):
         parser = cli.a._build_parser()
-        argv = cli.a.apply_perfconfig(
-            parser,
-            ["mov eax, 42"],
-            config_path=_write_perfconfig(self, "[analyze]\njson = out.json\n"),
-        )
-        self.assertEqual(argv, ["mov eax, 42", "--json=out.json"])
-        args, unknown = parser.parse_known_args(argv)
-        self.assertEqual(args.code, "mov eax, 42")
-        self.assertEqual(args.json, "out.json")
-        self.assertEqual(unknown, [])
+        with patch("sys.stderr", new=io.StringIO()):
+            with self.assertRaises(SystemExit):
+                cli.a.apply_perfconfig(
+                    parser,
+                    ["mov eax, 42"],
+                    config_path=_write_perfconfig(self, "[analyze]\njson = out.json\n"),
+                )
 
     def test_cli_json_is_not_duplicated(self):
         parser = cli.a._build_parser()
@@ -3355,6 +3347,19 @@ class TestOptionHelpers(unittest.TestCase):
             config_path=_write_perfconfig(self, "[analyze]\njson = true\n"),
         )
         self.assertEqual(argv, ["--json", "mov eax, 42"])
+
+    def test_output_config_is_used_when_cli_is_absent(self):
+        parser = cli.a._build_parser()
+        argv = cli.a.apply_perfconfig(
+            parser,
+            ["mov eax, 42"],
+            config_path=_write_perfconfig(self, "[analyze]\noutput = out.json\n"),
+        )
+        self.assertEqual(argv, ["--output=out.json", "mov eax, 42"])
+        args, unknown = parser.parse_known_args(argv)
+        self.assertEqual(args.code, "mov eax, 42")
+        self.assertEqual(args.output, "out.json")
+        self.assertEqual(unknown, [])
 
     def test_system_profile_overrides_are_ignored_for_info(self):
         parser = cli.s._build_parser()
@@ -3792,18 +3797,17 @@ class TestSystemTune(unittest.TestCase):
         resolve.assert_called_once_with("latency", {"aslr": True})
         self.assertIn('"aslr": true', buf.getvalue())
 
-    def test_status_writes_the_json_profile_to_a_file(self):
+    def test_status_writes_the_json_profile_to_stdout(self):
         profile = {"aslr": 0, "governor": "performance"}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "current.json"
-            with patch.object(
-                cli.perf.system,
-                "status",
-                return_value=self.status_df(profile=profile),
-            ):
-                with patch("sys.stdout", new=io.StringIO()):
-                    cli.s.main(self.args(command="status", json=str(path)))
-            self.assertEqual(json.loads(path.read_text()), profile)
+        buf = io.StringIO()
+        with patch.object(
+            cli.perf.system,
+            "status",
+            return_value=self.status_df(profile=profile),
+        ):
+            with patch("sys.stdout", buf):
+                cli.s.main(self.args(command="status", json=True))
+        self.assertEqual(json.loads(buf.getvalue()), profile)
 
     def test_status_json_falls_back_to_records_without_a_profile(self):
         with patch.object(cli.perf.system, "status", return_value=self.status_df()):

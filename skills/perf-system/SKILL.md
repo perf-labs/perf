@@ -11,21 +11,22 @@ Run once per host/session, before measuring. Record the artifacts.
 
 ```sh
 uname -r                                      # Linux 6.x expected; x86-64 + glibc
-perf system info --json env.json              # topology, current CPU frequency, caches
+perf system info --json > env.json              # topology, current CPU frequency, caches
 perf system status                            # read-only: values tune would set
 perf system status --profile=latency          # a specific profile
-perf system status --json current.json        # capture current values for rollback
+perf system status --json > current.json        # capture current values for rollback
 perf system tune --dry-run                    # plan; writes nothing, no sudo
 perf system tune --dry-run --profile=latency
 perf system tune --user --dry-run             # user-available settings only
 perf system tune --profile=latency            # apply (may re-exec through sudo)
 perf system tune --profile=current.json       # restore captured profile
-perf system test --cpu 0 --json selftest.json   # measured vs documented/model values
+perf system test --cpu 0 --json > selftest.json   # measured vs documented/model values
 ```
 
-`perf system tune` writes system state. Always run `perf system status --json
-FILE` first and restore with `perf system tune --profile=FILE` after the
-session. Use one tuning profile for the entire baseline/candidate experiment;
+`perf system tune` writes system state. Always save the current state first with
+`perf system status --json --output current.json` (or `--json > current.json`)
+and restore with `perf system tune --profile=current.json` after the session.
+Use one tuning profile for the entire baseline/candidate experiment;
 never change governor, frequency, turbo, SMT, THP, ASLR, affinity, NUMA policy,
 or kernel between baseline and candidate.
 
@@ -136,9 +137,10 @@ numbers.
 
 ## Session hygiene
 
-- Capture `perf system info --json env.json`, `perf system status --json
-  current.json`, and `perf system test --cpu 0 --json selftest.json` in the
-  experiment directory.
+- Capture `perf system info --json --output env.json`,
+  `perf system status --json --output current.json`, and
+  `perf system test --cpu 0 --json --output selftest.json` in the experiment
+  directory.
 - Freeze and record one tuning profile for the whole experiment. Keep affinity,
   NUMA policy, and nice priority identical across baseline and candidate.
 - Restore the saved profile after tuning, clean up scratch binaries/data, and

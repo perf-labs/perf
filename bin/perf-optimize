@@ -38,8 +38,10 @@ from perf.cfg import (
     parse_override_value,
 )
 from perf.data import (
+    add_output_argument,
     emit_json,
     format_frame,
+    with_output,
 )
 from perf.opt import default_output, describe, merge_config, report_json
 from perf.util import split_after_dashes
@@ -163,6 +165,7 @@ def format_report(df):
     return format_frame(out)
 
 
+@with_output
 def main(args, data_paths):
     if getattr(args, "list_targets", False):
         from perf.opt import _match_hotness, collect_hotness, discover_functions
@@ -202,7 +205,7 @@ def main(args, data_paths):
                 }
             )
         if getattr(args, "json", False):
-            emit_json(rows, args.json)
+            emit_json(rows)
         else:
             print(f"{'name':40} {'address':12} {'size':6} hotness")
             for row in rows:
@@ -217,7 +220,7 @@ def main(args, data_paths):
             "an input binary is required, e.g. `perf optimize a.out -- data/`"
         )
     data_paths = _profiling_data(data_paths)
-    requested = getattr(args, "output", None)
+    requested = getattr(args, "output_binary", None)
     if requested is None or requested is True:
         output = default_output(str(target))
     else:
@@ -239,7 +242,7 @@ def main(args, data_paths):
     except (ValueError, OSError) as ex:
         raise SystemExit(str(ex)) from ex
     if getattr(args, "json", False):
-        emit_json(report_json(df), args.json)
+        emit_json(report_json(df))
     elif bool(getattr(args, "dry_run", False)):
         print(describe(df))
     else:
@@ -299,8 +302,8 @@ def _build_parser():
     )
     parser.add_argument(
         "-o",
-        "--output",
-        dest="output",
+        "--output-binary",
+        dest="output_binary",
         nargs="?",
         const=True,
         default=None,
@@ -310,12 +313,10 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write the optimization report as JSON to FILE, or to stdout without FILE",
+        action="store_true",
+        help="write the optimization report as JSON to stdout instead of the table",
     )
+    add_output_argument(parser)
     parser.add_argument(
         "--config",
         dest="config",

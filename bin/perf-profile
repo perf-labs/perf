@@ -36,8 +36,10 @@ from perf.data import (
     _filter_list_df,
     _list_patterns,
     _resolve_list_columns,
+    add_output_argument,
     emit_json,
     format_trace_table,
+    with_output,
 )
 from perf.prof import profile
 from perf.util import split_after_dashes
@@ -58,6 +60,7 @@ def apply_perfconfig(parser, argv, config_path=None):
     )
 
 
+@with_output
 def main(args):
     cmd = list(getattr(args, "paths", None) or []) or [
         a for a in (getattr(args, "command", None) or []) if a != "--"
@@ -95,7 +98,7 @@ def main(args):
         print("perf profile interrupted", file=sys.stderr)
         raise SystemExit(130) from exc
     if getattr(args, "json", False):
-        emit_json((getattr(df, "attrs", {}) or {}).get("payload", []), args.json)
+        emit_json((getattr(df, "attrs", {}) or {}).get("payload", []))
     else:
         table = format_trace_table(df)
         if table:
@@ -155,7 +158,7 @@ def _list_targets(args, cmd):
     df = _filter_list_df(df, _list_patterns(raw_targets))
     df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
     if getattr(args, "json", False):
-        emit_json(df.to_dict(orient="records"), args.json)
+        emit_json(df.to_dict(orient="records"))
     else:
         print(format_trace_table(perf.info.hex_addresses(df)))
 
@@ -195,13 +198,10 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write the JSON envelope to FILE, or to stdout without FILE, instead "
-        "of the table",
+        action="store_true",
+        help="write the JSON envelope to stdout instead of the table",
     )
+    add_output_argument(parser)
     parser.add_argument(
         "--buffer-size",
         dest="buffer_size",

@@ -16,12 +16,12 @@ source instead.
 ```sh
 # DATA is required after `--` (non-empty)
 perf optimize ./app --list -- bench.json
-perf optimize ./app --list --json hot.json -- bench.json
+perf optimize ./app --list --json > hot.json -- bench.json
 perf optimize ./app --dry-run -- bench.json
 
 # rewrite; default output is EXEC.opt<EXT> (a.out -> a.opt.out)
 perf optimize ./app -- bench.json
-perf optimize ./app -o ./app.opt --opt peephole,branch --json report.json -- bench.json
+perf optimize ./app -o ./app.opt --opt peephole,branch --json > report.json -- bench.json
 perf optimize ./app -o ./app.opt --opt layout --config.layout.align=64 -- data/
 perf optimize ./app -o ./app.opt -- bench.json profile.json perf.data
 ```
@@ -30,8 +30,9 @@ perf optimize ./app -o ./app.opt -- bench.json profile.json perf.data
 | --------------------------- | ----------------------------------------------------------------------------------------------- |
 | `EXEC`                      | 64-bit x86-64 ELF binary to rewrite                                                             |
 | `DATA ...`                  | benchmark/profile/analyze JSON, a directory of result files, or `perf.data` (via `perf script`) |
-| `-o`, `--output PATH`       | output binary path; default `EXEC.opt<EXT>` (e.g. `a.opt.out`)                                  |
-| `--json [FILE]`             | write optimization report JSON to FILE or stdout instead of the table                           |
+| `-o`, `--output-binary PATH` | output binary path; default `EXEC.opt<EXT>` (e.g. `a.opt.out`)                                 |
+| `--json`                    | write optimization report JSON to stdout instead of the table                                   |
+| `--output FILE`             | write report output to FILE instead of stdout (`-` means stdout)                                |
 | `--opt LIST` / `config.opt` | passes: `peephole`, `branch`, `layout`, `align` (default from `[optimize] opt`)                 |
 | `--config.layout.align=N`   | function alignment power of two for `layout`/`align`                                            |
 | `--config.layout.order=...` | `hot-first` or `as-is` function order                                                           |
@@ -77,17 +78,17 @@ results are also accepted.
    and optimized code for changed functions where applicable, and run the
    target's normal correctness tests.
    ```sh
-   perf analyze ./app:hot -e assembly-intel --json old.json
-   perf analyze ./app.opt:hot -e assembly-intel --json new.json
-   perf compare --json proof.json -- old.json new.json
+   perf analyze ./app:hot -e assembly-intel --json > old.json
+   perf analyze ./app.opt:hot -e assembly-intel --json > new.json
+   perf compare --json > proof.json -- old.json new.json
    ```
 2. **Measured speed:** benchmark original and optimized with identical pinned
    config/inputs/mode/events, then decide with `perf compare`; check that the
    expected slot/counter moved (see [`README.md`](../README.md),
    [`benchmark`](../perf-benchmark/SKILL.md) for `PIN`, and [`compare`](../perf-compare/SKILL.md)).
    ```sh
-   perf benchmark ./app:hot -n old -m throughput -e cycles,instructions "${PIN[@]}" --json old-bench.json
-   perf benchmark ./app.opt:hot -n new -m throughput -e cycles,instructions "${PIN[@]}" --json new-bench.json
+   perf benchmark ./app:hot -n old -m throughput -e cycles,instructions "${PIN[@]}" --json > old-bench.json
+   perf benchmark ./app.opt:hot -n new -m throughput -e cycles,instructions "${PIN[@]}" --json > new-bench.json
    perf compare -b old -e cycles/operations,instructions/operations -- old-bench.json new-bench.json
    ```
 3. Keep the original binary until the change is accepted; remove scratch
@@ -104,8 +105,10 @@ results are also accepted.
 - **Unproven rewrites.** `peephole`/`branch` silently keep originals when the
   proof fails; check the report/debug output instead of assuming every site
   changed.
-- **Expecting `--json` to choose the binary path.** `--json` writes the report;
-  `-o/--output` selects the optimized binary path (both can be used together).
+- **Expecting `--json` to choose the binary path.** `--json` writes the report
+  to stdout (use `--output FILE` or redirect with `>` to save it);
+  `-o/--output-binary` selects the optimized binary path (both can be used
+  together).
 - **Proof is not speed.** Equivalence guarantees semantics, not a faster
   program. Always measure old vs optimized and require a mechanism.
 - **Binary-only fixes are local.** Layout/alignment/peephole cannot fix an

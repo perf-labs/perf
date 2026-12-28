@@ -22,7 +22,7 @@
 
 // REQUIRES: x86_64, g++
 // RUN: g++ -O3 -std=c++20 -I ../../lib hot_path.cpp -o hot_path.bin
-// RUN: perf profile -f hot_begin..hot_end -e duration_time --json hot_path.profile.json -- ./hot_path.bin 1000
+// RUN: perf profile -f hot_begin..hot_end -e duration_time --json --output hot_path.profile.json -- ./hot_path.bin 1000
 // RUN: perf view -e duration_time/operations -g name --stat median -- hot_path.profile.json
 // RUN: perf benchmark hot_path.bin:hot_begin..hot_end --data.arg0=1000 -m throughput -n hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3
 // TIP: one PERF_LABEL pair in run() spans encode/transform/reduce: profile times the whole hot path in a single run and the region benchmarks on its own (arg0 is the count, still in rdi at hot_begin); finish() after hot_end leaves patch room for the profiler detour (no nop padding); no config pins: perf sweeps and prunes branch/cache tiers itself

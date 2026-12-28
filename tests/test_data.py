@@ -28,6 +28,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pandas as pd
@@ -1192,19 +1193,43 @@ class TestJsonEmit(unittest.TestCase):
             pr.emit_json({"value": 1})
         self.assertEqual(out.getvalue(), '{\n  "value": 1\n}\n')
 
-    def test_emit_json_writes_file(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "nested" / "out.json"
-            with patch("sys.stdout", new=io.StringIO()) as out:
-                saved = pr.emit_json({"value": 1}, str(path))
-            self.assertEqual(out.getvalue(), "")
-            self.assertEqual(saved, str(path))
-            self.assertEqual(pr.loads_json(path.read_bytes()), {"value": 1})
-
-    def test_emit_json_dash_writes_stdout(self):
+    def test_write_json_text_writes_stdout(self):
         with patch("sys.stdout", new=io.StringIO()) as out:
-            pr.emit_json({"value": 1}, "-")
-        self.assertEqual(out.getvalue(), '{\n  "value": 1\n}\n')
+            pr.write_json_text('{"value": 1}')
+        self.assertEqual(out.getvalue(), '{"value": 1}\n')
+
+    @staticmethod
+    def _with_output(output):
+        @pr.with_output
+        def command(_args):
+            print("hello")
+            pr.emit_json({"value": 1})
+            return "ok"
+
+        return command(SimpleNamespace(output=output))
+
+    def test_with_output_defaults_to_stdout(self):
+        with patch("sys.stdout", new=io.StringIO()) as out:
+            self.assertEqual(self._with_output(None), "ok")
+            self.assertEqual(self._with_output("-"), "ok")
+        self.assertEqual(
+            out.getvalue(),
+            'hello\n{\n  "value": 1\n}\nhello\n{\n  "value": 1\n}\n',
+        )
+
+    def test_with_output_writes_file_and_creates_parents(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "nested" / "out.txt"
+            with patch("sys.stdout", new=io.StringIO()) as out:
+                self.assertEqual(self._with_output(str(path)), "ok")
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(path.read_text(), 'hello\n{\n  "value": 1\n}\n')
+
+    def test_with_output_reports_write_errors(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit) as ex:
+                self._with_output(d)
+            self.assertIn("cannot write --output", str(ex.exception))
 
     def test_emit_json_large_payload_round_trips(self):
         rows = [{"mode": "latency", "cycles": float(i)} for i in range(20000)]

@@ -42,6 +42,7 @@ from perf.data import (
     _list_patterns,
     _read_result_paths,
     _resolve_list_columns,
+    add_output_argument,
     emit_json,
     envelope_frame,
     format_trace_table,
@@ -51,6 +52,7 @@ from perf.data import (
     merge_envelope_data,
     parse,
     table_to_df,
+    with_output,
 )
 from perf.mca import (
     _SOURCE,
@@ -185,6 +187,7 @@ def parse_target_args(parser, argv):
     )
 
 
+@with_output
 def main(args, paths):
     if getattr(args, "list_targets", False):
         _list_targets(args)
@@ -221,7 +224,7 @@ def main(args, paths):
     except Exception as ex:
         raise SystemExit(str(ex) or f"cannot analyze {file!r}") from ex
     if getattr(args, "json", False):
-        emit_json(_record_envelope(df), args.json)
+        emit_json(_record_envelope(df))
     else:
         print(format_analyze_table(df))
     if getattr(args, "interactive", False):
@@ -271,7 +274,7 @@ def _list_targets(args):
             df, _list_events(getattr(args, "event", None)), strict=False
         )
         if getattr(args, "json", False):
-            emit_json(df.to_dict(orient="records"), args.json)
+            emit_json(df.to_dict(orient="records"))
         else:
             print(format_trace_table(df))
     else:
@@ -290,7 +293,7 @@ def _list_targets(args):
             df, _list_events(getattr(args, "event", None)), strict=False
         )
         if getattr(args, "json", False):
-            emit_json(df.to_dict(orient="records"), args.json)
+            emit_json(df.to_dict(orient="records"))
         else:
             print(format_trace_table(perf.info.hex_addresses(df)))
     if getattr(args, "interactive", False):
@@ -394,13 +397,11 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write the JSON envelope (one record per instruction) to FILE, or to "
-        "stdout without FILE, instead of the table",
+        action="store_true",
+        help="write the JSON envelope (one record per instruction) to stdout "
+        "instead of the table",
     )
+    add_output_argument(parser)
     parser.add_argument("-i", "--interactive", action="store_true")
     parser.add_argument(
         "--debug",

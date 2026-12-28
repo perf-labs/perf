@@ -1,12 +1,12 @@
 # REQUIRES: x86_64
 # RUN: python3 -c "import json; json.dump({'file': {str(i): 'a.out@x' for i in range(40)}, 'name': {str(i): 'func' for i in range(40)}, 'mode': {str(i): 'latency' for i in range(40)}, 'operations': {str(i): 1 for i in range(40)}, 'data.rdi': {str(i): i % 4 for i in range(40)}, 'cycles': {str(i): float(10 + (i % 7)) for i in range(40)}}, open('%t.json', 'w'))"
-# RUN: perf plot -e cycles --json %t.ecdf.json -- %t.json 2> %t.err
-# RUN: perf plot -e cycles -t bar --json %t.bar.json -- %t.json 2>> %t.err
-# RUN: perf plot -e cycles -x data.rdi --json %t.x.json -- %t.json 2>> %t.err
-# RUN: perf plot -e cycles -y cycles --json %t.y.json -- %t.json 2>> %t.err
-# RUN: perf plot -e cycles --config.logy=true --json %t.logy.json -- %t.json 2>> %t.err
-# RUN: perf plot -e cycles -g mode --json %t.g.json -- %t.json 2>> %t.err
-# RUN: perf plot -e cycles -f 'data.rdi == 1' --json %t.f.json -- %t.json 2>> %t.err
+# RUN: perf plot -e cycles --json --output %t.ecdf.json -- %t.json 2> %t.err
+# RUN: perf plot -e cycles -t bar --json > %t.bar.json -- %t.json 2>> %t.err
+# RUN: perf plot -e cycles -x data.rdi --json > %t.x.json -- %t.json 2>> %t.err
+# RUN: perf plot -e cycles -y cycles --json > %t.y.json -- %t.json 2>> %t.err
+# RUN: perf plot -e cycles --config.logy=true --json > %t.logy.json -- %t.json 2>> %t.err
+# RUN: perf plot -e cycles -g mode --json > %t.g.json -- %t.json 2>> %t.err
+# RUN: perf plot -e cycles -f 'data.rdi == 1' --json > %t.f.json -- %t.json 2>> %t.err
 # RUN: python3 -c "import json, pathlib; files = ['ecdf','bar','x','y','logy','g','f']; assert all(json.loads(pathlib.Path('%t.' + f + '.json').read_text()) for f in files); print('PLOT-JSON')" | %FileCheck %s
 # RUN: perf plot -e cycles --config.backend=ascii -- %t.json > %t.ascii 2>> %t.err
 # RUN: perf plot -e cycles --config.backend=ascii --config.logx=true --config.logy=true -- %t.json > %t.logascii 2>> %t.err

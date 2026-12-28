@@ -46,6 +46,7 @@ from perf.data import (
     _find_baseline_rows,
     _group_series,
     _inject_baselines,
+    add_output_argument,
     apply_filter,
     apply_sort,
     derived_metrics,
@@ -61,6 +62,7 @@ from perf.data import (
     resolve_groupby,
     stdin_is_pipe,
     table_to_df,
+    with_output,
 )
 from perf.mca import (
     format_analyze_table,
@@ -136,6 +138,7 @@ def _load_with_stdin(args, raw_input):
         sys.stdin = stream
 
 
+@with_output
 def main(args):
     args.data = getattr(args, "paths", None) or getattr(args, "data", None) or []
     if not args.data and not stdin_is_pipe():
@@ -163,7 +166,7 @@ def main(args):
         frame = df[[c for c in spec if c in df.columns]]
         frame = apply_sort(frame, sort_by)
         if getattr(args, "json", False):
-            emit_json(frame.to_dict(orient="records"), args.json)
+            emit_json(frame.to_dict(orient="records"))
         else:
             print_table(frame)
         if args.interactive:
@@ -193,7 +196,7 @@ def main(args):
         frame = out[_show_columns(columns, groupby, out, events)]
     frame = apply_sort(frame, sort_by)
     if getattr(args, "json", False):
-        emit_json(frame.to_dict(orient="records"), args.json)
+        emit_json(frame.to_dict(orient="records"))
     else:
         print_table(frame)
     if args.interactive:
@@ -247,7 +250,7 @@ def _view_analyze(args, df, raw=None):
         frame = prepare_analyze_frame(df, explicit=False)
     frame = apply_sort(frame, sort_by)
     if getattr(args, "json", False):
-        emit_json(frame.to_dict(orient="records"), args.json)
+        emit_json(frame.to_dict(orient="records"))
     else:
         print(format_analyze_table(frame))
     if getattr(args, "interactive", False):
@@ -459,13 +462,10 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write JSON records to FILE, or to stdout without FILE, instead of "
-        "the table",
+        action="store_true",
+        help="write JSON records to stdout instead of the table",
     )
+    add_output_argument(parser)
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser
 

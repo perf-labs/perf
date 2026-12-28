@@ -2283,6 +2283,7 @@ class TestSystemTestConfig(unittest.TestCase):
             module._st_cpu_values(-1)
         parser = module._build_parser()
         self.assertEqual(parser.parse_args(["--cpu", "0,1,2"]).cpu, ["0,1,2"])
+        self.assertEqual(parser.parse_args(["--output", "out.json"]).output, "out.json")
         for arg in (
             "--config.cpu=0",
             "--config.iterations=1",

@@ -14,7 +14,7 @@ producing command skill for measurement semantics.
 ## Basic use
 
 ```sh
-perf benchmark a.out:func -e cycles,instructions --json bench.json
+perf benchmark a.out:func -e cycles,instructions --json > bench.json
 perf plot -- bench.json
 
 # pipe directly from a producer
@@ -24,7 +24,7 @@ perf benchmark a.out:func | perf plot
 perf plot -t ecdf -e cycles -g '' -- bench.json
 
 # chart an analyze envelope as a control-flow graph (CFG)
-perf analyze a.out:func --json analyze.json
+perf analyze a.out:func --json > analyze.json
 perf plot -t cfg -- analyze.json
 perf analyze a.out:func -e address,size,assembly-intel | perf plot -t cfg
 
@@ -43,7 +43,8 @@ perf plot --json -- bench.json
 | `-g`, `--group-by KEYS` | Grouping for hues; default `file,name,mode` plus config/data parameters; `-g ''` draws one series/scaling line                                        |
 | `-f`, `--filter EXPR`   | Pandas query filter applied to rows (same syntax as `perf view`)                                                                                      |
 | `--config CONFIG`       | Plot config JSON or perfconfig file, inline JSON, or `-` stdin (matplotlib style/rcParams, `backend`, `logx`/`logy`, figure options)                  |
-| `--json [FILE]`         | Write plotted JSON records to FILE or stdout instead of drawing charts                                                                                |
+| `--json`                | Write plotted JSON records to stdout instead of drawing charts                                                                                        |
+| `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                                                             |
 | `-i`, `--interactive`   | Open IPython with `perf`, `df`, and `plt`                                                                                                             |
 
 Defaults come from `[plot]` in `etc/perfconfig` (see
@@ -66,7 +67,7 @@ perf plot -t ecdf,hist -e cycles -- bench.json
 perf plot --type ecdf --type bar -e cycles -e instructions -- bench.json
 
 # scaling over an input/config axis
-perf benchmark a.out:func -e cycles --data.rsi='[1,2,4]' --json scale.json
+perf benchmark a.out:func -e cycles --data.rsi='[1,2,4]' --json > scale.json
 perf plot -t line -x data.rsi -y cycles -- scale.json
 
 # per-group series, log axes, analytics
@@ -119,9 +120,10 @@ perf plot -t ecdf -e cycles -g '' --config.style=dark_background -- bench.json
 - **CFG missing columns.** `-t cfg` fails or cannot draw without `address`,
   `size`, and assembly columns; keep them when filtering/selecting analyze
   output.
-- **Terminal vs file output.** The CLI draws/prints or emits JSON records with
-  `--json`; it does not take an output file option. Use the Python API
-  `perf.plot(..., output=...)` for image files, and do not assume sixel support.
+- **Terminal vs file output.** The CLI draws charts or emits JSON records to
+  stdout; use `--output FILE` (or redirect with `>` for JSON/text) to save them.
+  Use the Python API `perf.plot(..., output=...)` for image files, and do not
+  assume sixel support.
 - **Wrong layout grammar.** `+` overlays types, `,` separates columns in one
   row, and repeated `-t` starts a new row; check the rendered layout or use
   `--json` to inspect rows.

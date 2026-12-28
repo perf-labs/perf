@@ -3,7 +3,7 @@
 # RUN: perf analyze 'mov eax, 42' -e assembly-intel,data* --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: perf analyze 'mov eax, 42' -e '*' --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
 # RUN: perf analyze 'mov eax, 42' --arch=skylake 2>> %t.err | %pandoc -f markdown -t plain --columns=1000 >> %t.log
-# RUN: perf analyze 'mov eax, 42' -e assembly-intel --json %t.json --arch=skylake 2>> %t.err
+# RUN: perf analyze 'mov eax, 42' -e assembly-intel --json > %t.json --arch=skylake 2>> %t.err
 # RUN: cat %t.log %t.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel encoding

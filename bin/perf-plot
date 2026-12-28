@@ -48,6 +48,7 @@ from perf.core import _DURATION_TIME, _split_groups
 from perf.data import (
     _as_records,
     _read_result_paths,
+    add_output_argument,
     apply_filter,
     data_columns,
     emit_json,
@@ -59,6 +60,7 @@ from perf.data import (
     resolve_groupby,
     stdin_is_pipe,
     table_to_df,
+    with_output,
 )
 from perf.plot import (
     _CHART,
@@ -111,6 +113,7 @@ def groups(value, expand=True):
     return _split_groups(value, [_DURATION_TIME], expand=expand)
 
 
+@with_output
 def main(args):
     config = _resolve_plot_config(args, getattr(args, "unknown", None) or [])
     perf.plot.config = config
@@ -137,6 +140,7 @@ def main(args):
                 single = copy.copy(args)
                 single.data = [str(path)]
                 single.paths = [str(path)]
+                single.output = None
                 main(single)
             return
     loaded = apply_filter(_as_records(load(args)), getattr(args, "filter", None))
@@ -188,7 +192,7 @@ def main(args):
     df, xaxis = _resolve_axis(df, getattr(args, "xaxis", None))
     df, yaxis = _resolve_axis(df, getattr(args, "yaxis", None))
     if getattr(args, "json", False):
-        emit_json(df.to_dict(orient="records"), args.json)
+        emit_json(df.to_dict(orient="records"))
     else:
         try:
             # pylint: disable-next=not-callable
@@ -310,7 +314,7 @@ def _flow_records(df):
 def _main_flow(args, config, type_groups, df):
     _require_flow(df)
     if getattr(args, "json", False):
-        emit_json(_flow_records(df), args.json)
+        emit_json(_flow_records(df))
     else:
         try:
             # pylint: disable-next=not-callable
@@ -521,13 +525,10 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write plotted JSON records to FILE, or to stdout without FILE, "
-        "instead of drawing charts",
+        action="store_true",
+        help="write plotted JSON records to stdout instead of drawing charts",
     )
+    add_output_argument(parser)
     parser.add_argument("-i", "--interactive", action="store_true")
     return parser
 

@@ -1,5 +1,5 @@
 # REQUIRES: x86_64, gcc, pmu
-# RUN: gcc -O2 -fPIE -pie -I%S/../../lib -o %t %S/profile_labels.c && perf profile -f loop_begin -e duration_time --json %t.profile.json -- %t 2> %t.err
+# RUN: gcc -O2 -fPIE -pie -I%S/../../lib -o %t %S/profile_labels.c && perf profile -f loop_begin -e duration_time --json --output %t.profile.json -- %t 2> %t.err
 # RUN: cat %t.profile.json %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: "name": "track-{{[0-9a-f]+}}"

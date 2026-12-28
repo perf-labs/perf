@@ -22,17 +22,17 @@
 
 // REQUIRES: x86_64, rustc
 // RUN: rustc --edition 2021 --crate-type=cdylib -C opt-level=3 -C panic=abort algorithm.rs -o algorithm.so
-// RUN: perf benchmark algorithm.so:sum_chain --data.arg0=4096 -m latency -n chain --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.chain.json
-// RUN: perf benchmark algorithm.so:sum_pairs --data.arg0=4096 -m latency -n pairs --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.pairs.json
+// RUN: perf benchmark algorithm.so:sum_chain --data.arg0=4096 -m latency -n chain --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.chain.json
+// RUN: perf benchmark algorithm.so:sum_pairs --data.arg0=4096 -m latency -n pairs --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.pairs.json
 // RUN: perf compare -g mode -e duration_time/operations -- algorithm.chain.json algorithm.pairs.json
-// RUN: perf benchmark algorithm.so:sum_serial --data.arg0=16384 --thread.affinity=none -m latency -n serial --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.serial.json
-// RUN: perf benchmark algorithm.so:sum_parallel --data.arg0=16384 --thread.affinity=none -m latency -n parallel --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.parallel.json
+// RUN: perf benchmark algorithm.so:sum_serial --data.arg0=16384 --thread.affinity=none -m latency -n serial --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.serial.json
+// RUN: perf benchmark algorithm.so:sum_parallel --data.arg0=16384 --thread.affinity=none -m latency -n parallel --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.parallel.json
 // RUN: perf compare -g mode -e duration_time/operations -- algorithm.serial.json algorithm.parallel.json
-// RUN: perf benchmark algorithm.so:count_hash --data.arg0=50000 -m latency -n hash --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.hash.json
-// RUN: perf benchmark algorithm.so:count_btree --data.arg0=50000 -m latency -n btree --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.btree.json
+// RUN: perf benchmark algorithm.so:count_hash --data.arg0=50000 -m latency -n hash --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.hash.json
+// RUN: perf benchmark algorithm.so:count_btree --data.arg0=50000 -m latency -n btree --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.btree.json
 // RUN: perf compare -g mode -e duration_time/operations -- algorithm.hash.json algorithm.btree.json
-// RUN: perf benchmark algorithm.so:sort_unstable --data.arg0=30000 -m latency -n unstable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.unstable.json
-// RUN: perf benchmark algorithm.so:sort_stable --data.arg0=30000 -m latency -n stable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json algorithm.stable.json
+// RUN: perf benchmark algorithm.so:sort_unstable --data.arg0=30000 -m latency -n unstable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.unstable.json
+// RUN: perf benchmark algorithm.so:sort_stable --data.arg0=30000 -m latency -n stable --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > algorithm.stable.json
 // RUN: perf compare -g mode -e duration_time/operations -- algorithm.unstable.json algorithm.stable.json
 // RUN: perf benchmark algorithm.so:string_hash --data.arg0=0x4200000000 --data.arg1=44 '--data[0x4200000000:]=the quick brown fox jumps over the lazy dog' -m throughput -n string --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3
 // RUN: perf analyze algorithm.so:count_hash -e index,assembly-intel,source-decompile-rust --data.arg0=1000 --config.backend.explore.steps=128 --config.backend.explore.states=32

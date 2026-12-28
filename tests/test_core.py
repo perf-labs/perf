@@ -3602,6 +3602,19 @@ class TestThreadSharedState(unittest.TestCase):
             patch.object(core, "_measure_threads_count", return_value=1),
         ):
             core._check_growth(100, used=0, budget=204800)
+        with (
+            patch.object(core, "_memory_snapshot", return_value=(1024.0, 5)),
+            patch.object(core, "_measure_threads_count", return_value=1),
+            patch.object(core, "_available_memory", return_value=1 << 30),
+        ):
+            core._check_growth(100, used=300000, budget=204800)
+        with (
+            patch.object(core, "_memory_snapshot", return_value=(1024.0, 5)),
+            patch.object(core, "_measure_threads_count", return_value=1),
+            patch.object(core, "_available_memory", return_value=500000),
+        ):
+            with self.assertRaises(MemoryError):
+                core._check_growth(100, used=400000, budget=204800)
 
 
 class TestFastProbePaths(unittest.TestCase):

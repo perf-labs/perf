@@ -22,9 +22,9 @@
 
 // REQUIRES: x86_64, g++, pmu
 // RUN: g++ -O3 -std=c++20 -c branch.cpp -o branch.cpp.o
-// RUN: perf benchmark branch.cpp.o:branchy --branch=predictable -m throughput -e cycles,branch-instructions,branch-misses --config.backend.samples=2 --config.backend.iterations=3 --json branch.cpp.predictable.json
-// RUN: perf benchmark branch.cpp.o:branchy --branch=unpredictable -m throughput -e cycles,branch-instructions,branch-misses --config.backend.samples=2 --config.backend.iterations=3 --json branch.cpp.unpredictable.json
-// RUN: perf benchmark branch.cpp.o:branchless -m throughput -e cycles,branch-instructions,branch-misses --config.backend.samples=2 --config.backend.iterations=3 --json branch.cpp.branchless.json
+// RUN: perf benchmark branch.cpp.o:branchy --branch=predictable -m throughput -e cycles,branch-instructions,branch-misses --config.backend.samples=2 --config.backend.iterations=3 --json > branch.cpp.predictable.json
+// RUN: perf benchmark branch.cpp.o:branchy --branch=unpredictable -m throughput -e cycles,branch-instructions,branch-misses --config.backend.samples=2 --config.backend.iterations=3 --json > branch.cpp.unpredictable.json
+// RUN: perf benchmark branch.cpp.o:branchless -m throughput -e cycles,branch-instructions,branch-misses --config.backend.samples=2 --config.backend.iterations=3 --json > branch.cpp.branchless.json
 // RUN: perf view -e 'cycles/operations,branch-misses' -g name,config.branch --stat median -- branch.cpp.predictable.json branch.cpp.unpredictable.json branch.cpp.branchless.json
 // RUN: perf compare -g mode -e cycles/operations -- branch.cpp.predictable.json branch.cpp.unpredictable.json
 // RUN: perf compare -g mode -e cycles/operations -- branch.cpp.unpredictable.json branch.cpp.branchless.json

@@ -521,7 +521,7 @@ perf system tune --profile=latency --profile.aslr=true --dry-run
 Capture the current values, then apply and restore:
 
 ```sh
-perf system status --json current.json  # snapshot before tuning
+perf system status --json > current.json  # snapshot before tuning
 perf system tune --profile=latency      # writes; may re-exec through sudo
 perf system tune --profile=current.json # restore the snapshot
 ```
@@ -533,7 +533,7 @@ perf system tune --profile=current.json # restore the snapshot
 | `throughput`  | sustained: turbo/SMT on, THP always, `swappiness=10`              |
 | `powersave`   | low power: powersave governor, power EPP, min frequency, no turbo |
 
-There is no hidden rollback state: `status --json current.json` writes the
+There is no hidden rollback state: `status --json > current.json` writes the
 current values as a profile, and `tune --profile=current.json` applies them
 later. A JSON profile merges over the stock settings, and
 `--profile.KEY=VALUE` wins over both:
@@ -542,8 +542,9 @@ later. A JSON profile merges over the stock settings, and
 perf system tune --profile=latency.json --profile.aslr=true --dry-run
 ```
 
-See [profiles and settings](bin/README.md#profiles). Every system command takes
-`--json [FILE]`; `perf system info -e 'L*'` selects columns by wildcard.
+See [profiles and settings](bin/README.md#profiles). Every system command accepts
+`--json` and `--output FILE` (writes to stdout by default);
+`perf system info -e 'L*'` selects columns by wildcard.
 
 > [!WARNING]
 > Tuning changes the machine. Save the current profile once, use one profile for
@@ -695,7 +696,7 @@ calls. `null` counters are unread, never zero. See [How it works](src/README.md#
 
 ```sh
 perf benchmark fizz_cpp.o:fizz_buzz -n cpp -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_cpp.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > fizz_cpp.json
 
 perf view -- fizz_cpp.json
 perf view -e 'cycles/operations,instructions/operations' \
@@ -703,7 +704,8 @@ perf view -e 'cycles/operations,instructions/operations' \
 perf view -g '' -s '' -- fizz_cpp.json     # raw rows
 ```
 
-`--json FILE` writes a self-describing envelope: every row repeats its
+`--json` writes a self-describing envelope to stdout; use `--output FILE` (or
+redirect with `>`, e.g. `> fizz_cpp.json`) to save it: every row repeats its
 `mode`, `config`, `data`, `operations`, and measured counters. `perf view`
 reads envelopes, directories of envelopes (`perf view -- results/`), pandas
 `df.to_json()` tables, and piped JSON.
@@ -782,7 +784,7 @@ perf benchmark 'mov rax, [rdi]' -m latency -e cycles \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
   --config.dcache=hot,cold --config.dtlb=hot --config.icache=hot \
   --config.itlb=hot --config.branch=predictable --config.code.align=16 \
-  --config.backend.samples=20 --json cache.json
+  --config.backend.samples=20 --json > cache.json
 perf view -e 'config.dcache,cycles' -g 'config.dcache' \
   --stat min,median,p90 -- cache.json
 ```
@@ -864,7 +866,7 @@ before its internal branch targets. Target the region:
 
 ```sh
 perf benchmark 'fizz.s:fizz_buzz..fizz_end' -n asm -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_asm.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > fizz_asm.json
 perf view -g 'data.rdi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90 -- fizz_asm.json
 ```
@@ -910,7 +912,7 @@ perf benchmark fizz_c.o:fizz --list
 
 ```sh
 perf benchmark fizz_c.o:fizz_buzz -n c -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_c.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > fizz_c.json
 perf view -g 'data.rdi' \
   -e 'cycles/operations,instructions/operations,instructions/cycles' \
   --stat min,median,p90 -- fizz_c.json
@@ -952,7 +954,7 @@ perf benchmark fizz_cpp.o:fizz --list
 
 ```sh
 perf benchmark fizz_cpp.o:fizz_buzz -n cpp -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_cpp.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > fizz_cpp.json
 perf view -g 'data.rdi' \
   -e 'cycles/operations,instructions/operations,instructions/cycles' \
   --stat min,median,p90 -- fizz_cpp.json
@@ -994,7 +996,7 @@ slots).
 ```sh
 rustc --edition=2021 -C opt-level=3 --crate-type=lib --emit=obj -o fizz_rust.o fizz_rs.rs
 perf benchmark fizz_rust.o:fizz_buzz -n rust -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_rust.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > fizz_rust.json
 perf view -g 'data.rdi' \
   -e 'cycles/operations,instructions/operations,instructions/cycles' \
   --stat min,median,p90 -- fizz_rust.json
@@ -1028,7 +1030,7 @@ rust = perf.benchmark(
 ```sh
 zig build-obj -O ReleaseFast -femit-bin=fizz_zig.o fizz_zig.zig
 perf benchmark fizz_zig.o:fizz_buzz -n zig -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json fizz_zig.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > fizz_zig.json
 perf view -g 'data.rdi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90 -- fizz_zig.json
 ```
@@ -1076,9 +1078,9 @@ g++ -O3 -I . -c -o sort_cpp.o sort_cpp.cpp
 rustc --edition=2021 -C opt-level=3 --crate-type=lib --emit=obj -o sort_rust.o sort_rs.rs
 
 perf benchmark sort_cpp.o:sort_bench -n cpp-sort -m throughput \
-  -e cycles,instructions --data.rsi=16 --json sort_cpp.json
+  -e cycles,instructions --data.rsi=16 --json > sort_cpp.json
 perf benchmark sort_rust.o:sort_bench -n rust-sort -m throughput \
-  -e cycles,instructions --data.rsi=16 --json sort_rust.json
+  -e cycles,instructions --data.rsi=16 --json > sort_rust.json
 
 perf view -g 'data.rsi' -e 'cycles/operations,instructions/operations' \
   --stat min,median,p90 -- sort_cpp.json
@@ -1107,7 +1109,7 @@ algorithm choice. Vary the length to study scaling:
 
 ```sh
 perf benchmark sort_cpp.o:sort_bench -n cpp-sort -m throughput \
-  -e cycles,instructions --data.rsi='[4,8,16,32]' --json sort_scale.json
+  -e cycles,instructions --data.rsi='[4,8,16,32]' --json > sort_scale.json
 perf view -e 'cycles/operations' -g 'data.rsi' --stat min,median,p90 -- sort_scale.json
 perf plot --config.backend=ascii --config.figure.figsize='[6,4]' \
   -e 'cycles/operations' -t point -x data.rsi -- sort_scale.json
@@ -1208,7 +1210,7 @@ member = perf.benchmark(
 ```sh
 perf benchmark hash_cpp.o:hash_ --list
 perf benchmark hash_cpp.o:hash_lookup -n cpp-hash -m latency -e cycles \
-  --setup 'hash_cpp.o:hash_setup()' --data.arg0=42 --json hash_cpp.json
+  --setup 'hash_cpp.o:hash_setup()' --data.arg0=42 --json > hash_cpp.json
 perf view -g 'data.rdi' -e 'cycles/operations' --stat min,median,p90 -- hash_cpp.json
 ```
 
@@ -1223,7 +1225,7 @@ Rust `HashMap` as a shared library (the cdylib includes the standard library):
 ```sh
 rustc --edition=2021 -C opt-level=3 --crate-type=cdylib -o libhash_rust.so hash_rs.rs
 perf benchmark ./libhash_rust.so:hash_lookup -n rust-hash -m latency \
-  -e cycles --data.arg0=42 --json hash_rust.json
+  -e cycles --data.arg0=42 --json > hash_rust.json
 perf view -g 'data.rdi' -e 'cycles/operations' --stat min,median,p90 -- hash_rust.json
 ```
 
@@ -1431,7 +1433,7 @@ the swept axis for them; use `perf compare` for different binaries:
 ```sh
 perf benchmark 'mov rax, [rdi]' -m latency -e cycles \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
-  --config.dcache=hot,cold --json cache.json
+  --config.dcache=hot,cold --json > cache.json
 perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p90 -- cache.json
 ```
 
@@ -1455,7 +1457,7 @@ perf profile --list -- ./work 10 20
 | func  | 0x401160 | 0x401184 | 36   | work       |
 
 ```sh
-perf profile -f work -e cycles --json profile_work.json -- ./work 100 1000
+perf profile -f work -e cycles --json --output profile_work.json -- ./work 100 1000
 perf view -e 'name,mode,cycles/operations' -g 'name,mode' \
   --stat min,median,p90,p99 -- profile_work.json
 ```
@@ -1471,7 +1473,7 @@ A region target records one begin/end interval instead of function entry/exit:
 
 ```sh
 perf profile -f work_begin..work_end -e cycles \
-  --json profile_region.json -- ./work 100 1000
+  --json --output profile_region.json -- ./work 100 1000
 perf view -e 'name,mode,cycles/operations' -g 'name,mode' \
   --stat min,median,p90 -- profile_region.json
 ```
@@ -1489,7 +1491,7 @@ Track several points at once and change the ring size when the hit rate is high:
 
 ```sh
 perf profile -f work -f work_begin..work_end -e cycles,branch-misses \
-  --buffer-size 65536 --json profile_multi.json -- ./work 100 1000
+  --buffer-size 65536 --json --output profile_multi.json -- ./work 100 1000
 perf view -- profile_multi.json
 perf view -e 'name,cycles/operations' -g 'name' --stat min,median -- profile_multi.json
 ```
@@ -1520,8 +1522,8 @@ region = perf.profile(
 Workflow: profile to find the hot function, then benchmark it in isolation:
 
 ```sh
-perf profile -f work -e cycles --json profile_work.json -- ./work 100 1000
-perf benchmark work.o:work -m throughput -e cycles --data.rdi=1000 --json work_iso.json
+perf profile -f work -e cycles --json --output profile_work.json -- ./work 100 1000
+perf benchmark work.o:work -m throughput -e cycles --data.rdi=1000 --json > work_iso.json
 perf view -e 'cycles/operations' --stat min,median -- profile_work.json work_iso.json
 ```
 
@@ -1706,7 +1708,7 @@ perf-labs envelopes:
 perf analyze work.o:work -- work_iso.json
 perf analyze work.o:work -- profile_work.json
 perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 \
-  -e assembly-intel,latency,throughput --json analyze.json
+  -e assembly-intel,latency,throughput --json > analyze.json
 perf view -- analyze.json
 perf view -e assembly-intel,latency -- analyze.json
 perf analyze fizz_cpp.o:fizz_buzz --data.arg0=15 | perf view
@@ -1752,13 +1754,13 @@ on name or binary.
 
 ```sh
 perf benchmark fizz_c.o:fizz_buzz -n c -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json cmp_c.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > cmp_c.json
 perf benchmark fizz_cpp.o:fizz_buzz -n cpp -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json cmp_cpp.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > cmp_cpp.json
 perf benchmark fizz_rust.o:fizz_buzz -n rust -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json cmp_rust.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > cmp_rust.json
 perf benchmark 'fizz.s:fizz_buzz..fizz_end' -n asm -m throughput \
-  -e cycles,instructions --data.arg0='[1,3,5,15]' --json cmp_asm.json
+  -e cycles,instructions --data.arg0='[1,3,5,15]' --json > cmp_asm.json
 
 perf compare --baseline c -e cycles/operations,instructions/operations -- \
   cmp_c.json cmp_cpp.json cmp_rust.json cmp_asm.json
@@ -1790,9 +1792,9 @@ when matching `cpp-<id>` to `cpp`. The next run has different ids.
 
 ```sh
 perf benchmark sort_cpp.o:sort_bench -n cpp-sort -m throughput \
-  -e cycles,instructions --data.rsi=16 --json sort_cpp.json
+  -e cycles,instructions --data.rsi=16 --json > sort_cpp.json
 perf benchmark sort_rust.o:sort_bench -n rust-sort -m throughput \
-  -e cycles,instructions --data.rsi=16 --json sort_rust.json
+  -e cycles,instructions --data.rsi=16 --json > sort_rust.json
 perf compare --baseline cpp-sort -e cycles/operations,instructions/operations -- \
   sort_cpp.json sort_rust.json
 ```
@@ -1826,9 +1828,9 @@ g++ -O3 -I . -c -o sum_v1.o sum_v1.cpp
 g++ -O3 -I . -c -o sum_v2.o sum_v2.cpp
 
 perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \
-  --data.arg0=1000 --json sum_v1.json
+  --data.arg0=1000 --json > sum_v1.json
 perf benchmark sum_v2.o:work -n v2 -m throughput -e cycles,instructions \
-  --data.arg0=1000 --json sum_v2.json
+  --data.arg0=1000 --json > sum_v2.json
 perf compare --baseline v1 -e cycles/operations,instructions/operations -- \
   sum_v1.json sum_v2.json
 ```
@@ -1873,7 +1875,7 @@ perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' --sort-by=diff -- cmp_
 perf compare -e cycles/operations,instructions/operations \
   -g mode,@config,data.* -- cmp_cpp.json cmp_rust.json
 perf compare -e cycles/operations,instructions/operations --baseline cpp \
-  --json verdict.json -- cmp_cpp.json cmp_rust.json
+  --json > verdict.json -- cmp_cpp.json cmp_rust.json
 perf view -- verdict.json
 ```
 
@@ -1913,9 +1915,9 @@ and `--icache` sweeps).
 
 ```sh
 perf benchmark work.o:work -n work -m throughput -e cycles,instructions \
-  --data.arg0=1000 --json work.json
+  --data.arg0=1000 --json > work.json
 perf benchmark peep:peep -n peep -m throughput -e cycles,instructions \
-  --data.arg0=41 --json peep.json
+  --data.arg0=41 --json > peep.json
 
 perf optimize work --list -- work.json
 ```
@@ -1940,7 +1942,7 @@ work 0x1160->0x1160 size 36 kept hotness 1.000
 ```
 
 ```sh
-perf optimize work --output work.opt -- work.json
+perf optimize work -o work.opt -- work.json
 ```
 
 | name | address | new_address | size | hotness | moved |
@@ -1971,13 +1973,13 @@ report says why.
 Targeted runs:
 
 ```sh
-perf optimize work --output work.align --opt layout,align \
+perf optimize work -o work.align --opt layout,align \
   --config.layout.align=64 --config.layout.order=hot-first -- work.json
-perf optimize work --output work.peep --opt peephole,branch -- work.json
+perf optimize work -o work.peep --opt peephole,branch -- work.json
 ```
 
 ```sh
-perf optimize peep --output peep.opt --opt peephole --json peep_opt.json -- peep.json
+perf optimize peep -o peep.opt --opt peephole --json > peep_opt.json -- peep.json
 jq '{opt, peephole}' peep_opt.json
 ```
 
@@ -2001,7 +2003,7 @@ One `lea rax, [rax]` became a NOP. The instruction count per operation is still
 
 ```sh
 perf benchmark work.opt:work -n work-opt -m throughput -e cycles,instructions \
-  --data.arg0=1000 --json work_opt.json
+  --data.arg0=1000 --json > work_opt.json
 perf compare --baseline work -e cycles/operations -- work.json work_opt.json
 perf view -e 'cycles/operations' -g 'file,name' --stat min,median -- work.json work_opt.json
 ```
@@ -2056,9 +2058,9 @@ Measure first:
 
 ```sh
 perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \
-  --data.arg0=1000 --json sum_v1.json
+  --data.arg0=1000 --json > sum_v1.json
 perf benchmark sum_v2.o:work -n v2 -m throughput -e cycles,instructions \
-  --data.arg0=1000 --json sum_v2.json
+  --data.arg0=1000 --json > sum_v2.json
 perf compare --baseline v1 -e cycles/operations,instructions/operations -- \
   sum_v1.json sum_v2.json
 ```
@@ -2311,8 +2313,8 @@ For machine-readable edges, save the analyze rows and request JSON output:
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz -e address,size,assembly-intel \
-  --data.arg0=15 --json analyze.json
-perf plot -t cfg --json cfg.json -- analyze.json
+  --data.arg0=15 --json > analyze.json
+perf plot -t cfg --json > cfg.json -- analyze.json
 ```
 
 ### Chart types and backends
@@ -2343,7 +2345,7 @@ row (`-t ecdf+hist+line -t bar`).
 perf plot -t ecdf -t bar --event cycles --event instructions -- bench.json
 perf analyze a.out:func | perf plot -t cfg
 perf plot --config.backend=ascii -t auto -- bench.json
-perf plot --json plot.json -e cycles/operations -- bench.json
+perf plot --json > plot.json -e cycles/operations -- bench.json
 ```
 
 | Backend  | Behavior                                                                                      |
@@ -2483,9 +2485,9 @@ PIN=(
 )
 
 perf benchmark sum_v1.o:work -m throughput -e 'topdown-*' \
-  --data.arg0=1000 "${PIN[@]}" --json v1-topdown.json
+  --data.arg0=1000 "${PIN[@]}" --json > v1-topdown.json
 perf benchmark sum_v2.o:work -m throughput -e 'topdown-*' \
-  --data.arg0=1000 "${PIN[@]}" --json v2-topdown.json
+  --data.arg0=1000 "${PIN[@]}" --json > v2-topdown.json
 perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-bound' \
   -g 'file,name,mode' --stat median -- v1-topdown.json v2-topdown.json
 ```
@@ -2536,11 +2538,11 @@ Branch workflow. Confirm the predictor is the mechanism before touching code:
 ```sh
 perf benchmark 'branch.s:branchy..branchy_end' -m throughput \
   -e cycles,branch-misses --data.arg0='[0,1]' \
-  --config.branch=predictable,unpredictable --json branch.json
+  --config.branch=predictable,unpredictable --json > branch.json
 perf view -e 'branch-misses/operations,cycles/operations' \
   -g 'config.branch' --stat min,median -- branch.json
 perf benchmark 'branch.s:branchy..branchy_end' -m throughput -e 'topdown-*' \
-  --data.arg0='[0,1]' --config.branch=predictable,unpredictable --json branch-top.json
+  --data.arg0='[0,1]' --config.branch=predictable,unpredictable --json > branch-top.json
 perf view -e 'topdown-bad-spec,topdown-retiring' \
   -g 'config.branch' --stat median -- branch-top.json
 ```
@@ -2551,22 +2553,22 @@ Cache workflow. Separate L1 from DRAM with misses, then with top-down:
 perf benchmark 'mov rax, [rdi]' -m latency \
   -e cycles,L1-dcache-load-misses,LLC-load-misses \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
-  --config.dcache=hot,cold --json cache-miss.json
+  --config.dcache=hot,cold --json > cache-miss.json
 perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median -- cache-miss.json
 perf benchmark 'mov rax, [rdi]' -m latency -e 'topdown-*' \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
-  --config.dcache=hot,cold --json cache-top.json
+  --config.dcache=hot,cold --json > cache-top.json
 ```
 
 Frontend workflow. Alignment is an observation, then a binary change:
 
 ```sh
 perf benchmark fizz_cpp.o:fizz_buzz -m throughput -e cycles \
-  --data.arg0=15 --config.code.align=1,16 --json align.json
+  --data.arg0=15 --config.code.align=1,16 --json > align.json
 perf view -e 'cycles/operations' -g 'config.code.align' --stat min,median -- align.json
-perf optimize work --output work.align --opt layout,align \
+perf optimize work -o work.align --opt layout,align \
   --config.layout.align=64 -- work.json
-perf benchmark work.align:work -m throughput -e cycles --data.arg0=1000 --json work_align.json
+perf benchmark work.align:work -m throughput -e cycles --data.arg0=1000 --json > work_align.json
 perf compare --baseline work -e cycles/operations -- work.json work_align.json
 ```
 
@@ -2581,8 +2583,8 @@ A compact experiment record for the sum change (see
 
 ```sh
 # 1. Observe: host and current cost
-perf system info --json env.json
-perf system test --json selftest.json
+perf system info --json > env.json
+perf system test --json > selftest.json
 
 # 2. Baseline with a pinned config
 PIN=(
@@ -2593,16 +2595,16 @@ PIN=(
   --config.thread.affinity=0
 )
 perf benchmark sum_v1.o:work -n v1 -m throughput -e cycles,instructions \
-  --data.arg0=1000 "${PIN[@]}" --json v1.json
+  --data.arg0=1000 "${PIN[@]}" --json > v1.json
 
 # 3. Attribute (if needed)
 perf analyze sum_v1.o:work -e index,assembly-intel,latency,throughput --data.arg0=1000
 perf benchmark sum_v1.o:work -m throughput -e 'topdown-*' \
-  --data.arg0=1000 "${PIN[@]}" --json v1-topdown.json
+  --data.arg0=1000 "${PIN[@]}" --json > v1-topdown.json
 
 # 4. Change one thing, predict, measure
 perf benchmark sum_v2.o:work -n v2 -m throughput -e cycles,instructions \
-  --data.arg0=1000 "${PIN[@]}" --json v2.json
+  --data.arg0=1000 "${PIN[@]}" --json > v2.json
 
 # 5. Verdict plus charts
 perf compare --baseline v1 -e cycles/operations,instructions/operations -- v1.json v2.json

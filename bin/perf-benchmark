@@ -51,11 +51,13 @@ from perf.data import (
     _filter_list_df,
     _list_patterns,
     _resolve_list_columns,
+    add_output_argument,
     emit_json,
     format_table,
     format_trace_table,
     is_duration_col,
     print_table as _data_print_table,
+    with_output,
     write_json_text,
 )
 from perf.util import (
@@ -139,6 +141,7 @@ def parse_target_args(parser, argv):
     )
 
 
+@with_output
 def main(args):
     _resolve_targets(args)
     if getattr(args, "list_targets", False):
@@ -236,7 +239,7 @@ def _list_targets(args):
         df = _filter_list_df(df, pats)
         df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
         if getattr(args, "json", False):
-            emit_json(df.to_dict(orient="records"), args.json)
+            emit_json(df.to_dict(orient="records"))
         else:
             print()
             print(format_trace_table(df))
@@ -254,7 +257,7 @@ def _list_targets(args):
         df = _filter_list_df(df, _list_patterns(target))
         df = _resolve_list_columns(df, getattr(args, "event", None), strict=False)
         if getattr(args, "json", False):
-            emit_json(df.to_dict(orient="records"), args.json)
+            emit_json(df.to_dict(orient="records"))
         else:
             print()
             print(format_trace_table(perf.info.hex_addresses(df)))
@@ -301,7 +304,7 @@ def _event_groups(args):
 
 def _print_result(args, df, event_groups):
     if getattr(args, "json", False):
-        write_json_text(_benchmark_frame(df).to_json(indent=2), args.json)
+        write_json_text(_benchmark_frame(df).to_json(indent=2))
         return
     try:
         rec = _as_records(df)
@@ -553,12 +556,8 @@ def _build_parser():
     parser.add_argument(
         "--json",
         dest="json",
-        nargs="?",
-        const=True,
-        default=None,
-        metavar="FILE",
-        help="write the JSON envelope to FILE, or to stdout without FILE, instead "
-        "of the table",
+        action="store_true",
+        help="write the JSON envelope to stdout instead of the table",
     )
     parser.add_argument(
         "--env",
@@ -600,6 +599,7 @@ def _build_parser():
         default=None,
         help="run once after the measurement loop, same forms as `--setup`",
     )
+    add_output_argument(parser)
     return parser
 
 

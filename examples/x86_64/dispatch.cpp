@@ -22,10 +22,10 @@
 
 // REQUIRES: x86_64, g++
 // RUN: g++ -O3 -std=c++20 -c dispatch.cpp -o dispatch.cpp.o
-// RUN: perf benchmark dispatch.cpp.o:dispatch_virtual --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n virtual --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.virtual.json
-// RUN: perf benchmark dispatch.cpp.o:dispatch_static --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n static --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.static.json
-// RUN: perf benchmark dispatch.cpp.o:dispatch_crtp --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n crtp --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.crtp.json
-// RUN: perf benchmark dispatch.cpp.o:'dispatch_table(long, long)' --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n table --config.backend.samples=2 --config.backend.iterations=3 --json dispatch.cpp.table.json
+// RUN: perf benchmark dispatch.cpp.o:dispatch_virtual --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n virtual --config.backend.samples=2 --config.backend.iterations=3 --json > dispatch.cpp.virtual.json
+// RUN: perf benchmark dispatch.cpp.o:dispatch_static --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n static --config.backend.samples=2 --config.backend.iterations=3 --json > dispatch.cpp.static.json
+// RUN: perf benchmark dispatch.cpp.o:dispatch_crtp --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n crtp --config.backend.samples=2 --config.backend.iterations=3 --json > dispatch.cpp.crtp.json
+// RUN: perf benchmark dispatch.cpp.o:'dispatch_table(long, long)' --data.arg0=1000 --data.arg1='[0,1]' -m throughput -n table --config.backend.samples=2 --config.backend.iterations=3 --json > dispatch.cpp.table.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- dispatch.cpp.virtual.json dispatch.cpp.static.json dispatch.cpp.crtp.json dispatch.cpp.table.json
 // RUN: perf compare --baseline virtual -e duration_time/operations -- dispatch.cpp.virtual.json dispatch.cpp.static.json
 // TIP: try -m latency; dispatch_table keeps the static constexpr function table in read-only data; mark run() [[gnu::always_inline]] vs [[gnu::noinline]]

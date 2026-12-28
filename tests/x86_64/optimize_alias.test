@@ -3,9 +3,9 @@
 // RUN: echo '{"file":"a.out","name":"track","id":"x","time":"t","info":{},"output":[{"name":"hot","iteration":0,"operations":1,"cycles":100}]}' > %t.data.json
 // RUN: rm -f %t.hard %t.sym
 // RUN: ln %t %t.hard
-// RUN: not perf optimize %t --output %t.hard -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=HARD
+// RUN: not perf optimize %t -o %t.hard -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=HARD
 // RUN: ln -s %t %t.sym
-// RUN: not perf optimize %t --output %t.sym -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=SYM
+// RUN: not perf optimize %t -o %t.sym -- %t.data.json 2>&1 | %FileCheck %s --check-prefix=SYM
 // RUN: %t
 // HARD-NOT: Traceback
 // HARD: input and output must be different files

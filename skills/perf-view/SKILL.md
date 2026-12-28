@@ -15,7 +15,7 @@ equivalence verdicts, and the producing command skill for measurement details.
 ## Basic use
 
 ```sh
-perf benchmark a.out:func -e cycles,instructions --json bench.json
+perf benchmark a.out:func -e cycles,instructions --json > bench.json
 perf view -- bench.json
 
 # project/compute a metric and summarize it
@@ -25,7 +25,7 @@ perf view --stat p50,p99 -e cycles/instructions -- bench.json
 perf view -e 'cycles/operations' -g 'name,tid' --stat median -- profile.json
 
 # inspect an analyze envelope as an instruction table
-perf analyze a.out:func --json analyze.json
+perf analyze a.out:func --json > analyze.json
 perf view -- analyze.json
 perf view -e assembly-intel,latency -- analyze.json
 perf view -e 'size/latency' -- analyze.json
@@ -50,7 +50,8 @@ Benchmark/profile input is aggregated by default.
 | `-f`, `--filter EXPR`   | Pandas query filter applied to rows, e.g. `--filter 'config.dcache == "cold"'`                           |
 | `-s`, `--stat SPEC`     | Aggregation functions; default `min,median,p10,p50,p90,p99,max`; pass `''` for raw rows                  |
 | `--sort-by COLS`        | Sort rows by comma-separated columns; prefix `-` or suffix `:desc` for descending                        |
-| `--json [FILE]`         | Write JSON records to FILE or stdout instead of the table                                                |
+| `--json`                | Write JSON records to stdout instead of the table                                                        |
+| `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                |
 | `-i`, `--interactive`   | Open IPython with `perf` and the result frame `df`                                                       |
 
 Defaults for `-e`, `-g`, and `-s` come from `[view]` in `etc/perfconfig` (see
@@ -120,14 +121,14 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 ## JSON output and interactive use
 
 ```sh
-perf view --json summary.json -e cycles/operations --stat p50,p99 -- bench.json
+perf view --json --output summary.json -e cycles/operations --stat p50,p99 -- bench.json
 perf view -i -- bench.json
 ```
 
-`--json FILE` writes the same records shown in the table to a reusable JSON
-file; without FILE it writes to stdout. `-i` opens IPython with `perf` and the
-current result frame as `df` for ad hoc pandas analysis; changes in the
-interactive session are not written back to artifacts.
+`--json` writes the same records shown in the table to stdout; combine with
+`--output FILE` (or redirect with `>`) to save a reusable JSON file. `-i` opens
+IPython with `perf` and the current result frame as `df` for ad hoc pandas
+analysis; changes in the interactive session are not written back to artifacts.
 
 ## Pitfalls
 

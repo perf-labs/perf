@@ -1,7 +1,7 @@
 # REQUIRES: x86_64, pandoc
 # RUN: sed -n -e 's/^#@ //p' -e 's/^#@$//p' %s > %t.runner.py
 # RUN: chmod +x %t.runner.py
-# RUN: perf system test --config.test=%t.runner.py --json %t.json 2> %t.err
+# RUN: perf system test --config.test=%t.runner.py --json --output %t.json 2> %t.err
 # RUN: python3 -c "import json; rows = json.load(open('%t.json')); assert isinstance(rows, list) and len(rows) == 2, rows; fields = ('property', 'measured', 'documented', 'unit', 'delta', 'status', 'detail', 'source'); assert all(isinstance(row, dict) and all(field in row for field in fields) for row in rows), rows; assert all(row['status'] in ('ok', 'fail') for row in rows), rows; print('validated', len(rows), 'rows')"
 # RUN: %FileCheck %s --check-prefix=JSON < %t.json
 # RUN: perf system test --config.test=%t.runner.py 2> %t.table.err | %pandoc -f markdown -t plain --columns=1000 > %t.table
@@ -67,13 +67,15 @@
 #@     ]
 #@
 #@
-#@ def _json_target(argv):
+#@ def _json_enabled(argv):
+#@     return "--json" in argv
+#@
+#@
+#@ def _output(argv):
 #@     for index, arg in enumerate(argv):
-#@         if arg == "--json":
-#@             if index + 1 < len(argv) and not argv[index + 1].startswith("-"):
-#@                 return argv[index + 1]
-#@             return "-"
-#@         if arg.startswith("--json="):
+#@         if arg == "--output" and index + 1 < len(argv):
+#@             return argv[index + 1]
+#@         if arg.startswith("--output="):
 #@             return arg.split("=", 1)[1] or "-"
 #@     return None
 #@
@@ -81,8 +83,7 @@
 #@ def main(argv):
 #@     config = _config(argv)
 #@     rows = _rows(config)
-#@     target = _json_target(argv)
-#@     if target is None:
+#@     if not _json_enabled(argv):
 #@         print("property measured documented unit delta status detail source")
 #@         for row in rows:
 #@             print(
@@ -92,7 +93,8 @@
 #@             )
 #@         return 0
 #@     text = json.dumps(rows, indent=2)
-#@     if target == "-":
+#@     target = _output(argv)
+#@     if target in (None, "-"):
 #@         print(text)
 #@     else:
 #@         with open(target, "w", encoding="utf-8") as fh:

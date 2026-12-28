@@ -22,11 +22,11 @@
 
 // REQUIRES: x86_64, rustc
 // RUN: rustc --edition 2021 --crate-type=cdylib -C opt-level=3 -C panic=abort spinlock.rs -o spinlock.so
-// RUN: perf benchmark spinlock.so:atomic_contention --thread.affinity=none -m latency -n atomic --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.atomic.json
-// RUN: perf benchmark spinlock.so:spinlock_contention --thread.affinity=none -m latency -n spinlock --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.spinlock.json
+// RUN: perf benchmark spinlock.so:atomic_contention --thread.affinity=none -m latency -n atomic --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > spinlock.atomic.json
+// RUN: perf benchmark spinlock.so:spinlock_contention --thread.affinity=none -m latency -n spinlock --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > spinlock.spinlock.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- spinlock.atomic.json spinlock.spinlock.json
-// RUN: perf benchmark spinlock.so:packed_contention --thread.affinity=none -m latency -n packed --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.packed.json
-// RUN: perf benchmark spinlock.so:padded_contention --thread.affinity=none -m latency -n padded --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json spinlock.padded.json
+// RUN: perf benchmark spinlock.so:packed_contention --thread.affinity=none -m latency -n packed --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > spinlock.packed.json
+// RUN: perf benchmark spinlock.so:padded_contention --thread.affinity=none -m latency -n padded --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > spinlock.padded.json
 // RUN: perf view -e duration_time/operations -g name --stat median -- spinlock.packed.json spinlock.padded.json
 // RUN: perf compare --baseline packed -e duration_time/operations -- spinlock.packed.json spinlock.padded.json
 // TIP: std::thread::scope and std::sync::atomic stay in the standard library; #[repr(align(64))] gives each counter its own cache line; --thread.affinity=none spreads the two workers across CPUs; add -e L1-dcache-load-misses,LLC-load-misses to see coherence traffic

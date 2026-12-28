@@ -22,8 +22,8 @@
 
 // REQUIRES: x86_64, gcc
 // RUN: gcc -O3 -std=c2x -c inline.c -o inline.c.o
-// RUN: perf benchmark inline.c.o:apply_slow --data.arg1=64 -m throughput -n slow --config.backend.samples=2 --config.backend.iterations=3 --json inline.c.slow.json
-// RUN: perf benchmark inline.c.o:apply_fast --data.arg1=64 -m throughput -n fast --config.backend.samples=2 --config.backend.iterations=3 --json inline.c.fast.json
+// RUN: perf benchmark inline.c.o:apply_slow --data.arg1=64 -m throughput -n slow --config.backend.samples=2 --config.backend.iterations=3 --json > inline.c.slow.json
+// RUN: perf benchmark inline.c.o:apply_fast --data.arg1=64 -m throughput -n fast --config.backend.samples=2 --config.backend.iterations=3 --json > inline.c.fast.json
 // RUN: perf compare --baseline slow -e duration_time/operations -- inline.c.slow.json inline.c.fast.json
 // TIP: try [[gnu::always_inline]], templates, or -flto
 

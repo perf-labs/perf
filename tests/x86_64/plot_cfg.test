@@ -1,7 +1,7 @@
 # REQUIRES: x86_64, gcc
 # RUN: mkdir -p %t.d && cp %S/analyze_debug.c %t.d/ && cd %t.d && gcc -O2 -g -fno-inline -o %t analyze_debug.c
-# RUN: perf analyze %t:myfunc --json %t.analyze.json
-# RUN: perf plot -t cfg --json %t.edges.json -- %t.analyze.json
+# RUN: perf analyze %t:myfunc --json > %t.analyze.json
+# RUN: perf plot -t cfg --json > %t.edges.json -- %t.analyze.json
 # RUN: python3 -c "import json; d=json.load(open('%t.edges.json')); assert d and {'source','target'} <= set(d[0]); print('CFG-EDGES')" | %FileCheck %s
 # RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg > %t.pipe.txt 2> %t.pipe.err
 # RUN: grep -q 'endbr64' %t.pipe.txt
@@ -15,9 +15,9 @@
 # RUN: perf plot -t cfg --config.backend=ascii -- %t.analyze.json > %t.ascii.txt 2> %t.ascii2.err
 # RUN: grep -q 'endbr64' %t.ascii.txt
 # RUN: not grep -q Traceback %t.ascii2.err
-# RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg --json %t.all.json
+# RUN: perf analyze %t:myfunc 2>/dev/null | perf plot -t cfg --json > %t.all.json
 # RUN: python3 -c "import json; d=json.load(open('%t.all.json')); assert d and {'source','target'} <= set(d[0]); print('CFG-FULL')" | %FileCheck %s --check-prefix=FULL
-# RUN: perf analyze %t:myfunc -e address,size,assembly-intel 2>/dev/null | perf plot -t cfg --json %t.asm.json
+# RUN: perf analyze %t:myfunc -e address,size,assembly-intel 2>/dev/null | perf plot -t cfg --json > %t.asm.json
 # RUN: python3 -c "import json; a=json.load(open('%t.all.json')); b=json.load(open('%t.asm.json')); assert a == b; print('CFG-SAME')" | %FileCheck %s --check-prefix=SAME
 # RUN: perf analyze %t:myfunc -e address,size,assembly-intel 2>/dev/null | env MPLBACKEND=Agg perf plot > %t.asm.auto 2> %t.asm.auto.err
 # RUN: test -s %t.asm.auto

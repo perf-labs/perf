@@ -22,7 +22,7 @@ with `perf benchmark` + `perf compare`. It is not evidence that a counter moved.
 perf analyze a.out:func
 perf analyze a.out:func -e index,address,size,assembly-intel,latency,throughput
 perf analyze a.out:func --data.arg0=15
-perf analyze a.out:func --json analyze.json
+perf analyze a.out:func --json > analyze.json
 perf analyze a.out:func --list
 perf analyze 'mov eax, 42; add eax, 0x8888888; ret'
 perf analyze foo.s:fizz..fizz_end
@@ -95,6 +95,8 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
   evaluate e.g. `size/latency`.
 - `data.*` cells can be lists; test membership on JSON/pandas output (pipe
   `--json` so list cells remain lists, or use `perf view --filter`).
+- `--output FILE` writes the table or `--json` envelope to FILE instead of
+  stdout (`-` means stdout).
 - Explicit scalar data (`--data.rdi=1`) concretizes the exploration to the
   matching path; implicit inputs are symbolic. Exploration budgets are
   `backend.explore.steps|states|branches|time_budget` (0 = unlimited) and
@@ -130,7 +132,7 @@ perf analyze a.out:func -e assembly-intel | llvm-mca -mcpu=alderlake -iterations
 perf analyze a.out:func -e assembly-att | llvm-mca -mcpu=alderlake
 
 perf analyze a.out:func -e address,size,assembly-intel | perf plot -t cfg
-perf analyze a.out:func --json analyze.json
+perf analyze a.out:func --json > analyze.json
 perf view -e assembly-intel,latency -- analyze.json
 perf plot -t cfg -- analyze.json
 ```
@@ -143,9 +145,9 @@ expressions over instruction rows.
 ## Proving equivalence
 
 ```sh
-perf analyze a.old:func -e assembly-intel --json old.json
-perf analyze a.new:func -e assembly-intel --json new.json
-perf compare --json proof.json -- old.json new.json
+perf analyze a.old:func -e assembly-intel --json > old.json
+perf analyze a.new:func -e assembly-intel --json > new.json
+perf compare --json > proof.json -- old.json new.json
 ```
 
 `perf compare` on two analyze envelopes uses symbolic proof (`perf.mca.prove`),

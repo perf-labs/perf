@@ -37,11 +37,11 @@ perf profile --list -f work -- ./app          # regex filter
 # track a function (entry + exit) and/or regions/labels
 perf profile -f work -e cycles -- ./app 100 1000
 perf profile -f work_begin..work_end -e cycles,branch-misses \
-  --json profile.json -- ./app 100 1000
+  --json --output profile.json -- ./app 100 1000
 perf profile -f work -f work_begin..work_end -e cycles \
-  --json multi.json -- ./app
+  --json --output multi.json -- ./app
 perf profile -f main -e 'topdown-*' -- ./app
-perf profile -f 0x401160 -e cycles --json addr.json -- ./app
+perf profile -f 0x401160 -e cycles --json --output addr.json -- ./app
 perf profile -f work -e cycles --buffer-size 262144 -- ./app
 ```
 
@@ -51,7 +51,8 @@ perf profile -f work -e cycles --buffer-size 262144 -- ./app
 | `-e`, `--event`   | comma-separated events (default from `[profile] event`; `duration_time` via `rdtsc`; others need RDPMC) |
 | `--buffer-size N` | ring slots, rounded up to a power of two; default from `[profile] buffer-size`                          |
 | `--list`          | list executable symbols/labels (`-f` filters by regex); requires `-- ./exe`                             |
-| `--json [FILE]`   | write JSON envelope to FILE, or stdout without FILE                                                     |
+| `--json`          | write JSON envelope to stdout                                                                           |
+| `--output FILE`   | write output to FILE instead of stdout (`-` means stdout); keeps target stdout separate                 |
 | `-q`, `--quiet`   | hide terminal progress bar on stderr                                                                    |
 
 Output rows are paired deltas per point/thread; group with `perf view` by
@@ -108,8 +109,8 @@ cache state); `perf benchmark` shows controlled isolated cost. Use both when
 their numbers disagree:
 
 ```sh
-perf profile -f work -e cycles --json live.json -- ./app 100 1000
-perf benchmark work.o:work -m throughput -e cycles --data.arg0=1000 --json iso.json
+perf profile -f work -e cycles --json --output live.json -- ./app 100 1000
+perf benchmark work.o:work -m throughput -e cycles --data.arg0=1000 --json > iso.json
 perf view -e 'cycles/operations' --stat min,median -- live.json iso.json
 ```
 

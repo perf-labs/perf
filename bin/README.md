@@ -75,7 +75,8 @@ Options shared by most commands; see each command section for the supported subs
 
 | Option                | Meaning                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--json [FILE]`       | JSON envelope to FILE, or to stdout without FILE                                                                                                               |
+| `--json`              | write JSON to stdout instead of the table (default output; combine with `--output FILE` to save)                                                               |
+| `--output FILE`       | write output (table, chart, or JSON) to FILE instead of stdout (`-` means stdout)                                                                              |
 | `-i`, `--interactive` | IPython session with `df`                                                                                                                                      |
 | `-e EVENT`            | events, columns, or expressions (comma-separated/repeatable)                                                                                                   |
 | `-f FILTER`           | pandas query filter (`view`, `compare`, `plot`); `profile` uses `-f` for symbols                                                                               |
@@ -94,7 +95,7 @@ perf system info
 perf system info -e cpu,core,L1d
 perf system status --profile=latency
 perf system status --profile=latency --profile.aslr=true
-perf system status --json current.json
+perf system status --json > current.json
 perf system tune
 perf system tune --dry-run --profile=powersave
 perf system tune --profile=current.json
@@ -138,7 +139,7 @@ perf system tune --profile=latency --profile.aslr=true --profile.cpu_frequency=m
 Save current values before tuning:
 
 ```sh
-perf system status --json current.json
+perf system status --json > current.json
 perf system tune --profile=latency
 perf system tune --profile=current.json
 ```
@@ -152,7 +153,7 @@ report `unavailable` or `unsupported`.
 
 ```sh
 perf profile --list -- ./a.out
-perf profile -f hot -f cold -e cycles,branch-misses --json p.json -- ./a.out
+perf profile -f hot -f cold -e cycles,branch-misses --json --output p.json -- ./a.out
 perf profile -f func -- ./a.out
 perf profile -f hot_begin..hot_end -e cycles -- ./a.out
 perf profile -f hot -e 'topdown-*' -- ./a.out
@@ -297,7 +298,7 @@ perf analyze a.out:func -- perf.data profile.json
   `assembly-att` columns (from analyze output or JSON):
   `perf analyze a.out:func -e address,size,assembly-intel | perf plot`.
 - Analyze output is also viewable on its own: `perf analyze a.out:func | perf view`
-  renders the same table, and `perf analyze ... --json analyze.json` followed by
+  renders the same table, and `perf analyze ... --json > analyze.json` followed by
   `perf view -- analyze.json` separates analysis from viewing. Add `-e` to `perf
   view` to select columns or evaluate an expression over the analyzed rows.
 
@@ -306,10 +307,10 @@ perf analyze a.out:func -- perf.data profile.json
 ```sh
 perf benchmark a.out:func -e cycles,instructions \
   -e branch-instructions,branch-misses -e cache-references,cache-misses \
-  -n old --json old.json
+  -n old --json > old.json
 perf benchmark b.out:func -e cycles,instructions \
   -e branch-instructions,branch-misses -e cache-references,cache-misses \
-  -n new --json new.json
+  -n new --json > new.json
 perf compare --baseline old -- old.json new.json
 perf compare -e cycles/operations --baseline old -- old.json new.json
 perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' -- old.json new.json
@@ -333,10 +334,10 @@ Progress tracks `prepare`, `compare`, and `adjust`.
 Analyze outputs are compared by proof, not statistics:
 
 ```sh
-perf analyze a.out:func -e assembly-intel --json a.json
-perf analyze b.out:func -e assembly-intel --json b.json
+perf analyze a.out:func -e assembly-intel --json > a.json
+perf analyze b.out:func -e assembly-intel --json > b.json
 perf compare -- a.json b.json
-perf compare --json verdict.json -- a.json b.json
+perf compare --json > verdict.json -- a.json b.json
 perf compare --config.backend.explore.time_budget=2 -- a.json b.json
 ```
 
@@ -360,7 +361,9 @@ perf optimize a.out --list --json -- data/
 - `peephole` and `branch` preserve function size.
 - `layout`/`align` reorder functions and fix references; non-PIE and unsafe images keep
   their original layout.
-- Output defaults to `EXEC.opt<EXT>` (`a.out` -> `a.opt.out`).
+- `-o/--output-binary PATH` sets the optimized binary path; default is
+  `EXEC.opt<EXT>` (`a.out` -> `a.opt.out`). `--output FILE` writes the report
+  (table or `--json`) to FILE instead of stdout.
 - Passes: `peephole`, `branch`, `layout`, `align` (default all).
 - Progress tracks `collect`, `discover`, each selected pass, `verify`, and `write`.
 
@@ -369,7 +372,7 @@ perf optimize a.out --list --json -- data/
 ```sh
 perf benchmark a.out:func -e cycles,instructions \
   -e branch-instructions,branch-misses -e cache-references,cache-misses \
-  --data.arg0=15 --json bench.json
+  --data.arg0=15 --json > bench.json
 perf view -- bench.json
 perf view --stat p50,p99 -e cycles/instructions -- bench.json
 perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
@@ -379,7 +382,7 @@ perf view -e 'cycles/operations,instructions/operations,@ipc' \
 perf view -e 'data*' -s '' -- bench.json
 perf benchmark a.out:func | perf view
 perf analyze a.out:func | perf view
-perf analyze a.out:func --json analyze.json
+perf analyze a.out:func --json > analyze.json
 perf view -- analyze.json
 perf view -e assembly-intel,latency -- analyze.json
 perf view -e 'size/latency' -- analyze.json
@@ -449,12 +452,17 @@ perf profile -f main -e 'topdown-*' -- ./a.out
 
 ## Output
 
-Every command supports `--json [FILE]`. Without `--json`, commands print tables and write
-no files. `--json` writes to stdout; `--json FILE` writes that file. `perf optimize
---output PATH` writes the optimized binary. JSON envelopes carry `config`, `data`, and
-`info` with every row; `config` includes every parameter that produced the run as
-resolved scalars (for example, `heap.size=auto` is a byte count and `native`
-alignments are byte values).
+Every command supports `--json` and `--output FILE`. Without `--output`, commands
+write their normal output to stdout; `--output FILE` writes that same output
+(table, chart, or JSON) to FILE (`--output -` means stdout). Shell redirection
+such as `perf benchmark ... --json > bench.json` is equivalent for commands
+whose targets do not write stdout; `perf profile --json --output profile.json
+-- ./app` keeps the profiled program's stdout separate from the JSON file.
+Without `--json`, commands print tables and write no result files. `perf
+optimize -o/--output-binary PATH` writes the optimized binary. JSON envelopes
+carry `config`, `data`, and `info` with every row; `config` includes every
+parameter that produced the run as resolved scalars (for example,
+`heap.size=auto` is a byte count and `native` alignments are byte values).
 
 ## linux-perf interop
 

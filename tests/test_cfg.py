@@ -626,9 +626,9 @@ class TestPerfconfigInputHandling(unittest.TestCase):
 
     def test_false_optional_boolean_is_skipped(self):
         parser = argparse.ArgumentParser()
-        parser.add_argument("--json", nargs="?", const=True, default=None)
+        parser.add_argument("--output-binary", nargs="?", const=True, default=None)
         parser.add_argument("target", nargs="*")
-        path = self._write("[view]\njson = false\n")
+        path = self._write("[view]\noutput-binary = false\n")
         self.assertEqual(
             cg.apply_perfconfig(parser, ["data/"], "view", path),
             ["data/"],
@@ -636,12 +636,12 @@ class TestPerfconfigInputHandling(unittest.TestCase):
 
     def test_tail_option_is_inserted_before_double_dash(self):
         parser = argparse.ArgumentParser()
-        parser.add_argument("--json", nargs="?", const=True, default=None)
+        parser.add_argument("--output-binary", nargs="?", const=True, default=None)
         parser.add_argument("target", nargs="*")
-        path = self._write("[view]\njson = true\n")
+        path = self._write("[view]\noutput-binary = true\n")
         self.assertEqual(
             cg.apply_perfconfig(parser, ["--", "data/"], "view", path),
-            ["--json", "--", "data/"],
+            ["--output-binary", "--", "data/"],
         )
 
 

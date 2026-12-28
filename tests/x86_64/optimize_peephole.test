@@ -1,10 +1,10 @@
 // REQUIRES: x86_64, gcc, pandoc
 // RUN: gcc -O2 -fPIE -pie -o %t %S/optimize_peephole.c
 // RUN: echo '{"file":"a.out","name":"track","id":"x","time":"t","info":{},"output":[{"name":"hot","iteration":0,"operations":1,"cycles":100}]}' > %t.data.json
-// RUN: perf optimize %t --output %t.opt --opt peephole,branch -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
+// RUN: perf optimize %t -o %t.opt --opt peephole,branch -- %t.data.json 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 // RUN: %t
 // RUN: %t.opt
-// RUN: perf optimize %t --output %t.json.opt --opt peephole,branch --json %t.report.json -- %t.data.json
+// RUN: perf optimize %t -o %t.json.opt --opt peephole,branch --json > %t.report.json -- %t.data.json
 // RUN: python3 -c "import json; d = json.load(open('%t.report.json'))['peephole']; assert d['mov_self'] >= 1, d; assert d['movabs'] >= 1, d; assert d['nop_norm'] >= 1, d; assert d['lea_self'] >= 1, d; assert d['xchg_self'] >= 1, d; assert d['shift_zero'] >= 1, d; print('PEEPHOLE')" 2>&1 | %FileCheck %s --check-prefix=STATS
 // CHECK-NOT: Traceback
 // CHECK: name address new_address

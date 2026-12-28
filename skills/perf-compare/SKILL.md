@@ -18,10 +18,10 @@ identical on both sides.
 
 ```sh
 perf benchmark a.old:func -n old -m latency -e cycles,instructions \
-  "${PIN[@]}" --json old.json
+  "${PIN[@]}" --json > old.json
 perf benchmark a.new:func -n new -m latency -e cycles,instructions \
-  "${PIN[@]}" --json new.json
-perf compare -b old --json compare.json -- old.json new.json
+  "${PIN[@]}" --json > new.json
+perf compare -b old --json > compare.json -- old.json new.json
 
 # e.g. compare derived metrics and sort by largest change
 perf compare -e '@ipc,@branch-miss-rate' --sort-by=diff -- old.json new.json
@@ -109,9 +109,9 @@ When both inputs are `perf analyze --json` envelopes, `perf compare` switches
 to symbolic equivalence rather than statistics:
 
 ```sh
-perf analyze a.old:func -e assembly-intel --json old.asm.json
-perf analyze a.new:func -e assembly-intel --json new.asm.json
-perf compare --json proof.json -- old.asm.json new.asm.json
+perf analyze a.old:func -e assembly-intel --json > old.asm.json
+perf analyze a.new:func -e assembly-intel --json > new.asm.json
+perf compare --json > proof.json -- old.asm.json new.asm.json
 perf compare --config.backend.explore.time_budget=2 -- old.asm.json new.asm.json
 ```
 
@@ -141,3 +141,5 @@ A proof says the binaries are equivalent, **not** that either is faster; use
   and cannot establish statistical significance.
 - **Treating proof as speed.** `perf compare` on analyze files proves
   equivalence/semantics; it does not measure runtime.
+- **Forgetting `--output`.** `--output FILE` writes the table or `--json`
+  verdict records to FILE instead of stdout (`-` means stdout).

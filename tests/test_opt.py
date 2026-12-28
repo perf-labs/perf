@@ -646,12 +646,27 @@ class TestCli(unittest.TestCase):
         return SimpleNamespace(
             exec=kw.get("exec", None),
             output=kw.get("output", None),
+            output_binary=kw.get("output_binary", None),
             opt=kw.get("opt", None),
             config=kw.get("config", None),
             dry_run=kw.get("dry_run", False),
             list_targets=kw.get("list_targets", False),
             json=kw.get("json", False),
         )
+
+    def test_report_output_and_binary_output_are_separate(self):
+        args = cli.parse_exec_args(
+            cli._build_parser(),
+            [
+                "a.out",
+                "--output",
+                "report.json",
+                "-o",
+                "binary.out",
+            ],
+        )
+        self.assertEqual(args.output, "report.json")
+        self.assertEqual(args.output_binary, "binary.out")
 
     def test_default_output_is_derived(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -665,19 +680,19 @@ class TestCli(unittest.TestCase):
                 patch("sys.stdout"),
             ):
                 cli.main(
-                    self._args(exec=str(path), output=None),
+                    self._args(exec=str(path)),
                     [str(Path(tmp) / "data.json")],
                 )
             self.assertEqual(opt.call_args.kwargs["output"], expected)
 
     def test_target_required(self):
         with self.assertRaises(SystemExit):
-            cli.main(self._args(exec=None, output="b.out"), [])
+            cli.main(self._args(exec=None, output_binary="b.out"), [])
 
     def test_profiling_data_required(self):
         for paths in ([], ["  "]):
             with self.assertRaises(SystemExit):
-                cli.main(self._args(exec="a.out", output="b.out"), paths)
+                cli.main(self._args(exec="a.out", output_binary="b.out"), paths)
 
     def test_unknown_pass(self):
         with self.assertRaises(ValueError):
@@ -694,7 +709,7 @@ class TestCli(unittest.TestCase):
                 cli.main(
                     self._args(
                         exec=out,
-                        output=os.path.join(tmp, "b.out"),
+                        output_binary=os.path.join(tmp, "b.out"),
                         opt=["bogus"],
                     ),
                     [str(Path(tmp) / "data.json")],

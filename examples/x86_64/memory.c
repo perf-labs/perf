@@ -22,14 +22,14 @@
 
 // REQUIRES: x86_64, gcc
 // RUN: gcc -O3 -g -std=c2x -c memory.c -o memory.c.o
-// RUN: perf benchmark memory.c.o:sum_strided -m latency --data.arg1=128 --data.arg2=512 --dcache=hot,warm,cool,cold --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.sweep.json
+// RUN: perf benchmark memory.c.o:sum_strided -m latency --data.arg1=128 --data.arg2=512 --dcache=hot,warm,cool,cold --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > memory.c.sweep.json
 // RUN: perf view -e duration_time/operations -g config.dcache --stat min,median -- memory.c.sweep.json
 // RUN: perf plot --backend=ascii --figure.figsize='[5,3]' -e duration_time/operations -g config.dcache -t bar -- memory.c.sweep.json
-// RUN: perf benchmark memory.c.o:sum_scores --data.arg1=64 --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m throughput -n aos --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.aos.json
-// RUN: perf benchmark memory.c.o:sum_scores_soa --data.arg1=64 --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m throughput -n soa --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.soa.json
+// RUN: perf benchmark memory.c.o:sum_scores --data.arg1=64 --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m throughput -n aos --config.backend.samples=2 --config.backend.iterations=3 --json > memory.c.aos.json
+// RUN: perf benchmark memory.c.o:sum_scores_soa --data.arg1=64 --dcache=hot --dtlb=hot --icache=hot --itlb=hot -m throughput -n soa --config.backend.samples=2 --config.backend.iterations=3 --json > memory.c.soa.json
 // RUN: perf compare --baseline aos -e duration_time/operations -- memory.c.aos.json memory.c.soa.json
-// RUN: perf benchmark memory.c.o:sum_conflict --data.arg1=14 --data.arg2=4096 -m latency -n conflict --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.conflict.json
-// RUN: perf benchmark memory.c.o:sum_conflict --data.arg1=14 --data.arg2=4160 -m latency -n padded --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json memory.c.padded.json
+// RUN: perf benchmark memory.c.o:sum_conflict --data.arg1=14 --data.arg2=4096 -m latency -n conflict --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > memory.c.conflict.json
+// RUN: perf benchmark memory.c.o:sum_conflict --data.arg1=14 --data.arg2=4160 -m latency -n padded --dcache=hot --dtlb=hot --icache=hot --itlb=hot --config.backend.samples=2 --config.backend.iterations=3 --json > memory.c.padded.json
 // RUN: perf compare -g mode --baseline conflict -e duration_time/operations -- memory.c.conflict.json memory.c.padded.json
 // RUN: perf analyze memory.c.o:sum_scores -e index,assembly-intel,field-name,field-offset,field-size,source-debug --config.backend.explore.steps=128 --config.backend.explore.states=32
 // TIP: sweep --dtlb=hot,cold for page walks and --dcache=hot,warm,cool,cold for cache tiers; 4096-byte stride maps every line to the same L1 set while 4160 spreads them across sets; alignas(64) the hot field; add -e L1-dcache-load-misses,LLC-load-misses

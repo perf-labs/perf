@@ -2,8 +2,6 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
-from pathlib import Path
 
 BINARY = sys.argv[1]
 INLINE = sys.argv[2]
@@ -126,69 +124,56 @@ def symbols(path):
 
 
 def run_analyze(spec, extra=()):
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as handle:
-        output = handle.name
-    try:
-        proc = subprocess.run(
-            [
-                "perf",
-                "analyze",
-                spec,
-                "-e",
-                "address,assembly-intel,data.*",
-                "--json",
-                output,
-                "--debug",
-                *extra,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-        assert proc.returncode == 0, (spec, extra, proc.stderr)
-        with open(output, encoding="utf-8") as handle:
-            rows = json.load(handle)["output"]
-        return parse_exploration(proc.stderr), rows, proc.stderr
-    finally:
-        Path(output).unlink(missing_ok=True)
+    proc = subprocess.run(
+        [
+            "perf",
+            "analyze",
+            spec,
+            "-e",
+            "address,assembly-intel,data.*",
+            "--json",
+            "--debug",
+            *extra,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, (spec, extra, proc.stderr)
+    rows = json.loads(proc.stdout)["output"]
+    return parse_exploration(proc.stderr), rows, proc.stderr
 
 
 def run_benchmark(spec, extra=()):
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as handle:
-        output = handle.name
-    try:
-        proc = subprocess.run(
-            [
-                "perf",
-                "benchmark",
-                spec,
-                "-m",
-                "latency",
-                "-e",
-                "duration_time",
-                "--config.backend.samples=1",
-                "--config.backend.iterations=2",
-                "--config.branch=predictable",
-                "--config.dcache=hot",
-                "--config.dtlb=hot",
-                "--config.icache=hot",
-                "--config.itlb=hot",
-                "--config.code.align=16",
-                "--json",
-                output,
-                "--debug",
-                *extra,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-        assert proc.returncode == 0, (spec, extra, proc.stderr)
-        return parse_exploration(proc.stderr), proc.stderr
-    finally:
-        Path(output).unlink(missing_ok=True)
+    proc = subprocess.run(
+        [
+            "perf",
+            "benchmark",
+            spec,
+            "-m",
+            "latency",
+            "-e",
+            "duration_time",
+            "--config.backend.samples=1",
+            "--config.backend.iterations=2",
+            "--config.branch=predictable",
+            "--config.dcache=hot",
+            "--config.dtlb=hot",
+            "--config.icache=hot",
+            "--config.itlb=hot",
+            "--config.code.align=16",
+            "--json",
+            "--debug",
+            *extra,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, (spec, extra, proc.stderr)
+    return parse_exploration(proc.stderr), proc.stderr
 
 
 def run_pair(binary, target, extra=(), want=None, code=None):

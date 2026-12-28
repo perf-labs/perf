@@ -147,9 +147,9 @@ PIN=(
 )
 
 perf benchmark a.old:fizz_buzz -n old -m latency -e cycles,instructions \
-  --data.arg0=1000000 "${PIN[@]}" --json old.json
+  --data.arg0=1000000 "${PIN[@]}" --json > old.json
 perf benchmark a.new:fizz_buzz -n new -m latency -e cycles,instructions \
-  --data.arg0=1000000 "${PIN[@]}" --json new.json
+  --data.arg0=1000000 "${PIN[@]}" --json > new.json
 perf compare -b old -e cycles/operations,instructions/operations -- old.json new.json
 ```
 
@@ -213,7 +213,7 @@ mechanism and measure a binary/code change with a single pinned config:
 ```sh
 perf benchmark 'mov rax, [rdi]' -m latency -e cycles,L1-dcache-load-misses,LLC-load-misses \
   --data.rdi=0x42000000000 '--data[0x42000000000]=123' \
-  --config.dcache=hot,cold --json cache.json
+  --config.dcache=hot,cold --json > cache.json
 perf view -e 'cycles/operations' -g 'config.dcache' --stat min,median,p99 -- cache.json
 ```
 
@@ -232,7 +232,7 @@ disassembly. Do not guess a bound the PMU does not export.
 ```sh
 # PIN is the pinned config defined above
 perf benchmark work.o:work -n v1 -m throughput -e 'topdown-*' \
-  --data.arg0=1000 "${PIN[@]}" --json v1-topdown.json
+  --data.arg0=1000 "${PIN[@]}" --json > v1-topdown.json
 
 perf view -e 'topdown-retiring,topdown-bad-spec,topdown-fe-bound,topdown-be-bound' \
   -g 'file,name,mode' --stat median -- v1-topdown.json
@@ -363,8 +363,8 @@ config and `perf compare` for a code change.
 The resolved backend and its `seed`/`samples`/`iterations` remain in the pandas
 frame as `df.attrs["config"]["backend"]`. `@config` expands to the standard
 benchmark parameters used by group-by defaults; use `data.*` for data columns.
-Store artifacts with `--json FILE`; inspect with `perf view` and `perf plot`,
-then decide with `perf compare`.
+Store artifacts with `--json --output FILE` (or `--json > FILE`); inspect with
+`perf view` and `perf plot`, then decide with `perf compare`.
 
 ## Pitfalls
 
@@ -393,7 +393,8 @@ then decide with `perf compare`.
   attribution outside the timed loop; do not compare it directly to a
   whole-process `perf stat` mix or call either per-trip latency.
 - **Target stdout in JSON.** Keep `--config.backend.external.stdout=false` (and
-  think about stderr) when `--json` must own stdout, or use `--json FILE`.
+  think about stderr) so the JSON on stdout stays clean; use `--output FILE` to
+  write JSON to a file independently of target stdout, or redirect `>`.
 
 See [`bin/README.md`](../../bin/README.md),
 [`TUTORIAL.md`](../../TUTORIAL.md),

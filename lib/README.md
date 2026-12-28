@@ -126,7 +126,7 @@ added.
 
 ```sh
 perf profile -f work -e cycles -- ./app
-perf profile -f loop_begin -e cycles --json p.json -- ./app
+perf profile -f loop_begin -e cycles --json --output p.json -- ./app
 ```
 
 ## Resources
