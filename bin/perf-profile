@@ -158,7 +158,7 @@ def _list_targets(args, cmd):
     if not Path(exe).exists():
         raise SystemExit(f"file {exe!r} does not exist")
     try:
-        df = perf.info.metadata(exe)
+        df = perf.core.elf.metadata(exe)
     except FileNotFoundError as exc:
         raise SystemExit(f"file {exe!r} does not exist") from exc
     except Exception as ex:
@@ -175,7 +175,7 @@ def _list_targets(args, cmd):
     if getattr(args, "json", False):
         emit_json(df.to_dict(orient="records"))
     else:
-        print(format_trace_table(perf.info.hex_addresses(df)))
+        print(format_trace_table(perf.core.elf.hex_addresses(df)))
 
 
 def _build_parser():

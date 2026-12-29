@@ -35,7 +35,7 @@ from perf.cfg import (
     groupby_default,
     perfconfig_list,
 )
-from perf.core import _split_list
+from perf.core.pmc import _split_list
 
 # pylint: disable-next=unused-import
 from perf.data import (

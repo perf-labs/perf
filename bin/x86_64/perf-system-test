@@ -51,28 +51,17 @@ from perf.data import (
     format_trace_table,
     with_output,
 )
+from perf.util import embed as _embed
 
 
 def embed(ns):
-    def help(_line=None):
-        print("""
+    _embed(
+        ns,
+        """
     df
     df.L1d
-    %notebook session.ipynb""")
-
-    if not getattr(sys.stdin, "isatty", lambda: False)():
-        try:
-            # pylint: disable-next=consider-using-with
-            sys.stdin = open("/dev/tty", encoding="utf-8")
-        except Exception:
-            pass
-
-    from IPython.terminal.embed import InteractiveShellEmbed
-
-    ipshell = InteractiveShellEmbed(user_ns=ns, display_banner=False)
-    ipshell.editing_mode = "vi"
-    ipshell.register_magic_function(help, magic_kind="line", magic_name="help")
-    ipshell()
+    %notebook session.ipynb""",
+    )
 
 
 _SELFTEST_ADDR = 0x4200000000
@@ -402,7 +391,7 @@ def _st_nop_bench(n, name, cpu):
 
 
 def _st_measure(cpu=None):
-    from perf.info import cpuinfo
+    from perf.core.sys import cpuinfo
 
     info = cpuinfo()
     if info is None or len(info) == 0:

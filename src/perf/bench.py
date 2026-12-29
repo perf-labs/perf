@@ -48,10 +48,23 @@ from types import FunctionType, MethodType
 import numpy as np
 import pandas as pd
 
-from . import cfg as _cfg, core, mca as _mca
+from . import cfg as _cfg, mca as _mca
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config, resolve_config
-from .core import (
+from .core import pmc as core
+from .core.elf import (
+    _MIN_STACK_SIZE,
+    Elf,
+    _exec_stamp,
+    _unresolved,
+    functions,
+    host_symbol,
+    resolve_exec,
+    retire_exit_hooks,
+    targets as resolve_targets,
+    write_perf_map,
+)
+from .core.pmc import (
     _DURATION_TIME,
     _ENTRY_DATA_BASE,
     _FALLBACK_DATA_BASE,
@@ -126,6 +139,14 @@ from .core import (
     _waitpid,
     dumps_json,
 )
+from .core.sys import (
+    _CPUINFO_FIELDS,
+    _asm_read,
+    asm_labels,
+    cpuinfo,
+    hostname,
+    is_asm_source as _is_asm_source,
+)
 from .data import (
     _IDENTITY_COLUMNS,
     _as_records,
@@ -133,31 +154,11 @@ from .data import (
     _order_bench_columns,
     expand_aliases,
 )
-from .exec import (
-    _MIN_STACK_SIZE,
-    Elf,
-    _exec_stamp,
-    host_symbol,
-    resolve_exec,
-    retire_exit_hooks,
-    write_perf_map,
-)
-from .info import (
-    _CPUINFO_FIELDS,
-    _asm_read,
-    _unresolved,
-    asm_labels,
-    cpuinfo,
-    functions,
-    hostname,
-    is_asm_source as _is_asm_source,
-    targets as resolve_targets,
-)
 from .util import (
+    _is_file,
     begin_stage,
     end_stage,
-    parse_code,
-    region,
+    region as _region,
     set_label,
     set_total,
     target_text,
@@ -168,6 +169,8 @@ __all__ = [
     "add_param_columns",
     "asm_source_code",
     "asm_source_target",
+    "bench_code",
+    "bench_snippet",
     "benchmark",
     "check_data",
     "config_param_columns",
@@ -176,6 +179,7 @@ __all__ = [
     "format_char_columns",
     "mark_model_chars",
     "normalize_container",
+    "parse_code",
     "to_json",
     "validate_spec",
 ]
@@ -252,6 +256,75 @@ _BENCH_TRACKER_NAMES = (
     "fallback_tracker",
     "slots_out",
 )
+
+
+def parse_code(code):
+    if code is None:
+        return None, None, None
+    if isinstance(code, (list, tuple)):
+        parts = list(code)
+        if not parts:
+            return None, None, None
+        if len(parts) > 2:
+            raise ValueError(f"invalid target {code!r}; expected FILE or FILE:TARGET")
+        file = str(parts[0]).strip()
+        if len(parts) == 1:
+            return (file or None), None, None
+        return (file or None), _region(parts[1]), None
+    text = str(code).strip()
+    if not text:
+        return None, None, None
+    file, sep, rest = text.partition(":")
+    if not sep:
+        return (text, None, None) if _is_file(text) else (None, None, text)
+    prefix = file.strip()
+    if not prefix:
+        return None, _region(rest), None
+    if rest[:1].isspace() and not prefix.startswith("~") and not os.path.exists(prefix):
+        if get_arch().asm_name_regex().fullmatch(
+            prefix
+        ) and not prefix.lower().endswith(
+            (".out", ".so", ".o", ".a", ".exe", ".elf", ".bin", ".dylib", ".dll")
+        ):
+            return None, None, text
+        if prefix.startswith(".") and os.sep not in prefix:
+            return None, None, text
+        if "." not in prefix and os.sep not in prefix:
+            return None, None, text
+    if _is_file(prefix):
+        return prefix, _region(rest), None
+    if "\n" in text or "," in prefix or "[" in text:
+        return None, None, text
+    if any(ch.isspace() for ch in prefix):
+        return None, None, text
+    return prefix, _region(rest), None
+
+
+def bench_code(raw):
+    try:
+        return parse_code(raw)
+    except ValueError as ex:
+        raise SystemExit(str(ex)) from ex
+
+
+def bench_snippet(raw, file=None, what="setup", noun="benchmark"):
+    if raw is None:
+        return None
+    values = raw if isinstance(raw, (list, tuple)) else [raw]
+    names = []
+    for value in values:
+        other, target, asm = bench_code(value)
+        if other is not None:
+            if file is None:
+                raise SystemExit(
+                    f"{what} {value!r} names a file, but the {noun} is a snippet"
+                )
+            if other != file:
+                raise SystemExit(f"{what} {value!r} must be a symbol of {file!r}")
+        name = target if target is not None else asm
+        if name is not None:
+            names.append(name)
+    return names or None
 
 
 def normalize_container(key, value):
@@ -4354,13 +4427,13 @@ def _target_parts(target):
                 f"target symbol {symbol!r} must be a single symbol; use "
                 "'region' or BEGIN..END for a range"
             )
-        resolved = region(symbol)
+        resolved = _region(symbol)
         if isinstance(resolved, tuple):
             raise ValueError(
                 f"target symbol {symbol!r} is a region; use 'region' instead"
             )
         return file, resolved, None
-    reg = region(reg)
+    reg = _region(reg)
     if not isinstance(reg, tuple):
         raise ValueError(
             f"target region {target.get('region')!r} must be BEGIN..END; e.g. "
@@ -4635,7 +4708,7 @@ def _column_uniques(results, columns):
 
 def _system_status():
     try:
-        from . import tune
+        from . import tune  # pylint: disable=no-name-in-module
 
         result = tune.status()
     except Exception:
@@ -8817,7 +8890,7 @@ def _bench_one(**kwargs):
 
     if df.columns.size:
         try:
-            from .info import tsc_freq as _tsc_freq_fn
+            from .core.sys import tsc_freq as _tsc_freq_fn
 
             _tsc = _tsc_freq_fn()
         except Exception:

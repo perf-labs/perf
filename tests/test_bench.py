@@ -41,7 +41,7 @@ import numpy as np
 import pandas as pd
 
 import perf.mca as mca_mod
-from perf import bench, core
+from perf import bench
 from perf.bench import (
     _contains_call,
     _plan_iterations,
@@ -49,6 +49,7 @@ from perf.bench import (
     parse_code,
 )
 from perf.cfg import benchmark_config as _benchmark_config
+from perf.core import pmc as core
 from perf.data import region
 
 _DEFAULT_BENCH = _benchmark_config()
@@ -85,7 +86,7 @@ loop:
 
 def _ticks_to_ns(df, ticks):
     try:
-        from perf.info import tsc_freq
+        from perf.core.sys import tsc_freq
 
         tsc = tsc_freq()
     except Exception:
@@ -944,7 +945,7 @@ class TestBenchDataSetup(unittest.TestCase):
     def test_map_data_pages_maps_and_writes(self):
         import ctypes
 
-        from perf.core import _map_data_pages
+        from perf.core.pmc import _map_data_pages
 
         data = {"regs": {}, "mem": {"0x43000000000": 0xDEADBEEF}}
         _map_data_pages(data)
@@ -977,7 +978,7 @@ class TestBenchDataSetup(unittest.TestCase):
         import keystone
 
         from perf.arch.x86_64 import data_setup_asm
-        from perf.core import _map_data_pages
+        from perf.core.pmc import _map_data_pages
 
         ks = keystone.Ks(keystone.KS_ARCH_X86, keystone.KS_MODE_64)
         data = {"regs": {"rcx": 0x45000000000}, "mem": {"0x41000000000": 32}}
@@ -2007,13 +2008,13 @@ class TestBenchFilePath(unittest.TestCase):
         self.assertNotIn("data.arg0", cols)
 
     def test_func_prototype_imports_from_core(self):
-        from perf.core import _func_prototype
+        from perf.core.pmc import _func_prototype
 
         self.assertIsNotNone(_func_prototype(None, None))
 
     def test_scratch_value_filters_hex_strings(self):
         from perf.bench import _is_scratch_value, data_param_columns
-        from perf.core import _page_mappable
+        from perf.core.pmc import _page_mappable
 
         self.assertTrue(_is_scratch_value(0x4100001000))
         self.assertTrue(_is_scratch_value("0x4100001000"))
@@ -2122,7 +2123,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_numa_mask(self):
         import ctypes
 
-        from perf.core import _node_mask
+        from perf.core.pmc import _node_mask
 
         mask, maxnode = _node_mask(0)
         self.assertEqual(ctypes.sizeof(mask), 8)
@@ -2190,7 +2191,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_numa_affinity_defaults_to_the_node(self, mock_bench):
-        with patch("perf.core._numa_cpus", return_value=[8, 9]):
+        with patch("perf.core.pmc._numa_cpus", return_value=[8, 9]):
             result = benchmark(
                 config={"backend": {"iterations": 8}, "thread": {"numa": 1}},
                 mode=["latency"],
@@ -2204,7 +2205,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_numa_leaves_an_explicit_affinity_alone(self, mock_bench):
-        with patch("perf.core._numa_cpus", return_value=[8, 9]):
+        with patch("perf.core.pmc._numa_cpus", return_value=[8, 9]):
             benchmark(
                 config={
                     "backend": {"iterations": 8},
@@ -2397,7 +2398,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
         fallback.assert_called_once_with([["p/slots/", "e"]], None)
 
     def test_numa_measures_and_is_recorded(self):
-        from perf.core import _numa_nodes
+        from perf.core.pmc import _numa_nodes
 
         nodes = _numa_nodes()
         if not nodes:
@@ -3539,7 +3540,7 @@ class TestToJson(unittest.TestCase):
 
     def test_to_json_envelope_structure(self):
         from perf.bench import to_json
-        from perf.info import hostname
+        from perf.core.sys import hostname
 
         status = pd.DataFrame(
             [
@@ -3551,7 +3552,7 @@ class TestToJson(unittest.TestCase):
             ]
         )
         status.attrs["profile"] = {"aslr": 0}
-        with patch("perf.tune.status", return_value=status):
+        with patch("perf.core.sys.status", return_value=status):
             payload = json.loads(to_json(self._df()))
         self.assertEqual(
             list(payload), ["file", "name", "id", "time", "info", "output"]
@@ -3816,7 +3817,8 @@ class TestOverheadFallback(unittest.TestCase):
         from perf.bench import _bench_measure
 
         with patch(
-            "perf.core.refresh_indices", side_effect=RuntimeError("stale indices")
+            "perf.core.pmc.refresh_indices",
+            side_effect=RuntimeError("stale indices"),
         ):
             with self.assertRaises(RuntimeError):
                 _bench_measure(
@@ -5119,7 +5121,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         from perf.bench import _record_envelope
 
         df = self._frame(samples=1, iterations=1, duration_time=[1.0])
-        with patch("perf.tune.status", side_effect=OSError("no sysfs")):
+        with patch("perf.core.sys.status", side_effect=OSError("no sysfs")):
             env = _record_envelope(df)
         self.assertIsNone(env["info"]["system"])
 
@@ -5128,7 +5130,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
 
         df = self._frame(samples=1, iterations=1, duration_time=[1.0])
         df.attrs["info"]["system"] = {"aslr": 2}
-        with patch("perf.tune.status") as status:
+        with patch("perf.core.sys.status") as status:
             env = _record_envelope(df)
         status.assert_not_called()
         self.assertEqual(env["info"]["system"], {"aslr": 2})
@@ -5137,13 +5139,14 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         from perf.bench import _system_status
 
         with patch(
-            "perf.tune.status", return_value={"aslr": np.int64(0), "turbo": True}
+            "perf.core.sys.status",
+            return_value={"aslr": np.int64(0), "turbo": True},
         ):
             self.assertEqual(_system_status(), {"aslr": 0, "turbo": True})
-        with patch("perf.tune.status", return_value=None):
+        with patch("perf.core.sys.status", return_value=None):
             self.assertIsNone(_system_status())
         status = pd.DataFrame([{"setting": "aslr", "status": "off"}])
-        with patch("perf.tune.status", return_value=status):
+        with patch("perf.core.sys.status", return_value=status):
             self.assertEqual(_system_status(), [{"setting": "aslr", "status": "off"}])
 
     def test_system_status_conversion_failure_returns_none(self):
@@ -5152,7 +5155,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         broken = Mock()
         broken.attrs = {}
         broken.to_dict.side_effect = RuntimeError("bad frame")
-        with patch("perf.tune.status", return_value=broken):
+        with patch("perf.core.sys.status", return_value=broken):
             self.assertIsNone(_system_status())
 
     def test_unhashable_values_do_not_disable_shared_constants(self):
@@ -5226,7 +5229,7 @@ class TestJsonScalars(unittest.TestCase):
         self.assertEqual(_json_scalar({"a": np.nan}), {"a": None})
 
 
-class TestRecordsEdges(unittest.TestCase):
+class TestRecordsInvalidInputs(unittest.TestCase):
     def test_list_results_become_records(self):
         from perf.bench import _records
 
@@ -5404,7 +5407,7 @@ class TestCombineResults(unittest.TestCase):
         self.assertEqual(out["insns"].tolist(), [2.0])
 
 
-class TestResolveTargetEdges(unittest.TestCase):
+class TestResolveTargetInvalidInputs(unittest.TestCase):
     def _asm_file(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
@@ -5702,7 +5705,7 @@ class TestSlotColumns(unittest.TestCase):
         self.assertIn("data.rdi", slots)
 
 
-class TestFallbackNanEdges(unittest.TestCase):
+class TestFallbackNanHandling(unittest.TestCase):
     def test_three_dimensional_results_are_filled_per_event(self):
         import warnings
 
@@ -5788,7 +5791,7 @@ class TestSetupAsmFor(unittest.TestCase):
 
         import angr
 
-        from perf.exec import Elf, _symtab_values
+        from perf.core.elf import Elf, _symtab_values
         from perf.mca import _setup_asm_for
 
         name = None
@@ -7553,7 +7556,7 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(repeats, [3, 3])
         self.assertNotEqual(codes[0], codes[1])
         try:
-            from perf.info import tsc_freq as _tsc_fn
+            from perf.core.sys import tsc_freq as _tsc_fn
 
             _tsc = _tsc_fn()
         except Exception:
@@ -7974,7 +7977,7 @@ class TestModelProbeAlignment(unittest.TestCase):
         import ctypes
 
         from perf.bench import _model_returns, get_arch
-        from perf.core import _jit_page, _jit_release
+        from perf.core.pmc import _jit_page, _jit_release
 
         arch = get_arch()
         code = arch.assemble(
@@ -8702,7 +8705,7 @@ class TestCallStubBaseline(unittest.TestCase):
         self.assertNotIn("call_seq_nop_asm", src)
 
 
-class TestHarnessHelperEdges(unittest.TestCase):
+class TestHarnessHelperErrorHandling(unittest.TestCase):
     def test_scale_row_operations(self):
         from perf.bench import _scale_row_operations
 
@@ -10509,7 +10512,7 @@ class TestHeapConfig(unittest.TestCase):
 
     def test_heap_fills_missing_leading_args_with_random_data(self):
         from perf.bench import _apply_heap_data, _heap_covers, data_param_columns
-        from perf.core import _FALLBACK_DATA_BASE
+        from perf.core.pmc import _FALLBACK_DATA_BASE
 
         data = self._data()
         out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
@@ -10538,7 +10541,7 @@ class TestHeapConfig(unittest.TestCase):
             _per_iter_data,
             data_param_columns,
         )
-        from perf.core import _FALLBACK_DATA_BASE
+        from perf.core.pmc import _FALLBACK_DATA_BASE
 
         data = self._data()
         base = _FALLBACK_DATA_BASE
@@ -10564,7 +10567,7 @@ class TestHeapConfig(unittest.TestCase):
 
     def test_heap_helpers_cover_edge_forms(self):
         from perf.bench import _apply_heap_data, _heap_arg_regs, _heap_covers, _heap_rng
-        from perf.core import _FALLBACK_DATA_BASE
+        from perf.core.pmc import _FALLBACK_DATA_BASE
 
         data = self._data()
         self.assertIn("rdi", _heap_arg_regs(data))
@@ -10651,7 +10654,7 @@ class TestHeapConfig(unittest.TestCase):
 
     def test_heap_allocates_one_buffer_per_leading_argument(self):
         from perf.bench import _HEAP_RANDOM_LIMIT, _apply_heap_data, _merge_data
-        from perf.core import _FALLBACK_DATA_BASE, _FALLBACK_DATA_STRIDE
+        from perf.core.pmc import _FALLBACK_DATA_BASE, _FALLBACK_DATA_STRIDE
 
         data = _merge_data(
             None,
@@ -12531,7 +12534,7 @@ class TestAutoModelData(unittest.TestCase):
     def test_safe_inputs_are_selected_by_a_trial_call(self):
 
         from perf.bench import _safe_inputs
-        from perf.exec import host_symbol
+        from perf.core.elf import host_symbol
 
         libc = next(
             (
@@ -12551,7 +12554,7 @@ class TestAutoModelData(unittest.TestCase):
 
     def test_safe_inputs_cache_is_arch_insensitive_and_copied(self):
 
-        from perf.exec import host_symbol
+        from perf.core.elf import host_symbol
 
         libc = next(
             (
@@ -12841,7 +12844,7 @@ class TestAddParamColumns(unittest.TestCase):
         self.assertEqual(out["data.rdi"].tolist(), [5, 5])
 
 
-class TestTagConfigColumnsEdges(unittest.TestCase):
+class TestTagConfigColumnsParsing(unittest.TestCase):
     def test_list_values_are_repeated_per_row(self):
         from perf.bench import _tag_config_columns
 
@@ -14594,6 +14597,38 @@ class TestConfigValidationPaths(unittest.TestCase):
                 ["cycles"],
             )
             self.assertTrue(np.isnan(other_ndim[0, 0, 0]))
+
+
+class TestBenchParamHelpers(unittest.TestCase):
+    def test_data_and_config_param_columns(self):
+        from perf.bench import config_param_columns, data_param_columns
+
+        self.assertEqual(data_param_columns({"regs": {"rax": 1}}), {"data.rax": 1})
+        self.assertEqual(
+            config_param_columns({"branch": {"predictable": True}}),
+            {"config.branch.predictable": True},
+        )
+
+
+class TestParseCodeHelpers(unittest.TestCase):
+    def test_parse_code_region_and_asm(self):
+        from perf.bench import bench_code, parse_code  # pylint: disable=redefined-outer-name
+
+        file, target, asm = parse_code("a.out:foo..bar")
+        self.assertEqual(file, "a.out")
+        self.assertEqual(target, ("foo", "bar"))
+        self.assertIsNone(asm)
+
+        file, target, asm = bench_code("mov eax, 1")
+        self.assertIsNone(file)
+        self.assertIsNone(target)
+        self.assertEqual(asm, "mov eax, 1")
+
+    def test_bench_snippet_rejects_file_for_snippet(self):
+        from perf.bench import bench_snippet
+
+        with self.assertRaises(SystemExit):
+            bench_snippet("a.out:foo", file=None, what="setup", noun="benchmark")
 
 
 if __name__ == "__main__":

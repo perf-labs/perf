@@ -847,10 +847,11 @@ def _installed_perfconfig_path_dynamic():
     except OSError:
         return None
     candidates = [base / name for name in _INSTALLED_NAMES]
-    try:
-        candidates.append(base.parents[1] / "etc" / "perfconfig")
-    except IndexError:
-        pass
+    for idx in (2, 1):
+        try:
+            candidates.append(base.parents[idx] / "etc" / "perfconfig")
+        except IndexError:
+            pass
     try:
         data = Path(sysconfig.get_path("data"))
         candidates.extend(data / "perf" / name for name in _INSTALLED_NAMES)

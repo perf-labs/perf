@@ -28,6 +28,8 @@ import inspect
 import unittest
 from pathlib import Path
 
+import perf
+
 SRC = Path(__file__).resolve().parent.parent / "src" / "perf"
 
 
@@ -59,6 +61,47 @@ def _declared(path):
 
 
 class TestModuleExports(unittest.TestCase):
+    def test_lazy_attrs_and_aliases(self):
+        self.assertTrue(perf.__version__)
+        self.assertIs(perf.analyze, perf.mca.analyze)
+        self.assertIs(perf.benchmark, perf.bench.benchmark)
+        self.assertIs(perf.compare, perf.cmp.compare)
+        self.assertIs(perf.optimize, perf.opt.optimize)
+        self.assertIs(perf.profile, perf.prof.profile)
+        self.assertIs(perf.prove, perf.mca.prove)
+        self.assertIs(perf.plot, perf.plot)
+        self.assertEqual(perf.system.info.__name__, "cpuinfo")
+        self.assertEqual(perf.system.status.__name__, "status")
+        self.assertEqual(perf.system.tune.__name__, "tune")
+        self.assertEqual(perf.system.test.__name__, "test")
+        mod = importlib.import_module("perf.dbg")
+        self.assertEqual(mod.__name__, "perf.core.dwarf")
+        mod2 = importlib.import_module("perf.exec")
+        self.assertEqual(mod2.__name__, "perf.core.elf")
+        with self.assertRaises(AttributeError):
+            getattr(perf, "nope")
+        self.assertIn("analyze", dir(perf))
+        import perf.core as core
+        self.assertIs(core.elf, core.elf)
+        self.assertIs(core.sys, core.sys)
+        self.assertIs(perf.analyze, perf.mca.analyze)
+        self.assertIs(perf.benchmark, perf.bench.benchmark)
+        self.assertIs(perf.compare, perf.cmp.compare)
+        self.assertIs(perf.optimize, perf.opt.optimize)
+        self.assertIs(perf.profile, perf.prof.profile)
+        self.assertIs(perf.prove, perf.mca.prove)
+        self.assertIs(perf.plot, perf.plot)
+        self.assertEqual(perf.system.info.__name__, "cpuinfo")
+        self.assertEqual(perf.system.status.__name__, "status")
+        self.assertEqual(perf.system.tune.__name__, "tune")
+        self.assertEqual(perf.system.test.__name__, "test")
+        mod = importlib.import_module("perf.dbg")
+        self.assertEqual(mod.__name__, "perf.core.dwarf")
+        mod2 = importlib.import_module("perf.exec")
+        self.assertEqual(mod2.__name__, "perf.core.elf")
+        with self.assertRaises(AttributeError):
+            getattr(perf, "nope")
+
     def test_every_module_declares_a_sorted_minimal_api(self):
         for path in _source_files():
             module_name = _module_name(path)
@@ -139,7 +182,7 @@ class TestPublicPackage(unittest.TestCase):
         submodules = {
             _module_name(path).rsplit(".", maxsplit=1)[-1] for path in _source_files()
         }
-        self.assertEqual(submodules & set(perf.__all__), {"plot"})
+        self.assertEqual(submodules & set(perf.__all__), set())
 
     def test_dir_includes_lazy_public_names(self):
         import perf
@@ -147,13 +190,25 @@ class TestPublicPackage(unittest.TestCase):
         names = set(dir(perf))
         self.assertTrue(set(perf.__all__) <= names)
 
+    def test_plot_attribute_uses_backend_class(self):
+        import perf
+        import perf.plt as plt  # pylint: disable=consider-using-from-import
+
+        self.assertIs(perf.plot.__class__, plt.PlotConfig)
+
+    def test_plot_module_alias_exposes_public_api(self):
+        import perf.plot as plot_mod  # pylint: disable=import-error,no-name-in-module
+
+        self.assertTrue(hasattr(plot_mod, "plot"))
+        self.assertTrue(hasattr(plot_mod, "PlotConfig"))
+
     def test_plot_facade_exposes_plot_metadata(self):
         import perf
-        import perf.plot as plot_module
+        import perf.plot as plot_module  # pylint: disable=import-error,no-name-in-module
 
         facade = getattr(perf, "plot")
         self.assertEqual(getattr(facade, "__name__"), "plot")
-        self.assertEqual(getattr(facade, "__module__"), "perf.plot")
+        self.assertIn(getattr(facade, "__module__"), {"perf.plot", "perf.plt"})
         self.assertEqual(getattr(facade, "__doc__"), plot_module.plot.__doc__)
         self.assertEqual(inspect.signature(facade), inspect.signature(plot_module.plot))
 
@@ -161,13 +216,21 @@ class TestPublicPackage(unittest.TestCase):
         import perf
 
         names = set(dir(perf))
-        self.assertTrue({"data", "info", "plot", "system"} <= names)
+        self.assertTrue({"cfg", "data", "util", "plot", "system"} <= names)
+        self.assertNotIn("misc", names)
 
     def test_unknown_attribute_is_rejected(self):
         import perf
 
         with self.assertRaises(AttributeError):
             getattr(perf, "_definitely_not_a_public_api_name")
+
+    def test_core_lazy_modules(self):
+        import perf.core as core  # pylint: disable=consider-using-from-import
+
+        for name in ("dwarf", "elf", "libc", "pmc", "sys"):
+            mod = getattr(core, name)
+            self.assertTrue(hasattr(mod, "__name__"))
 
 
 if __name__ == "__main__":

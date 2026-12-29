@@ -36,10 +36,16 @@ import meteorjson as orjson
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 
-from . import cfg as _cfg, info as _info
-from .arch import arch as get_arch
-from .bench import _id_hash
-from .core import (
+from perf import cfg as _cfg
+from perf.arch import arch as get_arch
+from perf.bench import _id_hash
+from perf.core.elf import (
+    _elf_function_bounds,
+    image_end,
+    is_shared_library,
+    resolve_exec,
+)
+from perf.core.pmc import (
     _DURATION_TIME,
     _FORK_LOCK,
     _PTRACE_CONT,
@@ -66,10 +72,8 @@ from .core import (
     with_leader,
     write_mem,
 )
-from .data import expand_aliases
-from .exec import _elf_function_bounds, is_shared_library, resolve_exec
-from .info import _region_offset, functions, perf_labels
-from .util import (
+from perf.data import expand_aliases
+from perf.util import (
     begin_stage,
     end_stage,
     region as _region,
@@ -77,6 +81,9 @@ from .util import (
     stop_progress,
     with_progress,
 )
+
+from .core import elf as _elfinfo, sys as _sysinfo
+from .core.elf import _region_offset, functions, perf_labels
 
 __all__ = [
     "RingReader",
@@ -344,7 +351,7 @@ def profile(
             str(pt.get("kind", "label")) == "label" for pt in selected
         ):
             _tid_off = _ARCH._TLS_TID_OFF_DEFAULT
-        pic, angr_base = _info._pic_base(exec_path)
+        pic, angr_base = _elfinfo._pic_base(exec_path)
 
         def _runtime(addr):
             link = int(addr) - angr_base if pic else int(addr)
@@ -855,7 +862,7 @@ def _find_trackable(exec_path, with_functions=True):
             resolve_exec(exec_path), auto_load_libs=False, load_debug_info=False
         )
     else:
-        project = _info.elf_project(exec_path)
+        project = _elfinfo.elf_project(exec_path)
     lbls = [{"name": name, "addr": int(addr)} for name, addr in perf_labels(project)]
     funcs = {}
     if with_functions:
@@ -1143,7 +1150,7 @@ def _resolve_track_points(exec_path, patterns):
 
 def _executable_code_segments(exec_path):
     real = resolve_exec(exec_path)
-    pic, angr_base = _info._pic_base(real)
+    pic, angr_base = _elfinfo._pic_base(real)
     base = int(angr_base) if pic else 0
     segments = []
     with open(real, "rb") as fh:
@@ -1244,14 +1251,7 @@ def _validate_patch_bounds(point, link_addr, patch_len, bounds, bias=0):
 
 
 def _elf_image_end(exec_path):
-    with open(exec_path, "rb") as fh:
-        elffile = ELFFile(fh)
-        end = 0
-        for seg in elffile.iter_segments():
-            if seg["p_type"] != "PT_LOAD":
-                continue
-            end = max(end, int(seg["p_vaddr"]) + int(seg["p_memsz"]))
-    return end
+    return image_end(exec_path)
 
 
 def _find_cave(pid, exec_path, bias, entry, size=1 << 20):
@@ -1326,14 +1326,14 @@ def _dump_results(
     ]
     if duration_columns:
         try:
-            _tsc = _info.tsc_freq()
+            _tsc = _sysinfo.tsc_freq()
         except Exception:
             _tsc = None
         if _tsc and _tsc > 0:
             _freq = float(_tsc)
         else:
             try:
-                _freq = float(_info.cpuinfo(["freq"]).iloc[0]["freq"])
+                _freq = float(_sysinfo.cpuinfo(["freq"]).iloc[0]["freq"])
             except Exception:
                 _freq = 0.0
         if _freq and _freq > 0:
@@ -1914,11 +1914,11 @@ def _payload(exec_path, cmd, event, output, overhead=None):
     else:
         top_name = f"track-{run_id}" if run_id else "track"
     try:
-        cpu = _info.cpuinfo(list(_info._CPUINFO_FIELDS)).iloc[0].to_dict()
+        cpu = _sysinfo.cpuinfo(list(_sysinfo._CPUINFO_FIELDS)).iloc[0].to_dict()
     except Exception:
         cpu = {}
     try:
-        host = _info.hostname()
+        host = _sysinfo.hostname()
     except Exception:
         host = None
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 import unittest
 
-from perf.dbg import field_rows, source_code, source_lines, source_text
+from perf.core.dwarf import field_rows, source_code, source_lines, source_text
 
 _SOURCE = """
 struct Pair { double first; double second; };
@@ -99,7 +99,7 @@ class TestDbgFields(unittest.TestCase):
 
         from elftools.dwarf.locationlists import BaseAddressEntry, LocationEntry
 
-        from perf.dbg import _FieldIndex
+        from perf.core.dwarf import _FieldIndex
 
         index = object.__new__(_FieldIndex)
         entries = [

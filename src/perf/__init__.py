@@ -21,6 +21,7 @@
 # SOFTWARE.
 
 import importlib as _importlib
+import importlib.util as _importlib_util
 import logging as _logging
 import sys as _sys
 import types as _types
@@ -48,87 +49,121 @@ try:
 except _PackageNotFoundError:
     __version__ = "0.0.0"
 
-_SUBMODULES = frozenset(
-    {
-        "arch",
-        "bench",
-        "cfg",
-        "cmp",
-        "core",
-        "data",
-        "dbg",
-        "exec",
-        "info",
-        "libc",
-        "mca",
-        "opt",
-        "plot",
-        "prof",
-        "tune",
-        "util",
-    }
-)
+_SUBMODULES = {
+    "arch",
+    "bench",
+    "cfg",
+    "cmp",
+    "core",
+    "data",
+    "mca",
+    "opt",
+    "plot",
+    "prof",
+    "util",
+}
+_ALIASES = {
+    "dbg": "perf.core.dwarf",
+    "exec": "perf.core.elf",
+    "libc": "perf.core.libc",
+    "plot": "perf.plt",
+    "tune": "perf.core.sys",
+}
 _ATTRS = {
+    "analyze": ("mca", "analyze"),
     "benchmark": ("bench", "benchmark"),
     "compare": ("cmp", "compare"),
-    "analyze": ("mca", "analyze"),
-    "prove": ("mca", "prove"),
     "optimize": ("opt", "optimize"),
     "profile": ("prof", "profile"),
+    "prove": ("mca", "prove"),
 }
 
 _logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(_logging.CRITICAL)
+for _name in ("angr", "cle"):
+    _logging.getLogger(_name).setLevel(_logging.ERROR)
 
-for _noisy_logger in ("angr", "cle"):
-    _logging.getLogger(_noisy_logger).setLevel(_logging.ERROR)
+
+class _AliasLoader:  # pylint: disable=too-few-public-methods
+    def __init__(self, real):
+        self.real = real
+
+    def create_module(self, spec):  # pylint: disable=unused-argument
+        return _importlib.import_module(self.real)
+
+    def exec_module(self, module):
+        _sys.modules[module.__name__] = module
 
 
-def _plot_config():
-    module = _importlib.import_module("perf.plot")
-    return module.PlotConfig()
+class _AliasFinder:  # pylint: disable=too-few-public-methods
+    def find_spec(self, fullname, path=None, target=None):  # pylint: disable=unused-argument
+        short = fullname.removeprefix("perf.")
+        real = _ALIASES.get(short)
+        if real is None or fullname.count(".") != 1:
+            return None
+        spec = _importlib_util.find_spec(real)
+        if spec is None:
+            return None
+        return _importlib_util.spec_from_loader(fullname, _AliasLoader(real))
+
+
+def _load(name):
+    return _importlib.import_module(f"perf.{name}")
 
 
 def __getattr__(name):
     if name == "plot":
-        value = _plot_config()
-        globals()["plot"] = value
-        return value
+        mod = _load("plt")
+        mod.__name__ = "perf.plot"
+        mod.__package__ = "perf"
+        mod.PlotConfig.__module__ = "perf.plot"
+        mod.PlotConfig.__name__ = "plot"
+        facade = mod.PlotConfig()
+        facade.__name__ = "plot"
+        globals()["plot"] = facade
+        return facade
     if name == "system":
-        info = __getattr__("info")
-        tune = __getattr__("tune")
         value = _SimpleNamespace(
-            info=info.cpuinfo,
-            status=tune.status,
-            tune=tune.tune,
-            test=tune.test,
+            info=_load("core").sys.cpuinfo,
+            status=_load("core").sys.status,
+            tune=_load("core").sys.tune,
+            test=_load("core").sys.test,
         )
         globals()["system"] = value
         return value
     if name in _ATTRS:
-        module_name, attribute = _ATTRS[name]
-        value = getattr(__getattr__(module_name), attribute)
+        mod, attr = _ATTRS[name]
+        value = getattr(_load(mod), attr)
         globals()[name] = value
         return value
     if name in _SUBMODULES:
-        module = _importlib.import_module(f"perf.{name}")
-        globals()[name] = module
-        return module
+        value = _load(name)
+        globals()[name] = value
+        return value
+    real = _ALIASES.get(name)
+    if real is not None:
+        value = _importlib.import_module(real)
+        globals()[name] = value
+        _sys.modules[f"perf.{name}"] = value
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _PerfModule(_types.ModuleType):  # pylint: disable=too-few-public-methods
     def __setattr__(self, name, value):
-        if (
-            name == "plot"
-            and isinstance(value, _types.ModuleType)
-            and getattr(value, "__name__", "") == "perf.plot"
-        ):
-            value = _plot_config()
+        if name == "plot" and isinstance(value, _types.ModuleType):
+            facade = globals().get("plot")
+            if not isinstance(facade, _types.ModuleType):
+                if facade is None:
+                    facade = value.PlotConfig()
+                    facade.__name__ = "plot"
+                super().__setattr__(name, facade)
+                return
         super().__setattr__(name, value)
 
 
 def __dir__():
-    return sorted(set(globals()) | set(__all__) | set(_SUBMODULES))
+    return sorted(set(globals()) | set(__all__) | _SUBMODULES)
 
 
+_sys.meta_path.insert(0, _AliasFinder())
 _sys.modules[__name__].__class__ = _PerfModule

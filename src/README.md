@@ -41,42 +41,48 @@ flowchart TD
     api --> data["data.py<br/>perf.data"]
     api --> cfg["cfg.py<br/>config"]
     api --> info["info.py<br/>metadata / info"]
-    api --> tune["tune.py<br/>profiles"]
-    api --> core["core.py<br/>jit"]
+    api --> sysmod["core/sys.py<br/>system profiles / tune / test"]
+    api --> pmc["core/pmc.py<br/>events, paging, JIT, process primitives"]
     bench --> mca
-    bench --> core
+    bench --> pmc
     bench --> cfg
     bench --> arch["arch/x86_64.py<br/>asm, cache/TLB, optimizer"]
-    bench --> elf["exec.py<br/>map, relocate, run"]
+    bench --> elf["core/elf.py<br/>map, relocate, run"]
     bench --> data
     mca --> bench
-    mca --> core
+    mca --> pmc
     mca --> arch
     mca --> elf
     mca --> data
-    mca --> dbg["dbg.py<br/>DWARF fields / source lines"]
+    mca --> dbg["core/dwarf.py<br/>DWARF fields / source lines"]
     mca --> info
     plot --> bench
     plot --> cfg
     plot --> cmp
     plot --> data
     data --> cfg
-    prof --> core
+    prof --> pmc
     prof --> arch
     prof --> elf
     prof --> bench
     opt --> arch
     opt --> cfg
-    tune --> cfg
+    sysmod --> cfg
 ```
 
 
-| Module     | Owns                                                         |
-| ---------- | ------------------------------------------------------------ |
-| `bench.py` | defaults, validation, config expansion, harness, measurement |
-| `mca.py`   | symbolic exploration, solving, disassembly                   |
-| `dbg.py`   | DWARF fields, source lines, debug-info detection             |
-| `core.py`  | events, paging, JIT, process primitives                      |
+| Module             | Owns                                                         |
+| ------------------ | ------------------------------------------------------------ |
+| `bench.py`         | defaults, validation, config expansion, harness, measurement |
+| `mca.py`           | symbolic exploration, solving, disassembly                   |
+| `arch/x86_64.py`   | x86-64 instruction/cost/asm model                            |
+| `core/pmc.py`      | perf events, paging, JIT, process primitives                 |
+| `core/sys.py`      | system profiles, tuning, system tests                        |
+| `core/elf.py`      | ELF mapping, relocation, execution                           |
+| `core/dwarf.py`    | DWARF fields, source lines, debug-info detection             |
+| `info.py`          | metadata / system info                                       |
+| `opt.py`           | hotness / optimize                                           |
+| `prof.py`          | ptrace profiling                                             |
 
 Benchmark pipeline:
 
@@ -262,7 +268,7 @@ perf.plot(new, type=["ecdf"], event=["cycles"])
 | `perf.plot`      | plot frames and control-flow graphs           |
 | `perf.system`    | inspect, tune, and validate the host          |
 | `perf.info`      | read ELF metadata and CPU information         |
-| `perf.data`      | read and query `perf.data`                    |
+| `perf.data` | read and query benchmark/profile data         |
 
 - `perf.benchmark` frames are indexed by `file`, `name`, and `mode`.
 - Other frames use a row index.

@@ -59,9 +59,9 @@ cp -r skills/perf <AGENT>/skills/
 ## Example
 
 ```text
-@perf optimize <target> for p99 latency
+@perf reduce p99+ latency in the <workload>
 @perf-system check whether this system is ready to benchmark <workload>
-@perf-list verify @topdown and @ipc support before profiling <workload>
+@perf-list verify @topdown and @ipc support
 @perf-profile trace the hot function in <workload>
 @perf-record profile <workload> and find the hottest functions
 @perf-benchmark measure <hot path> cycles in <workload>

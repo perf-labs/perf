@@ -1245,12 +1245,12 @@ def _int(value):
 
 
 def _xml_path():
-    return importlib.import_module(__package__).xml_path()
+    return importlib.import_module("perf.arch").xml_path()
 
 
 def _cache_path(stamp, target):
     name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(target)).strip("._-")[:64]
-    cache_dir = importlib.import_module(__package__).cache_dir()
+    cache_dir = importlib.import_module("perf.arch").cache_dir()
     return os.path.join(cache_dir, f"{name or 'arch'}-{stamp}.json")
 
 

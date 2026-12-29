@@ -166,7 +166,7 @@ class TestBaselineRefs(unittest.TestCase):
         )
 
     def test_aggregate_speedup(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         df, evs = cli.eval_events(_df(), ["instructions/'base@1'.cycles"])
         out = cli._aggregate(df, ["file", "name", "mode"], evs, _split_list("min"))
@@ -175,7 +175,7 @@ class TestBaselineRefs(unittest.TestCase):
         self.assertAlmostEqual(got[("base@1", "min")], 5.0 / 15.0)
 
     def test_aggregate_groups_by_mode(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         df = pd.DataFrame(
             {
@@ -211,7 +211,7 @@ class TestBaselineRefs(unittest.TestCase):
 
 class TestAggregateSampling(unittest.TestCase):
     def test_high_cardinality_groups_use_the_row_budget(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         n = 30000
         df = pd.DataFrame(
@@ -228,7 +228,7 @@ class TestAggregateSampling(unittest.TestCase):
         self.assertLessEqual(len(out), 40000)
 
     def test_small_groups_keep_a_per_group_sample(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         n = 25000
         df = pd.DataFrame(

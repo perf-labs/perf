@@ -452,7 +452,7 @@ class TestOptionHelpers(unittest.TestCase):
         self.assertIsNone(cg._truthy("sometimes"))
 
 
-class TestCoverageGaps(unittest.TestCase):
+class TestPerfconfigPathAndValueHandling(unittest.TestCase):
     def _write(self, text):
         handle = tempfile.NamedTemporaryFile(
             "w", suffix=".perfconfig", delete=False, encoding="utf-8"

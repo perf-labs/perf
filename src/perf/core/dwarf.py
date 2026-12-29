@@ -38,7 +38,7 @@ from elftools.dwarf.locationlists import (
 )
 from elftools.elf.elffile import ELFFile
 
-from .arch import arch as get_arch
+from perf.arch import arch as get_arch
 
 __all__ = [
     "FIELD_COLUMNS",

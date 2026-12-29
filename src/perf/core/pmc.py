@@ -46,8 +46,8 @@ import cxxfilt
 import meteorjson as orjson
 import pandas as pd
 
-from .arch import arch as get_arch
-from .cfg import _split_commas
+from perf.arch import arch as get_arch
+from perf.cfg import _split_commas
 
 __all__ = [
     "PerfCounter",
@@ -1470,8 +1470,6 @@ _locked = serialized(_STATE_LOCK)
 
 
 class _CacheEntryArg:  # pylint: disable=too-few-public-methods
-    """Hashable cache key that carries a payload for the first computation."""
-
     __slots__ = ("key", "value")
 
     def __init__(self, key, value):

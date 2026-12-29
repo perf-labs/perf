@@ -20,8 +20,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-from .arch import arch as get_arch
-from .core import _LazyModule
+from perf.arch import arch as get_arch
+
+from .pmc import _LazyModule
 
 __all__ = []
 

@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import angr
 from angr import claripy
 
-from perf.libc import (
+from perf.core.libc import (
     _hook_external_calls,
     _init_ctype_tables,
     _init_libc_state,
@@ -161,7 +161,7 @@ class TestInitLibcState(unittest.TestCase):
 
         _Claripy.BVS = staticmethod(_Claripy._bvs)
 
-        from perf import libc as libc_mod
+        from perf import libc as libc_mod  # pylint: disable=no-name-in-module
 
         state = SimpleNamespace(
             globals={},

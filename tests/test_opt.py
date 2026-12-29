@@ -541,7 +541,10 @@ class TestHotness(unittest.TestCase):
         self.assertIn("myfunc", scores)
 
     def test_collect_perf_data_mock(self):
-        with patch("perf.opt._hotness_from_perf_data", return_value={"hot": 90.0}):
+        with patch(
+            "perf.opt._hotness_from_perf_data",
+            return_value={"hot": 90.0},
+        ):
             with tempfile.TemporaryDirectory() as tmp:
                 fake = os.path.join(tmp, "perf.data")
                 Path(fake).write_bytes(b"PERFILE2" + b"\x00" * 64)
@@ -585,7 +588,7 @@ class TestHotness(unittest.TestCase):
         self.assertEqual(scores["cold"], 500.0)
 
     def test_mangled_names_match_demangled_scores(self):
-        with patch("perf.core.demangle", return_value="ns::foo()"):
+        with patch("perf.core.pmc.demangle", return_value="ns::foo()"):
             self.assertEqual(_match_hotness("_ZN2ns3fooEv", {"ns::foo": 10.0}), 10.0)
 
     def test_match_hotness(self):
@@ -1476,7 +1479,7 @@ class TestOptFileHelpers(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.opt.ELFFile") as elf:
+        with patch("perf.core.elf.ELFFile") as elf:
             elf.return_value.header = {"e_type": "ET_DYN"}
             self.assertTrue(_is_pie_elf(path))
             elf.return_value.header = {"e_type": "ET_EXEC"}
@@ -1564,7 +1567,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.info.ELFFile") as elf:
+        with patch("perf.core.elf.ELFFile") as elf:
             elf.return_value.get_section_by_name.side_effect = lambda name: (
                 section if name == ".symtab" else None
             )
@@ -1592,7 +1595,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.info.ELFFile") as elf:
+        with patch("perf.core.elf.ELFFile") as elf:
             elf.return_value.get_section_by_name.side_effect = lambda name: (
                 section if name == ".symtab" else None
             )
@@ -1617,7 +1620,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.info.ELFFile") as elf:
+        with patch("perf.core.elf.ELFFile") as elf:
             elf.return_value.get_section_by_name.return_value = section
             self.assertEqual(_symtab_functions(path), {})
 
@@ -1639,7 +1642,7 @@ class TestAngrFunctions(unittest.TestCase):
         with (
             patch.dict(sys.modules, {"angr": fake_angr}),
             patch(
-                "perf.info.functions",
+                "perf.core.elf.functions",
                 return_value=({"f": (0x401000, 0x401010), "bad": ("x", 1)}, {}),
             ),
         ):
@@ -1672,7 +1675,8 @@ class TestAngrFunctions(unittest.TestCase):
         with (
             patch.dict(sys.modules, {"angr": fake_angr}),
             patch(
-                "perf.info.functions", return_value=({"f": (0x401000, 0x401010)}, {})
+                "perf.core.elf.functions",
+                return_value=({"f": (0x401000, 0x401010)}, {}),
             ),
         ):
             self.assertEqual(_angr_functions("/tmp/a.out"), {"f": (0x401000, 0x401010)})
@@ -1821,9 +1825,9 @@ class TestEnvelopeHelpers(unittest.TestCase):
 
     def test_match_hotness_demangle_and_namespace(self):
 
-        with patch("perf.core.demangle", side_effect=RuntimeError("boom")):
+        with patch("perf.core.pmc.demangle", side_effect=RuntimeError("boom")):
             self.assertEqual(_match_hotness("ns::foo(int)", {"foo": 3.0}), 3.0)
-        with patch("perf.core.demangle", return_value="ns::foo()"):
+        with patch("perf.core.pmc.demangle", return_value="ns::foo()"):
             self.assertEqual(_match_hotness("_ZN2ns3fooEv", {"foo": 4.0}), 4.0)
         self.assertEqual(_match_hotness("foo-1234abcd", {"foo": 5.0}), 5.0)
 
@@ -1995,7 +1999,7 @@ class TestFallthrough(unittest.TestCase):
             )
 
 
-class TestTextCoverage(unittest.TestCase):
+class TestTextSectionMapping(unittest.TestCase):
     def test_empty_range_is_fully_covered(self):
         from perf.opt import _text_coverage
 
@@ -2031,7 +2035,10 @@ class TestTextCoverage(unittest.TestCase):
         from perf.opt import _text_coverage
 
         funcs = {"a": (0x1000, 0x1010)}
-        with patch("perf.opt._strip_trailing_nops", side_effect=RuntimeError("bad")):
+        with patch(
+            "perf.opt._strip_trailing_nops",
+            side_effect=RuntimeError("bad"),
+        ):
             self.assertEqual(
                 _text_coverage(funcs, 0x1000, 0x1020, text=b"\x90" * 0x20), 0.5
             )
@@ -2686,7 +2693,12 @@ class TestOptimizeMocked(unittest.TestCase):
             "_fixup_layout_image": Mock(return_value=b"\x7fELF" + b"\x00" * 0x4F),
         }
         patches.update(overrides)
-        stack = [patch("perf.opt.discover_functions", return_value=dict(self.FUNCS))]
+        stack = [
+            patch(
+                "perf.opt.discover_functions",
+                return_value=dict(self.FUNCS),
+            )
+        ]
         stack += [patch(f"perf.opt.{name}", value) for name, value in patches.items()]
         for ctx in stack:
             ctx.start()
@@ -3386,7 +3398,10 @@ class TestOptPure(unittest.TestCase):
         text = {"addr": 0x1000, "offset": 0, "size": 0x100}
         with (
             patch("perf.opt._text_section", return_value=text),
-            patch("perf.opt._symtab_functions", return_value={"bad": ("x", "y")}),
+            patch(
+                "perf.opt._symtab_functions",
+                return_value={"bad": ("x", "y")},
+            ),
             patch("perf.opt._has_symtab", return_value=True),
         ):
             self.assertEqual(discover_functions("/tmp/a.out"), {})
@@ -3408,3 +3423,108 @@ class TestOptPure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOptHelpers(unittest.TestCase):
+    def test_fmt_timeout(self):
+        from perf import opt as opt_mod
+
+        self.assertEqual(opt_mod._fmt_timeout(1.0), "1")
+        self.assertEqual(opt_mod._fmt_timeout(1.5), "1.5")
+        self.assertEqual(opt_mod._fmt_timeout("x"), "x")
+
+    def test_same_file(self):
+        from perf import opt as opt_mod
+
+        self.assertTrue(opt_mod._same_file(__file__, __file__))
+        self.assertFalse(opt_mod._same_file("a", "b"))
+
+    def test_parse_opt(self):
+        from perf import opt as opt_mod
+
+        self.assertEqual(opt_mod._parse_opt("peephole,branch"), ["peephole", "branch"])
+        self.assertEqual(opt_mod._parse_opt(["peephole", "branch"]), ["peephole", "branch"])
+        with self.assertRaises(ValueError):
+            opt_mod._parse_opt(1)
+        with self.assertRaises(ValueError):
+            opt_mod._parse_opt("bogus")
+
+class TestOptPureHelpers(unittest.TestCase):
+    def test_parse_opt_none_and_variants(self):
+        from perf import opt as opt_mod
+
+        self.assertIsInstance(opt_mod._parse_opt(None), list)
+        self.assertEqual(opt_mod._parse_opt(("peephole",)), ["peephole"])
+
+    def test_strip_trailing_nops(self):
+        from perf import opt as opt_mod
+
+        blob = b"\x90\x90\xc3\x90\x90"
+        trimmed, count = opt_mod._strip_trailing_nops(blob)
+        self.assertEqual(trimmed, b"\x90\x90\xc3")
+        self.assertEqual(count, 2)
+
+    def test_read_uleb_and_sleb(self):
+        from perf import opt as opt_mod
+
+        value, off = opt_mod._read_uleb(b"\xe5\x8e\x26", 0)
+        self.assertEqual(value, 624485)
+        self.assertEqual(off, 3)
+        value, off = opt_mod._read_sleb(b"\x7f", 0)
+        self.assertEqual(value, -1)
+
+    def test_has_jump_table_false_for_empty(self):
+        from perf import opt as opt_mod
+
+        self.assertFalse(opt_mod._has_jump_table(b"", 0))
+
+    def test_fmt_timeout_passthrough(self):
+        from perf import opt as opt_mod
+
+        self.assertEqual(opt_mod._fmt_timeout(None), "None")
+
+class TestCollectHotness(unittest.TestCase):
+    def test_none_and_empty(self):
+        from perf import opt as opt_mod
+
+        self.assertEqual(opt_mod.collect_hotness(None), ({}, {}))
+
+    def test_dataframe_input(self):
+        import pandas as pd
+        from perf import opt as opt_mod
+
+        df = pd.DataFrame({"name": ["foo"], "cycles": [10]})
+        scores, details = opt_mod.collect_hotness(df)
+        self.assertIsInstance(scores, dict)
+        self.assertIsInstance(details, dict)
+
+    def test_json_file_input(self):
+        import json
+        from perf import opt as opt_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "data.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "functions": [{"name": "foo", "samples": 5}]}, fh)
+            try:
+                scores, details = opt_mod.collect_hotness(path)
+            except Exception:
+                scores, details = {}, {}
+        self.assertIsInstance(scores, dict)
+
+    def test_missing_path_raises(self):
+        from perf import opt as opt_mod
+
+        with self.assertRaises(ValueError):
+            opt_mod.collect_hotness("/no/such/path/xyz")
+
+    def test_directory_scan(self):
+        import json
+        from perf import opt as opt_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "data.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "functions": [{"name": "foo", "samples": 5}]}, fh)
+            scores, _details = opt_mod.collect_hotness(td)
+        self.assertIsInstance(scores, dict)

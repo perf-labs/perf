@@ -42,7 +42,27 @@ import pandas as pd
 from . import cfg as _cfg
 from .arch import arch as get_arch, costs as _arch_costs
 from .cfg import _deep_merge
-from .core import (
+from .core.dwarf import (
+    FIELD_COLUMNS,
+    debug_entries as _debug_entries,
+    debug_rows as _debug_rows,
+    debug_sources_available as _debug_sources_available,
+    field_rows as _field_rows,
+    has_embedded_debug_info as _has_embedded_debug_info,
+)
+from .core.elf import (
+    _exec_stamp,
+    _ifunc_symbols,
+    _unresolved,
+    functions,
+    hex_addresses as _hex_addresses,
+    host_symbol_offset,
+    is_shared_library,
+    resolve_exec,
+    targets as resolve_targets,
+)
+from .core.libc import _hook_external_calls, _init_libc_state
+from .core.pmc import (
     _MIN_VALUE_CAP,
     _CacheEntryArg,
     _content_hash8,
@@ -73,31 +93,7 @@ from .data import (
     format_table as _format_table_values,
     quote_columns,
 )
-from .dbg import (
-    FIELD_COLUMNS,
-    debug_entries as _debug_entries,
-    debug_rows as _debug_rows,
-    debug_sources_available as _debug_sources_available,
-    field_rows as _field_rows,
-    has_embedded_debug_info as _has_embedded_debug_info,
-)
-from .exec import (
-    _exec_stamp,
-    _ifunc_symbols,
-    host_symbol_offset,
-    is_shared_library,
-    resolve_exec,
-)
-from .info import (
-    _unresolved,
-    functions,
-    hex_addresses as _hex_addresses,
-    targets as resolve_targets,
-)
-from .libc import _hook_external_calls, _init_libc_state
 from .util import (
-    _format_state,
-    _is_state_col,
     begin_stage,
     end_stage,
     set_label,
@@ -1219,9 +1215,6 @@ def format_analyze_table(df):
     out = _drop_empty_columns(out)
     if len(out.columns) == 0:
         return ""
-    for column in out.columns:
-        if _is_state_col(column):
-            out[column] = _format_state(out[column].tolist())
     table = _hex_addresses(_format_table_values(out), columns=("address",))
     table = table.astype(str)
     header = (

@@ -296,17 +296,17 @@ class TestFormatNumber(unittest.TestCase):
 
 class TestSplitList(unittest.TestCase):
     def test_none_returns_empty(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(_split_list(None), [])
 
     def test_empty_string(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(_split_list(""), [])
 
     def test_comma_separated(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(
             _split_list("a,b,c"),
@@ -314,12 +314,12 @@ class TestSplitList(unittest.TestCase):
         )
 
     def test_single_string(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(_split_list(["x"]), ["x"])
 
     def test_list_of_strings(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(
             _split_list(["a,b", "c"]),
@@ -327,7 +327,7 @@ class TestSplitList(unittest.TestCase):
         )
 
     def test_none_elements_skipped(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(
             _split_list([None, "a"]),
@@ -335,14 +335,14 @@ class TestSplitList(unittest.TestCase):
         )
 
     def test_empty_list(self):
-        from perf.core import _split_list
+        from perf.core.pmc import _split_list
 
         self.assertEqual(_split_list([]), [])
 
 
 class TestGroups(unittest.TestCase):
     def _groups(self, value):
-        from perf.core import _split_groups
+        from perf.core.pmc import _split_groups
 
         return _split_groups(value, ["duration_time"])
 
@@ -664,7 +664,7 @@ class TestEnvelope(unittest.TestCase):
     def test_text_or_empty(self):
         import numpy as np
 
-        from perf.core import _text
+        from perf.core.pmc import _text
 
         self.assertEqual(_text(np.nan), "")
         self.assertEqual(_text(None), "")
@@ -2380,14 +2380,14 @@ class TestEmbed(unittest.TestCase):
 
 class TestCachedCpuInfo(unittest.TestCase):
     def test_caches_result(self):
-        from perf.info import _cpuinfo
+        from perf.core.sys import _cpuinfo
 
         info1 = _cpuinfo()
         info2 = _cpuinfo()
         self.assertIs(info1, info2)
 
     def test_returns_dict(self):
-        from perf.info import _cpuinfo
+        from perf.core.sys import _cpuinfo
 
         result = _cpuinfo()
         self.assertIsInstance(result, dict)
@@ -2404,7 +2404,7 @@ class TestCpuInfoFreq(unittest.TestCase):
 
     def test_table_abbreviates_freq_only(self):
         df = cli.perf.system.info()[["cpu", "freq"]].head(2)
-        shown = df.assign(freq=[cli.perf.info.format_hz(v) for v in df["freq"]])
+        shown = df.assign(freq=[cli.perf.core.sys.format_hz(v) for v in df["freq"]])
         self.assertEqual(list(df["freq"]), list(cli.perf.system.info()["freq"][:2]))
         for value in shown["freq"]:
             if value is not None:
@@ -3572,7 +3572,7 @@ class TestSystemInfo(unittest.TestCase):
             }
         )
         with (
-            patch.object(cli.perf.info, "metadata", return_value=listing),
+            patch.object(cli.perf.core.elf, "metadata", return_value=listing),
             patch.object(cli.bm.Path, "exists", return_value=True),
         ):
             buf = io.StringIO()
@@ -4424,7 +4424,7 @@ class TestLoadFromStdin(unittest.TestCase):
                     cli.v.load(args)
 
 
-class TestParseEdgeCases(unittest.TestCase):
+class TestParseQuotedAndEscapedValues(unittest.TestCase):
     @staticmethod
     def _bench_parser():
         return cli.bm._build_parser()
@@ -4487,14 +4487,14 @@ class TestParseEdgeCases(unittest.TestCase):
 
 class TestGlobalCaches(unittest.TestCase):
     def test_freq_cache_respected(self):
-        from perf.info import _cpu_freq
+        from perf.core.sys import _cpu_freq
 
         first = _cpu_freq()
         self.assertEqual(_cpu_freq(), first)
         self.assertEqual(_cpu_freq.cache_info().hits >= 0, True)
 
     def test_cpuinfo_cache_respected(self):
-        from perf.info import _cpuinfo
+        from perf.core.sys import _cpuinfo
 
         first = _cpuinfo()
         second = _cpuinfo()
@@ -4888,7 +4888,7 @@ class TestAsmCommands(unittest.TestCase):
         self.assertFalse(df.empty)
 
     def test_events(self):
-        from perf import core
+        from perf.core import pmc as core
 
         try:
             c = core.open_event("cycles")
@@ -4918,7 +4918,7 @@ class TestAsmCommands(unittest.TestCase):
         self.assertIn("instructions", df.columns)
 
     def test_single_instruction_zero_delta_reports_zero(self):
-        from perf import core
+        from perf.core import pmc as core
 
         try:
             c = core.open_event("cycles")
@@ -5365,7 +5365,7 @@ class TestInfoCommands(unittest.TestCase):
         exe = _binary_with_labels(tmp)
         if exe is None:
             self.skipTest("g++ unavailable")
-        full = perf.info.metadata(exe)
+        full = perf.core.elf.metadata(exe)
         kinds = full["kind"].tolist()
         self.assertIn("func", kinds)
         self.assertIn("label", kinds)
@@ -5377,18 +5377,22 @@ class TestInfoCommands(unittest.TestCase):
 
     def test_event_expands_a_wildcard(self):
         df = perf.system.info(event=["L*"])
-        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.info._CPUINFO_FIELDS)))
+        self.assertTrue(
+            set(df.columns).issubset(set(cli.s.perf.core.sys._CPUINFO_FIELDS))
+        )
         self.assertTrue(all(c.startswith("L") for c in df.columns))
 
     def test_event_expands_a_bare_wildcard(self):
         df = perf.system.info(event=["*"])
-        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.info._CPUINFO_FIELDS)))
+        self.assertTrue(
+            set(df.columns).issubset(set(cli.s.perf.core.sys._CPUINFO_FIELDS))
+        )
         self.assertGreater(len(df.columns), 0)
 
     def test_event_defaults_to_every_column(self):
         self.assertEqual(
             perf.system.info().columns.tolist(),
-            list(cli.s.perf.info._CPUINFO_FIELDS),
+            list(cli.s.perf.core.sys._CPUINFO_FIELDS),
         )
 
 
@@ -5416,7 +5420,7 @@ class TestViewPlotCommands(unittest.TestCase):
         perf.plot.config = None
 
     def test_import_perf_plot_delegates_to_module(self):
-        import perf.plot as pl
+        import perf.plot as pl  # pylint: disable=import-error,no-name-in-module
 
         self.assertIs(pl.plot, perf.plot.plot)
         self.assertIs(pl.PlotConfig, perf.plot.PlotConfig)

@@ -39,6 +39,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import perf.core.pmc as _core_mod
 from perf import prof
 from perf.arch.x86_64 import (
     _JMP_OP,
@@ -53,7 +54,7 @@ from perf.arch.x86_64 import (
     profile_ring_layout as ring_layout,
 )
 from perf.cfg import perfconfig_value as _perfconfig_value
-from perf.core import (
+from perf.core.pmc import (
     _PTRACE_CONT,
     _PTRACE_DETACH,
     _PTRACE_PEEKTEXT,
@@ -81,7 +82,6 @@ from perf.prof import (
 )
 
 _track_mod = _sys.modules.get("perf.prof")
-_core_mod = _sys.modules["perf.core"]
 
 
 def _cli():
@@ -98,7 +98,7 @@ LIB = Path(__file__).resolve().parent.parent / "lib" / "perf"
 
 
 def _needs_perf(event="cycles"):
-    from perf import core
+    from perf.core import pmc as core
 
     try:
         c = core.open_event(event)
@@ -752,11 +752,11 @@ class TestTrackEnvelope(unittest.TestCase):
             Path(ring).write_bytes(bytes(blob))
             with (
                 patch.object(
-                    prof._info,
+                    prof._sysinfo,
                     "cpuinfo",
                     return_value=pd.DataFrame({"freq": [1_000_000_000.0]}),
                 ),
-                patch.object(prof._info, "tsc_freq", return_value=1_000_000_000.0),
+                patch.object(prof._sysinfo, "tsc_freq", return_value=1_000_000_000.0),
             ):
                 df = _dump_results(ring, events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time:u"].iloc[0], 200.0)
@@ -1054,7 +1054,7 @@ class TestTrackOverheadCalib(unittest.TestCase):
         self.assertEqual(len(b_live), len(b_tiny) + 3)
 
     def _needs_rdpmc(self):
-        from perf import core
+        from perf.core import pmc as core
 
         try:
             c = core.open_event("cycles")
@@ -1560,7 +1560,7 @@ class TestFindTrackableUnit(unittest.TestCase):
         from perf.prof import _find_trackable
 
         with (
-            patch("perf.prof._info.elf_project", return_value=object()),
+            patch("perf.prof._elfinfo.elf_project", return_value=object()),
             patch(
                 "perf.prof.perf_labels",
                 return_value=[("hot", 0x1000), ("cold", 0x2000)],
@@ -1590,7 +1590,10 @@ class TestFindTrackableUnit(unittest.TestCase):
                     {},
                 ),
             ),
-            patch("perf.prof._demangle_sym", side_effect=lambda name: "foo(int)"),
+            patch(
+                "perf.prof._demangle_sym",
+                side_effect=lambda name: "foo(int)",
+            ),
         ):
             out = _find_trackable("/tmp/a.out", with_functions=True)
         self.assertEqual(out["functions"], {"foo(int)": (0x1000, 0x1010)})
@@ -1610,7 +1613,7 @@ class TestFindTrackableUnit(unittest.TestCase):
         from perf.prof import _find_trackable
 
         with (
-            patch("perf.prof._info.elf_project", return_value=object()) as elf,
+            patch("perf.prof._elfinfo.elf_project", return_value=object()) as elf,
             patch("angr.Project") as project,
             patch("perf.prof.perf_labels", return_value=[]),
         ):
@@ -1781,7 +1784,7 @@ class TestProfileCleanup(unittest.TestCase):
 
 class TestProfileThreadSafety(unittest.TestCase):
     def test_profile_shares_the_process_fork_lock(self):
-        import perf.core as core_mod
+        import perf.core.pmc as core_mod
 
         prof_mod = importlib.import_module("perf.prof")
         self.assertIs(prof_mod._FORK_LOCK, core_mod._FORK_LOCK)
@@ -1995,19 +1998,19 @@ class TestProfileAddressValidation(unittest.TestCase):
             prof._validate_track_points(exe, [{"name": "mid", "addr": mid}])
 
     def test_elf_function_bounds_include_functions(self):
-        from perf.exec import _elf_function_bounds
+        from perf.core.elf import _elf_function_bounds
 
         bounds = _elf_function_bounds(self.exe)
         self.assertTrue(bounds)
         self.assertTrue(all(start < end for start, end in bounds))
-        pic, base = prof._info._pic_base(self.exe)
+        pic, base = prof._elfinfo._pic_base(self.exe)
         offset = int(base) if pic else 0
         points = prof._resolve_track_points(self.exe, ["work"])
         work_start = int(points[0]["addr"]) - offset
         self.assertTrue(any(start <= work_start < end for start, end in bounds))
 
     def test_elf_function_bounds_missing_file_returns_empty(self):
-        from perf.exec import _elf_function_bounds
+        from perf.core.elf import _elf_function_bounds
 
         self.assertEqual(_elf_function_bounds("/nonexistent-perf-test"), [])
 
@@ -2116,7 +2119,10 @@ class TestLoadBiasUnit(unittest.TestCase):
             patch("builtins.open", side_effect=fake_open),
             patch("perf.prof.os.path.realpath", **kwargs)
             if realpath
-            else patch("perf.prof.os.path.realpath", side_effect=lambda p: p),
+            else patch(
+                "perf.prof.os.path.realpath",
+                side_effect=lambda p: p,
+            ),
         ):
             return load_bias(123, "/tmp/a.out")
 
@@ -2327,7 +2333,10 @@ class TestMeasureOverheadBranches(unittest.TestCase):
             patch("os.close"),
             patch("os.fork", return_value=0),
             patch("os._exit", side_effect=SystemExit(0)),
-            patch("perf.prof._calibrate_overhead", side_effect=RuntimeError("bad")),
+            patch(
+                "perf.prof._calibrate_overhead",
+                side_effect=RuntimeError("bad"),
+            ),
         ):
             with self.assertRaises(SystemExit):
                 measure_track_overhead(["cycles"])
@@ -2467,10 +2476,10 @@ class TestDumpDurationTime(unittest.TestCase):
             ring.write_bytes(blob)
             with (
                 patch(
-                    "perf.prof._info.cpuinfo",
+                    "perf.prof._sysinfo.cpuinfo",
                     return_value=pd.DataFrame([{"freq": 2.0}]),
                 ),
-                patch("perf.prof._info.tsc_freq", return_value=2.0),
+                patch("perf.prof._sysinfo.tsc_freq", return_value=2.0),
             ):
                 df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
             self.assertEqual(df["duration_time"].iloc[0], 200 * 1e9 / 2.0)
@@ -2491,8 +2500,14 @@ class TestDumpDurationTime(unittest.TestCase):
             ring = Path(tmp) / "one.ring"
             ring.write_bytes(blob)
             with (
-                patch("perf.prof._info.cpuinfo", side_effect=RuntimeError("no")),
-                patch("perf.prof._info.tsc_freq", side_effect=RuntimeError("no")),
+                patch(
+                    "perf.prof._sysinfo.cpuinfo",
+                    side_effect=RuntimeError("no"),
+                ),
+                patch(
+                    "perf.prof._sysinfo.tsc_freq",
+                    side_effect=RuntimeError("no"),
+                ),
             ):
                 df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
         self.assertEqual(df["duration_time"].iloc[0], 200)
@@ -2538,10 +2553,10 @@ class TestDumpDurationTime(unittest.TestCase):
                 ),
                 patch("perf.prof._rows_to_df", return_value=real_frame),
                 patch(
-                    "perf.prof._info.cpuinfo",
+                    "perf.prof._sysinfo.cpuinfo",
                     return_value=pd.DataFrame([{"freq": 2.0}]),
                 ),
-                patch("perf.prof._info.tsc_freq", return_value=2.0),
+                patch("perf.prof._sysinfo.tsc_freq", return_value=2.0),
             ):
                 reader.return_value.records.return_value = []
                 df = _dump_results(str(ring), events, str(exe), [str(exe)], selected)
@@ -2658,9 +2673,18 @@ class TestCalibrateOverheadMocked(unittest.TestCase):
 
         with (
             patch("perf.prof._ARCH", self._fake_arch()),
-            patch("perf.prof.open_counters", return_value=([Mock()], [0])),
-            patch("perf.prof._build_label_calibration", return_value=b"x" * 10),
-            patch("perf.prof._build_func_calibration", return_value=b"y" * 10),
+            patch(
+                "perf.prof.open_counters",
+                return_value=([Mock()], [0]),
+            ),
+            patch(
+                "perf.prof._build_label_calibration",
+                return_value=b"x" * 10,
+            ),
+            patch(
+                "perf.prof._build_func_calibration",
+                return_value=b"y" * 10,
+            ),
             patch("perf.prof._measure_pairs", return_value={"cycles": 1}),
             patch(
                 "perf.prof.ctypes.CFUNCTYPE",
@@ -2676,9 +2700,18 @@ class TestCalibrateOverheadMocked(unittest.TestCase):
         counter = Mock()
         with (
             patch("perf.prof._ARCH", self._fake_arch()),
-            patch("perf.prof.open_counters", return_value=([counter], [0])),
-            patch("perf.prof._build_label_calibration", return_value=b"x" * 20000),
-            patch("perf.prof._build_func_calibration", return_value=b"y" * 10),
+            patch(
+                "perf.prof.open_counters",
+                return_value=([counter], [0]),
+            ),
+            patch(
+                "perf.prof._build_label_calibration",
+                return_value=b"x" * 20000,
+            ),
+            patch(
+                "perf.prof._build_func_calibration",
+                return_value=b"y" * 10,
+            ),
         ):
             with self.assertRaises(RuntimeError):
                 _calibrate_overhead(["cycles"], None, False, trials=1)
@@ -2690,8 +2723,14 @@ class TestCalibrateOverheadMocked(unittest.TestCase):
         counter = Mock()
         with (
             patch("perf.prof._ARCH", self._fake_arch()),
-            patch("perf.prof.open_counters", return_value=([counter], [0])),
-            patch("perf.prof._build_label_calibration", return_value=b"x" * 10),
+            patch(
+                "perf.prof.open_counters",
+                return_value=([counter], [0]),
+            ),
+            patch(
+                "perf.prof._build_label_calibration",
+                return_value=b"x" * 10,
+            ),
             patch("perf.prof._measure_pairs", return_value={"cycles": 1}),
             patch("perf.prof.ctypes.addressof", return_value=0),
             patch(
@@ -2854,8 +2893,14 @@ class TestPayloadVariants(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = self._exe(tmp)
             with (
-                patch("perf.prof._info.cpuinfo", side_effect=RuntimeError("no")),
-                patch("perf.prof._info.hostname", side_effect=RuntimeError("no")),
+                patch(
+                    "perf.prof._sysinfo.cpuinfo",
+                    side_effect=RuntimeError("no"),
+                ),
+                patch(
+                    "perf.prof._sysinfo.hostname",
+                    side_effect=RuntimeError("no"),
+                ),
             ):
                 payload = _payload(str(exe), [str(exe)], ["cycles"], [])
         self.assertEqual(payload["info"], {"cpu": {}, "hostname": None})
@@ -2866,8 +2911,14 @@ class TestPayloadVariants(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = self._exe(tmp)
             with (
-                patch("perf.prof._content_hash8", side_effect=RuntimeError("no")),
-                patch("perf.prof._id_hash", side_effect=RuntimeError("no")),
+                patch(
+                    "perf.prof._content_hash8",
+                    side_effect=RuntimeError("no"),
+                ),
+                patch(
+                    "perf.prof._id_hash",
+                    side_effect=RuntimeError("no"),
+                ),
             ):
                 payload = _payload(str(exe), [str(exe)], ["cycles"], [])
         self.assertEqual(payload["file"], "a.out")
@@ -2923,7 +2974,7 @@ class TestElfImageEnd(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.prof.ELFFile", return_value=elf):
+        with patch("perf.core.elf.ELFFile", return_value=elf):
             self.assertEqual(_elf_image_end(path), 0x2080)
 
 
@@ -2942,7 +2993,7 @@ class TestInitRingFile(unittest.TestCase):
         self.assertEqual((cap, stride, count), (lay["capacity"], lay["stride"], 2))
 
 
-class TestParseHexAddrExtra(unittest.TestCase):
+class TestParseHexAddrFormats(unittest.TestCase):
     def test_prefixes_and_bad_values(self):
         from perf.prof import _parse_hex_addr
 
@@ -2967,7 +3018,10 @@ class TestMatchFunctionUnit(unittest.TestCase):
         from perf.prof import _match_function
 
         funcs = {"_Z3fooi": (0x1000, 0x1010)}
-        with patch("perf.prof._demangle_sym", side_effect=lambda n: "foo(int)"):
+        with patch(
+            "perf.prof._demangle_sym",
+            side_effect=lambda n: "foo(int)",
+        ):
             self.assertEqual(_match_function("foo", funcs), "_Z3fooi")
 
     def test_duplicate_ranges_are_not_guessed(self):
@@ -3043,14 +3097,17 @@ class TestResolveSingleSideFuncs(unittest.TestCase):
 
     def test_function_lookup_failures_return_none(self):
 
-        with patch("perf.prof._match_function", side_effect=RuntimeError("boom")):
+        with patch(
+            "perf.prof._match_function",
+            side_effect=RuntimeError("boom"),
+        ):
             self.assertIsNone(_resolve_single_side("nope", [], self.FUNCS))
         bad = {"nope": (object(), object())}
         with patch("perf.prof._match_function", return_value="nope"):
             self.assertIsNone(_resolve_single_side("nope", [], bad))
 
 
-class TestResolveTrackPointsExtra(unittest.TestCase):
+class TestResolveTrackPointsSelection(unittest.TestCase):
     LABELS = [{"name": "lab_begin", "addr": 0x1000}]
     FUNCS = {"fizz": (0x3000, 0x3040)}
 
@@ -3101,7 +3158,10 @@ class TestResolveTrackPointsExtra(unittest.TestCase):
                     "functions": self.FUNCS if with_functions else {},
                 },
             ),
-            patch("perf.prof._demangle_sym", side_effect=RuntimeError("boom")),
+            patch(
+                "perf.prof._demangle_sym",
+                side_effect=RuntimeError("boom"),
+            ),
         ):
             pts = _resolve_track_points("/tmp/a.out", ["fizz"])
         self.assertEqual([p["name"] for p in pts], ["fizz", "fizz"])
@@ -3306,3 +3366,70 @@ class TestProfileApiConsistency(unittest.TestCase):
             self.assertRaises(SystemExit),
         ):
             profile(Path("/tmp/a.out"), event=["duration_time"])
+
+class TestProfPureHelpers(unittest.TestCase):
+    def test_subtract_overhead(self):
+        self.assertEqual(prof._subtract_overhead(10, 3), 7)
+        self.assertEqual(prof._subtract_overhead(2, 5), 0)
+        self.assertEqual(prof._subtract_overhead(10, 0), 10)
+
+    def test_zero_overhead(self):
+        out = prof._zero_overhead(["cycles", "instructions"])
+        self.assertEqual(out["label"]["cycles"], 0)
+        self.assertIn("func", out)
+
+    def test_validate_patch_bounds(self):
+        bounds = [(0x1000, 0x1010)]
+        prof._validate_patch_bounds({"name": "x"}, 0x1000, 4, bounds)
+        with self.assertRaises(SystemExit):
+            prof._validate_patch_bounds({"name": "x"}, 0x1000, 32, bounds)
+        with self.assertRaises(SystemExit):
+            prof._validate_patch_bounds({"name": "x"}, 0x0FF8, 16, bounds)
+
+    def test_pair_deltas_label_pair(self):
+        hits = [
+            {"name": "a_begin", "kind": "label", "seq": 1, "cycles": 10},
+            {"name": "a_end", "kind": "label", "seq": 2, "cycles": 15},
+        ]
+        rows = prof._pair_deltas(hits, ["cycles"])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "a_begin..a_end")
+        self.assertEqual(rows[0]["cycles"], 5)
+
+    def test_pair_deltas_func_pair(self):
+        hits = [
+            {"name": "foo", "kind": "func_entry", "seq": 1, "cycles": 10},
+            {"name": "foo", "kind": "func_exit", "seq": 2, "cycles": 20},
+        ]
+        rows = prof._pair_deltas(hits, ["cycles"])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "foo")
+        self.assertEqual(rows[0]["cycles"], 10)
+
+    def test_init_ring_file(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            path = str(Path(td) / "ring")
+            lay = prof._init_ring_file(path, ["cycles"], 8)
+            self.assertIn("total", lay)
+            self.assertGreater(Path(path).stat().st_size, 0)
+
+class TestProfCalibrationHelpers(unittest.TestCase):
+    def test_warn_calibration_prints(self):
+        import io as _io
+
+        buf = _io.StringIO()
+        with patch("sys.stderr", buf):
+            prof._warn_calibration(RuntimeError("boom"))
+        self.assertIn("boom", buf.getvalue())
+
+    def test_pair_deltas_open_ended(self):
+        hits = [{"name": "a_begin", "kind": "label", "seq": 1, "cycles": 10}]
+        rows = prof._pair_deltas(hits, ["cycles"], open_ended=True)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "a_begin..a_end")
+
+    def test_subtract_overhead_masks(self):
+        self.assertEqual(prof._subtract_overhead(-1, 0), prof._MASK64)

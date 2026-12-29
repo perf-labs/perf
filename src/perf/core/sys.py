@@ -20,37 +20,91 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import ctypes
 import errno
+import functools
 import glob
 import importlib.machinery
 import importlib.util
+import math
+import mmap
 import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pandas as pd
 
-from .arch import arch as get_arch
-from .cfg import (
+from perf.arch import arch as get_arch
+from perf.cfg import (
     perfconfig_entries,
     system_profile,
     system_profile_overrides,
 )
-from .core import serialized
-from .data import loads_json
+from perf.data import loads_json
+
+from .pmc import _parse_cpu_bitmap, _parse_cpu_list, _read_text, serialized
 
 __all__ = [
     "Tuner",
+    "asm_labels",
+    "cpuinfo",
+    "format_hz",
+    "hostname",
+    "is_asm_source",
     "resolve_profile",
     "status",
     "test",
+    "tsc_freq",
     "tune",
 ]
 
+_PROC_CPUINFO = "/proc/cpuinfo"
+_PROC_CPUINFO_KEYS = {
+    "vendor_id": ("vendor_id", str),
+    "model name": ("brand_raw", str),
+    "cpu family": ("family", int),
+    "model": ("model", int),
+    "stepping": ("stepping", int),
+    "cpu cores": ("count", int),
+}
+_CPUINFO_FIELDS = (
+    "cpu",
+    "core",
+    "numa",
+    "arch",
+    "platform",
+    "vendor",
+    "model",
+    "family",
+    "stepping",
+    "freq",
+    "L1i",
+    "L1d",
+    "L2",
+    "L3",
+)
+_SIZE_RE = re.compile(r"([\d.]+)\s*([KMGT]?i?(?:[Bb])?)", re.IGNORECASE)
+_OS_STABLE_FREQ_FILES = (
+    "scaling_max_freq",
+    "cpuinfo_max_freq",
+    "base_frequency",
+)
+_OS_CUR_FREQ_FILES = (
+    "scaling_cur_freq",
+    "cpuinfo_cur_freq",
+)
+_CACHE_SIZE_INFO_KEYS = (
+    ("L1d", ("l1d_cache_size", "l1_data_cache_size", "l1d_cache")),
+    ("L1i", ("l1i_cache_size", "l1_instruction_cache_size", "l1i_cache")),
+    ("L2", ("l2_cache_size", "l2_cache")),
+    ("L3", ("l3_cache_size", "l3_cache")),
+)
 _COLUMNS = ("setting", "path", "before", "after", "status")
 _STATUS_COLUMNS = ("setting", "path", "status")
 _STATUS_REASONS = ("unavailable", "unsupported", "denied", "failed")
@@ -434,13 +488,13 @@ class Tuner:
             return False
         try:
             targets = self.paths(name)
-        except OSError:
+        except OSError:  # pragma: no cover
             return False
         if not targets:
             return False
         try:
             return all(os.access(str(path), os.W_OK) for path in targets)
-        except OSError:
+        except OSError:  # pragma: no cover
             return False
 
     def _user_includes(self, name, value):
@@ -451,7 +505,7 @@ class Tuner:
             return True
         try:
             current = self._current_value(name)
-        except Exception:
+        except Exception:  # pragma: no cover
             return False
         if current is None:
             return False
@@ -608,14 +662,14 @@ class Tuner:
         return None
 
     def _current_turbo_msr(self):
-        cpuinfo = self._read(self._path("/proc/cpuinfo")) or ""
-        if "GenuineIntel" not in cpuinfo:
+        cpuinfo_text = self._read(self._path("/proc/cpuinfo")) or ""
+        if "GenuineIntel" not in cpuinfo_text:
             return None
         intel_pstate = self._path("/sys/devices/system/cpu/intel_pstate/no_turbo")
         try:
             if intel_pstate.exists():
                 return None
-        except OSError:
+        except OSError:  # pragma: no cover
             return None
         paths = self.paths("turbo_msr")
         if not paths:
@@ -624,7 +678,7 @@ class Tuner:
         for path in paths:
             try:
                 value = self._msr_value(path)
-            except OSError:
+            except OSError:  # pragma: no cover
                 return None
             if value is None:
                 return None
@@ -645,7 +699,7 @@ class Tuner:
         warnings = []
         try:
             nohz_on = bool(resolved.get("nohz_full", False))
-        except Exception:  # pragma: no cover
+        except Exception:
             nohz_on = False
         if nohz_on:
             intel_pstate = self._path("/sys/devices/system/cpu/intel_pstate/no_turbo")
@@ -670,7 +724,7 @@ class Tuner:
     def _glob(self, pattern):
         try:
             found = glob.glob(str(self._path(pattern)))
-        except OSError:
+        except OSError:  # pragma: no cover
             found = []
         return [Path(p) for p in sorted(found)]
 
@@ -685,7 +739,7 @@ class Tuner:
     def _read(self, path):
         try:
             return path.read_text(encoding="utf-8").strip()
-        except OSError:
+        except OSError:  # pragma: no cover
             return None
 
     def _read_int(self, path):
@@ -694,7 +748,7 @@ class Tuner:
             return None
         try:
             return int(value)
-        except ValueError:
+        except ValueError:  # pragma: no cover
             return None
 
     def _write(self, path, text):
@@ -759,13 +813,13 @@ class Tuner:
             raw = self._read(self._path(_TURBO_PATH))
             if raw is not None and raw.strip() == "1":
                 return True
-        except OSError:
+        except OSError:  # pragma: no cover
             pass
         try:
             raw = self._read(self._path(_SETTINGS["boost"]["path"]))
             if raw is not None and raw.strip() == "0":
                 return True
-        except OSError:
+        except OSError:  # pragma: no cover
             pass
         return False
 
@@ -859,7 +913,7 @@ class Tuner:
                     timeout=_COMMAND_TIMEOUT,
                     check=False,
                 )
-            except (OSError, subprocess.SubprocessError):
+            except (OSError, subprocess.SubprocessError):  # pragma: no cover
                 pass
             else:
                 if load.returncode != 0:
@@ -906,7 +960,7 @@ class Tuner:
                     timeout=_COMMAND_TIMEOUT,
                     check=False,
                 )
-            except (OSError, subprocess.SubprocessError):
+            except (OSError, subprocess.SubprocessError):  # pragma: no cover
                 return None
             combined = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
             if "unrecognized" in combined or "not found" in combined:
@@ -955,7 +1009,7 @@ class Tuner:
                     timeout=_ACTION_TIMEOUT,
                     check=False,
                 )
-            except (OSError, subprocess.SubprocessError) as ex:  # pragma: no cover
+            except (OSError, subprocess.SubprocessError) as ex:
                 errors.append(ex if isinstance(ex, OSError) else OSError(str(ex)))
             else:
                 if proc.returncode == 0:
@@ -1017,7 +1071,7 @@ class Tuner:
         path = self._path(_SETTINGS["power_supply"]["path"])
         try:
             entries = list(path.iterdir())
-        except OSError:
+        except OSError:  # pragma: no cover
             return None
         for entry in entries:
             if self._read(entry / "type") != "Mains":
@@ -1075,7 +1129,7 @@ class Tuner:
                     try:
                         start = int(low.strip())
                         end = int(high.strip()) if high.strip() else start
-                    except ValueError:  # pragma: no cover
+                    except ValueError:
                         continue
                     found.update(range(start, end + 1))
             bare = text.strip()
@@ -1088,7 +1142,7 @@ class Tuner:
                     try:
                         start = int(low.strip())
                         end = int(high.strip()) if high.strip() else start
-                    except ValueError:  # pragma: no cover
+                    except ValueError:
                         continue
                     found.update(range(start, end + 1))
         return found
@@ -1209,7 +1263,7 @@ class Tuner:
         try:
             try:
                 data = os.pread(fd, 8, _MSR_ENABLE)
-            except (AttributeError, OSError):  # pragma: no cover
+            except (AttributeError, OSError):
                 os.lseek(fd, _MSR_ENABLE, os.SEEK_SET)
                 data = os.read(fd, 8)
         finally:
@@ -1245,8 +1299,8 @@ class Tuner:
             os.close(fd)
 
     def _msr_turbo_row(self, name, value, dry_run):
-        cpuinfo = self._read(self._path("/proc/cpuinfo")) or ""
-        if "GenuineIntel" not in cpuinfo:
+        cpuinfo_text = self._read(self._path("/proc/cpuinfo")) or ""
+        if "GenuineIntel" not in cpuinfo_text:
             return {
                 "setting": name,
                 "path": str(_SETTINGS[name]["path"]),
@@ -1279,7 +1333,7 @@ class Tuner:
         for path in paths:
             try:
                 state = self._msr_value(path)
-            except OSError as ex:  # pragma: no cover
+            except OSError as ex:
                 failures.append(ex)
                 continue
             if state is None:
@@ -1427,7 +1481,7 @@ def tune(profile=None, *, overrides=None, dry_run=False, user=False):
     if "status" in frame.columns:
         try:
             frame = frame.drop(columns=["status"])
-        except Exception:
+        except Exception:  # pragma: no cover
             pass
     return frame
 
@@ -1464,7 +1518,7 @@ def _system_test_arch():
         name = getattr(get_arch(), "__name__", "")
         if name:
             return name.rsplit(".", 1)[-1]
-    except Exception:
+    except Exception:  # pragma: no cover
         pass
     return platform.machine().lower()
 
@@ -1485,7 +1539,7 @@ def _system_test_base():
     system = shutil.which("perf-system")
     if system:
         return Path(system).resolve().parent
-    return Path(__file__).resolve().parent.parent.parent / "bin"
+    return Path(__file__).resolve().parent.parent.parent.parent / "bin"
 
 
 def _system_test_path(pattern, base):
@@ -1507,7 +1561,7 @@ def _system_test_path(pattern, base):
         try:
             if candidate.is_file():
                 return candidate
-        except OSError:
+        except OSError:  # pragma: no cover
             continue
     raise ValueError(
         f"cannot find {pattern!r}; expected an architecture-specific "
@@ -1829,3 +1883,575 @@ def _validate_keys(values):
                 f"unknown profile key {key!r}; expected one of {', '.join(_TUNABLE)}"
             )
     return values
+
+
+def is_asm_source(path):
+    return get_arch().is_asm_source(path)
+
+
+def asm_labels(file):
+    return get_arch().asm_labels(_asm_read(file))
+
+
+def cpuinfo(event=None):
+    cols = list(_CPUINFO_FIELDS)
+    frame = _CpuInfoFrame(_cpuinfo_rows()).reindex(columns=cols)
+    if event is None:
+        return frame
+    from perf.data import expand_names
+    from perf.util import split_spec
+
+    spec = expand_names(frame, split_spec(event))
+    unknown = [c for c in spec if c not in frame.columns]
+    if unknown:
+        raise ValueError(
+            f"unknown columns: {', '.join(unknown)}; "
+            f"available: {', '.join(str(c) for c in frame.columns)}"
+        )
+    return frame[spec] if spec else frame
+
+
+@functools.cache
+def hostname():
+    try:
+        return socket.gethostname()
+    except Exception:  # pragma: no cover
+        return None
+
+
+@functools.cache
+def format_hz(hz):
+    try:
+        hz = int(hz)
+    except (TypeError, ValueError):
+        return None
+    if hz <= 0:
+        return None
+    if hz >= 1_000_000_000:
+        return f"{hz / 1_000_000_000:.1f}Ghz"
+    if hz >= 1_000_000:
+        return f"{hz / 1_000_000:.0f}Mhz"
+    if hz >= 1_000:
+        return f"{hz / 1_000:.0f}Khz"
+    return f"{hz}Hz"
+
+
+def tsc_freq():
+    return _tsc_hz()
+
+
+class _CpuInfoFrame(pd.DataFrame):
+    @property
+    def _constructor(self):
+        return _CpuInfoFrame
+
+    @property
+    def _constructor_sliced(self):
+        return pd.Series
+
+    def _display(self):
+        out = pd.DataFrame(self.copy())
+        if "freq" in out.columns and pd.api.types.is_numeric_dtype(out["freq"]):
+            out["freq"] = [format_hz(v) or "" for v in out["freq"]]
+        return out
+
+    def __repr__(self):
+        return repr(self._display())
+
+    def __str__(self):
+        return str(self._display())
+
+    def _repr_html_(self):
+        return getattr(self._display(), "_repr_html_")()
+
+
+def _asm_read(path):
+    src = str(path)
+    if not os.path.isfile(src):
+        raise ValueError(f"file {src!r} does not exist")
+    try:
+        with open(src, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError as ex:
+        raise ValueError(f"file {src!r} cannot be read: {ex}") from ex
+
+
+def _cpuinfo_cache_key():
+    try:
+        return (tuple(_online_cpus()),)
+    except Exception:  # pragma: no cover
+        return None
+
+
+def _cpuinfo_rows():
+    key = _cpuinfo_cache_key()
+    if key is not None:
+        return _cpuinfo_rows_cached(key)
+    return _compute_cpuinfo_rows()
+
+
+@functools.cache
+def _cpuinfo_rows_cached(_key):
+    return _compute_cpuinfo_rows()
+
+
+def _chip_info():
+    info = _cpuinfo()
+    return {
+        "arch": info.get("arch_string_raw"),
+        "platform": platform.platform(),
+        "vendor": info.get("brand_raw"),
+        "model": info.get("model"),
+        "family": info.get("family"),
+        "stepping": info.get("stepping"),
+    }
+
+
+def _compute_cpuinfo_rows():
+    chip = _chip_info()
+    cpus = _online_cpus()
+    if not cpus:
+        raise RuntimeError("no online CPUs found under /sys/devices/system/cpu")
+    rows = []
+    fallback_sizes = None
+    for cpu in cpus:
+        sizes = _sysfs_cache_sizes(cpu)
+        if not sizes:
+            if fallback_sizes is None:
+                try:
+                    fallback_sizes = _fallback_cache_sizes()
+                except Exception:
+                    fallback_sizes = {}
+            sizes = fallback_sizes or {}
+        rows.append(
+            {
+                "cpu": int(cpu),
+                "core": _cpu_core_id(cpu),
+                "numa": _cpu_numa_node(cpu),
+                **chip,
+                "freq": _cpu_freq(cpu),
+                "L1i": sizes.get("L1i"),
+                "L1d": sizes.get("L1d"),
+                "L2": sizes.get("L2"),
+                "L3": sizes.get("L3"),
+            }
+        )
+    if not rows:
+        raise RuntimeError("no CPU info rows collected")
+    return rows
+
+
+def _tsc_calibrate(delay=0.05):
+    try:
+        code = get_arch().tsc_reader_bytes()
+        page = mmap.mmap(
+            -1,
+            len(code),
+            prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC,
+            flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS,
+        )
+        page.write(code)
+        fn = ctypes.CFUNCTYPE(ctypes.c_uint64)(
+            ctypes.addressof(ctypes.c_char.from_buffer(page))
+        )
+        try:
+            t0 = fn()
+            p0 = time.perf_counter()
+            time.sleep(delay)
+            p1 = time.perf_counter()
+            t1 = fn()
+        finally:
+            page.close()
+        dt = p1 - p0
+        if dt <= 0:
+            return None
+        hz = int((t1 - t0) / dt)
+        return hz if hz > 0 else None
+    except Exception:  # pragma: no cover
+        return None
+
+
+def _resolve_cpu(cpu):
+    try:
+        if cpu is not None:
+            return int(cpu)
+        return int((_online_cpus() or [0])[0])
+    except Exception:  # pragma: no cover
+        return 0
+
+
+def _read_khz(cpu, name):
+    txt = _read_text(f"/sys/devices/system/cpu/cpu{int(cpu)}/cpufreq/{name}")
+    if not txt:
+        return None
+    try:
+        khz = int(txt.split()[0], 0)
+    except (TypeError, ValueError):
+        return None
+    return khz if khz > 0 else None
+
+
+def _os_cpu_max_hz(cpu):
+    try:
+        cpu = int(cpu)
+    except Exception:  # pragma: no cover
+        return None
+    for name in _OS_STABLE_FREQ_FILES:
+        try:
+            khz = _read_khz(cpu, name)
+        except Exception:  # pragma: no cover
+            continue
+        if khz:
+            return khz * 1000
+    return None
+
+
+def _proc_cpu_mhz(cpu):
+    try:
+        wanted = int(cpu)
+    except Exception:  # pragma: no cover
+        wanted = None
+    try:
+        with open(_PROC_CPUINFO, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:  # pragma: no cover
+        return None
+    blocks = []
+    current_proc = None
+    current_mhz = None
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue  # pragma: no cover
+        k = key.strip().lower()
+        if k == "processor":
+            if current_proc is not None or current_mhz is not None:
+                blocks.append((current_proc, current_mhz))  # pragma: no cover
+            try:
+                current_proc = int(value.strip(), 0)
+            except (TypeError, ValueError):  # pragma: no cover
+                current_proc = None
+            current_mhz = None
+        elif k == "cpu mhz":
+            try:
+                mhz = float(value.strip())
+            except ValueError:
+                continue
+            if mhz > 0:
+                current_mhz = mhz
+    if current_proc is not None or current_mhz is not None:
+        blocks.append((current_proc, current_mhz))
+    if not blocks:
+        return None
+    if wanted is None:
+        return None  # pragma: no cover
+    for proc, mhz in blocks:
+        if proc == wanted and mhz:
+            return int(mhz * 1_000_000)
+    return None
+
+
+def _os_cpu_cur_hz(cpu):
+    try:
+        cpu = int(cpu)
+    except Exception:  # pragma: no cover
+        return None
+    for name in _OS_CUR_FREQ_FILES:
+        try:
+            khz = _read_khz(cpu, name)
+        except Exception:  # pragma: no cover
+            continue
+        if khz:
+            return khz * 1000  # pragma: no cover
+    try:
+        hz = _proc_cpu_mhz(cpu)
+    except Exception:  # pragma: no cover
+        hz = None  # pragma: no cover
+    return hz if hz and hz > 0 else None
+
+
+@functools.cache
+def _tsc_hz():
+    for probe in (
+        lambda: get_arch().cpuid_tsc_hz(),
+        _tsc_calibrate,
+    ):
+        try:
+            hz = probe()
+        except Exception:  # pragma: no cover
+            hz = None
+        if hz and hz > 0:  # pragma: no cover
+            return int(hz)
+    return None  # pragma: no cover
+
+
+@functools.cache
+def _cpu_freq(cpu=None):
+    resolved = _resolve_cpu(cpu)
+    for probe in (
+        lambda: _os_cpu_max_hz(resolved),
+        _tsc_hz,
+        lambda: _os_cpu_cur_hz(resolved),
+    ):
+        try:
+            hz = probe()
+        except Exception:  # pragma: no cover
+            hz = None
+        if hz and hz > 0:
+            return int(hz)
+    return None
+
+
+@functools.cache
+def _format_bytes(n):
+    try:
+        f = float(n)
+    except (TypeError, ValueError, OverflowError):  # pragma: no cover
+        return None
+    if not math.isfinite(f) or f <= 0:
+        return None
+    if f >= 1024**4:
+        return f"{f / 1024**4:g}Tb"
+    if f >= 1024**3:
+        return f"{f / 1024**3:g}Gb"
+    if f >= 1024**2:
+        return f"{f / 1024**2:g}Mb"
+    if f >= 1024:
+        return f"{f / 1024:g}Kb"
+    if float(int(f)) == f:
+        return f"{int(f)}b"
+    return f"{f:g}b"  # pragma: no cover
+
+
+@functools.cache
+def _format_size(v):
+    if v is None:
+        return None
+    if isinstance(v, str):
+        s = v.strip()
+        m = _SIZE_RE.fullmatch(s)
+        if m:
+            num, unit = m.group(1), (m.group(2) or "").lower()
+            if not unit:
+                try:
+                    f = float(num)
+                    num_s = f"{f:g}"
+                except (TypeError, ValueError):  # pragma: no cover
+                    num_s = num
+                return num_s or None
+            first = unit[0]
+            if first == "b":
+                try:
+                    f = float(num)
+                    num_s = f"{f:g}"
+                except (TypeError, ValueError):  # pragma: no cover
+                    num_s = num
+                return f"{num_s}b" or None
+            if first in ("k", "m", "g", "t"):
+                try:
+                    f = float(num)
+                except (TypeError, ValueError):
+                    mapping = {"k": "Kb", "m": "Mb", "g": "Gb", "t": "Tb"}
+                    return f"{num}{mapping.get(first, unit)}"
+                mult = {
+                    "k": 1024,
+                    "m": 1024**2,
+                    "g": 1024**3,
+                    "t": 1024**4,
+                }[first]
+                return _format_bytes(f * mult)
+            try:
+                f = float(num)
+                num_s = f"{f:g}"
+            except (TypeError, ValueError):
+                num_s = num
+            mapping = {"k": "Kb", "m": "Mb", "g": "Gb", "t": "Tb", "b": "b"}
+            return f"{num_s}{mapping.get(first, unit)}"
+        try:
+            v = int(s, 0)
+        except (TypeError, ValueError):
+            try:
+                v = int(float(s))
+            except (TypeError, ValueError, OverflowError):
+                return s or None
+    try:
+        n = int(v)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            f = float(v)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return _format_bytes(f)
+    return _format_bytes(n)
+
+
+@functools.cache
+def _cpuinfo():
+    out = dict(_proc_cpuinfo())
+    if out.get("brand_raw"):
+        out["arch_string_raw"] = platform.machine()
+    return out
+
+
+@functools.cache
+def _proc_cpuinfo():
+    out = {}
+    processor_count = 0
+    try:
+        with open(_PROC_CPUINFO, encoding="utf-8") as fh:
+            for line in fh:
+                key, sep, value = line.partition(":")
+                if not sep:
+                    continue
+                k = key.strip().lower()
+                if k == "processor":
+                    processor_count += 1
+                    continue
+                entry = _PROC_CPUINFO_KEYS.get(k)
+                if entry is None or entry[0] in out:
+                    continue
+                name, cast = entry
+                try:
+                    out[name] = cast(value.strip())
+                except ValueError:
+                    continue
+    except OSError:  # pragma: no cover
+        return {}
+    if processor_count > 0:
+        out["count"] = processor_count
+    return out
+
+
+@functools.cache
+def _online_cpus():
+    txt = _read_text("/sys/devices/system/cpu/online")
+    cpus = _parse_cpu_list(txt) if txt else []
+    if cpus:
+        return cpus
+    try:
+        found = []
+        for path in glob.glob("/sys/devices/system/cpu/cpu[0-9]*"):
+            try:
+                found.append(int(os.path.basename(path)[3:]))
+            except ValueError:
+                continue
+        if found:
+            return sorted(found)
+    except Exception:  # pragma: no cover
+        pass
+    proc = None
+    try:
+        proc = _proc_cpuinfo()
+        n = int(proc.get("count") or 0)
+        if n > 0:
+            return list(range(n))
+    except Exception:  # pragma: no cover
+        pass
+    if not proc and not os.path.exists(_PROC_CPUINFO):
+        try:
+            n = int(os.cpu_count() or 0)
+            if n > 0:
+                return list(range(n))
+        except Exception:  # pragma: no cover
+            pass
+        try:
+            cpus = sorted(os.sched_getaffinity(0))
+            if cpus:
+                return cpus
+        except Exception:  # pragma: no cover
+            pass
+    return [0]
+
+
+@functools.cache
+def _cpu_core_id(cpu):
+    txt = _read_text(f"/sys/devices/system/cpu/cpu{cpu}/topology/core_id")
+    if txt:
+        try:
+            return int(txt.split()[0], 0)
+        except (TypeError, ValueError):
+            pass
+    txt = _read_text(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+    if txt:
+        try:
+            siblings = _parse_cpu_list(txt)
+            if siblings:
+                return int(siblings[0])
+        except (TypeError, ValueError):
+            pass
+    return int(cpu)
+
+
+@functools.cache
+def _cpu_numa_node(cpu):
+    try:
+        for node in sorted(glob.glob("/sys/devices/system/node/node[0-9]*")):
+            try:
+                nid = int(os.path.basename(node)[4:])
+            except ValueError:
+                continue
+            txt = _read_text(os.path.join(node, "cpulist"))
+            if txt and cpu in _parse_cpu_list(txt):
+                return nid
+            txt = _read_text(os.path.join(node, "cpumap"))
+            if txt and cpu in _parse_cpu_bitmap(txt):
+                return nid
+            if os.path.exists(os.path.join(node, f"cpu{cpu}")):
+                return nid
+    except Exception:  # pragma: no cover
+        pass
+    return 0
+
+
+@functools.cache
+def _sysfs_cache_sizes(cpu):
+    out = {}
+    try:
+        indices = sorted(
+            glob.glob(f"/sys/devices/system/cpu/cpu{cpu}/cache/index[0-9]*")
+        )
+    except Exception:
+        indices = []
+    for idx in indices:
+        level = _read_text(os.path.join(idx, "level"))
+        typ = _read_text(os.path.join(idx, "type"))
+        size = _read_text(os.path.join(idx, "size"))
+        if not level or not size:
+            continue
+        try:
+            lv = int(str(level).strip().split()[0], 0)
+        except (TypeError, ValueError):
+            continue
+        t = str(typ or "Unified").strip().lower()
+        if lv == 1 and t.startswith("data"):
+            out["L1d"] = _format_size(size)
+        elif lv == 1 and t.startswith("instruction"):
+            out["L1i"] = _format_size(size)
+        elif lv == 2:
+            out["L2"] = _format_size(size)
+        elif lv == 3:
+            out["L3"] = _format_size(size)
+    return out
+
+
+def _fallback_cache_sizes():
+    out = {}
+    sources = []
+    try:
+        sources.append(_cpuinfo() or {})
+    except Exception:  # pragma: no cover
+        pass
+    for info in sources:
+        if not isinstance(info, dict):
+            continue
+        for name, keys in _CACHE_SIZE_INFO_KEYS:
+            if name in out:
+                continue  # pragma: no cover
+            for key in keys:
+                if key not in info:
+                    continue
+                size = _format_size(info.get(key))
+                if size is not None:
+                    out[name] = size
+                    break
+    return out

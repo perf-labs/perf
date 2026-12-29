@@ -205,7 +205,7 @@ class TestChartRegistry(unittest.TestCase):
         self.assertFalse(pl._flow_only_rows(None))
         self.assertFalse(pl._flow_only_rows([[[]]]))
 
-    def test_split_type_rows_more_edges(self):
+    def test_split_type_rows_mixed_inputs(self):
         self.assertEqual(
             pl._split_type_rows(("ecdf", "hist")), [[["ecdf"]], [["hist"]]]
         )
@@ -1402,7 +1402,7 @@ class TestChartRegistry(unittest.TestCase):
     def test_group_cell_blanks_missing_strings(self):
         import numpy as np
 
-        from perf.core import _text
+        from perf.core.pmc import _text
 
         self.assertEqual(_text(np.nan), "")
         self.assertEqual(_text(None), "")
@@ -4824,7 +4824,7 @@ class TestTerminalHelpers(unittest.TestCase):
 
 class TestPlotPure(unittest.TestCase):
     def test_node_and_edge_kind(self):
-        from perf.plot import _edge_kind, _node_kind
+        from perf.plot import _edge_kind, _node_kind  # pylint: disable=import-error,no-name-in-module
 
         self.assertEqual(_node_kind(0x1000, "ret", False, 0x1000), "entry")
         self.assertEqual(_node_kind(0x2000, "ret", False, 0x1000), "return")
@@ -4837,7 +4837,7 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_edge_kind("nop", False), "jump")
 
     def test_flow_helpers(self):
-        from perf.plot import _missing_flow_columns
+        from perf.plot import _missing_flow_columns  # pylint: disable=import-error,no-name-in-module
 
         self.assertEqual(
             _missing_flow_columns(pd.DataFrame({"a": [1]})),
@@ -4861,7 +4861,7 @@ class TestPlotPure(unittest.TestCase):
         )
 
     def test_flow_without_address_is_empty(self):
-        from perf.plot import _flow_from_frame, _missing_flow_columns
+        from perf.plot import _flow_from_frame, _missing_flow_columns  # pylint: disable=import-error,no-name-in-module
 
         df = pd.DataFrame(
             {
@@ -4874,7 +4874,7 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_missing_flow_columns(df), ["address"])
 
     def test_flow_from_encoding_without_size_is_empty(self):
-        from perf.plot import _flow_from_frame
+        from perf.plot import _flow_from_frame  # pylint: disable=import-error,no-name-in-module
 
         df = pd.DataFrame(
             {
@@ -4885,7 +4885,7 @@ class TestPlotPure(unittest.TestCase):
         self.assertEqual(_flow_from_frame(df), pl._empty_flow())
 
     def test_flow_from_encoding_keeps_addresses(self):
-        from perf.plot import _flow_from_frame
+        from perf.plot import _flow_from_frame  # pylint: disable=import-error,no-name-in-module
 
         df = pd.DataFrame(
             {
@@ -4905,7 +4905,7 @@ class TestPlotPure(unittest.TestCase):
         )
 
     def test_flow_node_text(self):
-        from perf.plot import _flow_node_text
+        from perf.plot import _flow_node_text  # pylint: disable=import-error,no-name-in-module
 
         self.assertIn("", _flow_node_text({"lines": []})[0])
         self.assertIn("a", _flow_node_text({"address": None, "lines": ["a", "b"]})[0])
@@ -5110,7 +5110,7 @@ class TestPlotPure(unittest.TestCase):
 
 class TestFlowFromFrame(unittest.TestCase):
     def test_empty_and_invalid(self):
-        from perf.plot import _empty_flow, _flow_from_frame
+        from perf.plot import _empty_flow, _flow_from_frame  # pylint: disable=import-error,no-name-in-module
 
         self.assertEqual(_flow_from_frame(None), _empty_flow())
         self.assertEqual(_flow_from_frame(pd.DataFrame()), _empty_flow())
@@ -5127,7 +5127,7 @@ class TestFlowFromFrame(unittest.TestCase):
         self.assertEqual(flow["nodes"][0]["address"], 0x1000)
 
     def test_flow_does_not_strip_legacy_flow_prefixes(self):
-        from perf.plot import _flow_from_frame
+        from perf.plot import _flow_from_frame  # pylint: disable=import-error,no-name-in-module
 
         df = pd.DataFrame(
             {

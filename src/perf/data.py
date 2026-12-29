@@ -38,7 +38,8 @@ import pandas as pd
 import tabulate
 
 from . import cfg as _cfg
-from .core import (
+from .core.elf import region
+from .core.pmc import (
     _is_duration_event,
     _split_list,
     dumps_json_bytes,
@@ -49,11 +50,14 @@ from .util import (
     parse_code,
     parse_option_value,
     parse_value,
-    region,
     split_after_dashes,
-    split_spec,
     target_text,
 )
+
+
+def split_spec(value):
+    return _split_list(value, expand=False)
+
 
 __all__ = [
     "add_output_argument",
@@ -175,6 +179,8 @@ _MARKDOWN_ESCAPES = str.maketrans(
     }
 )
 _MARKDOWN_PUNCTUATION = frozenset(string.punctuation)
+_AUTO_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])auto(?![A-Za-z0-9_.-])")
+_AUTO_SUFFIX_RE = re.compile(r"^\s*auto\s*/\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*$")
 
 tabulate.PRESERVE_WHITESPACE = True
 tabulate.MIN_PADDING = 0
@@ -535,6 +541,31 @@ def format_number(value):
     return f"{number:.2f}"
 
 
+def _is_state_col(column):
+    name = str(column)
+    return name.startswith(("data.", "data[", "mem-"))
+
+
+def _format_state_values(values):
+    out = []
+    for value in values:
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            out.append("")
+            continue
+        if isinstance(value, str):
+            out.append(value)
+            continue
+        items = value if isinstance(value, (list, tuple)) else [value]
+        cells = []
+        for item in items:
+            try:
+                cells.append(str(int(item)) if float(item).is_integer() else str(item))
+            except (TypeError, ValueError):
+                cells.append(str(item))
+        out.append(f"[{', '.join(cells)}]")
+    return out
+
+
 def format_table(df, plain_columns=None):
     out = df.copy()
     char_addrs = _data_char_addrs(df)
@@ -544,6 +575,9 @@ def format_table(df, plain_columns=None):
                 out[column] = out[column].map(_format_char)
             except Exception:  # pragma: no cover
                 out[column] = [_format_char(value) for value in out[column]]
+            continue
+        if _is_state_col(column):
+            out[column] = _format_state_values(out[column].tolist())
             continue
         plain = (
             column in plain_columns
@@ -645,10 +679,6 @@ def expand_names(df, names, pool=None):
         if name not in out:
             out.append(name)
     return out
-
-
-_AUTO_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])auto(?![A-Za-z0-9_.-])")
-_AUTO_SUFFIX_RE = re.compile(r"^\s*auto\s*/\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*$")
 
 
 def _bool_like_column(df, column):
@@ -1023,7 +1053,7 @@ def eval_events(df, events):
     else:
         events = expand_names(
             df,
-            expand_auto(df, split_spec(expand_aliases(events))),
+            expand_auto(df, _split_list(expand_aliases(events), expand=False)),
             pool=metric_columns(df) + data_columns(df),
         )
     events = _split_list(events) or (metric_columns(df) + derived_metrics(df))
@@ -2587,7 +2617,7 @@ def _filter_list_df(df, pats):
 
 
 def _resolve_list_columns(df, events, strict=True):
-    spec = expand_names(df, split_spec(events))
+    spec = expand_names(df, _split_list(events, expand=False))
     unknown = [c for c in spec if c not in df.columns]
     if unknown:
         if strict:

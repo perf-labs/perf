@@ -79,7 +79,7 @@ jobs:
       - name: check hardware counters
         id: pmu
         run: |
-          if python -c "from perf.core import resolve; resolve('cycles'); resolve('topdown-retiring')" 2>/dev/null; then
+          if python -c "from perf.x86_64.linux.core import resolve; resolve('cycles'); resolve('topdown-retiring')" 2>/dev/null; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"

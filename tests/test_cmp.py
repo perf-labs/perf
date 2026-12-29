@@ -87,6 +87,150 @@ def _file_df(seed=0):
     return df
 
 
+
+class TestCompareInputs(unittest.TestCase):
+    def test_t_critical_validation(self):
+        with self.assertRaises(ValueError):
+            comp.t_critical(alpha=0)
+        self.assertTrue(math.isfinite(comp.t_critical(alpha=0.05, df=1.0)))
+        self.assertAlmostEqual(
+            comp.t_critical(alpha=0.05, df=float("inf")),
+            comp.z_critical(0.05),
+            places=12,
+        )
+
+    def test_permutation_test_invalid_inputs(self):
+        self.assertTrue(math.isnan(comp.permutation_test([], [1])))
+        with patch("perf.cmp._permutation_p", return_value=object()):
+            self.assertTrue(math.isnan(comp.permutation_test([1, 2, 3], [1, 2, 3])))
+
+    def test_bootstrap_ci(self):
+        a = [1, 2, 3, 4, 5]
+        b = [2, 3, 4, 5, 6]
+        lo, hi = comp.bootstrap_ci(a, b, alpha=0.1, resamples=200)
+        self.assertTrue(math.isfinite(lo) and math.isfinite(hi))
+        lo2, hi2 = comp.gmean_bootstrap_ci(
+            [1, 2, 3, 4], [2, 3, 4, 5], alpha=0.1, resamples=200
+        )
+        self.assertTrue(math.isfinite(lo2) and math.isfinite(hi2))
+
+    def test_clt_test_zero_mean(self):
+        r = comp.clt_test([1, 1, 1], [1, 1, 1])
+        self.assertIn("p_value", r)
+        r2 = comp.clt_test([0, 0, 0, 0], [1, 1, 1, 1], alpha=0.1)
+        self.assertIn("diff_pct", r2)
+
+    def test_compare_validation(self):
+        df = _df()
+        with self.assertRaises(ValueError):
+            comp.compare(df, correction="nope")
+        with self.assertRaises(ValueError):
+            comp.compare(df.rename(columns={"name": "x"}), variant="name")
+        with self.assertRaises(ValueError):
+            comp.compare(
+                pd.DataFrame(
+                    {"file": ["a", "b"], "name": ["x", "y"], "mode": ["latency", "latency"]}
+                )
+            )
+
+    def test_compare_missing_baseline(self):
+        df = pd.DataFrame(
+            {
+                "file": ["a"] * 4,
+                "name": ["only"] * 4,
+                "mode": [np.nan, np.nan, np.nan, np.nan],
+                "cycles": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
+        with self.assertRaises(ValueError):
+            comp.compare(df, baseline="missing")
+
+    def test_pvalue_adjustment(self):
+        self.assertEqual(comp._adjust_pvalues([], "holm"), [])
+        self.assertEqual(len(comp._adjust_pvalues([0.01, 0.2], "bh")), 2)
+        self.assertEqual(comp._adjust_pvalues([0.01, 0.2], "none"), [0.01, 0.2])
+
+    def test_compare_groupby_and_unknown_event(self):
+        df = _df()
+        r = comp.compare(df, groupby="file,name,mode")
+        self.assertFalse(r.empty)
+        with self.assertRaises(ValueError):
+            comp.compare(df, event="__nope__")
+
+    def test_compare_event_name_and_sym_dataframe(self):
+        df = _df()
+        r = comp.compare(df, event="cycles", baseline="base")
+        self.assertFalse(r.empty)
+        df2 = pd.DataFrame(
+            {
+                "file": ["a"] * 4 + ["b"] * 4,
+                "sym": ["s"] * 8,
+                "mode": ["record"] * 8,
+                "instructions": [1, 2, 3, 4, 2, 3, 4, 5],
+            }
+        )
+        r2 = comp.compare(df2, baseline="a")
+        self.assertIn("event", r2.columns)
+
+    def test_bootstrap_ci_identical(self):
+        lo, hi = comp.bootstrap_ci([1.0, 1.0, 1.0], [1.0, 1.0, 1.0], resamples=50)
+        self.assertEqual((lo, hi), (0.0, 0.0))
+
+    def test_permutation_test_identical(self):
+        p = comp.permutation_test([1.0, 1.0, 1.0], [1.0, 1.0, 1.0], permutations=50)
+        self.assertTrue(math.isnan(p) or (0.0 <= p <= 1.0))
+
+    def test_welch_and_gmean_small_samples(self):
+        self.assertTrue(math.isnan(comp.welch_ttest([1.0], [2.0])["p_value"]))
+        self.assertTrue(math.isnan(comp.gmean_welch_ttest([1.0], [2.0])["p_value"]))
+        r = comp.welch_ttest([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], alpha=0.1)
+        self.assertIn("diff_pct", r)
+
+    def test_clt_bootstrap_failure_falls_back(self):
+        with patch("perf.cmp._bootstrap_ci", side_effect=RuntimeError("boom")):
+            r = comp.clt_test([1, 2, 3, 4], [2, 3, 4, 5], alpha=0.1)
+        self.assertIn("ci_low", r)
+
+    def test_t_critical_finite_df(self):
+        self.assertGreater(comp.t_critical(alpha=0.05, df=10), 2.0)
+
+    def test_compare_stratified_rows(self):
+        df = pd.DataFrame(
+            {
+                "file": ["a"] * 20 + ["b"] * 20,
+                "name": ["n"] * 40,
+                "mode": ["latency"] * 40,
+                "data.size": ([1] * 10 + [2] * 10) * 2,
+                "cycles": list(range(20)) + list(range(5, 25)),
+            }
+        )
+        r = comp.compare(df)
+        self.assertFalse(r.empty)
+
+    def test_compare_strata_and_holm_adjustment(self):
+        df = pd.DataFrame(
+            {
+                "file": ["a"] * 40 + ["b"] * 40,
+                "name": ["n"] * 80,
+                "mode": ["latency"] * 80,
+                "data.size": ([1] * 20 + [2] * 20) * 2,
+                "cycles": list(range(40)) + list(range(10, 50)),
+            }
+        )
+        r = comp.compare(df, correction="holm")
+        self.assertIn("p_adjusted", r.columns)
+        self.assertTrue((r["n_a"] > 0).any())
+
+    def test_resolve_baseline_and_can_compare(self):
+        from perf.cmp import _can_compare, _resolve_baseline
+
+        self.assertEqual(_resolve_baseline(["x", "y"], None), "x")
+        self.assertEqual(_resolve_baseline(["x", "y"], "y"), "y")
+        with self.assertRaises(ValueError):
+            _resolve_baseline(["x", "y"], "z")
+        self.assertFalse(_can_compare([1], [1, 2]))
+
+
 class TestNorm(unittest.TestCase):
     def test_critical(self):
         self.assertAlmostEqual(z_critical(0.05), 1.96, places=2)
@@ -269,7 +413,7 @@ class TestCltTest(unittest.TestCase):
         self.assertFalse(r["significant"])
 
 
-class TestStatEdgeCases(unittest.TestCase):
+class TestStatValidation(unittest.TestCase):
     def test_ndtri_invalid_and_tails(self):
         from perf.cmp import _ndtri
 
@@ -1817,7 +1961,7 @@ class TestMetricColumnsCache(unittest.TestCase):
         self.assertGreaterEqual(_derived_metrics_cached.cache_info().currsize, 1)
 
 
-class TestWelchNanEdge(unittest.TestCase):
+class TestWelchTWithInvalidInputs(unittest.TestCase):
     def test_welch_nan_with_zero_se_is_nan_not_significant(self):
         from perf.cmp import _welch_from_stats
 
@@ -2216,7 +2360,7 @@ class TestCompMetricCaching(unittest.TestCase):
         self.assertEqual(_metric_columns_cached.cache_info().currsize, total)
 
 
-class TestCompareAdditionalBranches(unittest.TestCase):
+class TestCompareFallbackAndSelectorBranches(unittest.TestCase):
     def _df(self):
         return _df()
 

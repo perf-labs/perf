@@ -68,7 +68,7 @@ See [CLI reference](bin/README.md), [Config reference](etc/README.md), [Python A
 ## Agentic
 
 ```text
-@perf optimize <target> for p99+ latency
+@perf reduce p99+ latency in the hot path
 ```
 
 See [Skills](skills/README.md).

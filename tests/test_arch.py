@@ -2100,6 +2100,33 @@ class TestPerAddressCache(unittest.TestCase):
         self.assertIn("prefetcht2 [r12]", asm)
 
 
+class TestArchResolution(unittest.TestCase):
+    def test_arch_resolve_and_cache(self):
+        from perf import arch
+        self.assertIs(arch.arch("x86_64"), arch.x86_64)
+        self.assertIs(arch.arch("amd64"), arch.x86_64)
+        self.assertIs(arch.arch(arch.x86_64), arch.x86_64)
+        with self.assertRaises(ValueError):
+            arch.arch("nope")
+        d = arch.cache_dir()
+        self.assertIn("perf-labs", d)
+
+    def test_download_and_xml_path(self):
+        from perf import arch
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "x.xml")
+            self.assertFalse(arch.download("http://127.0.0.1:1/nope", p))
+        with patch.dict(os.environ, {"PERF_UOPS_XML": "none"}):
+            self.assertIsNone(arch.xml_path())
+        with patch.dict(os.environ, {"PERF_UOPS_XML": "/no/such/file.xml"}):
+            self.assertIsNone(arch.xml_path())
+
+    def test_reset(self):
+        from perf import arch
+        arch.reset()
+
+
 class TestArchConstants(unittest.TestCase):
     def test_harness_regs_have_no_bogus_entries(self):
 

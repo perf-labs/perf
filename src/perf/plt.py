@@ -56,7 +56,7 @@ from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
 
 from . import cfg as _cfg, data as _data
 from .arch import arch as get_arch
-from .core import _LazyModule, _split_groups, _text, serialized
+from .core.pmc import _LazyModule, _split_groups, _text, serialized
 
 __all__ = [
     "PlotConfig",

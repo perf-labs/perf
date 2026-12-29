@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from . import cfg as _cfg
-from .core import _split_list, _text
+from .core.pmc import _split_list, _text
 from .data import (
     _CONFIG_PREFIX,
     _DATA_PREFIX,

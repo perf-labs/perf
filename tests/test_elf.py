@@ -24,16 +24,14 @@
 
 import io
 import os
-import shutil
 import struct
 import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from perf import info
-from perf.info import _span, functions, perf_labels, targets
+from perf.core import elf as info
+from perf.core.elf import _span, functions, perf_labels, targets
 
 
 def _write_binary(case, blob):
@@ -172,7 +170,7 @@ class TestSymtabFallback(unittest.TestCase):
     def test_empty_symtab_falls_through_to_dynsym(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.info")
+        info_mod = importlib.import_module("perf.core.elf")
 
         class _Sym:
             def __init__(self, name, value, size):
@@ -212,19 +210,25 @@ class TestSymtabFallback(unittest.TestCase):
 
 
 class TestTargets(unittest.TestCase):
-    @patch("perf.info.perf_labels", return_value=[])
-    @patch("perf.info.functions", return_value=({"foo": (0x1122, 0x1133)}, {}))
+    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch(
+        "perf.core.elf.functions",
+        return_value=({"foo": (0x1122, 0x1133)}, {}),
+    )
     def test_regex_matches_function_names(self, mock_functions, mock_labels):
         self.assertEqual(list(targets(None, "foo")), [("foo", 0x1122, 0x1133)])
 
-    @patch("perf.info.perf_labels", return_value=[])
-    @patch("perf.info.functions", return_value=({"foo": (0x1122, 0x1133)}, {}))
+    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch(
+        "perf.core.elf.functions",
+        return_value=({"foo": (0x1122, 0x1133)}, {}),
+    )
     def test_partial_name_does_not_match(self, mock_functions, mock_labels):
         got = list(targets(None, "o"))
         self.assertEqual(got, [])
 
-    @patch("perf.info.perf_labels", return_value=[])
-    @patch("perf.info.functions", return_value=({}, {}))
+    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.core.elf.functions", return_value=({}, {}))
     def test_no_match_is_empty(self, mock_functions, mock_labels):
         self.assertEqual(list(targets(None, "nope")), [])
 
@@ -232,7 +236,7 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(list(targets(None, "   ", {})), [])
 
     @patch(
-        "perf.info.perf_labels",
+        "perf.core.elf.perf_labels",
         return_value=[("hot_begin", 0x1000), ("hot_end", 0x2000)],
     )
     def test_range_spec_uses_labels(self, mock_labels):
@@ -241,12 +245,12 @@ class TestTargets(unittest.TestCase):
             [("hot_begin..hot_end", 0x1000, 0x2000)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[("hot_begin", 0x1000)])
+    @patch("perf.core.elf.perf_labels", return_value=[("hot_begin", 0x1000)])
     def test_range_spec_missing_end_is_empty(self, mock_labels):
         self.assertEqual(list(targets(None, "hot_begin..missing")), [])
 
     @patch(
-        "perf.info.perf_labels",
+        "perf.core.elf.perf_labels",
         return_value=[("foo_end", 0x1000), ("foo_begin", 0x2000)],
     )
     def test_range_spec_normalizes_reordered_pair(self, mock_labels):
@@ -273,7 +277,7 @@ class TestTargets(unittest.TestCase):
             [("  0x1000 .. 8192  ", 0x1000, 8192)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_range_spec_func_endpoints(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100), "foo": (0x2000, 0x2100)}
         self.assertEqual(
@@ -285,7 +289,7 @@ class TestTargets(unittest.TestCase):
             [("main..main", 0x1000, 0x1100)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_range_spec_offsets(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100), "foo": (0x2000, 0x2100)}
         self.assertEqual(
@@ -306,7 +310,7 @@ class TestTargets(unittest.TestCase):
         )
 
     @patch(
-        "perf.info.perf_labels",
+        "perf.core.elf.perf_labels",
         return_value=[("hot_begin", 0x1000), ("hot_end", 0x2000)],
     )
     def test_range_spec_labels_kept_with_offsets_and_mixed_sides(self, mock_labels):
@@ -328,7 +332,7 @@ class TestTargets(unittest.TestCase):
             [("hot_begin..foo", 0x1000, 0x3100)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_range_spec_partial_and_ambiguous(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100)}
         self.assertEqual(list(targets(None, "mai..0x2000", funcs=funcs)), [])
@@ -340,8 +344,11 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(list(targets(None, "mai..0x3000", funcs=ambiguous)), [])
         self.assertEqual(list(targets(None, "missing..0x3000", funcs=funcs)), [])
 
-    @patch("perf.info.perf_labels", return_value=[])
-    @patch("perf.info.functions", return_value=({"foo": (0x1000, 0x1005)}, {}))
+    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch(
+        "perf.core.elf.functions",
+        return_value=({"foo": (0x1000, 0x1005)}, {}),
+    )
     def test_precomputed_functions_avoid_cfg(self, mock_functions, mock_labels):
         targets(None, "foo", funcs={"foo": (0x1000, 0x1005)})
         mock_functions.assert_not_called()
@@ -365,7 +372,7 @@ class TestTargets(unittest.TestCase):
 
 
 class TestTargetsNamespace(unittest.TestCase):
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_bare_name_matches_namespaced_symbol(self, mock_labels):
         funcs = {"ns::foo": (0x1000, 0x1010)}
         self.assertEqual(
@@ -373,24 +380,24 @@ class TestTargetsNamespace(unittest.TestCase):
             [("ns::foo", 0x1000, 0x1010)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_qualified_name_does_not_suffix_match(self, mock_labels):
         funcs = {"ns::foo": (0x1000, 0x1010)}
         self.assertEqual(list(targets(None, "other::foo", funcs=funcs)), [])
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_ambiguous_suffix_is_empty(self, mock_labels):
         funcs = {"a::foo": (0x1000, 0x1010), "b::foo": (0x2000, 0x2010)}
         self.assertEqual(list(targets(None, "foo", funcs=funcs)), [])
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_same_address_suffix_resolves(self, mock_labels):
         funcs = {"a::foo": (0x1000, 0x1010), "b::foo": (0x1000, 0x1010)}
         got = list(targets(None, "foo", funcs=funcs))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0][1:], (0x1000, 0x1010))
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_signature_suffix_matches(self, mock_labels):
         funcs = {"ns::foo(int)": (0x1000, 0x1010)}
         self.assertEqual(
@@ -400,7 +407,7 @@ class TestTargetsNamespace(unittest.TestCase):
 
 
 class TestTargetsClones(unittest.TestCase):
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_constprop_clone_resolves_base(self, mock_labels):
         funcs = {
             "func(int)": (0x1000, 0x1100),
@@ -411,7 +418,7 @@ class TestTargetsClones(unittest.TestCase):
             [("func(int)", 0x1000, 0x1100)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_clone_bracket_form_resolves_base(self, mock_labels):
         funcs = {
             "func(int)": (0x1000, 0x1100),
@@ -422,7 +429,7 @@ class TestTargetsClones(unittest.TestCase):
             [("func(int)", 0x1000, 0x1100)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_cold_partition_resolves_base(self, mock_labels):
         funcs = {
             "func(int)": (0x1000, 0x1100),
@@ -433,7 +440,7 @@ class TestTargetsClones(unittest.TestCase):
             [("func(int)", 0x1000, 0x1100)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_namespaced_clone_resolves_base(self, mock_labels):
         funcs = {
             "ns::foo(int)": (0x1000, 0x1010),
@@ -444,7 +451,7 @@ class TestTargetsClones(unittest.TestCase):
             [("ns::foo(int)", 0x1000, 0x1010)],
         )
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_all_clones_stays_unresolved(self, mock_labels):
         funcs = {
             "func(int).constprop.0": (0x1000, 0x1100),
@@ -452,7 +459,7 @@ class TestTargetsClones(unittest.TestCase):
         }
         self.assertEqual(list(targets(None, "func", funcs=funcs)), [])
 
-    @patch("perf.info.perf_labels", return_value=[])
+    @patch("perf.core.elf.perf_labels", return_value=[])
     def test_distinct_overloads_stay_unresolved(self, mock_labels):
         funcs = {
             "foo(int)": (0x1000, 0x1100),
@@ -524,14 +531,14 @@ class TestTargetsFromLabelBlob(unittest.TestCase):
 
 class TestMetadata(unittest.TestCase):
     @patch("angr.Project")
-    @patch("perf.info.perf_labels")
-    @patch("perf.info.functions")
+    @patch("perf.core.elf.perf_labels")
+    @patch("perf.core.elf.functions")
     def test_metadata_returns_all_kinds(
         self, mock_functions, mock_labels, _mock_project
     ):
         import pandas as pd
 
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         mock_labels.return_value = [("main", 0x401000), ("helper", 0x402000)]
         mock_functions.return_value = (
@@ -550,12 +557,12 @@ class TestMetadata(unittest.TestCase):
         self.assertNotIn("region", kinds)
 
     @patch("angr.Project")
-    @patch("perf.info.perf_labels")
-    @patch("perf.info.functions")
+    @patch("perf.core.elf.perf_labels")
+    @patch("perf.core.elf.functions")
     def test_only_functions_have_size(self, mock_functions, mock_labels, _mock_project):
         import pandas as pd
 
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         mock_labels.return_value = [("hot_begin", 0x401000)]
         mock_functions.return_value = ({"foo": (0x402000, 0x402010)}, {})
@@ -567,12 +574,12 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(sizes["foo"], 16)
 
     @patch("angr.Project")
-    @patch("perf.info.perf_labels", return_value=[])
-    @patch("perf.info.functions", return_value=({}, {}))
+    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.core.elf.functions", return_value=({}, {}))
     def test_metadata_empty_output(self, mock_functions, mock_labels, _mock_project):
         import pandas as pd
 
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         df = metadata("a.out")
 
@@ -581,12 +588,12 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(len(df), 0)
 
     @patch("angr.Project")
-    @patch("perf.info.functions", return_value=({}, {}))
+    @patch("perf.core.elf.functions", return_value=({}, {}))
     def test_metadata_warns_on_reordered_pair(self, mock_functions, _mock_project):
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         with patch(
-            "perf.info.perf_labels",
+            "perf.core.elf.perf_labels",
             return_value=[("foo_begin", 0x401135), ("foo_end", 0x40112E)],
         ):
             buf = io.StringIO()
@@ -596,12 +603,12 @@ class TestMetadata(unittest.TestCase):
         self.assertIn("'foo_end' (0x40112e) precedes 'foo_begin' (0x401135)", err)
 
     @patch("angr.Project")
-    @patch("perf.info.functions", return_value=({}, {}))
+    @patch("perf.core.elf.functions", return_value=({}, {}))
     def test_metadata_no_warning_for_ordered_pair(self, mock_functions, _mock_project):
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         with patch(
-            "perf.info.perf_labels",
+            "perf.core.elf.perf_labels",
             return_value=[("foo_begin", 0x40112E), ("foo_end", 0x401135)],
         ):
             buf = io.StringIO()
@@ -612,7 +619,7 @@ class TestMetadata(unittest.TestCase):
     def test_list_exported(self):
         import perf
 
-        self.assertTrue(callable(perf.info.metadata))
+        self.assertTrue(callable(perf.core.elf.metadata))
         self.assertFalse(hasattr(perf, "metadata"))
         self.assertTrue(callable(perf.system.info))
         self.assertTrue(callable(perf.system.status))
@@ -620,234 +627,20 @@ class TestMetadata(unittest.TestCase):
         self.assertFalse(hasattr(perf.system, "reset"))
         self.assertFalse(hasattr(perf, "cpuinfo"))
         self.assertFalse(callable(getattr(perf, "tune", None)))
-        self.assertFalse(callable(perf.info))
+        self.assertFalse(hasattr(perf, "info"))
         self.assertFalse(hasattr(perf, "cpu_hz"))
         self.assertFalse(hasattr(perf, "trace"))
         self.assertFalse(hasattr(perf, "asm"))
 
 
-class TestCpuinfo(unittest.TestCase):
-    def test_cpuinfo_keys(self):
-        from perf.info import cpuinfo
-
-        df = cpuinfo()
-        self.assertTrue(len(df) >= 1)
-        for key in (
-            "cpu",
-            "core",
-            "numa",
-            "arch",
-            "platform",
-            "vendor",
-            "model",
-            "family",
-            "stepping",
-            "freq",
-            "L1i",
-            "L1d",
-            "L2",
-            "L3",
-        ):
-            self.assertIn(key, df.columns)
-            self.assertIn(key, df.iloc[0].to_dict())
-        self.assertNotIn("hz", df.columns)
-
-    def test_freq_is_a_single_numeric_column(self):
-        from perf.info import _cpu_freq, cpuinfo
-
-        df = cpuinfo(["freq"])
-        self.assertEqual(list(df.columns), ["freq"])
-        freq = df["freq"].iloc[0]
-        if freq is not None:
-            self.assertEqual(freq, _cpu_freq())
-            self.assertGreater(freq, 0)
-
-    def test_os_cpu_max_hz_prefers_the_scaling_limit(self):
-        with (
-            patch.object(info, "_online_cpus", return_value=[0]),
-            patch.object(info, "_read_text", return_value="3200000\n") as read,
-        ):
-            self.assertEqual(info._os_cpu_max_hz(0), 3_200_000_000)
-        read.assert_called_once_with(
-            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"
-        )
-
-    def test_cpu_freq_prefers_the_stable_os_limit(self):
-        with (
-            patch.object(info, "_os_cpu_max_hz", return_value=3_800_000_000),
-            patch.object(info, "_os_cpu_cur_hz", return_value=1_000_000_000),
-            patch.object(info, "_tsc_hz", return_value=2_700_000_000),
-        ):
-            info._cpu_freq.cache_clear()
-            try:
-                self.assertEqual(info._cpu_freq(), 3_800_000_000)
-            finally:
-                info._cpu_freq.cache_clear()
-
-    def test_display_abbreviates_freq_but_values_stay_hz(self):
-        from perf.info import cpuinfo
-
-        rows = [
-            {
-                "cpu": 0,
-                "core": 0,
-                "numa": 0,
-                "arch": "x86_64",
-                "platform": "Linux",
-                "vendor": "CPU",
-                "model": 1,
-                "family": 6,
-                "stepping": 3,
-                "freq": 2_688_000_000,
-                "L1i": "32Kb",
-                "L1d": "48Kb",
-                "L2": "1280Kb",
-                "L3": "24576Kb",
-            }
-        ]
-        with patch.object(info, "_cpuinfo_rows", return_value=rows):
-            df = cpuinfo(["cpu", "freq"])
-        self.assertEqual(df["freq"].iloc[0], 2_688_000_000)
-        self.assertIn("2.7Ghz", repr(df))
-        self.assertIn("2.7Ghz", str(df))
-        self.assertIn("2688000000", df.to_string())
-
-    def test_exposed_on_package(self):
-        import perf
-
-        self.assertTrue(callable(perf.system.info))
-        self.assertFalse(hasattr(perf, "cpuinfo"))
-
-    def test_cpuid_tsc_frequency_matches_calibration(self):
-        from perf.arch import x86_64
-        from perf.info import _tsc_calibrate
-
-        hz = x86_64.cpuid_tsc_hz()
-        calibrated = _tsc_calibrate()
-        if hz is None or calibrated is None:
-            self.skipTest("TSC frequency unavailable")
-        self.assertAlmostEqual(hz, calibrated, delta=hz * 0.05)
-
-    def test_frequency_falls_back_when_cpuid_is_unavailable(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-        info_mod._cpu_freq.cache_clear()
-        info_mod._tsc_hz.cache_clear()
-        try:
-            with (
-                patch.object(info_mod, "_os_cpu_max_hz", return_value=2_500_000_000),
-                patch.object(info_mod, "_tsc_hz", return_value=None),
-                patch.object(info_mod, "_os_cpu_cur_hz", return_value=None),
-            ):
-                self.assertEqual(info_mod._cpu_freq(), 2_500_000_000)
-        finally:
-            info_mod._cpu_freq.cache_clear()
-            try:
-                info_mod._tsc_hz.cache_clear()
-            except Exception:
-                pass
-
-
-class TestCpuinfoErrors(unittest.TestCase):
-    def test_missing_cache_sizes_fall_back_without_failing(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-
-        info_mod._cpuinfo_rows_cached.cache_clear()
-        with (
-            patch.object(info_mod, "_online_cpus", return_value=[0]),
-            patch.object(info_mod, "_sysfs_cache_sizes", return_value={}),
-            patch.object(
-                info_mod, "_fallback_cache_sizes", return_value={"L1d": "32Kb"}
-            ),
-        ):
-            df = info_mod.cpuinfo()
-        info_mod._cpuinfo_rows_cached.cache_clear()
-        self.assertEqual(df.iloc[0]["L1d"], "32Kb")
-        self.assertIsNone(df.iloc[0]["L2"])
-
-    def test_missing_cache_sizes_and_fallbacks_keep_none_values(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-
-        info_mod._cpuinfo_rows_cached.cache_clear()
-        with (
-            patch.object(info_mod, "_online_cpus", return_value=[0]),
-            patch.object(info_mod, "_sysfs_cache_sizes", return_value={}),
-            patch.object(info_mod, "_fallback_cache_sizes", return_value={}),
-        ):
-            df = info_mod.cpuinfo()
-        info_mod._cpuinfo_rows_cached.cache_clear()
-        self.assertEqual(df.iloc[0]["cpu"], 0)
-        self.assertIsNone(df.iloc[0]["L1d"])
-        self.assertIsNone(df.iloc[0]["L2"])
-
-    def test_no_online_cpus_raise_runtime_error(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-
-        with patch.object(info_mod, "_online_cpus", return_value=[]):
-            with self.assertRaises(RuntimeError):
-                info_mod.cpuinfo()
-
-
-class TestCpuCoreId(unittest.TestCase):
-    def setUp(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-        for helper in (
-            "_online_cpus",
-            "_cpu_core_id",
-            "_cpu_numa_node",
-            "_sysfs_cache_sizes",
-        ):
-            try:
-                getattr(info_mod, helper).cache_clear()
-            except Exception:
-                pass
-
-    def test_siblings_list_fallback(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-
-        def fake_read(path):
-            if path.endswith("core_id"):
-                return ""
-            if path.endswith("core_siblings_list"):
-                return "4-5"
-            return ""
-
-        with patch.object(info_mod, "_read_text", side_effect=fake_read):
-            self.assertEqual(info_mod._cpu_core_id(4), 4)
-
-    def test_core_id_preferred(self):
-        import importlib
-
-        info_mod = importlib.import_module("perf.info")
-
-        def fake_read(path):
-            if path.endswith("core_id"):
-                return "7"
-            return "0"
-
-        with patch.object(info_mod, "_read_text", side_effect=fake_read):
-            self.assertEqual(info_mod._cpu_core_id(3), 7)
-
-
 class TestDemangledNames(unittest.TestCase):
     def test_plain(self):
-        from perf.info import _demangled_names
+        from perf.core.elf import _demangled_names
 
         self.assertEqual(_demangled_names("foo"), {"foo"})
 
     def test_mangled(self):
-        from perf.info import _demangled_names
+        from perf.core.elf import _demangled_names
 
         names = _demangled_names("_Z3fooi")
         self.assertIn("_Z3fooi", names)
@@ -856,10 +649,10 @@ class TestDemangledNames(unittest.TestCase):
 
 class TestMetadataNewlineSanitization(unittest.TestCase):
     @patch("angr.Project")
-    @patch("perf.info.perf_labels")
-    @patch("perf.info.functions")
+    @patch("perf.core.elf.perf_labels")
+    @patch("perf.core.elf.functions")
     def test_names_have_no_newlines(self, mock_functions, mock_labels, _mock_project):
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         mock_labels.return_value = [("bad\nlabel", 0x401000)]
         mock_functions.return_value = ({"bad\nfunc": (0x402000, 0x402010)}, {})
@@ -869,117 +662,67 @@ class TestMetadataNewlineSanitization(unittest.TestCase):
             self.assertNotIn("\r", str(name))
 
 
-ASM_SOURCE = """
-# a line comment
-\t.text
-\t.globl foo
-\t.type foo, @function
-foo:            /* the entry */
-\tmov eax, 42
-\tmov ebx, 1
-\tret
-\t.globl bar
-bar:
-\txor eax, eax
-\tret
-\t.long 1, 2, 3
-.Llocal:
-\tnop
-loop:
-\tadd eax, 1
-\tcmp eax, 10
-\tjne loop
-\tret
-"""
+class TestElfHelpers(unittest.TestCase):
+    def test_resolve_exec_for_existing_file(self):
+        import sys
 
+        from perf.core.elf import resolve_exec
 
-class TestAsmSource(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir, True)
-        self.path = os.path.join(self.dir, "f.s")
-        with open(self.path, "w", encoding="utf-8") as fh:
-            fh.write(ASM_SOURCE)
+        path = resolve_exec(sys.executable)
+        self.assertTrue(path)
 
-    def test_is_asm_source(self):
-        from perf.info import is_asm_source
+    def test_align_helpers(self):
+        from perf.core.elf import align_down, align_up
 
-        self.assertTrue(is_asm_source("a.s"))
-        self.assertTrue(is_asm_source("a.asm"))
-        self.assertTrue(is_asm_source("A.S"))
-        self.assertFalse(is_asm_source("a.out"))
-        self.assertFalse(is_asm_source("asm"))
+        self.assertEqual(align_down(0x1234, 0x1000), 0x1000)
+        self.assertEqual(align_up(0x1234, 0x1000), 0x2000)
+        self.assertEqual(align_up(0x2000, 0x1000), 0x2000)
 
-    def test_labels_with_size_and_position(self):
-        from perf.info import asm_labels
+    def test_file_type_helpers_on_non_elf(self):
+        import tempfile  # pylint: disable=redefined-outer-name
+        from pathlib import Path
 
-        text = Path(self.path).read_text(encoding="utf-8")
-        labels = asm_labels(self.path)
-        self.assertEqual(
-            [name for name, _pos, _size in labels], ["foo", "bar", ".Llocal", "loop"]
-        )
-        for name, position, size in labels:
-            body = text[position : position + size]
-            self.assertNotIn(":", body.splitlines()[0])
-            self.assertTrue(body.strip())
-
-    def test_body_of_a_label_ends_at_the_next_label(self):
-        from perf.info import asm_labels
-
-        text = Path(self.path).read_text(encoding="utf-8")
-        bodies = {
-            name: text[position : position + size].strip()
-            for name, position, size in asm_labels(self.path)
-        }
-        self.assertEqual(
-            bodies["foo"],
-            "/* the entry */\n\tmov eax, 42\n\tmov ebx, 1\n\tret\n\t.globl bar",
-        )
-        self.assertEqual(bodies["bar"], "xor eax, eax\n\tret\n\t.long 1, 2, 3")
-        self.assertEqual(bodies[".Llocal"], "nop")
-
-    def test_last_label_runs_to_the_end_of_the_file(self):
-        from perf.info import asm_labels
-
-        name, position, size = asm_labels(self.path)[-1]
-        self.assertEqual(name, "loop")
-        self.assertEqual(
-            position + size, len(Path(self.path).read_text(encoding="utf-8"))
+        from perf.core.elf import (
+            is_archive,
+            is_pie,
+            is_relocatable,
+            is_shared_library,
+            needs_link,
         )
 
-    def test_missing_file(self):
-        from perf.info import asm_labels
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "not_elf.bin"
+            p.write_bytes(b"not an elf")
+            self.assertFalse(is_archive(str(p)))
+            self.assertFalse(is_relocatable(str(p)))
+            self.assertFalse(is_pie(str(p)))
+            self.assertFalse(is_shared_library(str(p)))
+            self.assertFalse(needs_link(str(p)))
 
-        with self.assertRaises(ValueError) as ctx:
-            asm_labels(os.path.join(self.dir, "nope.s"))
-        self.assertIn("does not exist", str(ctx.exception))
 
-    def test_public_api(self):
-        import perf
+class TestRegion(unittest.TestCase):
+    def test_region_parses_begin_end(self):
+        from perf.core.elf import region
 
-        self.assertEqual(
-            [name for name, _pos, _size in perf.info.asm_labels(self.path)],
-            ["foo", "bar", ".Llocal", "loop"],
-        )
-        self.assertTrue(callable(perf.info.asm_labels))
-        self.assertNotIn("metadata", perf.__all__)
-        self.assertNotIn("data", perf.__all__)
-        self.assertIn("system", perf.__all__)
-        self.assertNotIn("cpuinfo", perf.__all__)
-        self.assertNotIn("tune", perf.__all__)
-        self.assertNotIn("asm_labels", perf.__all__)
-        self.assertNotIn("perf_labels", perf.__all__)
-        self.assertNotIn("functions", perf.__all__)
-        self.assertFalse(hasattr(perf, "asm_labels"))
-        self.assertFalse(hasattr(perf, "perf_labels"))
-        self.assertFalse(hasattr(perf, "functions"))
+        self.assertEqual(region("foo..bar"), ("foo", "bar"))
+        self.assertEqual(region(("foo", "bar")), ("foo", "bar"))
+        self.assertEqual(region("foo", "bar"), ("foo", "bar"))
+        self.assertIsNone(region(""))
+
+    def test_region_rejects_invalid_input(self):
+        from perf.core.elf import region
+
+        with self.assertRaises(ValueError):
+            region("foo..")
+        with self.assertRaises(ValueError):
+            region(("foo",))
 
 
 class TestHexAddresses(unittest.TestCase):
     def test_formats_int_columns(self):
         import pandas as pd
 
-        from perf.info import hex_addresses
+        from perf.core.elf import hex_addresses
 
         df = pd.DataFrame({"begin": [4096, 8192], "name": ["a", "b"]})
         out = hex_addresses(df)
@@ -989,7 +732,7 @@ class TestHexAddresses(unittest.TestCase):
     def test_missing_column_skipped(self):
         import pandas as pd
 
-        from perf.info import hex_addresses
+        from perf.core.elf import hex_addresses
 
         df = pd.DataFrame({"name": ["a"]})
         out = hex_addresses(df, columns=("begin",))
@@ -998,43 +741,11 @@ class TestHexAddresses(unittest.TestCase):
     def test_does_not_mutate_input(self):
         import pandas as pd
 
-        from perf.info import hex_addresses
+        from perf.core.elf import hex_addresses
 
         df = pd.DataFrame({"begin": [4096]})
         hex_addresses(df)
         self.assertEqual(df["begin"].tolist(), [4096])
-
-
-class TestInfoHelpers(unittest.TestCase):
-    def test_format_hz_units(self):
-        from perf.info import format_hz
-
-        self.assertEqual(format_hz(2700000000), "2.7Ghz")
-        self.assertEqual(format_hz(1500000), "2Mhz")
-        self.assertEqual(format_hz(500), "500Hz")
-        self.assertIsNone(format_hz(0))
-        self.assertIsNone(format_hz("bad"))
-
-    def test_format_size(self):
-        from perf.info import _format_size
-
-        self.assertEqual(_format_size(2048), "2Kb")
-        self.assertEqual(_format_size("4Kb"), "4Kb")
-        self.assertEqual(_format_size("32k"), "32Kb")
-        self.assertEqual(_format_size("2m"), "2Mb")
-        self.assertIsNone(_format_size(0))
-        self.assertIsNone(_format_size(None))
-
-    def test_hostname(self):
-        from perf.info import hostname
-
-        self.assertTrue(hostname())
-
-    def test_asm_read_missing(self):
-        from perf.info import _asm_read
-
-        with self.assertRaises(ValueError):
-            _asm_read("/nonexistent-perf-test-file.s")
 
 
 class TestFunctionsCacheConcurrency(unittest.TestCase):
@@ -1070,19 +781,19 @@ class TestFunctionsCacheConcurrency(unittest.TestCase):
 
 class TestElfProject(unittest.TestCase):
     def test_unsupported_arch_is_a_clear_error(self):
-        from perf.info import elf_project
+        from perf.core.elf import elf_project
 
-        with patch("perf.info.get_arch", side_effect=ValueError("bogus")):
+        with patch("perf.core.elf.get_arch", side_effect=ValueError("bogus")):
             with self.assertRaisesRegex(ValueError, "no elf fallback"):
                 elf_project("a.out")
 
     def test_elf_project_resolves_the_executable(self):
-        from perf.info import ElfProject, elf_project
+        from perf.core.elf import ElfProject, elf_project
 
         with (
-            patch("perf.info.get_arch"),
-            patch("perf.info.resolve_exec", return_value="/bin/true") as resolve,
-            patch("perf.info._MainObject") as main,
+            patch("perf.core.elf.get_arch"),
+            patch("perf.core.elf.resolve_exec", return_value="/bin/true") as resolve,
+            patch("perf.core.elf._MainObject") as main,
         ):
             project = elf_project("prog")
         self.assertIsInstance(project, ElfProject)
@@ -1092,7 +803,7 @@ class TestElfProject(unittest.TestCase):
     def test_main_object_reads_elf_metadata(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.info")
+        info_mod = importlib.import_module("perf.core.elf")
 
         class Section:
             name = ".text"
@@ -1119,7 +830,7 @@ class TestElfProject(unittest.TestCase):
     def test_main_object_no_pie_uses_zero_base(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.info")
+        info_mod = importlib.import_module("perf.core.elf")
         elf = SimpleNamespace(
             header={"e_type": "ET_EXEC"},
             iter_sections=lambda: iter(()),
@@ -1133,10 +844,10 @@ class TestElfProject(unittest.TestCase):
         self.assertEqual(obj.mapped_base, 0)
 
     def test_pic_base(self):
-        from perf.info import _pic_base
+        from perf.core.elf import _pic_base
 
         with patch(
-            "perf.info.elf_project",
+            "perf.core.elf.elf_project",
             return_value=SimpleNamespace(
                 loader=SimpleNamespace(
                     main_object=SimpleNamespace(pic=True, mapped_base=0x400000)
@@ -1144,17 +855,17 @@ class TestElfProject(unittest.TestCase):
             ),
         ):
             self.assertEqual(_pic_base("prog"), (True, 0x400000))
-        with patch("perf.info.elf_project", side_effect=ValueError("bad")):
+        with patch("perf.core.elf.elf_project", side_effect=ValueError("bad")):
             self.assertEqual(_pic_base("prog"), (False, 0))
 
     def test_project_loads_without_libraries(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.info")
+        info_mod = importlib.import_module("perf.core.elf")
         project = object()
         with (
             patch("angr.Project", return_value=project) as load,
-            patch("perf.info.resolve_exec", return_value="/bin/true"),
+            patch("perf.core.elf.resolve_exec", return_value="/bin/true"),
         ):
             self.assertIs(info_mod._project("prog"), project)
         load.assert_called_once_with(
@@ -1166,7 +877,7 @@ class TestRelocations(unittest.TestCase):
     def setUp(self):
         import importlib
 
-        self.info = importlib.import_module("perf.info")
+        self.info = importlib.import_module("perf.core.elf")
         fd, self.binary = tempfile.mkstemp()
         os.close(fd)
         self.addCleanup(os.remove, self.binary)
@@ -1292,15 +1003,24 @@ class TestLabelRelocations(unittest.TestCase):
         blob = struct.pack("<Q", 0x1234) + b"main\0"
         project = self._project(blob)
         with (
-            patch("perf.info._label_section_range", return_value=(0x400000, 0, 9)),
-            patch("perf.info._rela_addends", return_value={0x400000: 0x5000}),
+            patch(
+                "perf.core.elf._label_section_range",
+                return_value=(0x400000, 0, 9),
+            ),
+            patch(
+                "perf.core.elf._rela_addends",
+                return_value={0x400000: 0x5000},
+            ),
         ):
             self.assertEqual(perf_labels(project), [("main", 0x5000)])
 
     def test_relocation_errors_fall_back_to_the_raw_address(self):
         blob = struct.pack("<Q", 0x1234) + b"main\0"
         project = self._project(blob)
-        with patch("perf.info._label_section_range", side_effect=ValueError("bad")):
+        with patch(
+            "perf.core.elf._label_section_range",
+            side_effect=ValueError("bad"),
+        ):
             self.assertEqual(perf_labels(project), [("main", 0x1234)])
 
         class BrokenAddends(dict):
@@ -1308,8 +1028,14 @@ class TestLabelRelocations(unittest.TestCase):
                 raise RuntimeError("bad")
 
         with (
-            patch("perf.info._label_section_range", return_value=(0x400000, 0, 9)),
-            patch("perf.info._rela_addends", return_value=BrokenAddends()),
+            patch(
+                "perf.core.elf._label_section_range",
+                return_value=(0x400000, 0, 9),
+            ),
+            patch(
+                "perf.core.elf._rela_addends",
+                return_value=BrokenAddends(),
+            ),
         ):
             self.assertEqual(perf_labels(project), [("main", 0x1234)])
 
@@ -1317,8 +1043,14 @@ class TestLabelRelocations(unittest.TestCase):
         blob = struct.pack("<Q", 0x1234) + b"main\0"
         project = self._project(blob)
         with (
-            patch("perf.info._label_section_range", return_value=(0x400000, 0, 9)),
-            patch("perf.info._rela_addends", side_effect=ValueError("bad")),
+            patch(
+                "perf.core.elf._label_section_range",
+                return_value=(0x400000, 0, 9),
+            ),
+            patch(
+                "perf.core.elf._rela_addends",
+                side_effect=ValueError("bad"),
+            ),
         ):
             self.assertEqual(perf_labels(project), [("main", 0x1234)])
 
@@ -1327,7 +1059,7 @@ class TestFunctionTables(unittest.TestCase):
     def setUp(self):
         import importlib
 
-        self.info = importlib.import_module("perf.info")
+        self.info = importlib.import_module("perf.core.elf")
         self.info._functions_cached.cache_clear()
         self.addCleanup(self.info._functions_cached.cache_clear)
 
@@ -1538,8 +1270,8 @@ class TestFunctionTables(unittest.TestCase):
 class TestTargetsRegions(unittest.TestCase):
     def test_range_falls_back_when_functions_fail(self):
         with (
-            patch("perf.info.perf_labels", return_value=[]),
-            patch("perf.info.functions", side_effect=RuntimeError("bad")),
+            patch("perf.core.elf.perf_labels", return_value=[]),
+            patch("perf.core.elf.functions", side_effect=RuntimeError("bad")),
         ):
             self.assertEqual(list(targets(None, "missing..0x2000")), [])
 
@@ -1562,7 +1294,7 @@ class TestTargetsRegions(unittest.TestCase):
         )
 
     def test_region_endpoint_resolution(self):
-        from perf.info import _region_endpoint
+        from perf.core.elf import _region_endpoint
 
         entries = {"f": (0x1000, 0x2000), "ns::foo(int)": (0x3000, 0x4000)}
         self.assertEqual(_region_endpoint("0x1234", {}, {}, True), 0x1234)
@@ -1579,7 +1311,7 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_region_endpoint("0x1234-16", {}, {}, False), 0x1224)
 
     def test_region_endpoint_cloned_labels_follow_side(self):
-        from perf.info import _region_endpoint
+        from perf.core.elf import _region_endpoint
 
         addrs = {"hot": [100, 200, 300]}
         self.assertEqual(_region_endpoint("hot", addrs, {}, True), 100)
@@ -1588,19 +1320,19 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_region_endpoint("hot+5", addrs, {}, False), 305)
 
     def test_region_endpoint_rejects_ambiguous_short_names(self):
-        from perf.info import _region_endpoint
+        from perf.core.elf import _region_endpoint
 
         entries = {"a::foo": (0x1000, 0x1100), "b::foo": (0x2000, 0x2100)}
         self.assertIsNone(_region_endpoint("foo", {}, entries, True))
 
     def test_metadata_skips_duplicate_function_ranges(self):
-        from perf.info import metadata
+        from perf.core.elf import metadata
 
         with (
-            patch("perf.info._project"),
-            patch("perf.info.perf_labels", return_value=[]),
+            patch("perf.core.elf._project"),
+            patch("perf.core.elf.perf_labels", return_value=[]),
             patch(
-                "perf.info.functions",
+                "perf.core.elf.functions",
                 return_value=(
                     {"a": (0x401000, 0x401010), "b": (0x401000, 0x401010)},
                     {},
@@ -1612,16 +1344,16 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(df.iloc[0]["name"], "a")
 
     def test_safe_labels_and_span_errors(self):
-        from perf.info import _safe_labels
+        from perf.core.elf import _safe_labels
 
-        with patch("perf.info.perf_labels", side_effect=RuntimeError("bad")):
+        with patch("perf.core.elf.perf_labels", side_effect=RuntimeError("bad")):
             self.assertEqual(_safe_labels(None), [])
         project = Mock()
         project.loader.main_object.mapped_base = Mock(side_effect=ValueError("bad"))
         self.assertEqual(_span(project, "x", 1, 2), ("x", 1, 2))
 
     def test_inverted_and_cloned_labels(self):
-        from perf.info import _cloned_labels, _inverted_pairs
+        from perf.core.elf import _cloned_labels, _inverted_pairs
 
         entries = [
             ("foo_begin", 0x2000),
@@ -1635,421 +1367,11 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_cloned_labels(entries), [("dup", [0x3000, 0x4000])])
 
 
-class TestCpuInfoParsing(unittest.TestCase):
-    def setUp(self):
-        import importlib
-
-        self.info = importlib.import_module("perf.info")
-        for name in (
-            "_cpuinfo",
-            "_proc_cpuinfo",
-            "hostname",
-            "_cpu_freq",
-            "_online_cpus",
-            "_cpu_core_id",
-            "_cpu_numa_node",
-            "_sysfs_cache_sizes",
-        ):
-            try:
-                getattr(self.info, name).cache_clear()
-            except AttributeError:
-                pass
-
-    def test_asm_read_reports_open_errors(self):
-        with (
-            patch("perf.info.os.path.isfile", return_value=True),
-            patch("builtins.open", side_effect=OSError("denied")),
-        ):
-            with self.assertRaisesRegex(ValueError, "cannot be read"):
-                self.info._asm_read("a.s")
-
-    def test_hostname_error(self):
-        with patch("socket.gethostname", side_effect=OSError("bad")):
-            self.info.hostname.cache_clear()
-            self.assertIsNone(self.info.hostname())
-        self.info.hostname.cache_clear()
-
-    def test_format_hz_khz_and_negative(self):
-        self.assertEqual(self.info.format_hz(1500), "2Khz")
-        self.assertIsNone(self.info.format_hz(-1))
-
-    def test_format_size_malformed_number_is_kept(self):
-        self.assertEqual(self.info._format_size(".. Kb"), "..Kb")
-
-    def test_os_cpu_cur_hz_ignores_zero_sysfs_and_an_empty_proc_table(self):
-        with (
-            patch.object(self.info, "_read_text", return_value="0\n"),
-            patch("builtins.open", return_value=io.StringIO("")),
-        ):
-            self.assertIsNone(self.info._os_cpu_cur_hz(0))
-
-    def test_format_size_string_and_numeric_forms(self):
-        self.assertEqual(self.info._format_size("1.5 GiB"), "1.5Gb")
-        self.assertEqual(self.info._format_size("4 Mb"), "4Mb")
-        self.assertEqual(self.info._format_size("2048"), "2048")
-        self.assertEqual(self.info._format_size("0x800"), "2Kb")
-        self.assertEqual(self.info._format_size("16.0"), "16")
-        self.assertEqual(self.info._format_size("2048b"), "2048b")
-        self.assertEqual(self.info._format_size("1Tb"), "1Tb")
-        self.assertEqual(self.info._format_size("24576K"), "24Mb")
-        self.assertEqual(self.info._format_size("24576Kb"), "24Mb")
-        self.assertEqual(self.info._format_size("1280K"), "1.25Mb")
-        self.assertEqual(self.info._format_size("abc"), "abc")
-        self.assertEqual(self.info._format_size(""), None)
-        self.assertEqual(self.info._format_size(2**40), "1Tb")
-        self.assertEqual(self.info._format_size(-5), None)
-        self.assertIsNone(self.info._format_size(float("nan")))
-        self.assertIsNone(self.info._format_size(float("inf")))
-        self.assertIsNone(self.info._format_size(object()))
-
-    def test_proc_cpuinfo_parses_and_casts(self):
-        lines = [
-            "vendor_id\t: GenuineIntel\n",
-            "model name\t: Test CPU\n",
-            "cpu family\t: 6\n",
-            "model\t\t: 42\n",
-            "stepping\t: bad\n",
-            "cpu cores\t: 8\n",
-            "vendor_id\t: Ignored\n",
-            "unknown\t: value\n",
-            "no colon line\n",
-        ]
-        fake = io.StringIO("".join(lines))
-        with patch("builtins.open", return_value=fake):
-            self.info._proc_cpuinfo.cache_clear()
-            out = self.info._proc_cpuinfo()
-        self.assertEqual(
-            out,
-            {
-                "vendor_id": "GenuineIntel",
-                "brand_raw": "Test CPU",
-                "family": 6,
-                "model": 42,
-                "count": 8,
-            },
-        )
-
-    def test_proc_cpuinfo_missing(self):
-        with patch("builtins.open", side_effect=OSError("bad")):
-            self.info._proc_cpuinfo.cache_clear()
-            self.assertEqual(self.info._proc_cpuinfo(), {})
-
-    def test_cpuinfo_uses_proc(self):
-        with patch.object(
-            self.info, "_proc_cpuinfo", return_value={"brand_raw": "CPU"}
-        ):
-            self.info._cpuinfo.cache_clear()
-            cpuinfo = self.info._cpuinfo()
-        self.assertEqual(cpuinfo["brand_raw"], "CPU")
-        self.assertIn("arch_string_raw", cpuinfo)
-        with patch.object(self.info, "_proc_cpuinfo", return_value={}):
-            self.info._cpuinfo.cache_clear()
-            self.assertEqual(self.info._cpuinfo(), {})
-
-    def test_online_cpus_parsing_and_fallbacks(self):
-        with patch.object(self.info, "_read_text", return_value="0-2,4"):
-            self.info._online_cpus.cache_clear()
-            self.assertEqual(self.info._online_cpus(), [0, 1, 2, 4])
-        with (
-            patch.object(self.info, "_read_text", return_value=""),
-            patch(
-                "perf.info.glob.glob",
-                return_value=[
-                    "/sys/devices/system/cpu/cpu2",
-                    "/sys/devices/system/cpu/cpu0",
-                    "/sys/devices/system/cpu/cpuX",
-                ],
-            ),
-        ):
-            self.info._online_cpus.cache_clear()
-            self.assertEqual(self.info._online_cpus(), [0, 2])
-        with (
-            patch.object(self.info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", return_value=[]),
-            patch.object(self.info, "_proc_cpuinfo", return_value={"count": 3}),
-        ):
-            self.info._online_cpus.cache_clear()
-            self.assertEqual(self.info._online_cpus(), [0, 1, 2])
-        with (
-            patch.object(self.info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", return_value=[]),
-            patch.object(self.info, "_proc_cpuinfo", return_value={"count": "bad"}),
-        ):
-            self.info._online_cpus.cache_clear()
-            self.assertEqual(self.info._online_cpus(), [0])
-        with (
-            patch.object(self.info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", side_effect=OSError("bad")),
-            patch.object(self.info, "_proc_cpuinfo", return_value={}),
-        ):
-            self.info._online_cpus.cache_clear()
-            self.assertEqual(self.info._online_cpus(), [0])
-
-    def test_cpu_core_id_fallbacks(self):
-        def fake_read(path):
-            if path.endswith("core_id"):
-                return "bad"
-            if path.endswith("thread_siblings_list"):
-                return "4-5"
-            return ""
-
-        with patch.object(self.info, "_read_text", side_effect=fake_read):
-            self.info._cpu_core_id.cache_clear()
-            self.assertEqual(self.info._cpu_core_id(9), 4)
-
-        def bad_siblings(path):
-            if path.endswith("thread_siblings_list"):
-                return "bad"
-            return ""
-
-        with patch.object(self.info, "_read_text", side_effect=bad_siblings):
-            self.info._cpu_core_id.cache_clear()
-            self.assertEqual(self.info._cpu_core_id(9), 9)
-
-    def test_cpu_numa_node_sources(self):
-        def fake_read(path):
-            if path.endswith("node0/cpulist"):
-                return "0"
-            if path.endswith("node1/cpulist"):
-                return ""
-            if path.endswith("node1/cpumap"):
-                return "00000002"
-            return ""
-
-        with (
-            patch(
-                "perf.info.glob.glob",
-                return_value=[
-                    "/sys/devices/system/node/node0",
-                    "/sys/devices/system/node/node1",
-                ],
-            ),
-            patch.object(self.info, "_read_text", side_effect=fake_read),
-            patch.object(self.info.os.path, "exists", return_value=False),
-        ):
-            self.info._cpu_numa_node.cache_clear()
-            self.assertEqual(self.info._cpu_numa_node(1), 1)
-        with (
-            patch(
-                "perf.info.glob.glob",
-                return_value=["/sys/devices/system/node/nodeX"],
-            ),
-            patch.object(self.info, "_read_text", return_value=""),
-            patch.object(self.info.os.path, "exists", return_value=False),
-        ):
-            self.info._cpu_numa_node.cache_clear()
-            self.assertEqual(self.info._cpu_numa_node(1), 0)
-        with (
-            patch(
-                "perf.info.glob.glob",
-                return_value=["/sys/devices/system/node/node2"],
-            ),
-            patch.object(self.info, "_read_text", return_value=""),
-            patch.object(self.info.os.path, "exists", return_value=True),
-        ):
-            self.info._cpu_numa_node.cache_clear()
-            self.assertEqual(self.info._cpu_numa_node(1), 2)
-        with patch("perf.info.glob.glob", side_effect=OSError("bad")):
-            self.info._cpu_numa_node.cache_clear()
-            self.assertEqual(self.info._cpu_numa_node(1), 0)
-
-    def test_sysfs_cache_sizes(self):
-        def fake_read(path):
-            values = {
-                "index0/level": "1\n",
-                "index0/type": "Data\n",
-                "index0/size": "32K\n",
-                "index1/level": "1\n",
-                "index1/type": "Instruction\n",
-                "index1/size": "64K\n",
-                "index2/level": "2\n",
-                "index2/type": "Unified\n",
-                "index2/size": "256K\n",
-                "index3/level": "3\n",
-                "index3/type": "Unified\n",
-                "index3/size": "8M\n",
-                "index4/level": "bad\n",
-                "index4/type": "Unified\n",
-                "index4/size": "1M\n",
-                "index5/level": "1\n",
-                "index5/type": "Data\n",
-                "index5/size": "",
-                "index6/level": "1\n",
-                "index6/type": "Unified\n",
-                "index6/size": "1M\n",
-            }
-            for suffix, value in values.items():
-                if path.endswith(suffix):
-                    return value
-            return ""
-
-        indices = [
-            f"/sys/devices/system/cpu/cpu0/cache/index{index}" for index in range(7)
-        ]
-        with (
-            patch("perf.info.glob.glob", return_value=indices),
-            patch.object(self.info, "_read_text", side_effect=fake_read),
-        ):
-            self.info._sysfs_cache_sizes.cache_clear()
-            sizes = self.info._sysfs_cache_sizes(0)
-        self.assertEqual(
-            sizes, {"L1d": "32Kb", "L1i": "64Kb", "L2": "256Kb", "L3": "8Mb"}
-        )
-
-    def test_compute_cpuinfo_rows(self):
-        with (
-            patch.object(self.info, "_chip_info", return_value={"arch": "x86_64"}),
-            patch.object(self.info, "_online_cpus", return_value=[0, 2]),
-            patch.object(
-                self.info,
-                "_sysfs_cache_sizes",
-                side_effect=[{"L1d": "32Kb"}, {"L2": "1Mb"}],
-            ),
-            patch.object(self.info, "_cpu_core_id", side_effect=[0, 1]),
-            patch.object(self.info, "_cpu_numa_node", side_effect=[0, 1]),
-            patch.object(
-                self.info, "_cpu_freq", side_effect=[4_600_000_000, 4_700_000_000]
-            ),
-        ):
-            rows = self.info._compute_cpuinfo_rows()
-        self.assertEqual(
-            rows,
-            [
-                {
-                    "cpu": 0,
-                    "core": 0,
-                    "numa": 0,
-                    "arch": "x86_64",
-                    "freq": 4_600_000_000,
-                    "L1i": None,
-                    "L1d": "32Kb",
-                    "L2": None,
-                    "L3": None,
-                },
-                {
-                    "cpu": 2,
-                    "core": 1,
-                    "numa": 1,
-                    "arch": "x86_64",
-                    "freq": 4_700_000_000,
-                    "L1i": None,
-                    "L1d": None,
-                    "L2": "1Mb",
-                    "L3": None,
-                },
-            ],
-        )
-
-    def test_cpuinfo_rows_uses_the_cached_key(self):
-        with (
-            patch.object(self.info, "_online_cpus", return_value=[0]),
-            patch.object(
-                self.info, "_cpuinfo_rows_cached", return_value=[{"cpu": 0}]
-            ) as cached,
-        ):
-            self.assertEqual(self.info._cpuinfo_rows(), [{"cpu": 0}])
-        cached.assert_called_once_with(((0,),))
-        with (
-            patch.object(self.info, "_online_cpus", side_effect=OSError("bad")),
-            patch.object(
-                self.info, "_compute_cpuinfo_rows", return_value=[{"cpu": 1}]
-            ) as compute,
-        ):
-            self.assertEqual(self.info._cpuinfo_rows(), [{"cpu": 1}])
-        compute.assert_called_once()
-        with patch.object(
-            self.info, "_compute_cpuinfo_rows", return_value=[{"cpu": 2}]
-        ):
-            self.info._cpuinfo_rows_cached.cache_clear()
-            self.assertEqual(self.info._cpuinfo_rows_cached((0,)), [{"cpu": 2}])
-
-    def test_os_cpu_max_hz_prefers_sysfs(self):
-        with (
-            patch.object(
-                self.info,
-                "_read_text",
-                side_effect=["bad", "2400000\n"],
-            ),
-        ):
-            self.assertEqual(self.info._os_cpu_max_hz(0), 2_400_000_000)
-
-    def test_os_cpu_cur_hz_falls_back_to_proc(self):
-        fake = io.StringIO("processor : 0\ncpu MHz\t\t: 3200.000\n")
-        with (
-            patch.object(self.info, "_read_text", return_value=""),
-            patch("builtins.open", return_value=fake),
-        ):
-            self.assertEqual(self.info._os_cpu_cur_hz(0), 3_200_000_000)
-
-    def test_os_cpu_cur_hz_missing(self):
-        with (
-            patch.object(self.info, "_read_text", return_value=""),
-            patch("builtins.open", side_effect=OSError("bad")),
-        ):
-            self.assertIsNone(self.info._os_cpu_cur_hz(0))
-
-    def test_cpu_freq_all_probes_fail(self):
-        with (
-            patch.object(self.info, "_os_cpu_max_hz", return_value=None),
-            patch.object(self.info, "_os_cpu_cur_hz", return_value=None),
-            patch.object(self.info, "_tsc_hz", return_value=None),
-        ):
-            self.info._cpu_freq.cache_clear()
-            self.assertIsNone(self.info._cpu_freq())
-
-    def test_tsc_calibration_errors_return_none(self):
-        with patch.object(self.info, "get_arch", side_effect=RuntimeError("bad")):
-            self.assertIsNone(self.info._tsc_calibrate())
-        arch = SimpleNamespace(tsc_reader_bytes=lambda: b"\xc3")
-        with (
-            patch.object(self.info, "get_arch", return_value=arch),
-            patch.object(self.info.mmap, "mmap", side_effect=OSError("bad")),
-        ):
-            self.assertIsNone(self.info._tsc_calibrate())
-        with (
-            patch.object(self.info, "get_arch", return_value=arch),
-            patch.object(self.info.time, "perf_counter", side_effect=[1.0, 1.0]),
-            patch.object(self.info.time, "sleep"),
-        ):
-            self.assertIsNone(self.info._tsc_calibrate())
-
-    def test_chip_info(self):
-        with (
-            patch.object(
-                self.info,
-                "_cpuinfo",
-                return_value={
-                    "arch_string_raw": "x86_64",
-                    "brand_raw": "CPU",
-                    "model": 1,
-                    "family": 2,
-                    "stepping": 3,
-                },
-            ),
-            patch("platform.platform", return_value="Linux"),
-        ):
-            self.assertEqual(
-                self.info._chip_info(),
-                {
-                    "arch": "x86_64",
-                    "platform": "Linux",
-                    "vendor": "CPU",
-                    "model": 1,
-                    "family": 2,
-                    "stepping": 3,
-                },
-            )
-
-    def test_cpuinfo_with_selected_fields(self):
-        df = self.info.cpuinfo(["cpu", "freq"])
-        self.assertEqual(list(df.columns), ["cpu", "freq"])
-
-
 class TestHexAddressFallbacks(unittest.TestCase):
     def test_numeric_conversion_fallback(self):
         import pandas as pd
 
-        from perf.info import hex_addresses
+        from perf.core.elf import hex_addresses
 
         df = pd.DataFrame({"begin": ["4096"]})
         with patch.object(pd, "to_numeric", side_effect=ValueError("bad")):
@@ -2059,7 +1381,7 @@ class TestHexAddressFallbacks(unittest.TestCase):
     def test_unconvertible_values_are_left_alone(self):
         import pandas as pd
 
-        from perf.info import hex_addresses
+        from perf.core.elf import hex_addresses
 
         df = pd.DataFrame({"begin": ["nope"]})
         with patch.object(pd, "to_numeric", side_effect=ValueError("bad")):
@@ -2129,174 +1451,180 @@ class TestFunctionsCachedRace(unittest.TestCase):
             again = info._functions_cached(("k",), [])
         self.assertEqual(again, (found, {}))
 
+class TestElfPureHelpers(unittest.TestCase):
+    def test_resolve_exec_uses_path(self):
+        import shutil
 
-class TestCpuInfoErrorPaths(unittest.TestCase):
-    def test_compute_rows_without_iterated_cpus_raises(self):
-        class EmptyCpus(list):
-            def __bool__(self):
-                return True
+        path = shutil.which("ls")
+        if path:
+            self.assertEqual(info.resolve_exec("ls"), "ls")
 
-            def __iter__(self):
-                return iter([])
+    def test_resolve_exec_absolute(self):
+        import shutil
 
-        with (
-            patch.object(info, "_chip_info", return_value={}),
-            patch.object(info, "_online_cpus", return_value=EmptyCpus()),
-        ):
-            with self.assertRaises(RuntimeError):
-                info._compute_cpuinfo_rows()
+        path = shutil.which("ls")
+        if path:
+            resolved = info.resolve_exec(path)
+            self.assertTrue(os.path.isabs(resolved))
+            self.assertTrue(os.path.exists(resolved))
 
-    def test_os_cpu_cur_hz_skips_bad_proc_values(self):
-        text = "processor : 0\ncpu MHz : not-a-number\ncpu MHz : 0\ncpu MHz : 2000.0\n"
-        with (
-            patch.object(info, "_read_text", return_value=None),
-            patch("builtins.open", return_value=io.StringIO(text)),
-        ):
-            self.assertEqual(info._os_cpu_cur_hz(0), 2_000_000_000)
+    def test_is_pie_and_image_end_on_system_binary(self):
+        import shutil
 
-    def test_os_cpu_cur_hz_does_not_borrow_another_cpu(self):
-        text = "processor : 1\ncpu MHz : 3200.0\n"
-        with (
-            patch.object(info, "_read_text", return_value=None),
-            patch("builtins.open", return_value=io.StringIO(text)),
-        ):
-            self.assertIsNone(info._os_cpu_cur_hz(0))
+        path = shutil.which("ls")
+        if not path:
+            self.skipTest("ls not found")
+        self.assertIsInstance(info.is_pie(path), bool)
+        end = info.image_end(path)
+        self.assertIsInstance(end, int)
+        self.assertGreater(end, 0)
 
-    def test_format_size_megabyte_and_byte_units(self):
-        self.assertEqual(info._format_size(2 * 1024**2), "2Mb")
-        self.assertEqual(info._format_size(512), "512b")
+    def test_region(self):
+        self.assertEqual(info.region(0x1000, 0x1010), ("4096", "4112"))
+        self.assertEqual(info.region("bad"), "bad")
 
-    def test_cpu_core_id_sibling_parse_type_failure(self):
-        def fake_read(path):
-            if path.endswith("thread_siblings_list"):
-                return "bad"
-            return ""
+class TestElfMappingAndNameHelpers(unittest.TestCase):
+    def test_align_helpers(self):
+        self.assertEqual(info.align_down(0x1234, 0x1000), 0x1000)
+        self.assertEqual(info.align_up(0x1234, 0x1000), 0x2000)
 
-        with (
-            patch.object(info, "_read_text", side_effect=fake_read),
-            patch.object(info, "_parse_cpu_list", side_effect=TypeError("bad")),
-        ):
-            info._cpu_core_id.cache_clear()
-            self.assertEqual(info._cpu_core_id(7), 7)
+    def test_perf_map_path_and_write(self):
+        path = info.perf_map_path(12345)
+        self.assertTrue(path.endswith("12345.map"))
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "perf.map")
+            info.write_perf_map([(0x10, 4, "foo"), ("bad", 1, "skip")], path=out, append=False)
+            data = open(out, encoding="utf-8").read()
+        self.assertIn("10 4 foo", data)
 
-    def test_sysfs_cache_size_glob_failure(self):
-        info._sysfs_cache_sizes.cache_clear()
-        with patch.object(info.glob, "glob", side_effect=RuntimeError("bad")):
-            self.assertEqual(info._sysfs_cache_sizes(3), {})
-        info._sysfs_cache_sizes.cache_clear()
+    def test_is_relocatable_and_archive(self):
+        with tempfile.TemporaryDirectory() as td:
+            obj = os.path.join(td, "a.o")
+            with open(obj, "wb") as f:
+                f.write(b"!<arch>\nrest")
+            self.assertTrue(info.is_archive(obj))
+            self.assertFalse(info.is_relocatable(obj))
+            bad = os.path.join(td, "b.txt")
+            with open(bad, "wb") as f:
+                f.write(b"hello")
+            self.assertFalse(info.is_archive(bad))
+            self.assertFalse(info.needs_link(bad))
 
-    def test_cpuinfo_rows_cached_key(self):
-        self.assertIsInstance(info._cpuinfo_cache_key(), tuple)
+    def test_clone_helpers(self):
+        self.assertTrue(info._is_clone("foo[clone .cold]"))
+        self.assertTrue(info._is_clone("foo.constprop.0"))
+        self.assertFalse(info._is_clone("foo"))
+        cands = [("foo[clone .cold]", 1), ("foo", 2)]
+        self.assertEqual(info._prefer_uncloned(cands), [("foo", 2)])
 
-    def test_function_project_mock_is_not_needed(self):
-        with patch.object(info, "_project", Mock()) as project:
-            self.assertIsNotNone(project)
+    def test_demangled_names(self):
+        self.assertEqual(info._demangled_names("plain"), {"plain"})
+        names = info._demangled_names("_Z3foov")
+        self.assertIn("_Z3foov", names)
 
+class TestElfSymbolAndRegionHelpers(unittest.TestCase):
+    def test_short_symbol(self):
+        self.assertEqual(info._short_symbol("plain"), "plain")
+        self.assertIn("@", info._short_symbol("foo@@GLIBC_2.2.5"))
 
-class TestInfoCoverageGaps(unittest.TestCase):
-    def setUp(self):
-        info._online_cpus.cache_clear()
-        info._format_size.cache_clear()
+    def test_is_shared_library(self):
+        import shutil
 
-    def tearDown(self):
-        info._online_cpus.cache_clear()
-        info._format_size.cache_clear()
+        path = shutil.which("ls")
+        if path:
+            self.assertFalse(info.is_shared_library(path))
 
-    def test_format_size_unknown_unit_fallback(self):
-        self.assertEqual(info._format_size("4 iB"), "4ib")
-        self.assertEqual(info._format_size(".. iB"), "..ib")
+    def test_parse_region_addr_and_offset(self):
+        self.assertEqual(info._parse_region_addr("0x10"), 16)
+        self.assertEqual(info._parse_region_addr("16"), 16)
+        self.assertIsNone(info._parse_region_addr("abc"))
+        self.assertIsNone(info._region_offset("0x10"))
 
-    def test_online_cpus_falls_back_to_cpu_count(self):
-        with (
-            patch.object(info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", return_value=[]),
-            patch.object(info, "_proc_cpuinfo", return_value={}),
-            patch.object(info.os.path, "exists", return_value=False),
-            patch.object(info.os, "cpu_count", return_value=4),
-        ):
-            info._online_cpus.cache_clear()
-            self.assertEqual(info._online_cpus(), [0, 1, 2, 3])
-        with (
-            patch.object(info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", return_value=[]),
-            patch.object(info, "_proc_cpuinfo", return_value={}),
-            patch.object(info.os.path, "exists", return_value=False),
-            patch.object(info.os, "cpu_count", return_value=0),
-            patch.object(info.os, "sched_getaffinity", return_value={1}),
-        ):
-            info._online_cpus.cache_clear()
-            self.assertEqual(info._online_cpus(), [1])
+    def test_shared_libraries_on_binary(self):
+        import shutil
 
-    def test_online_cpus_falls_back_to_affinity_and_zero(self):
-        with (
-            patch.object(info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", return_value=[]),
-            patch.object(info, "_proc_cpuinfo", return_value={}),
-            patch.object(info.os.path, "exists", return_value=False),
-            patch.object(info.os, "cpu_count", side_effect=OSError("bad")),
-            patch.object(info.os, "sched_getaffinity", return_value={0, 2}),
-        ):
-            info._online_cpus.cache_clear()
-            self.assertEqual(info._online_cpus(), [0, 2])
-        with (
-            patch.object(info, "_read_text", return_value=""),
-            patch("perf.info.glob.glob", return_value=[]),
-            patch.object(info, "_proc_cpuinfo", return_value={}),
-            patch.object(info.os.path, "exists", return_value=False),
-            patch.object(info.os, "cpu_count", side_effect=OSError("bad")),
-            patch.object(
-                info.os, "sched_getaffinity", side_effect=OSError("no affinity")
-            ),
-        ):
-            info._online_cpus.cache_clear()
-            self.assertEqual(info._online_cpus(), [0])
+        path = shutil.which("ls")
+        if not path:
+            self.skipTest("ls not found")
+        libs = info.shared_libraries(path)
+        self.assertIsInstance(libs, list)
 
-    def test_fallback_cache_sizes_reads_compat_keys(self):
-        first = {
-            "l1d_cache_size": "",
-            "l2_cache_size": "256K",
-            "l3_cache_size": "8M",
-        }
-        with patch.object(info, "_cpuinfo", return_value=first):
-            self.assertEqual(
-                info._fallback_cache_sizes(),
-                {"L2": "256Kb", "L3": "8Mb"},
-            )
+class TestElfMetadataHelpers(unittest.TestCase):
+    def test_hex_addresses_no_columns(self):
+        import pandas as pd
 
-    def test_fallback_cache_sizes_tolerates_bad_sources(self):
-        with patch.object(info, "_cpuinfo", side_effect=RuntimeError("bad")):
-            self.assertEqual(info._fallback_cache_sizes(), {})
-        with patch.object(info, "_cpuinfo", return_value=["bad"]):
-            self.assertEqual(info._fallback_cache_sizes(), {})
+        df = pd.DataFrame({"a": [1]})
+        out = info.hex_addresses(df, columns=["missing"])
+        self.assertTrue(out.equals(df))
 
+    def test_write_perf_map_append(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "perf.map")
+            info.write_perf_map([(1, 2, "a")], path=out, append=False)
+            info.write_perf_map([(3, 4, "b")], path=out, append=True)
+            data = open(out, encoding="utf-8").read()
+        self.assertIn("1 2 a", data)
+        self.assertIn("3 4 b", data)
 
-class TestCpuinfoEvent(unittest.TestCase):
-    def test_event_none_string_list(self):
-        from perf.info import cpuinfo
+class TestElfMapAndResolveHelpers(unittest.TestCase):
+    def test_perf_map_path_default_pid(self):
+        path = info.perf_map_path()
+        self.assertIn(str(os.getpid()), path)
 
-        full = cpuinfo()
-        self.assertGreater(len(full.columns), 0)
-        subset = cpuinfo(event="cpu,freq")
-        self.assertEqual(list(subset.columns), ["cpu", "freq"])
-        subset2 = cpuinfo(event=["cpu", "freq"])
-        self.assertEqual(list(subset2.columns), ["cpu", "freq"])
-        subset3 = cpuinfo(event=["cpu,freq"])
-        self.assertEqual(list(subset3.columns), ["cpu", "freq"])
-        empty = cpuinfo(event=[])
-        self.assertEqual(list(empty.columns), list(full.columns))
+    def test_resolve_exec_real_binary(self):
+        import shutil
 
+        path = shutil.which("ls")
+        if not path:
+            self.skipTest("ls not found")
+        resolved = info.resolve_exec(path)
+        self.assertTrue(os.path.exists(resolved))
 
-if __name__ == "__main__":
-    unittest.main()
+class TestElfMetadata(unittest.TestCase):
+    def test_metadata_on_system_binary(self):
+        import shutil
 
+        path = shutil.which("ls")
+        if not path:
+            self.skipTest("ls not found")
+        df = info.metadata(path)
+        self.assertIn("name", df.columns)
+        self.assertIn("kind", df.columns)
 
-class TestCpuinfoCopyRegression(unittest.TestCase):
-    def test_cpuinfo_does_not_mutate_proc_cache(self):
+    def test_hex_addresses_formats_columns(self):
+        import pandas as pd
 
-        cached = {"brand_raw": "CPU"}
-        with patch.object(info, "_proc_cpuinfo", return_value=cached):
-            info._cpuinfo.cache_clear()
-            out = info._cpuinfo()
-        self.assertIn("arch_string_raw", out)
-        self.assertNotIn("arch_string_raw", cached)
-        info._cpuinfo.cache_clear()
+        df = pd.DataFrame({"begin": [16], "end": [32], "name": ["x"]})
+        out = info.hex_addresses(df, columns=["begin", "end"])
+        self.assertEqual(out.loc[0, "begin"], "0x10")
+        self.assertEqual(out.loc[0, "end"], "0x20")
+
+class TestElfSharedLibraryHelpers(unittest.TestCase):
+    def test_load_shared_libraries_empty(self):
+        self.assertEqual(info.load_shared_libraries([]), {})
+
+    def test_shared_library_detection(self):
+        import ctypes.util
+
+        name = ctypes.util.find_library("c")
+        if not name:
+            self.skipTest("libc not found")
+        path = None
+        maps = "/proc/self/maps"
+        if os.path.exists(maps):
+            with open(maps, encoding="utf-8") as fh:
+                for line in fh:
+                    parts = line.strip().split()
+                    if len(parts) < 6:
+                        continue
+                    candidate = parts[-1]
+                    if os.path.basename(candidate).startswith("libc") and os.path.exists(candidate):
+                        path = candidate
+                        break
+        if path is None:
+            self.skipTest("libc path not found")
+        self.assertTrue(info.is_shared_library(path))
+        self.assertIsInstance(info.image_end(path), int)
+
+    def test_resolve_exec_missing_returns_name(self):
+        self.assertEqual(info.resolve_exec("definitely-missing-binary-xyz-123"), "definitely-missing-binary-xyz-123")

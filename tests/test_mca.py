@@ -41,7 +41,7 @@ import pandas as pd
 import pytest
 
 import perf
-import perf.dbg as dbg_mod
+import perf.core.dwarf as dbg_mod
 import perf.mca as mca_mod
 from perf.arch import arch as get_arch
 from perf.bench import to_json
@@ -2452,7 +2452,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
 
 class TestMcaDebugHelpers(unittest.TestCase):
     def test_source_text_reads_and_caches(self):
-        from perf.dbg import source_text
+        from perf.core.dwarf import source_text
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.c"
@@ -2467,12 +2467,12 @@ class TestMcaDebugHelpers(unittest.TestCase):
             self.assertEqual(source_text(str(Path(tmp) / "missing"), 1, {}), "")
 
     def test_debug_rows_tolerates_a_malformed_entry(self):
-        from perf.dbg import debug_rows
+        from perf.core.dwarf import debug_rows
 
         self.assertEqual(debug_rows([0x1000], {0x1000: 1}), [None])
 
     def test_debug_rows(self):
-        from perf.dbg import debug_rows
+        from perf.core.dwarf import debug_rows
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.c"
@@ -2491,7 +2491,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(rows[3], (str(path), 99, ""))
 
     def test_debug_entries_filters_bad_entries(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         def project_with(table):
             return SimpleNamespace(
@@ -2518,7 +2518,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(broken), {})
 
     def test_debug_entries_skips_unorderable_entries(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2528,7 +2528,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(project), {})
 
     def test_debug_entries_use_the_first_source_line_at_an_address(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2540,7 +2540,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(project), {0x1000: ("a.c", 7)})
 
     def test_debug_entries_skip_a_repeated_return_line(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
@@ -2568,7 +2568,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
             )
 
     def test_debug_entries_skip_a_closing_brace_when_possible(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
@@ -2589,7 +2589,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
             )
 
     def test_debug_entries_uses_the_compilation_unit_path(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2611,7 +2611,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(project), {0x401000: ("/src/right.c", 3)})
 
     def test_debug_entries_maps_relative_compilation_unit_ranges(self):
-        from perf.dbg import debug_entries
+        from perf.core.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -5055,7 +5055,7 @@ class TestDebugSources(unittest.TestCase):
     def test_missing_source_files_are_unavailable(self):
         from tempfile import TemporaryDirectory
 
-        from perf.dbg import debug_sources_available
+        from perf.core.dwarf import debug_sources_available
 
         with TemporaryDirectory() as directory:
             path = f"{directory}/ok.c"

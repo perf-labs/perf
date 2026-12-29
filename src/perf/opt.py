@@ -30,14 +30,16 @@ import sys
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 
-from . import cfg as _cfg, data as _data, info as _info
-from .arch import arch as get_arch
-from .cfg import _deep_merge
-from .core import _debug_log, demangle
-from .data import loads_json, strip_run_id as _strip_run_id
-from .exec import _relr_relocations, resolve_exec
-from .mca import _validate_explore
-from .util import begin_stage, end_stage, set_label, with_progress
+from perf import cfg as _cfg, data as _data
+from perf.arch import arch as get_arch
+from perf.cfg import _deep_merge
+from perf.core.elf import _relr_relocations, is_pie, resolve_exec
+from perf.core.pmc import _debug_log, demangle
+from perf.data import loads_json, strip_run_id as _strip_run_id
+from perf.mca import _validate_explore
+from perf.util import begin_stage, end_stage, set_label, with_progress
+
+from .core import elf as _info
 
 __all__ = [
     "collect_hotness",
@@ -338,7 +340,8 @@ def optimize(
     if not data_paths:
         raise ValueError(
             "profiling data is required (non-empty); pass DATA after '--' or "
-            "data=[...] (benchmark/profile/analyze JSON, a DataFrame, or perf.data)"
+            "data=[...] (benchmark/profile/analyze JSON, a DataFrame, or "
+            "perf.data)"
         )
     set_label(file=str(file))
     begin_stage("collect")
@@ -801,11 +804,7 @@ def _validate_arch(path):
 
 
 def _is_pie_elf(path):
-    try:
-        with open(path, "rb") as fh:
-            return ELFFile(fh).header["e_type"] == "ET_DYN"
-    except Exception:
-        return False
+    return is_pie(path)
 
 
 def _has_exception_tables(path):
@@ -971,7 +970,7 @@ def _branch_function(blob, base, protected=None):
 
 def _prove_rewrite(before, after, base, config=None, debug=False):
     try:
-        from . import mca as _mca
+        from perf import mca as _mca
     except Exception:  # pragma: no cover - angr is a hard dependency
         return None
     try:

@@ -493,7 +493,7 @@ class TestStdinIsPipe(unittest.TestCase):
         self.assertIn("no data received on stdin", str(ex.exception))
 
 
-class TestIsRecordEdges(unittest.TestCase):
+class TestIsRecordInvalidInputs(unittest.TestCase):
     def test_is_record_rejects_none_and_missing(self):
         self.assertFalse(pr.is_record(None))
         self.assertFalse(pr.is_record(12345))
@@ -1201,6 +1201,18 @@ class TestFilterListVectorized(unittest.TestCase):
         self.assertIs(pr._filter_list_df(df, ["hot"]), df)
 
 
+class TestFormatFrameStateColumns(unittest.TestCase):
+    def test_format_frame_formats_state_columns(self):
+        import pandas as pd  # pylint: disable=redefined-outer-name,import-outside-toplevel
+
+        from perf.data import format_frame
+
+        df = pd.DataFrame({"data.rdi": [[1, 2], None], "name": ["a", "b"]})
+        out = format_frame(df)
+        self.assertIn("[1, 2]", out)
+        self.assertNotIn("[[1, 2]]", out)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1505,7 +1517,7 @@ class TestFrameHelpers(unittest.TestCase):
         self.assertEqual(loaded["data.rdi"].iloc[3], 3)
 
 
-class TestDataHelperEdges(unittest.TestCase):
+class TestDataHelperInvalidInputs(unittest.TestCase):
     def test_duration_series_edge_branches(self):
         values = pd.Series([float("nan"), -1.0, 1.0, 1e3, 1e6, 1e9])
         formatted = pr._format_duration_values(values)
@@ -1533,9 +1545,9 @@ class TestDataHelperEdges(unittest.TestCase):
             pr._filter_list_df(named, ["["])
 
     def test_code_detection_edges(self):
-        self.assertTrue(perf.info.is_asm_source("a.S"))
-        self.assertTrue(perf.info.is_asm_source("a.asm"))
-        self.assertFalse(perf.info.is_asm_source("a.out"))
+        self.assertTrue(perf.core.sys.is_asm_source("a.S"))
+        self.assertTrue(perf.core.sys.is_asm_source("a.asm"))
+        self.assertFalse(perf.core.sys.is_asm_source("a.out"))
         self.assertEqual(pr.target_text(("a", "b")), "a..b")
         self.assertEqual(pr.target_text(None), "")
         self.assertEqual(pr.bench_code("mov eax, 42")[2], "mov eax, 42")
@@ -1589,7 +1601,8 @@ class TestDataHelperEdges(unittest.TestCase):
         out = io.StringIO()
         with (
             patch(
-                "perf.data.pd.api.types.is_numeric_dtype", side_effect=TypeError("bad")
+                "perf.data.pd.api.types.is_numeric_dtype",
+                side_effect=TypeError("bad"),
             ),
             patch("sys.stdout", out),
         ):
@@ -1948,7 +1961,7 @@ class TestDataFormattingAndTypeChecks(unittest.TestCase):
             self.assertFalse(pr._is_numeric(df, "value"))
 
 
-class TestFrameRenderingCoverage(unittest.TestCase):
+class TestFrameRenderingFallbacks(unittest.TestCase):
     def test_format_frame_handles_missing_columns_and_fallbacks(self):
         self.assertEqual(pr.format_frame(None), "")
         self.assertEqual(pr.format_frame([1, 2]), "")

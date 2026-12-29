@@ -28,6 +28,7 @@ import functools
 import io
 import mmap
 import os
+import platform
 import random
 import shlex
 import shutil
@@ -37,37 +38,52 @@ import sys
 import tempfile
 import threading
 
+import pandas as pd
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 
-from . import cfg as _cfg
-from .arch import arch as get_arch
-from .core import (
+from perf import cfg as _cfg
+from perf.arch import arch as get_arch
+
+from .pmc import (
     _MAP_FIXED_NOREPLACE,
     _OUTPUT_LOCK,
+    _CacheEntryArg,
+    _to_int_or,
     demangle,
+    one_line,
     serialized,
 )
 
 __all__ = [
     "Elf",
+    "ElfProject",
     "align_down",
     "align_up",
     "call_native",
+    "elf_project",
     "exit_hooks",
+    "functions",
+    "hex_addresses",
     "host_symbol",
     "host_symbol_offset",
+    "image_end",
     "initializers",
     "is_archive",
+    "is_pie",
     "is_relocatable",
     "is_shared_library",
     "link_object",
     "load_shared_libraries",
+    "metadata",
     "needs_link",
+    "perf_labels",
     "perf_map_path",
+    "region",
     "resolve_exec",
     "retire_exit_hooks",
     "shared_libraries",
+    "targets",
     "write_perf_map",
 ]
 
@@ -88,6 +104,16 @@ _SHARED_LIBS = {}
 _EXIT_HOOKS = {}
 _REGISTERED_EXITS = []
 _EXEC_LOCK = threading.RLock()
+_METADATA_COLUMNS = ("kind", "begin", "end", "size", "name")
+_FUNCTIONS_LOCK = threading.RLock()
+_METADATA_ADDRESS_COLUMNS = ("begin", "end")
+_SYNTHETIC_PREFIX = "Unresolvable"
+_FUNCTION_TYPES = ("STT_FUNC", "STT_GNU_IFUNC", "STT_LOOS")
+_ANGR_MAIN_BASE = 0x400000
+_CLONE_SUFFIXES = frozenset(
+    ("constprop", "isra", "part", "clone", "cold", "hot", "unlikely", "startup")
+)
+
 _exec_locked = serialized(_EXEC_LOCK)
 
 
@@ -208,7 +234,7 @@ class Elf:
 
         stream = io.BytesIO(data)
         elf_hdr = ELFFile(stream).header
-        is_pie = elf_hdr["e_type"] == "ET_DYN"
+        pie = elf_hdr["e_type"] == "ET_DYN"
 
         min_addr = float("inf")
         max_addr = 0
@@ -240,7 +266,7 @@ class Elf:
             raise ValueError("No PT_LOAD segments found")
 
         map_size = total_size
-        if is_pie:
+        if pie:
             base = obj.mapped_base
             if not base:
                 raise ValueError("mapped_base must be non-zero for a PIE binary")
@@ -284,7 +310,7 @@ class Elf:
             )
 
         addr = None
-        if is_pie:
+        if pie:
             addr = _mmap_at(map_start, at_hint=True)
             if addr == ctypes.c_void_p(-1).value:
                 addr = _mmap_at(0, at_hint=False)
@@ -338,7 +364,7 @@ class Elf:
                 ctypes.memset(bss_start, 0, bss_size)
 
         self.runtime_base = addr
-        self.is_pie = is_pie
+        self.is_pie = pie
         self.start = start
 
         self.load_dependencies(obj.binary)
@@ -399,13 +425,13 @@ class Elf:
         stream = io.BytesIO(data)
         elffile = ELFFile(stream)
         base = self.runtime_base
-        is_pie = self.is_pie
+        pie = self.is_pie
 
         def resolve_symbol(sym):
             if sym is None:
                 return 0
             val = sym.entry["st_value"]
-            return base + val if is_pie else val
+            return base + val if pie else val
 
         self.applied_relocs = []
         for section in elffile.iter_sections():
@@ -424,7 +450,7 @@ class Elf:
                     sym = None
                 sym_value = resolve_symbol(sym) if sym else 0
                 rel_addend = reloc["r_addend"] if reloc.is_RELA() else 0
-                rel_place = base + reloc["r_offset"] if is_pie else reloc["r_offset"]
+                rel_place = base + reloc["r_offset"] if pie else reloc["r_offset"]
                 rel_type = reloc["r_info_type"]
 
                 try:
@@ -446,7 +472,7 @@ class Elf:
 
                 kind = _ARCH.relocation_kind(rel_type)
                 if kind == "relative":
-                    value = base + rel_addend if is_pie else rel_addend
+                    value = base + rel_addend if pie else rel_addend
                 elif kind == "absolute":
                     if rec.get("undef"):
                         _ext = _resolve_external(sym.name if sym is not None else None)
@@ -461,7 +487,7 @@ class Elf:
                     self._apply_copy(rel_place, sym)
                     continue
                 elif kind == "irelative":
-                    resolver = base + rel_addend if is_pie else rel_addend
+                    resolver = base + rel_addend if pie else rel_addend
                     value = self._resolve_ifunc_at(rel_addend, resolver)
                 else:
                     self.applied_relocs.append(rec)
@@ -481,16 +507,16 @@ class Elf:
             if sh_type != 19 and str(sh_type) != "SHT_RELR":
                 continue
             try:
-                targets = _relr_relocations(section.data())
+                relr_targets = _relr_relocations(section.data())
             except Exception:
                 continue
-            for target in targets:
+            for target in relr_targets:
                 try:
-                    rel_place = base + int(target) if is_pie else int(target)
+                    rel_place = base + int(target) if pie else int(target)
                     addend = _ARCH.read_pointer_at(rel_place)
                 except Exception:
                     continue
-                value = base + addend if is_pie else addend
+                value = base + addend if pie else addend
                 try:
                     _ARCH.write_pointer_at(rel_place, value)
                 except Exception:
@@ -843,7 +869,7 @@ class Elf:
             + [rt + msz for _v, msz, rt, _fl in self.segment_runtime_ranges()]
         )
         size = max(cursor, 1)
-        region = ctypes.c_void_p(-1).value
+        region = ctypes.c_void_p(-1).value  # pylint: disable=redefined-outer-name
         hint = (img_end + 0x1000000) & ~(mmap.PAGESIZE - 1)
         for _ in range(64):
             cand = self.mmap(
@@ -1359,6 +1385,11 @@ class Elf:
         return bytes(out)
 
 
+class ElfProject:  # pylint: disable=too-few-public-methods
+    def __init__(self, path):
+        self.loader = _Loader(_MainObject(path))
+
+
 def perf_map_path(pid=None):
     if pid is None:
         pid = os.getpid()
@@ -1610,6 +1641,24 @@ def call_native(addr):
         buffer.close()
 
 
+def is_pie(path):
+    try:
+        with open(path, "rb") as fh:
+            return ELFFile(fh).header["e_type"] == "ET_DYN"
+    except Exception:
+        return False
+
+
+def image_end(path):
+    with open(path, "rb") as fh:
+        end = 0
+        for seg in ELFFile(fh).iter_segments():
+            if seg["p_type"] != "PT_LOAD":
+                continue
+            end = max(end, int(seg["p_vaddr"]) + int(seg["p_memsz"]))
+    return end
+
+
 def is_shared_library(path):
     try:
         with open(path, "rb") as fh:
@@ -1678,7 +1727,7 @@ def _relr_relocations(data):
     data = bytes(data or b"")
     if len(data) % 8:
         raise ValueError("truncated RELR relocation section")
-    targets = []
+    relr_targets = []
     current = None
     for at in range(0, len(data), 8):
         try:
@@ -1688,7 +1737,7 @@ def _relr_relocations(data):
         entry = int(entry)
         if not entry & 1:
             current = entry + 8
-            targets.append(entry)
+            relr_targets.append(entry)
             continue
         if current is None:
             raise ValueError("RELR bitmap appears before a base address")
@@ -1699,10 +1748,10 @@ def _relr_relocations(data):
             if not bits:
                 break
             if bits & 1:
-                targets.append(current + index * 8)
+                relr_targets.append(current + index * 8)
             index += 1
         current += 63 * 8
-    return targets
+    return relr_targets
 
 
 def _host_module_path(path):
@@ -2169,6 +2218,653 @@ def _cleanup_obj_links():
     with _EXEC_LOCK:
         while _OBJ_LINK_DEPS:
             shutil.rmtree(_OBJ_LINK_DEPS.pop(), True)
+
+
+def elf_project(exec_path):
+    try:
+        get_arch(platform.machine())
+    except ValueError as ex:
+        raise ValueError(f"no elf fallback for {platform.machine()!r}") from ex
+    return ElfProject(resolve_exec(exec_path))
+
+
+def perf_labels(project, label=".perf.label"):
+    sections_map = project.loader.main_object.sections_map
+    entries = []
+    if label in sections_map:
+        region = sections_map[label]  # pylint: disable=redefined-outer-name
+        obj = project.loader.main_object
+        pic = bool(getattr(obj, "pic", False))
+        base = int(obj.mapped_base or 0) if pic else 0
+        with open(obj.binary, "rb") as fh:
+            fh.seek(region.offset)
+            blob = fh.read(region.filesize)
+        addends = {}
+        vaddr_base = None
+        try:
+            found = _label_section_range(obj.binary, label)
+        except Exception:
+            found = None
+        if found is not None:
+            try:
+                vaddr_base, _, vsize = found
+                addends = _rela_addends(obj.binary, vaddr_base, vaddr_base + vsize)
+            except Exception:
+                addends = {}
+        i, size = 0, len(blob)
+        while i < size:
+            if i + 8 > size:
+                raise ValueError("truncated label address in .perf.label section")
+            addr = struct.unpack_from("<Q", blob, i)[0]
+            if vaddr_base is not None:
+                try:
+                    rel = addends.get(vaddr_base + i)
+                except Exception:
+                    rel = None
+                if rel is not None:
+                    addr = rel
+            i += struct.calcsize("<Q")
+            try:
+                end = blob.index(b"\0", i)
+            except ValueError as e:
+                raise ValueError(
+                    "missing null terminator in .perf.label section"
+                ) from e
+            name = blob[i:end].decode("ascii", "replace")
+            i = end + 1
+            entries.append((name, base + addr))
+    entries.sort(key=lambda entry: entry[1])
+    return entries
+
+
+def functions(project, fast=None):
+    symtab = list(_symtab_functions(project))
+    try:
+        binary = project.loader.main_object.binary
+    except Exception:
+        binary = None
+    try:
+        fsize = os.path.getsize(binary)
+    except Exception:
+        fsize = 0
+    try:
+        shared = bool(binary) and is_shared_library(binary)
+    except Exception:
+        shared = False
+    use_fast = bool(fast) or (
+        fast is None and (shared or fsize > 1024 * 1024 or len(symtab) > 2000)
+    )
+    if use_fast and symtab:
+        return _symtab_only_functions(project, symtab)
+    key = None
+    if fast is None:
+        try:
+            binary = project.loader.main_object.binary
+            st = os.stat(binary)
+            key = (binary, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        except Exception:
+            key = None
+    if key is not None:
+        found, prototypes = _functions_cached(key, symtab)
+        return dict(found), dict(prototypes)
+    cfg = project.analyses.CFGFast()
+    return _analyze_functions(symtab, cfg)
+
+
+def targets(project, name, funcs=None):
+    if ".." in name:
+        begin, _, end = name.partition("..")
+        begin, end = begin.strip(), end.strip()
+        start = _parse_region_addr(begin)
+        stop = _parse_region_addr(end)
+        label_addrs = {}
+        if start is None or stop is None:
+            label_addrs = {}
+            for _label_name, _label_addr in _safe_labels(project):
+                label_addrs.setdefault(_label_name, []).append(_label_addr)
+            start = _region_endpoint(begin, label_addrs, {}, True)
+            stop = _region_endpoint(end, label_addrs, {}, False)
+        if start is None or stop is None:
+            if funcs is None:
+                try:
+                    funcs = functions(project)[0]
+                except Exception:
+                    funcs = {}
+            start = _region_endpoint(begin, label_addrs, funcs, True)
+            stop = _region_endpoint(end, label_addrs, funcs, False)
+        if start is not None and stop is not None:
+            yield _span(project, name, start, stop)
+            return
+    if funcs is None:
+        try:
+            funcs, _ = functions(project)
+        except Exception:
+            funcs = {}
+    entries = funcs or {}
+    if name in entries:
+        start, end = entries[name]
+        yield (demangle(name), start, end)
+        return
+    short = str(name).split("(", maxsplit=1)[0].strip()
+    if short:
+        if short in entries and short != name:
+            start, end = entries[short]
+            yield (demangle(short), start, end)
+            return
+        cands = [
+            (label, se)
+            for label, se in entries.items()
+            if str(label).split("(", maxsplit=1)[0].strip() == short
+        ]
+        uniq = {tuple(se) for _, se in cands}
+        if len(uniq) == 1:
+            start, end = tuple(uniq)[0]
+            yield (demangle(cands[0][0]), start, end)
+            return
+        if len(uniq) > 1:
+            uncloned = _prefer_uncloned(cands)
+            if len(uncloned) < len(cands):
+                uniq = {tuple(se) for _, se in uncloned}
+                if len(uniq) == 1:
+                    start, end = tuple(uniq)[0]
+                    yield (demangle(uncloned[0][0]), start, end)
+                    return
+        if not cands and "::" not in short:
+            cands = [
+                (label, se)
+                for label, se in entries.items()
+                if str(label).split("(", maxsplit=1)[0].strip().endswith(f"::{short}")
+            ]
+            uniq = {tuple(se) for _, se in cands}
+            if len(uniq) == 1:
+                start, end = tuple(uniq)[0]
+                yield (demangle(cands[0][0]), start, end)
+                return
+            if len(uniq) > 1:
+                uncloned = _prefer_uncloned(cands)
+                if len(uncloned) < len(cands):
+                    uniq = {tuple(se) for _, se in uncloned}
+                    if len(uniq) == 1:
+                        start, end = tuple(uniq)[0]
+                        yield (demangle(uncloned[0][0]), start, end)
+                        return
+        try:
+            addr = int(short, 0)
+        except (TypeError, ValueError):
+            addr = None
+        if addr is not None:
+            for label, (start, end) in entries.items():
+                try:
+                    if int(start) <= addr < int(end):
+                        yield (demangle(label), start, end)
+                        return
+                except (TypeError, ValueError):
+                    continue
+            yield (short, addr, addr + 1)
+    return
+
+
+def metadata(file):
+    project = _project(file)
+    lbls = perf_labels(project)
+    funcs, _ = functions(project)
+
+    for base, start, stop in _inverted_pairs(lbls):
+        print(
+            f"warning: '{base}_end' (0x{stop:x}) precedes '{base}_begin' "
+            f"(0x{start:x}); the compiler moved the labels, so "
+            f"'{base}_begin..{base}_end' measures the span between them",
+            file=sys.stderr,
+        )
+
+    for name, addrs in _cloned_labels(lbls):
+        places = ", ".join(f"0x{a:x}" for a in addrs)
+        print(
+            f"warning: '{name}' is marked {len(addrs)} times ({places}); the "
+            f"compiler cloned the block, so a region ending at '{name}' spans "
+            f"to its last copy",
+            file=sys.stderr,
+        )
+
+    records = [
+        {
+            "kind": "label",
+            "begin": addr,
+            "end": addr,
+            "size": pd.NA,
+            "name": one_line(name),
+        }
+        for name, addr in lbls
+    ]
+    seen_funcs = set()
+    for name, (start, end) in funcs.items():
+        if (start, end) in seen_funcs:
+            continue
+        seen_funcs.add((start, end))
+        records.append(
+            {
+                "kind": "func",
+                "begin": start,
+                "end": end,
+                "size": end - start,
+                "name": one_line(demangle(name)),
+            }
+        )
+    df = pd.DataFrame(records, columns=list(_METADATA_COLUMNS))
+    df["size"] = df["size"].astype("Int64")
+    return df
+
+
+def hex_addresses(df, columns=_METADATA_ADDRESS_COLUMNS):
+    out = df.copy()
+    for col in columns:
+        if col not in out.columns:
+            continue
+        try:
+            vals = pd.to_numeric(out[col], errors="coerce")
+            out[col] = [
+                f"0x{int(v):x}" if not pd.isna(v) else "" for v in vals.tolist()
+            ]
+        except Exception:
+            try:
+                out[col] = out[col].map(
+                    lambda v: f"0x{int(v):x}",
+                )
+            except Exception:
+                pass
+    return out
+
+
+def _is_clone(label):
+    text = str(label)
+    if text.endswith("]"):
+        _, sep, _ = text.rpartition("[clone ")
+        if sep:
+            return True
+    head, dot, tail = text.rpartition(".")
+    if not dot:
+        return False
+    if tail.isdigit():
+        _, dot, tail = head.rpartition(".")
+    return bool(dot) and tail in _CLONE_SUFFIXES
+
+
+def _prefer_uncloned(cands):
+    base = [(label, se) for label, se in cands if not _is_clone(label)]
+    return base if base else cands
+
+
+def _rela_addends(binary, lo, hi):
+    out = {}
+    try:
+        fh = open(binary, "rb")
+    except Exception:
+        return out
+    with fh:
+        try:
+            elf = ELFFile(fh)
+            sections = list(elf.iter_sections())
+        except Exception:
+            return out
+        for section in sections:
+            try:
+                name = section.name
+            except Exception:
+                continue
+            if name not in (".rela.dyn", ".rela.plt"):
+                continue
+            if not isinstance(section, RelocationSection) or not section.is_RELA():
+                continue
+            try:
+                relocs = list(section.iter_relocations())
+            except Exception:
+                continue
+            for rel in relocs:
+                try:
+                    rtype = int(rel["r_info_type"])
+                except (TypeError, ValueError):
+                    continue
+                if rtype == 8:
+                    pass
+                elif rtype == 1:
+                    try:
+                        if int(rel["r_info_sym"]) != 0:
+                            continue
+                    except (TypeError, ValueError):
+                        continue
+                else:
+                    continue
+                try:
+                    off = int(rel["r_offset"])
+                except (TypeError, ValueError):
+                    continue
+                if not lo <= off < hi:
+                    continue
+                try:
+                    out[off] = int(rel["r_addend"])
+                except (TypeError, ValueError):
+                    continue
+    return out
+
+
+def _label_section_range(binary, label):
+    try:
+        with open(binary, "rb") as fh:
+            elf = ELFFile(fh)
+            section = elf.get_section_by_name(label)
+            if section is None:
+                return None
+            return (
+                int(section.header["sh_addr"]),
+                int(section.header["sh_offset"]),
+                int(section.header["sh_size"]),
+            )
+    except Exception:
+        return None
+
+
+class _Section:  # pylint: disable=too-few-public-methods
+    __slots__ = ("offset", "filesize")
+
+    def __init__(self, offset, filesize):
+        self.offset = offset
+        self.filesize = filesize
+
+
+class _MainObject:  # pylint: disable=too-few-public-methods
+    def __init__(self, path):
+        with open(path, "rb") as fh:
+            elf = ELFFile(fh)
+            self.binary = path
+            self.pic = elf.header["e_type"] == "ET_DYN"
+            self.mapped_base = _ANGR_MAIN_BASE if self.pic else 0
+            self.sections_map = {
+                sec.name: _Section(int(sec["sh_offset"]), int(sec["sh_size"]))
+                for sec in elf.iter_sections()
+            }
+
+
+class _Loader:  # pylint: disable=too-few-public-methods
+    def __init__(self, main_object):
+        self.main_object = main_object
+
+
+def _demangled_names(raw):
+    return {raw, demangle(raw)} if "_Z" in str(raw) else {raw}
+
+
+@functools.cache
+def _functions_cache_entry(arg):
+    key = arg.key
+    symtab = arg.take()
+    import angr
+
+    project = angr.Project(key[0], auto_load_libs=False, load_debug_info=False)
+    cfg = project.analyses.CFGFast()
+    return _analyze_functions(tuple(symtab), cfg)
+
+
+def _functions_cached(key, symtab):
+    found, prototypes = _functions_cache_entry(_CacheEntryArg(key, tuple(symtab)))
+    return dict(found), dict(prototypes)
+
+
+_functions_cached.cache_clear = _functions_cache_entry.cache_clear
+_functions_cached.cache_info = _functions_cache_entry.cache_info
+
+
+def _analyze_functions(symtab, cfg):
+    by_range = {}
+    for addr, size, sym_name in symtab:
+        by_range.setdefault((addr, addr + size), []).append(sym_name)
+    name_to_func = {}
+    for func in cfg.kb.functions.values():
+        name = func.name
+        if not name or name.startswith(_SYNTHETIC_PREFIX):
+            continue
+        try:
+            end = max(b.addr + b.size for b in func.blocks)
+        except Exception:
+            continue
+        by_range.setdefault((func.addr, end), []).append(name)
+        name_to_func.setdefault(name, func)
+    found = {}
+    prototypes = {}
+    for (start, end), raws in by_range.items():
+        for raw in raws:
+            names = _demangled_names(raw)
+            for n in names:
+                found[n] = (start, end)
+            f = name_to_func.get(raw)
+            if f is not None and getattr(f, "prototype", None):
+                for n in names:
+                    prototypes[n] = f.prototype
+    return found, prototypes
+
+
+def _safe_labels(project):
+    try:
+        return list(perf_labels(project))
+    except Exception:
+        return []
+
+
+def _span(project, name, start, stop):
+    try:
+        base = int(project.loader.main_object.mapped_base or 0)
+    except Exception:
+        base = 0
+
+    def _rebase(addr):
+        return addr + base if base and addr < base else addr
+
+    begin, end = sorted((_rebase(start), _rebase(stop)))
+    return (name, begin, end)
+
+
+def _inverted_pairs(entries):
+    addrs = dict(entries)
+    out = []
+    for name, addr in entries:
+        if not name.endswith("_begin"):
+            continue
+        base = name[: -len("_begin")]
+        other = f"{base}_end"
+        if other in addrs and addrs[other] < addr:
+            out.append((base, addr, addrs[other]))
+    return out
+
+
+def _cloned_labels(entries):
+    seen = {}
+    for name, addr in entries:
+        seen.setdefault(name, []).append(addr)
+    return [(name, addrs) for name, addrs in seen.items() if len(addrs) > 1]
+
+
+def _project(exec_path):
+    import angr
+
+    return angr.Project(
+        resolve_exec(exec_path), auto_load_libs=False, load_debug_info=False
+    )
+
+
+def _symtab_entries(path):
+    with open(path, "rb") as fh:
+        elf = ELFFile(fh)
+        for sec_name in (".symtab", ".dynsym"):
+            sec = elf.get_section_by_name(sec_name)
+            if sec is None:
+                continue
+            for sym in sec.iter_symbols():
+                try:
+                    typ = sym.entry["st_info"]["type"]
+                    shndx = sym.entry["st_shndx"]
+                    size = int(sym.entry["st_size"] or 0)
+                    value = int(sym.entry["st_value"])
+                except Exception:
+                    continue
+                if not _is_function_type(typ):
+                    continue
+                if shndx in ("SHN_UNDEF", 0, "SHN_ABS", "SHN_COMMON"):
+                    continue
+                if not sym.name:
+                    continue
+                yield value, size, sym.name
+
+
+def _symtab_functions(project):
+    try:
+        main_obj = project.loader.main_object
+        base = int(main_obj.mapped_base or 0) if getattr(main_obj, "pic", False) else 0
+        seen = set()
+        for value, size, name in _symtab_entries(main_obj.binary):
+            if size <= 0:
+                continue
+            item = (base + value, size, name)
+            if item in seen:
+                continue
+            seen.add(item)
+            yield item
+    except Exception:
+        pass
+
+
+def _is_function_type(typ):
+    return str(typ) in _FUNCTION_TYPES
+
+
+def _symtab_only_functions(project, symtab=None):
+    by_range = {}
+    entries = _symtab_functions(project) if symtab is None else symtab
+    for addr, size, sym_name in entries:
+        by_range.setdefault((addr, addr + size), []).append(sym_name)
+    found = {}
+    for (start, end), raws in by_range.items():
+        for raw in raws:
+            for n in _demangled_names(raw):
+                found[n] = (start, end)
+    return found, {}
+
+
+@functools.cache
+def _parse_region_addr(expr):
+    return _to_int_or(str(expr).strip() if expr is not None else expr, None)
+
+
+def region(target, end=None):
+    if end is not None:
+        begin = "" if target is None else str(target).strip()
+        end = str(end).strip()
+        if not begin or not end:
+            raise ValueError(f"invalid region {target!r}..{end!r}")
+        return (begin, end)
+    if isinstance(target, (list, tuple)):
+        if len(target) != 2:
+            raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
+        begin, end = (str(part).strip() for part in target)
+        if not begin or not end:
+            raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
+        return (begin, end)
+    text = str(target or "").strip()
+    if not text:
+        return None
+    if ".." not in text:
+        return text
+    begin, _, end = text.partition("..")
+    begin, end = begin.strip(), end.strip()
+    if not begin or not end:
+        raise ValueError(
+            f"invalid symbol or region {target!r}; expected NAME or BEGIN..END"
+        )
+    return (begin, end)
+
+
+def _region_offset(expr):
+    text = str(expr).strip()
+    name, sign, value = text.rpartition("+")
+    if not sign:
+        name, sign, value = text.rpartition("-")
+    if not sign:
+        return None
+    try:
+        offset = int(value.strip(), 0)
+    except ValueError:
+        return None
+    return name.strip(), offset if sign == "+" else -offset
+
+
+def _label_addr(value, is_begin):
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return None
+        return value[0] if is_begin else value[-1]
+    return value
+
+
+def _region_endpoint(expr, label_addrs, entries, is_begin, _offset=False):
+    base = str(expr).strip()
+    if not base:
+        return None
+    addr = _parse_region_addr(base)
+    if addr is not None:
+        return addr
+    if base in label_addrs:
+        return _label_addr(label_addrs[base], is_begin)
+    if base in entries:
+        return entries[base][0 if is_begin or _offset else 1]
+    short = base.split("(", maxsplit=1)[0].strip()
+    if short and short != base:
+        if short in label_addrs:
+            return _label_addr(label_addrs[short], is_begin)
+        if short in entries:
+            return entries[short][0 if is_begin or _offset else 1]
+        cands = {
+            tuple(se)
+            for label, se in entries.items()
+            if str(label).split("(", maxsplit=1)[0].strip() == short
+        }
+        if len(cands) == 1:
+            return next(iter(cands))[0 if is_begin or _offset else 1]
+    offset = _region_offset(base)
+    if offset is not None:
+        name, delta = offset
+        start = _region_endpoint(name, label_addrs, entries, is_begin, _offset=True)
+        if start is not None:
+            return start + delta
+    return None
+
+
+def _pic_base(exec_path):
+    try:
+        obj = elf_project(exec_path).loader.main_object
+    except Exception:
+        return False, 0
+    pic = bool(getattr(obj, "pic", False))
+    return pic, int(obj.mapped_base or 0) if pic else 0
+
+
+def _unresolved(project, file, target, ambiguous=False):
+    reason = "ambiguous symbol or region" if ambiguous else "cannot resolve"
+    print(f"{reason} {target!r} in {file!r}; available symbols:", file=sys.stderr)
+    table = _available_table(project)
+    if table:
+        print(table, file=sys.stderr)
+    return ValueError(f"{reason} {target!r} in {file!r}")
+
+
+def _available_table(project):
+    try:
+        df = metadata(project.loader.main_object.binary)
+    except Exception:
+        return ""
+    if df.empty:
+        return "(no symbols found)"
+    try:
+        return hex_addresses(df).to_string(index=False)
+    except Exception:  # pragma: no cover
+        return ""
 
 
 atexit.register(_cleanup_obj_links)

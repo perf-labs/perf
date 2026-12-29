@@ -29,7 +29,6 @@ import math
 import os
 import sys
 
-import pandas as pd
 from rich.console import Console
 from rich.markup import escape
 from rich.progress import (
@@ -45,7 +44,8 @@ from rich.progress import (
 
 from .arch import arch as get_arch
 from .cfg import parse_value
-from .core import _split_list
+from .core.elf import region
+from .core.pmc import _split_list
 
 __all__ = [
     "Progress",
@@ -69,9 +69,9 @@ __all__ = [
     "with_progress",
 ]
 
-_active_progress = contextvars.ContextVar("perf_progress", default=None)
-
 _DOTTED_KEYS = ("config.", "data.")
+
+_active_progress = contextvars.ContextVar("perf_progress", default=None)
 
 
 def _progress_label(label="", file=None):
@@ -241,6 +241,14 @@ def with_progress(total=None, description="", *, quiet=None):
     return decorator
 
 
+def _is_file(text):
+    if any(c.isspace() for c in text) or "," in text:
+        return False
+    if os.path.exists(text):
+        return True
+    return os.sep in text or text.startswith((".", "~"))
+
+
 def split_after_dashes(argv):
     if "--" in argv:
         sep = argv.index("--")
@@ -280,81 +288,12 @@ def target_text(target):
     return "" if target is None else str(target)
 
 
-def region(target, end=None):
-    if end is not None:
-        begin = "" if target is None else str(target).strip()
-        end = str(end).strip()
-        if not begin or not end:
-            raise ValueError(f"invalid region {target!r}..{end!r}")
-        return (begin, end)
-    if isinstance(target, (list, tuple)):
-        if len(target) != 2:
-            raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
-        begin, end = (str(part).strip() for part in target)
-        if not begin or not end:
-            raise ValueError(f"invalid region {target!r}; expected BEGIN..END")
-        return (begin, end)
-    text = str(target or "").strip()
-    if not text:
-        return None
-    if ".." not in text:
-        return text
-    begin, _, end = text.partition("..")
-    begin, end = begin.strip(), end.strip()
-    if not begin or not end:
-        raise ValueError(
-            f"invalid symbol or region {target!r}; expected NAME or BEGIN..END"
-        )
-    return (begin, end)
-
-
 def bench_code(raw):
-    try:
-        return parse_code(raw)
-    except ValueError as ex:
-        raise SystemExit(str(ex)) from ex
+    return __import__("perf.bench", fromlist=["bench_code"]).bench_code(raw)
 
 
 def parse_code(code):
-    if code is None:
-        return None, None, None
-    if isinstance(code, (list, tuple)):
-        parts = list(code)
-        if not parts:
-            return None, None, None
-        if len(parts) > 2:
-            raise ValueError(f"invalid target {code!r}; expected FILE or FILE:TARGET")
-        file = str(parts[0]).strip()
-        if len(parts) == 1:
-            return (file or None), None, None
-        return (file or None), region(parts[1]), None
-    text = str(code).strip()
-    if not text:
-        return None, None, None
-    file, sep, rest = text.partition(":")
-    if not sep:
-        return (text, None, None) if _is_file(text) else (None, None, text)
-    prefix = file.strip()
-    if not prefix:
-        return None, region(rest), None
-    if rest[:1].isspace() and not prefix.startswith("~") and not os.path.exists(prefix):
-        if get_arch().asm_name_regex().fullmatch(
-            prefix
-        ) and not prefix.lower().endswith(
-            (".out", ".so", ".o", ".a", ".exe", ".elf", ".bin", ".dylib", ".dll")
-        ):
-            return None, None, text
-        if prefix.startswith(".") and os.sep not in prefix:
-            return None, None, text
-        if "." not in prefix and os.sep not in prefix:
-            return None, None, text
-    if _is_file(prefix):
-        return prefix, region(rest), None
-    if "\n" in text or "," in prefix or "[" in text:
-        return None, None, text
-    if any(ch.isspace() for ch in prefix):
-        return None, None, text
-    return prefix, region(rest), None
+    return __import__("perf.bench", fromlist=["parse_code"]).parse_code(code)
 
 
 def embed(ns, help_text=None):
@@ -377,23 +316,9 @@ def embed(ns, help_text=None):
 
 
 def bench_snippet(raw, file=None, what="setup", noun="benchmark"):
-    if raw is None:
-        return None
-    values = raw if isinstance(raw, (list, tuple)) else [raw]
-    names = []
-    for value in values:
-        other, target, asm = bench_code(value)
-        if other is not None:
-            if file is None:
-                raise SystemExit(
-                    f"{what} {value!r} names a file, but the {noun} is a snippet"
-                )
-            if other != file:
-                raise SystemExit(f"{what} {value!r} must be a symbol of {file!r}")
-        name = target if target is not None else asm
-        if name is not None:
-            names.append(name)
-    return names or None
+    return __import__("perf.bench", fromlist=["bench_snippet"]).bench_snippet(
+        raw, file=file, what=what, noun=noun
+    )
 
 
 def parse_target_args(
@@ -406,11 +331,11 @@ def parse_target_args(
     from importlib import import_module
 
     def _module(name):
-        return import_module(f"{__package__}.{name}")
+        return import_module(f"perf.{name}")
 
     bench_module = _module("bench")
     cfg_module = _module("cfg")
-    core_module = _module("core")
+    core_module = _module("core.pmc")
     data_module = _module("data")
     backends = bench_module._BACKENDS
     branch_choices = bench_module._BRANCH_CHOICES
@@ -823,17 +748,18 @@ def parse_target_args(
     return args
 
 
-def format_table(df):
-    from importlib import import_module
+def _is_state_col(column):
+    return __import__("perf.data", fromlist=["_is_state_col"])._is_state_col(column)
 
-    if df is None or not hasattr(df, "columns") or not hasattr(df, "copy"):
-        return ""
-    out = df.copy()
-    for column in out.columns:
-        if _is_state_col(column):
-            out[column] = _format_state(out[column].tolist())
-    data_module = import_module(f"{__package__}.data")
-    return data_module.format_frame(out)
+
+def _format_state(values):
+    return __import__(
+        "perf.data", fromlist=["_format_state_values"]
+    )._format_state_values(values)
+
+
+def format_table(df):
+    return __import__("perf.data", fromlist=["format_frame"]).format_frame(df)
 
 
 def _bound_arguments(fn, args, kwargs):
@@ -841,33 +767,3 @@ def _bound_arguments(fn, args, kwargs):
         return inspect.signature(fn).bind_partial(*args, **kwargs).arguments
     except Exception:
         return dict(kwargs)
-
-
-def _is_file(text):
-    if any(c.isspace() for c in text) or "," in text:
-        return False
-    if os.path.exists(text):
-        return True
-    return os.sep in text or text.startswith((".", "~"))
-
-
-def _is_state_col(column):
-    name = str(column)
-    return name.startswith(("data.", "data[", "mem-"))
-
-
-def _format_state(values):
-    out = []
-    for value in values:
-        if value is None or (isinstance(value, float) and pd.isna(value)):
-            out.append("")
-            continue
-        items = value if isinstance(value, (list, tuple)) else [value]
-        cells = []
-        for item in items:
-            try:
-                cells.append(str(int(item)) if float(item).is_integer() else str(item))
-            except (TypeError, ValueError):
-                cells.append(str(item))
-        out.append(f"[{', '.join(cells)}]")
-    return out
