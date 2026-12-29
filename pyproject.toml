@@ -29,7 +29,7 @@ dependencies = [
     "meteorjson==3.13.0",
     "mpl-ascii==1.0.1",
     "networkx==3.7",
-    "numpy==2.5.5",
+    "numpy==2.6.0",
     "pandas==3.1.2",
     "pyelftools==0.33",
     "rich==15.0.0",
