@@ -53,21 +53,24 @@ _SUBMODULES = {
     "arch",
     "bench",
     "cfg",
-    "cmp",
-    "core",
     "data",
+    "dwarf",
+    "elf",
+    "libc",
     "mca",
     "opt",
     "plot",
+    "pmc",
     "prof",
+    "sys",
+    "cmp",
     "util",
 }
 _ALIASES = {
-    "dbg": "perf.core.dwarf",
-    "exec": "perf.core.elf",
-    "libc": "perf.core.libc",
+    "dbg": "perf.dwarf",
+    "exec": "perf.elf",
     "plot": "perf.plt",
-    "tune": "perf.core.sys",
+    "tune": "perf.sys",
 }
 _ATTRS = {
     "analyze": ("mca", "analyze"),
@@ -122,11 +125,12 @@ def __getattr__(name):
         globals()["plot"] = facade
         return facade
     if name == "system":
+        sysmod = _load("sys")
         value = _SimpleNamespace(
-            info=_load("core").sys.cpuinfo,
-            status=_load("core").sys.status,
-            tune=_load("core").sys.tune,
-            test=_load("core").sys.test,
+            info=sysmod.cpuinfo,
+            status=sysmod.status,
+            tune=sysmod.tune,
+            test=sysmod.test,
         )
         globals()["system"] = value
         return value

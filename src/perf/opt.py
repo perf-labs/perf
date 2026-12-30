@@ -33,13 +33,13 @@ from elftools.elf.elffile import ELFFile
 from perf import cfg as _cfg, data as _data
 from perf.arch import arch as get_arch
 from perf.cfg import _deep_merge
-from perf.core.elf import _relr_relocations, is_pie, resolve_exec
-from perf.core.pmc import _debug_log, demangle
 from perf.data import loads_json, strip_run_id as _strip_run_id
+from perf.elf import _relr_relocations, is_pie, resolve_exec
 from perf.mca import _validate_explore
+from perf.pmc import _debug_log, demangle
 from perf.util import begin_stage, end_stage, set_label, with_progress
 
-from .core import elf as _info
+from . import elf as _info
 
 __all__ = [
     "collect_hotness",

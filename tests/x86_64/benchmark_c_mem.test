@@ -10,6 +10,6 @@
 # CHECK: operations duration_time
 # CHECK: lsum latency
 # CHECK: predictable 16 hot hot
-# CHECK: normal 7 0 0 0 4466765987840 4 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: normal [7] [0] [0] [0] [4466765987840] [4] 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

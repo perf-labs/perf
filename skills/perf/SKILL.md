@@ -47,7 +47,7 @@ Non-negotiable. A notebook that violates any rule is not done.
    `perf.plot` / `perf.profile` / `perf.system.*` / `perf.optimize`. Shell
    cells are only for compiling, showing/applying the diff, and running tests.
 5. **No pinning.** Do not pass scalar `config` values. Omit `config` and take
-   the default sweep from `etc/perfconfig`; `perf.compare` matches baseline and
+   the default sweep from `src/perf/cfg.ini`; `perf.compare` matches baseline and
    candidate per config group. Exception: sweep one axis as a *list*
    (`config={"dcache": ["hot", "cold"]}`), everything else default.
 6. **Data synthesis.** Prefer symbolic benchmarking (omit `data`). If the

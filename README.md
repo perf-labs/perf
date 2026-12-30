@@ -63,7 +63,7 @@ perf compare -- gcc_v1.json rust_v1.json
 perf optimize a.out -- profile.json bench.json perf.data
 ```
 
-See [CLI reference](bin/README.md), [Config reference](etc/README.md), [Python API](src/README.md#api), [Code Markers](lib/README.md).
+See [CLI reference](bin/README.md), [Config reference](src/README.md#config), [Python API](src/README.md#api), [Code Markers](lib/README.md).
 
 ## Agentic
 

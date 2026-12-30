@@ -56,7 +56,7 @@ from mpl_ascii.rendering.canvas_manager import FigureCanvasAscii
 
 from . import cfg as _cfg, data as _data
 from .arch import arch as get_arch
-from .core.pmc import _LazyModule, _split_groups, _text, serialized
+from .pmc import _LazyModule, _split_groups, _text, serialized
 
 __all__ = [
     "PlotConfig",
@@ -1923,7 +1923,7 @@ def _data_reg_name(col):
     if not isinstance(col, str) or not col.startswith("data."):
         return None
     rest = col[len("data.") :]
-    if rest.startswith(("regs.", "mem.", "memory.")):
+    if rest.startswith(("reg.", "mem.")):
         return None
     try:
         int(str(rest).strip(), 0)

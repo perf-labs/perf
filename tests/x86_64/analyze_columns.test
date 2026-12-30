@@ -15,10 +15,10 @@
 # CHECK-NOT: encoding
 # CHECK-NOT: Traceback
 # CHECK: address encoding size latency throughput uops ports depth assembly-intel assembly-att name
-# CHECK: 0 0x1000000 b8 2a 00 00 00 5 0.330 1.000 [0, 1, 5, 6] 0 mov eax, 0x2a
+# CHECK: x1000000 b8 2a 00 00 00 5 1.000 0.330 1.000 [0, 1, 5, 6] 0 mov eax, 0x2a movl $0x2a, %eax mov eax, 0x2a;
 # CHECK-NOT: Traceback
 # CHECK: address encoding size latency throughput uops ports depth assembly-intel
-# CHECK: 0 0x1000000 b8 2a 00 00 00 5 0.330 1.000 [0, 1, 5, 6] 0 mov eax, 0x2a
+# CHECK: x1000000 b8 2a 00 00 00 5 1.000 0.330 1.000 [0, 1, 5, 6] 0 mov eax, 0x2a
 # CHECK-NOT: mode
 # CHECK-NOT: Traceback
 # CHECK: "assembly-intel": "mov eax, 0x2a"

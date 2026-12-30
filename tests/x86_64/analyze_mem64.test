@@ -11,5 +11,5 @@
 # CHECK: mov rax, qword ptr [rbx + 8] 5.000 0.500 48 8b 43 08 4 1.000 [2, 3]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput encoding size uops ports
-# CHECK: mov qword ptr [rdi], rax 10.000 1.000 48 89 07 3 2.000 [2, 3, 4, 7]
+# CHECK: mov qword ptr [rdi], rax 1.000 1.000 48 89 07 3 2.000 [2, 3, 4, 7]
 # CHECK-NOT: Traceback

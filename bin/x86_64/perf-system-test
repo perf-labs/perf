@@ -85,10 +85,10 @@ _SELFTEST_PIN = {
     "code": {"align": 16},
 }
 _SELFTEST_OPS = (
-    ("add", "add rax, rdi", {"regs": {"rdi": 3}}),
-    ("imul", "imul rax, rdi", {"regs": {"rdi": 3}}),
-    ("div32", "div ecx", {"regs": {"eax": 100, "edx": 0, "ecx": 3}}),
-    ("div64", "div rcx", {"regs": {"rax": 100, "rdx": 0, "rcx": 3}}),
+    ("add", "add rax, rdi", {"reg": {"rdi": 3}}),
+    ("imul", "imul rax, rdi", {"reg": {"rdi": 3}}),
+    ("div32", "div ecx", {"reg": {"eax": 100, "edx": 0, "ecx": 3}}),
+    ("div64", "div rcx", {"reg": {"rax": 100, "rdx": 0, "rcx": 3}}),
     ("addss", "addss xmm0, xmm0", None),
     ("mulss", "mulss xmm0, xmm0", None),
     ("divss", "divss xmm0, xmm0", None),
@@ -183,7 +183,7 @@ def _st_model(asm):
             "uops": _st_float(uops),
             "ports": ports,
             "dispatch": None,
-            "source": "uops.info",
+            "source": "arch",
         }
     except Exception:
         return {
@@ -347,7 +347,7 @@ def _st_measure_branch(cpu=None):
             _st_branch_asm(),
             events,
             config={"branch": prediction},
-            data={"regs": {"rdi": values}},
+            data={"reg": {"rdi": values}},
             name=f"test-branch-{prediction}",
             cpu=cpu,
         )
@@ -391,7 +391,7 @@ def _st_nop_bench(n, name, cpu):
 
 
 def _st_measure(cpu=None):
-    from perf.core.sys import cpuinfo
+    from perf.sys import cpuinfo
 
     info = cpuinfo()
     if info is None or len(info) == 0:
@@ -451,7 +451,7 @@ def _st_measure(cpu=None):
             ("cycles", "instructions"),
             config={"dcache": ["hot", "warm", "cool", "cold"]},
             backend="loop",
-            data={"regs": {"rdi": _SELFTEST_ADDR}, "mem": _st_cache_mem()},
+            data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_cache_mem()},
             name="test-cache",
             cpu=cpu,
         )
@@ -470,7 +470,7 @@ def _st_measure(cpu=None):
             ("cycles",),
             config={"dcache": ["hot", "warm", "cool", "cold"]},
             backend="loop",
-            data={"regs": {"rdi": _SELFTEST_ADDR}, "mem": _st_cache_mem()},
+            data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_cache_mem()},
             name="test-bandwidth",
             cpu=cpu,
         )
@@ -485,7 +485,7 @@ def _st_measure(cpu=None):
                 _st_tlb_asm(n),
                 ("cycles",),
                 config={"dtlb": "hot"},
-                data={"regs": {"rdi": _SELFTEST_ADDR}, "mem": _st_tlb_mem(n)},
+                data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_tlb_mem(n)},
                 name=f"test-tlb{n}",
                 cpu=cpu,
             )
@@ -500,7 +500,7 @@ def _st_measure(cpu=None):
             _st_tlb_asm(64),
             ("cycles", "instructions"),
             config={"dtlb": ["hot", "cold"]},
-            data={"regs": {"rdi": _SELFTEST_ADDR}, "mem": _st_tlb_mem(64)},
+            data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_tlb_mem(64)},
             name="test-tlb",
             cpu=cpu,
         )
@@ -520,7 +520,7 @@ def _st_measure(cpu=None):
                 asm,
                 ("cycles",),
                 config={"dcache": "cold"},
-                data={"regs": {"rdi": _SELFTEST_ADDR}, "mem": mem},
+                data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": mem},
                 name=f"test-mlp{n}",
                 cpu=cpu,
             )
@@ -563,7 +563,7 @@ def _st_measure(cpu=None):
                 asm,
                 ("cycles",),
                 config={"dcache": "cold"},
-                data={"regs": {"rdi": a, "rsi": b}, "mem": {hex(a): 1, hex(b): 2}},
+                data={"reg": {"rdi": a, "rsi": b}, "mem": {hex(a): 1, hex(b): 2}},
                 name=f"test-rob{n}",
                 cpu=cpu,
             )
@@ -583,7 +583,7 @@ def _st_measure(cpu=None):
         frame = _st_bench(
             asm,
             ("cycles",),
-            data={"regs": {"rdi": 3}},
+            data={"reg": {"rdi": 3}},
             name="test-int-alu",
             cpu=cpu,
         )

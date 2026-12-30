@@ -9,7 +9,7 @@
 # CHECK: operations duration_time
 # CHECK: mov rax, [rdi] latency
 # CHECK: predictable 16 hot hot
-# CHECK: normal 42 4466765987840 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: normal [42] [4466765987840] 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted
 # CHECK: file name mode
@@ -17,6 +17,6 @@
 # CHECK: operations duration_time
 # CHECK: mov [rdi], rax latency
 # CHECK: predictable 16 hot hot
-# CHECK: normal 42 4466765987840 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: normal [42] [4466765987840] 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

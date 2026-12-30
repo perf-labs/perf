@@ -48,11 +48,17 @@ from types import FunctionType, MethodType
 import numpy as np
 import pandas as pd
 
-from . import cfg as _cfg, mca as _mca
+from . import cfg as _cfg, mca as _mca, pmc as core
 from .arch import arch as get_arch
 from .cfg import _deep_merge, normalize_config, resolve_config
-from .core import pmc as core
-from .core.elf import (
+from .data import (
+    _IDENTITY_COLUMNS,
+    _as_records,
+    _format_char,
+    _order_bench_columns,
+    expand_aliases,
+)
+from .elf import (
     _MIN_STACK_SIZE,
     Elf,
     _exec_stamp,
@@ -64,7 +70,7 @@ from .core.elf import (
     targets as resolve_targets,
     write_perf_map,
 )
-from .core.pmc import (
+from .pmc import (
     _DURATION_TIME,
     _ENTRY_DATA_BASE,
     _FALLBACK_DATA_BASE,
@@ -95,6 +101,7 @@ from .core.pmc import (
     _content_hash8,
     _current_priority_value,
     _debug_log,
+    _disable_core_dumps,
     _drop_unmappable_models,
     _fake_output,
     _fake_stderr,
@@ -139,20 +146,13 @@ from .core.pmc import (
     _waitpid,
     dumps_json,
 )
-from .core.sys import (
+from .sys import (
     _CPUINFO_FIELDS,
     _asm_read,
     asm_labels,
     cpuinfo,
     hostname,
     is_asm_source as _is_asm_source,
-)
-from .data import (
-    _IDENTITY_COLUMNS,
-    _as_records,
-    _format_char,
-    _order_bench_columns,
-    expand_aliases,
 )
 from .util import (
     _is_file,
@@ -353,7 +353,7 @@ def _data_param_columns_impl(data, pinned, include_mem):
     cols = {}
 
     canon_regs = {}
-    for reg, val in ((data or {}).get("regs") or {}).items():
+    for reg, val in ((data or {}).get("reg") or {}).items():
         v = _param_columns_value(val)
         if v is None:
             continue
@@ -406,13 +406,9 @@ def data_param_value(data, key):
     if not isinstance(key, str) or not key.startswith("data."):
         return None
     rest = key[len("data.") :]
-    if (
-        rest.startswith("regs.")
-        or rest.startswith("mem.")
-        or rest.startswith("memory.")
-    ):
+    if rest.startswith("reg.") or rest.startswith("mem.") or rest.startswith("memory."):
         return None
-    regs = (data or {}).get("regs") or {}
+    regs = (data or {}).get("reg") or {}
     index = {}
     for k, v in regs.items():
         if v is None:
@@ -592,7 +588,7 @@ def check_data(data, arch=None):
         arch = get_arch()
     reserved = getattr(arch, "_HARNESS_RESERVED_REGS", ()) or ()
     harness = getattr(arch, "_HARNESS_REGS", ()) or ()
-    for reg, value in ((data or {}).get("regs") or {}).items():
+    for reg, value in ((data or {}).get("reg") or {}).items():
         try:
             canon = arch.canonical_data_reg(reg)
         except Exception:
@@ -745,7 +741,7 @@ def benchmark(
             try:
                 df = _measure(data)
             except ValueError as ex:
-                if (data.get("regs") or data.get("mem")) or not _is_harness_fault(ex):
+                if (data.get("reg") or data.get("mem")) or not _is_harness_fault(ex):
                     raise
                 call_addr = host_symbol(call_file, resolved_target)
                 safe = _safe_inputs(call_addr, None, combo) if call_addr else None
@@ -1411,7 +1407,7 @@ def _has_full_arg_reg(data, arch=None):
         arg_regs = set(getattr(arch, "_ARG_REGS", ()) or ())
     except Exception:
         return False
-    for key in (data or {}).get("regs") or {}:
+    for key in (data or {}).get("reg") or {}:
         raw = str(key).strip().lower()
         if raw in arg_regs:
             return True
@@ -2225,7 +2221,7 @@ def _safe_candidates(arch=None):
                 values[reg] = base
                 mem[f"0x{base:x}"] = 0
                 mem[f"0x{base + _SAFE_MUTEX_KIND:x}"] = _SAFE_MUTEX_RECURSIVE
-        out.append({"regs": values, "mem": mem})
+        out.append({"reg": values, "mem": mem})
     return out
 
 
@@ -2237,7 +2233,7 @@ def _trial_safe_inputs(target, data, arch=None, config=None):
     try:
         body = arch.call_seq_asm(int(target))
         encoding = _model_probe_asm(
-            arch, {"regs": dict((data or {}).get("regs") or {})}, body
+            arch, {"reg": dict((data or {}).get("reg") or {})}, body
         )
         if not encoding:
             return False
@@ -2276,7 +2272,7 @@ def _synthesize_explore_data(
 
 
 def _has_explicit_data(data):
-    return bool(isinstance(data, dict) and (data.get("regs") or data.get("mem")))
+    return bool(isinstance(data, dict) and (data.get("reg") or data.get("mem")))
 
 
 def _apply_safe_explore_data(
@@ -2493,7 +2489,7 @@ def _call_target(config, file, target_label, *target_names):
 def _config_data(config):
     data = (config or {}).get("data", None) if isinstance(config, dict) else None
     if data is None:
-        return {"regs": {}, "mem": {}}
+        return {"reg": {}, "mem": {}}
     if not isinstance(data, dict):
         raise ValueError(f"unknown data config {data!r}; expected a dict")
     regs = {}
@@ -2513,7 +2509,7 @@ def _config_data(config):
             except (TypeError, ValueError):
                 continue
             regs[_canonical_data_reg_key(key)] = ival & 0xFFFFFFFFFFFFFFFF
-    out = {"regs": regs, "mem": mem}
+    out = {"reg": regs, "mem": mem}
     if chars:
         out["chars"] = sorted(chars)
     return out
@@ -2525,7 +2521,7 @@ def _is_entry_label(label):
 
 
 def _entry_data(label, file, data, argv=None, env=None):
-    regs = data.get("regs") or {}
+    regs = data.get("reg") or {}
     if not _is_entry_label(label):
         return data
     base = _ENTRY_DATA_BASE
@@ -2553,7 +2549,7 @@ def _entry_data(label, file, data, argv=None, env=None):
             mem[f"0x{slot + i:x}"] = int.from_bytes(packed[i : i + 8], "little")
     synthetic_regs = get_arch().argv_regs(len(words), argv_at, envp_at)
     merged = {
-        "regs": {**synthetic_regs, **regs},
+        "reg": {**synthetic_regs, **regs},
         "mem": mem,
     }
     chars = set(data.get("chars") or ())
@@ -2570,7 +2566,7 @@ def _entry_data(label, file, data, argv=None, env=None):
 
 def _explicit_bound_values(data):
     bounds = []
-    for val in ((data or {}).get("regs") or {}).values():
+    for val in ((data or {}).get("reg") or {}).values():
         items = list(val) if isinstance(val, (list, tuple)) else [val]
         for item in items:
             try:
@@ -2599,7 +2595,7 @@ def _missing_arg_regs(data, arch=None):
     except Exception:
         harness = set()
     explicit = set()
-    for key in (data or {}).get("regs") or {}:
+    for key in (data or {}).get("reg") or {}:
         try:
             explicit.add(_canonical_arg_reg(key, arch))
         except Exception:  # pragma: no cover
@@ -2630,7 +2626,7 @@ def _explicit_bound_arg_regs(data, arch=None):
     except Exception:
         arg_regs = set()
     bounds = set()
-    for key, val in ((data or {}).get("regs") or {}).items():
+    for key, val in ((data or {}).get("reg") or {}).items():
         try:
             canon = _canonical_arg_reg(key, arch)
         except Exception:
@@ -2652,7 +2648,7 @@ def _explicit_bound_arg_regs(data, arch=None):
 
 def _sequence_probe_regs(data):
     probes = {}
-    for key, val in ((data or {}).get("regs") or {}).items():
+    for key, val in ((data or {}).get("reg") or {}).items():
         if not isinstance(val, (list, tuple)):
             continue
         bounds = []
@@ -2766,7 +2762,7 @@ def _heap_size_hint(data, arch=None):
     stride_reg = arg_regs[2] if len(arg_regs) > 2 else None
     count = None
     stride = None
-    for key, val in ((data or {}).get("regs") or {}).items():
+    for key, val in ((data or {}).get("reg") or {}).items():
         try:
             canon = _canonical_arg_reg(key, arch)
         except Exception:  # pragma: no cover
@@ -2836,7 +2832,7 @@ def _exploration_data(data):
     if not isinstance(data, dict):
         return data
     out = dict(data)
-    for bucket in ("regs", "mem"):
+    for bucket in ("reg", "mem"):
         values = data.get(bucket)
         if isinstance(values, dict):
             out[bucket] = {
@@ -2874,7 +2870,7 @@ def _apply_heap_data(data, config, debug=False):
         }
     except Exception:  # pragma: no cover
         order = {}
-    regs = dict((data or {}).get("regs") or {})
+    regs = dict((data or {}).get("reg") or {})
     mem = dict((data or {}).get("mem") or {})
     code = list((data or {}).get("code") or ())
     heap = dict((data or {}).get("heap") or {})
@@ -2894,7 +2890,7 @@ def _apply_heap_data(data, config, debug=False):
         _heap_record(heap, f"0x{base:x}", limit)
         if debug:
             _debug_log(f"heap buffer for {reg}: base=0x{base:x} size=0x{limit:x}")
-    out = _code_data({"regs": regs, "mem": mem}, code)
+    out = _code_data({"reg": regs, "mem": mem}, code)
     if data and data.get("chars"):
         out["chars"] = list(data["chars"])
     if heap:
@@ -2954,7 +2950,7 @@ def _augment_data_with_fallback(
     missing = sorted(
         set(missing), key=lambda r: order.get(_canonical_arg_reg(r, arch), 999)
     )
-    regs = dict((data or {}).get("regs") or {})
+    regs = dict((data or {}).get("reg") or {})
     mem = dict((data or {}).get("mem") or {})
     heap = dict((data or {}).get("heap") or {})
     code = list((data or {}).get("code") or ())
@@ -2984,7 +2980,7 @@ def _augment_data_with_fallback(
                 f"fallback buffer for {reg}: base=0x{base:x} size=0x{size:x} "
                 f"pages={len(pages_list)}"
             )
-    out = _code_data({"regs": regs, "mem": mem}, code)
+    out = _code_data({"reg": regs, "mem": mem}, code)
     if heap:
         out["heap"] = heap
     if data and data.get("chars"):
@@ -3103,23 +3099,23 @@ def _branch_config(config):
                 f"branch prediction must be one of {', '.join(_BRANCH_CHOICES)}, "
                 f"got {branch!r}"
             )
-        return {"prediction": value, "mem": {}, "regs": {}}
+        return {"prediction": value, "mem": {}, "reg": {}}
     if isinstance(branch, bool):
         return {
             "prediction": "predictable" if branch else "unpredictable",
             "mem": {},
-            "regs": {},
+            "reg": {},
         }
     if not isinstance(branch, dict):
         raise ValueError(f"branch config must be a string or dict, got {branch!r}")
     mem, regs = {}, {}
     for key, spec in branch.items():
-        if key in ("prediction", "mem", "regs"):
+        if key in ("prediction", "mem", "reg"):
             continue
         _branch_entry(key, spec, mem, regs, "")
     for addr_key, spec in (branch.get("mem") or {}).items():
         _branch_entry(addr_key, spec, mem, regs, ".mem")
-    for reg_key, spec in (branch.get("regs") or {}).items():
+    for reg_key, spec in (branch.get("reg") or {}).items():
         value = _branch_value(spec)
         if value is None:
             raise ValueError(
@@ -3137,7 +3133,7 @@ def _branch_config(config):
                 f"branch prediction must be one of {', '.join(_BRANCH_CHOICES)}, "
                 f"got {branch.get('prediction')!r}"
             )
-    return {"prediction": prediction, "mem": mem, "regs": regs}
+    return {"prediction": prediction, "mem": mem, "reg": regs}
 
 
 def _branch_global_distribution(branch_cfg, predictable):
@@ -3166,7 +3162,7 @@ def _branch_global_distribution(branch_cfg, predictable):
 
 def _branch_reg_distribution(canon, branch_cfg, predictable):
     try:
-        regs = (branch_cfg or {}).get("regs") or {}
+        regs = (branch_cfg or {}).get("reg") or {}
         if canon in regs:
             value = _branch_value(regs[canon])
             if value is not None:
@@ -3344,7 +3340,7 @@ def _resolve_reg_levels(mem_levels, models, regs=None, mem=None):
         return mem_levels
     pointers = _reg_level_values(regs)
     for model in models or ():
-        for canon, addrs in _reg_level_values(model.get("regs") or {}).items():
+        for canon, addrs in _reg_level_values(model.get("reg") or {}).items():
             pointers.setdefault(canon, set()).update(addrs)
     if not pointers:
         return mem_levels
@@ -3449,7 +3445,7 @@ def _fill_dynamic(
     n = int(iterations)
     if n <= 0:
         return
-    models = list(models) or [{"regs": {}, "reads": [], "writes": []}]
+    models = list(models) or [{"reg": {}, "reads": [], "writes": []}]
     try:
         picks = list(picks)[:n]
     except (TypeError, ValueError):
@@ -3464,9 +3460,9 @@ def _fill_dynamic(
         picks_arr = None
 
     reg_src = {
-        name: [(m["regs"].get(name) or 0) & mask for m in models] for name in reg_names
+        name: [(m["reg"].get(name) or 0) & mask for m in models] for name in reg_names
     }
-    model0_regs = (models[0] or {}).get("regs") or {}
+    model0_regs = (models[0] or {}).get("reg") or {}
 
     for name in reg_names:
         if name in explicit_regs:
@@ -3596,7 +3592,7 @@ def _per_iter_data(
         return [_to_u64(x) for x in val] or [_to_u64(0)]
 
     explicit_regs = {}
-    for key, val in (explicit.get("regs") or {}).items():
+    for key, val in (explicit.get("reg") or {}).items():
         canon = _canonical_data_reg_key(key)
         if canon in (harness_regs or set()):
             if isinstance(val, (list, tuple)):
@@ -3642,7 +3638,7 @@ def _per_iter_data(
     pin_regs = set()
     pin_mem = set()
     mem_cfg = (branch_cfg or {}).get("mem") or {}
-    regs_cfg = (branch_cfg or {}).get("regs") or {}
+    regs_cfg = (branch_cfg or {}).get("reg") or {}
     if mem_cfg or regs_cfg:
         for addr, value in mem_cfg.items():
             if value != "predictable":
@@ -3652,7 +3648,7 @@ def _per_iter_data(
                 deps = (m.get("branch_deps") or {}).get(addr)
                 if not deps:
                     continue
-                pin_regs |= set(deps.get("regs") or ())
+                pin_regs |= set(deps.get("reg") or ())
                 pin_mem |= set(deps.get("mem") or ())
 
         for r, value in regs_cfg.items():
@@ -3677,7 +3673,7 @@ def _per_iter_data(
     reg_names = []
     seen = set()
     for m in models:
-        for name in m["regs"]:
+        for name in m["reg"]:
             if name in harness_regs or name in seen:
                 continue
             seen.add(name)
@@ -3736,7 +3732,7 @@ def _per_iter_data(
     )
     if static:
         m = models[0]
-        regs = m["regs"]
+        regs = m["reg"]
         for name in reg_names:
             value = explicit_regs.get(name, regs.get(name, 0))
             try:
@@ -4225,7 +4221,7 @@ def _as_normalized_data(data):
                 continue
     code = sorted(pages)
     if not data:
-        return _code_data({"regs": {}, "mem": {}}, code)
+        return _code_data({"reg": {}, "mem": {}}, code)
     if isinstance(data, dict):
         regs = {}
         mem = {}
@@ -4242,14 +4238,14 @@ def _as_normalized_data(data):
         flat = {
             k: v
             for k, v in data.items()
-            if k not in ("regs", "mem", "code", "heap", "chars")
+            if k not in ("reg", "mem", "code", "heap", "chars")
         }
         if flat:
             parsed = _config_data({"data": flat})
-            regs.update(parsed["regs"])
+            regs.update(parsed["reg"])
             mem.update(parsed["mem"])
             chars.update(parsed.get("chars") or ())
-        for bucket in ("regs",):
+        for bucket in ("reg",):
             regs.update(_normalize_data_regs(data.get(bucket) or {}))
         for key, value in (data.get("mem") or {}).items():
             for addr, val in _mem_entries(str(key), value):
@@ -4260,7 +4256,7 @@ def _as_normalized_data(data):
                 chars.add(int(addr))
             except (TypeError, ValueError):
                 continue
-        out = _code_data({"regs": regs, "mem": mem}, code)
+        out = _code_data({"reg": regs, "mem": mem}, code)
         if heap:
             out["heap"] = heap
         if chars:
@@ -4272,7 +4268,7 @@ def _as_normalized_data(data):
 def _merge_data(base, override):
     b = _as_normalized_data(base)
     o = _as_normalized_data(override)
-    b["regs"].update(o["regs"])
+    b["reg"].update(o["reg"])
     for k, v in o["mem"].items():
         b["mem"][k] = v
     heap = dict(b.get("heap") or {})
@@ -4293,7 +4289,7 @@ def _merge_data(base, override):
 
 def _merge_fallback_data(base, grown_list):
     merged = {
-        "regs": dict((base or {}).get("regs") or {}),
+        "reg": dict((base or {}).get("reg") or {}),
         "mem": dict((base or {}).get("mem") or {}),
     }
     heap = dict((base or {}).get("heap") or {})
@@ -4301,7 +4297,7 @@ def _merge_fallback_data(base, grown_list):
     chars = set((base or {}).get("chars") or ())
     for grown in grown_list or ():
         try:
-            regs = (grown or {}).get("regs") or {}
+            regs = (grown or {}).get("reg") or {}
             mem = (grown or {}).get("mem") or {}
             pages = (grown or {}).get("code") or ()
             grown_heap = (grown or {}).get("heap") or {}
@@ -4309,8 +4305,8 @@ def _merge_fallback_data(base, grown_list):
         except Exception:
             continue
         for k, v in regs.items():
-            if k not in merged["regs"]:
-                merged["regs"][k] = v
+            if k not in merged["reg"]:
+                merged["reg"][k] = v
         for k, v in mem.items():
             merged["mem"].setdefault(k, v)
         for key, value in grown_heap.items():
@@ -4501,7 +4497,7 @@ def _needs_slots(models, data):
     except Exception:
         pass
     try:
-        regs = (data or {}).get("regs") or {}
+        regs = (data or {}).get("reg") or {}
         for value in regs.values():
             if isinstance(value, (list, tuple)):
                 return True
@@ -4632,7 +4628,7 @@ def _check_argv_regs(data, argv):
     if not argv:
         return
     taken = dict(zip(get_arch()._ARGV_REGS, ("argc", "argv", "envp")))
-    for reg in (data or {}).get("regs") or {}:
+    for reg in (data or {}).get("reg") or {}:
         try:
             canon = get_arch().canonical_register(_canonical_data_reg_key(reg))
         except Exception:
@@ -4647,7 +4643,7 @@ def _check_argv_regs(data, argv):
 def _has_argv_data(data):
     if not isinstance(data, dict):
         return False
-    regs = data.get("regs") or {}
+    regs = data.get("reg") or {}
     if not isinstance(regs, dict):
         return False
     try:
@@ -6866,7 +6862,7 @@ def _bench_measure(
             if debug:
                 _debug_log(
                     f"runtable models: {len(models)} "
-                    f"regs={[sorted((m.get('regs') or {}).keys()) for m in models[:4]]}"
+                    f"regs={[sorted((m.get('reg') or {}).keys()) for m in models[:4]]}"
                 )
             if models_tracker is not None and models:
                 try:
@@ -6883,7 +6879,7 @@ def _bench_measure(
         resolved_levels = _resolve_reg_levels(
             mem_levels,
             models,
-            (data or {}).get("regs") or {},
+            (data or {}).get("reg") or {},
             (data or {}).get("mem") or {},
         )
         for level in (mem_levels, resolved_levels):
@@ -6910,9 +6906,7 @@ def _bench_measure(
             if probe_models is None:
                 probe_models = models
             probe_data = (
-                _merge_data(augmented, {"regs": probe_regs})
-                if probe_regs
-                else augmented
+                _merge_data(augmented, {"reg": probe_regs}) if probe_regs else augmented
             )
             probe_setup = arch.data_setup_asm(probe_data)
             if probe_setup:
@@ -7357,13 +7351,13 @@ def _stable_hash8(payload):
 
 
 def _id_hash(data, config, binary=None):
-    has_data = bool(data and (data.get("regs") or data.get("mem")))
+    has_data = bool(data and (data.get("reg") or data.get("mem")))
     has_config = bool(config)
     has_binary = binary is not None and bool(binary)
     if not has_data and not has_config and not has_binary:
         return None
     payload = {
-        "data": data if has_data else {"regs": {}, "mem": {}},
+        "data": data if has_data else {"reg": {}, "mem": {}},
         "config": config or {},
     }
     if has_binary:
@@ -7432,7 +7426,7 @@ def _stable_branch_config(config):
         return _predictable_config(config)
     if branch_cfg.get("prediction") != "predictable":
         return False
-    if branch_cfg.get("regs") or branch_cfg.get("mem"):
+    if branch_cfg.get("reg") or branch_cfg.get("mem"):
         return False
     return True
 
@@ -8209,7 +8203,7 @@ def _bench_one(**kwargs):
         prune = (
             not setup
             and not teardown
-            and not (data.get("regs") or data.get("mem"))
+            and not (data.get("reg") or data.get("mem"))
             and not _config_has_address_overrides(config)
             and not any(
                 features.get(key) for key in ("calls", "branches", "memory", "fault")
@@ -8465,7 +8459,7 @@ def _bench_one(**kwargs):
                         start,
                         end,
                         funcs,
-                        {"regs": {}, "mem": {}},
+                        {"reg": {}, "mem": {}},
                         proto,
                         stack_size,
                         stack_align,
@@ -8890,7 +8884,7 @@ def _bench_one(**kwargs):
 
     if df.columns.size:
         try:
-            from .core.sys import tsc_freq as _tsc_freq_fn
+            from .sys import tsc_freq as _tsc_freq_fn
 
             _tsc = _tsc_freq_fn()
         except Exception:
@@ -8946,7 +8940,7 @@ def _bench_one(**kwargs):
             pass
     try:
         if not data:
-            data = {"regs": {}, "mem": {}}
+            data = {"reg": {}, "mem": {}}
         data = mark_model_chars(
             data, _models_tracker, locals().get("target_label") or name
         )
@@ -8955,7 +8949,7 @@ def _bench_one(**kwargs):
 
     try:
         col_data = {
-            "regs": dict((data or {}).get("regs") or {}),
+            "reg": dict((data or {}).get("reg") or {}),
             "mem": dict((data or {}).get("mem") or {}),
             "heap": dict((data or {}).get("heap") or {}),
         }
@@ -8965,21 +8959,21 @@ def _bench_one(**kwargs):
             )
             try:
                 explicit_canon = set()
-                for _k in col_data["regs"]:
+                for _k in col_data["reg"]:
                     try:
                         explicit_canon.add(_canonical_data_reg_key(_k))
                     except Exception:
                         explicit_canon.add(str(_k).strip().lower())
             except Exception:
-                explicit_canon = set(col_data["regs"])
-            for _reg, _val in (explored.get("regs") or {}).items():
+                explicit_canon = set(col_data["reg"])
+            for _reg, _val in (explored.get("reg") or {}).items():
                 try:
                     _canon = _canonical_data_reg_key(_reg)
                 except Exception:
                     _canon = str(_reg).strip().lower()
-                if _canon in explicit_canon or _reg in col_data["regs"]:
+                if _canon in explicit_canon or _reg in col_data["reg"]:
                     continue
-                col_data["regs"][_canon] = _val
+                col_data["reg"][_canon] = _val
                 explicit_canon.add(_canon)
             for _addr, _val in (explored.get("mem") or {}).items():
                 col_data["mem"].setdefault(_addr, _val)
@@ -9379,7 +9373,7 @@ def _timed_regs_avoid(code, setup, teardown, data, arch):
             except Exception:
                 pass
     if data:
-        for r in data.get("regs") or {}:
+        for r in data.get("reg") or {}:
             try:
                 avoid |= set(used(str(arch.canonical_data_reg(r))))
             except Exception:
@@ -9515,7 +9509,7 @@ def _build_loop_asm(
         data
         and any(
             isinstance(v, (list, tuple))
-            for v in list((data.get("regs") or {}).values())
+            for v in list((data.get("reg") or {}).values())
             + list((data.get("mem") or {}).values())
         )
     )
@@ -9539,14 +9533,14 @@ def _build_loop_asm(
             _fill_evict_tables(buf, meta, buf.ctypes.data)
             prime = _arch_asm("prime_asm", meta, buf.ctypes.data, arch)
             reload_regs = {}
-            for reg, val in ((data or {}).get("regs") or {}).items():
+            for reg, val in ((data or {}).get("reg") or {}).items():
                 try:
                     canon = _canonical_data_reg_key(reg)
                 except Exception:
                     canon = str(reg).strip().lower()
                 if canon not in (meta.get("reg_col") or {}):
                     reload_regs[reg] = val
-            reload_data = {"regs": reload_regs} if reload_regs else None
+            reload_data = {"reg": reload_regs} if reload_regs else None
             explicit_reload = arch.data_reload_asm(reload_data) if reload_data else ""
             restore_addrs = _restore_state_addrs(models, meta)
             restore_mem = ""
@@ -9824,7 +9818,7 @@ def _access_pages(accesses):
 
 def _model_world(model):
     world = {
-        "regs": dict(model.get("regs") or {}),
+        "reg": dict(model.get("reg") or {}),
         "reads": list(model.get("reads") or []),
         "writes": list(model.get("writes") or []),
     }
@@ -9840,7 +9834,7 @@ def _model_world(model):
 
 
 def _model_probe_asm(arch, model, body):
-    regs = model.get("regs")
+    regs = model.get("reg")
     try:
         return arch.model_probe_asm(regs, body)
     except Exception:
@@ -9849,7 +9843,7 @@ def _model_probe_asm(arch, model, body):
 
 def _model_returns(arch, probe_asm, setup_asm, teardown_asm, model, config=None):
     body = "\n".join(part for part in (setup_asm, probe_asm, teardown_asm) if part)
-    regs = dict((model or {}).get("regs") or {})
+    regs = dict((model or {}).get("reg") or {})
     harness = set(getattr(arch, "_HARNESS_REGS", ()) or ())
     for name in getattr(arch, "_ARG_REGS", ()) or ():
         try:
@@ -9858,7 +9852,7 @@ def _model_returns(arch, probe_asm, setup_asm, teardown_asm, model, config=None)
             canon = str(name).strip().lower()
         if canon not in harness:
             regs.setdefault(canon, 0)
-    encoding = _model_probe_asm(arch, {"regs": regs}, body)
+    encoding = _model_probe_asm(arch, {"reg": regs}, body)
     if not encoding:
         return True
     page = _jit_page(encoding, in_use=True)
@@ -9888,6 +9882,7 @@ def _run_once_locked(fn, writes, config=None):
             raise
         if pid == 0:
             _reset_fatal_handlers()
+            _disable_core_dumps()
             try:
                 os.close(read_fd)
             except OSError:
@@ -9920,7 +9915,7 @@ def _run_once_locked(fn, writes, config=None):
 def _model_probe_key(models, probe_asm, setup_asm, teardown_asm):
     worlds = tuple(
         (
-            tuple(sorted((str(k), repr(v)) for k, v in (m.get("regs") or {}).items())),
+            tuple(sorted((str(k), repr(v)) for k, v in (m.get("reg") or {}).items())),
             tuple(tuple(t) for t in (m.get("reads") or ())),
             tuple(tuple(t) for t in (m.get("writes") or ())),
         )
@@ -9938,7 +9933,7 @@ def _runtable_models_impl(models, arch, probe_asm, setup_asm, teardown_asm, conf
     ]
     if not keep:
         for m in candidates:
-            world = _model_world({"regs": m.get("regs") or {}})
+            world = _model_world({"reg": m.get("reg") or {}})
             if _model_returns(arch, probe_asm, setup_asm, teardown_asm, world, config):
                 keep = [world]
                 break

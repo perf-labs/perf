@@ -54,7 +54,7 @@ examples below use `perf <command>`.
 | `perf plot`      | chart measurements and control-flow graphs     |
 
 Configuration, defaults, config-file layering, and config aliases are documented in
-[etc/README.md](../etc/README.md).
+[Config reference](../src/README.md#config).
 
 Targets are `FILE:SYMBOL`, `FILE:begin..end`, `FILE:LABEL` for assembly, or a raw
 assembly snippet. `FILE` may be an executable, object, archive, or shared library. A
@@ -162,7 +162,7 @@ perf profile -f hot -e 'topdown-*' -- ./a.out
 - Patches labels, functions, hex addresses, and `begin..end` regions with `rdpmc`/`rdtsc`
   detours; no recompilation and no syscall per hit. Endpoints accept
   `+OFFSET`/`-OFFSET`, e.g. `func..func+0x20`.
-- `-e`, `-f`, and `--buffer-size` default from `[profile]` in `etc/perfconfig`
+- `-e`, `-f`, and `--buffer-size` default from `[profile]` in `src/perf/cfg.ini`
   (the shipped event is `duration_time` via `rdtsc`; pass `-e cycles` for
   core-cycle counts, which requires user-space `rdpmc`). Repeat `-f` for several
   targets (`--list` without `-f` lists everything).
@@ -203,7 +203,7 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_str
 | `throughput` | one row per sample, minimum of whole-loop runs (mean for `unpredictable`) | `loop`          |
 
 Throughput repeats the target `backend.loop.count` times per trip (from
-`etc/perfconfig`); `operations` includes that factor.
+`src/perf/cfg.ini`); `operations` includes that factor.
 
 ### Data
 
@@ -216,7 +216,7 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 
 ```json
 {
-  "regs": {"rdi": 15, "rsi": [1, 2, 3]},
+  "reg": {"rdi": 15, "rsi": [1, 2, 3]},
   "mem": {"0x42000000000": 123, "0x42000000000:": "hello"}
 }
 ```
@@ -271,7 +271,7 @@ perf analyze a.out:func -- perf.data profile.json
 ```
 
 - One row per instruction in flow order; `latency`/`throughput`/`uops`/`ports`
-  are [uops.info](https://uops.info) models, not counters.
+  are architecture models, not counters.
 - `data.*` columns come from the same exploration as `perf benchmark`.
 - `field-name`, `field-offset` and `field-size` map a memory operand to the DWARF
   struct field it touches, e.g. `record.value`, `item->pair.second` or
@@ -397,7 +397,7 @@ evaluates expressions over the analyzed rows.
 `--sort-by` sorts after aggregation by comma-separated columns; prefix a column with
 `+` (ascending) or `-` (descending), or suffix it with `:asc`/`:desc`.
 
-Event and metric aliases are documented in [etc/README.md](../etc/README.md).
+Event and metric aliases are documented in [Config reference](../src/README.md#config).
 
 ## perf plot
 

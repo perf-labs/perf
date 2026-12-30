@@ -1,0 +1,23 @@
+{
+  "name": "oryon",
+  "vendor": "qualcomm",
+  "family": "core",
+  "isa": "armv8.6-a",
+  "pipeline": {
+    "issue_width": 14,
+    "uop_buffer_size": 376,
+    "loop_uop_buffer_size": 16,
+    "load_latency_cycles": 4
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 13
+  },
+  "features": [
+    "crypto",
+    "sm4",
+    "sha3",
+    "f16"
+  ],
+  "metrics": {},
+  "dcache": {}
+}

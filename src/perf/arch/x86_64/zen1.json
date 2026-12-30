@@ -1,0 +1,11153 @@
+{
+  "name": "zen1",
+  "vendor": "amd",
+  "family": "core",
+  "isa": "x86-64-v3",
+  "codename": "Zen",
+  "year": 2017,
+  "pipeline": {
+    "decode_width": 4,
+    "issue_width": 4,
+    "execution_ports": 10,
+    "retire_width": 8,
+    "decode_queue_size": 72,
+    "rob_size": 192,
+    "rs_size": 120,
+    "stq_size": 44,
+    "ldq_size": 72,
+    "uop_cache_size": 2048,
+    "rename_width": 6,
+    "threads_per_core": 2,
+    "stores_per_cycle": 1,
+    "loads_per_cycle": 2,
+    "mem_ops_per_cycle": 2,
+    "ipc_st": 2.2,
+    "ipc_smt": 2.75,
+    "ipc_improvement_pct": 114.85,
+    "high_latency": 25
+  },
+  "dcache": {
+    "l1i_kb": 64,
+    "l1d_kb": 32,
+    "l2_kb": 512,
+    "l3_kb_per_core": 2000,
+    "l1d_latency_cycles": 4,
+    "l2_latency_cycles": 12,
+    "l3_latency_cycles": 34
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 17
+  },
+  "features": [
+    "abm",
+    "adx",
+    "aes",
+    "avx",
+    "avx2",
+    "bmi",
+    "bmi2",
+    "clflushopt",
+    "clzero",
+    "crc32",
+    "cx16",
+    "f16c",
+    "fma",
+    "fsgsbase",
+    "fxsr",
+    "lzcnt",
+    "mmx",
+    "movbe",
+    "mwait",
+    "mwaitx",
+    "pclmul",
+    "popcnt",
+    "prfchw",
+    "rdrnd",
+    "rdseed",
+    "sahf",
+    "sha",
+    "sse",
+    "sse2",
+    "sse3",
+    "sse4",
+    "sse4.1",
+    "sse4.2",
+    "sse4a",
+    "ssse3",
+    "stv",
+    "vzeroupper",
+    "xsave",
+    "xsavec",
+    "xsaveopt",
+    "xsaves"
+  ],
+  "metrics": {
+    "prefetchw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "prefetch": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "adcx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.4,
+        0.5
+      ]
+    },
+    "adox": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.4,
+        0.5
+      ]
+    },
+    "aesdec": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesdeclast": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesenc": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesenclast": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesimc": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aeskeygenassist": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaddpd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddsd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddss": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddsubpd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddsubps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vandnpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vandnps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vandpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vandps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vblendpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vblendps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vblendvpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vblendvps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vbroadcastf128": {
+      "uops": 2,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "vbroadcastsd": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        1,
+        0.5
+      ]
+    },
+    "vbroadcastss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vcmppd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vcmpps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vcmpsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vcmpss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vcomisd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcomiss": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvtdq2pd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvtdq2ps": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvtpd2dq": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvtpd2ps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        10
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvtps2dq": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvtps2pd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        10
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvtsd2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvtsd2ss": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvtsi2sd": {
+      "uops": 2,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvtsi2ss": {
+      "uops": 2,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvtss2sd": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvtss2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvttpd2dq": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvttps2dq": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vcvttsd2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vcvttss2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vdivpd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vdivps": {
+      "uops": 1,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        3
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vdivsd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vdivss": {
+      "uops": 1,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        3
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vdppd": {
+      "uops": 3,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "vdpps": {
+      "uops": 8,
+      "latency_cycles": [
+        15,
+        15
+      ],
+      "throughput": [
+        4,
+        5
+      ]
+    },
+    "vextractf128": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        8
+      ],
+      "throughput": [
+        0.38,
+        1
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vextractps": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vhaddpd": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vhaddps": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vhsubpd": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vhsubps": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vinsertf128": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.67,
+        1
+      ]
+    },
+    "vinsertps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vlddqu": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "vldmxcsr": {
+      "uops": 1,
+      "throughput": [
+        2
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vmaskmovdqu": {
+      "uops": 60,
+      "latency_cycles": [
+        13
+      ],
+      "throughput": [
+        18
+      ]
+    },
+    "vmaskmovpd": {
+      "uops": 10,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        4
+      ]
+    },
+    "vmaskmovps": {
+      "uops": 19,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        6
+      ]
+    },
+    "vmaxpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmaxps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmaxsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmaxss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vminpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vminps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vminsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vminss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmovapd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovaps": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovddup": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vmovdqa": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovdqu": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovhlps": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vmovhpd": {
+      "uops": 2,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "vmovhps": {
+      "uops": 2,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "vmovlhps": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vmovlpd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovlps": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovmskpd": {
+      "uops": 1,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovmskps": {
+      "uops": 1,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovntdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1225
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovntdqa": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "vmovntpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1226
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovntps": {
+      "uops": 1,
+      "latency_cycles": [
+        1225
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovq": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovsd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovshdup": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vmovsldup": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vmovss": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovupd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmovups": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vmpsadbw": {
+      "uops": 4,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        3
+      ]
+    },
+    "vmulpd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmulps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmulsd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmulss": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vorpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vorps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpabsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpabsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpabsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpackssdw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpacksswb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpackusdw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpackuswb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpaddb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpaddd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpaddq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpaddsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddusb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddusw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpalignr": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpand": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpandn": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpavgb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpavgw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpblendvb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpblendw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpclmulqdq": {
+      "uops": 4,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vpcmpeqb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpcmpeqd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpcmpeqq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpcmpeqw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpcmpestri": {
+      "uops": 6,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "vpcmpestriq": {
+      "uops": 8,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        6,
+        7
+      ]
+    },
+    "vpcmpestrm": {
+      "uops": 7,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "vpcmpestrmq": {
+      "uops": 8,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        6,
+        7
+      ]
+    },
+    "vpcmpgtb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpcmpgtd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpcmpgtq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpcmpgtw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpcmpistri": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vpcmpistrm": {
+      "uops": 3,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vperm2f128": {
+      "uops": 8,
+      "latency_cycles": [
+        3,
+        4
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "vpermilpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermilps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpextrb": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        9
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vpextrd": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vpextrq": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vpextrw": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        9
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vphaddd": {
+      "uops": 4,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vphaddsw": {
+      "uops": 4,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vphaddw": {
+      "uops": 4,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vphminposuw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        10
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vphsubd": {
+      "uops": 4,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vphsubsw": {
+      "uops": 4,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vphsubw": {
+      "uops": 4,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vpinsrb": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.23,
+        0.5
+      ]
+    },
+    "vpinsrd": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.23,
+        0.5
+      ]
+    },
+    "vpinsrq": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.23,
+        0.5
+      ]
+    },
+    "vpinsrw": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.23,
+        0.5
+      ]
+    },
+    "vpmaddubsw": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmaddwd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmaxsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpmaxsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpmaxsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpmaxub": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpmaxud": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpmaxuw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpminsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpminsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpminsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpminub": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpminud": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpminuw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpmovmskb": {
+      "uops": 1,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpmovsxbd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxbq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxwq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxbd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxbq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxwq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmuldq": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmulhrsw": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmulhuw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmulhw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmulld": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmullw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpmuludq": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpor": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpsadbw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "vpshufb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpshufd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpshufhw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpshuflw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpsignb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsignd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsignw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpslld": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpslldq": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpsllq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsllw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsrad": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsraw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsrld": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsrldq": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpsrlq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsrlw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpsubb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpsubd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ]
+    },
+    "vpsubq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpsubsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubusb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubusw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vptest": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        6
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vpunpckhbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpckhdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpckhqdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpckhwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpcklbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpckldq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpcklqdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpunpcklwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpxor": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vrcpps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        12
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vrcpss": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vroundpd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vroundps": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vroundsd": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vroundss": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vrsqrtps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vrsqrtss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vshufpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vshufps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vsqrtpd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        16
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vsqrtps": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        16
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vsqrtsd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vsqrtss": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "vstmxcsr": {
+      "uops": 2,
+      "latency_cycles": [
+        18
+      ],
+      "throughput": [
+        15
+      ]
+    },
+    "vsubpd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vsubps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vsubsd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vsubss": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vtestpd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        6
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vtestps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        6
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "vucomisd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vucomiss": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "vunpckhpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vunpckhps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vunpcklpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vunpcklps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vxorpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vxorps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vzeroall": {
+      "uops": 33,
+      "throughput": [
+        11
+      ]
+    },
+    "vzeroupper": {
+      "uops": 17,
+      "throughput": [
+        6
+      ]
+    },
+    "vbroadcasti128": {
+      "uops": 2,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "vextracti128": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.37,
+        1
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vinserti128": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.67,
+        1
+      ]
+    },
+    "vpblendd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "vpbroadcastb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpbroadcastd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpbroadcastq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpbroadcastw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vperm2i128": {
+      "uops": 8,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "vpermd": {
+      "uops": 3,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "vpermpd": {
+      "uops": 3,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vpermps": {
+      "uops": 3,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "vpermq": {
+      "uops": 3,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vpmaskmovd": {
+      "uops": 19,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        6
+      ]
+    },
+    "vpmaskmovq": {
+      "uops": 10,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        4
+      ]
+    },
+    "vpsllvd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpsllvq": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpsravd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpsrlvd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpsrlvq": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vgatherdpd": {
+      "uops": 23,
+      "latency_cycles": [
+        2
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "vgatherdps": {
+      "uops": 38,
+      "latency_cycles": [
+        4
+      ],
+      "throughput": [
+        13
+      ]
+    },
+    "vgatherqpd": {
+      "uops": 23,
+      "latency_cycles": [
+        2
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "vgatherqps": {
+      "uops": 24,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "vpgatherdd": {
+      "uops": 38,
+      "latency_cycles": [
+        4
+      ],
+      "throughput": [
+        13
+      ]
+    },
+    "vpgatherdq": {
+      "uops": 23,
+      "latency_cycles": [
+        2
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "vpgatherqd": {
+      "uops": 24,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "vpgatherqq": {
+      "uops": 23,
+      "latency_cycles": [
+        2
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "vaesdec": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesdeclast": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesenc": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesenclast": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesimc": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaeskeygenassist": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "adc": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock adc": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "add": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock add": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "and": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock and": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "bsf": {
+      "uops": 6,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "bsr": {
+      "uops": 6,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        4,
+        5
+      ]
+    },
+    "bswap": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.25
+      ]
+    },
+    "bt": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.38,
+        0.5
+      ]
+    },
+    "btc": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "lock btc": {
+      "uops": 4,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        28.3
+      ]
+    },
+    "btr": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "lock btr": {
+      "uops": 4,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        28.3
+      ]
+    },
+    "bts": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "lock bts": {
+      "uops": 4,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        28.3
+      ]
+    },
+    "call": {
+      "uops": 2,
+      "throughput": [
+        5.2,
+        5.67
+      ]
+    },
+    "cbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "cdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.25
+      ]
+    },
+    "clc": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "cld": {
+      "uops": 2,
+      "throughput": [
+        3
+      ]
+    },
+    "cli": {
+      "uops": 6,
+      "throughput": [
+        8
+      ]
+    },
+    "clts": {
+      "uops": 10,
+      "throughput": [
+        4
+      ]
+    },
+    "cmc": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "cmovb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovbe": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.28,
+        1.4
+      ]
+    },
+    "cmovl": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.28,
+        1.4
+      ]
+    },
+    "cmovle": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.28,
+        1.4
+      ]
+    },
+    "cmovnb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovnbe": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.28,
+        1.4
+      ]
+    },
+    "cmovnl": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.28,
+        1.4
+      ]
+    },
+    "cmovnle": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.28,
+        1.4
+      ]
+    },
+    "cmovno": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovnp": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovns": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovnz": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovo": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovp": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovs": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmovz": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "cmp": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "cmpsb": {
+      "uops": 6,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe cmpsb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne cmpsb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "cmpsd": {
+      "uops": 6,
+      "latency_cycles": [
+        7,
+        1
+      ],
+      "throughput": [
+        3,
+        0.5
+      ]
+    },
+    "repe cmpsd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne cmpsd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "cmpsw": {
+      "uops": 6,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe cmpsw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne cmpsw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "cmpxchg": {
+      "uops": 5,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "cmpxchg8b": {
+      "uops": 18,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        6
+      ]
+    },
+    "lock cmpxchg8b": {
+      "uops": 18,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        26.42
+      ]
+    },
+    "lock cmpxchg": {
+      "uops": 6,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        27.9
+      ]
+    },
+    "cpuid": {
+      "uops": 68,
+      "throughput": [
+        121.5
+      ]
+    },
+    "cwd": {
+      "uops": 2,
+      "latency_cycles": [
+        2
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "cwde": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "dec": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock dec": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.52
+      ]
+    },
+    "div": {
+      "uops": 2,
+      "latency_cycles": [
+        8,
+        12
+      ],
+      "throughput": [
+        14,
+        14
+      ]
+    },
+    "enter": {
+      "uops": 17,
+      "latency_cycles": [
+        27
+      ],
+      "throughput": [
+        21.2
+      ]
+    },
+    "enterw": {
+      "uops": 17,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        21
+      ]
+    },
+    "idiv": {
+      "uops": 2,
+      "latency_cycles": [
+        8,
+        12
+      ],
+      "throughput": [
+        14,
+        14
+      ]
+    },
+    "imul": {
+      "uops": 3,
+      "latency_cycles": [
+        3,
+        9
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "in": {
+      "uops": 52,
+      "throughput": [
+        9567.63
+      ]
+    },
+    "inc": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock inc": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.52
+      ]
+    },
+    "insb": {
+      "uops": 28,
+      "throughput": [
+        9570.55
+      ]
+    },
+    "repe insb": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "repne insb": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "insd": {
+      "uops": 28,
+      "throughput": [
+        11296.33
+      ]
+    },
+    "repe insd": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "rex64 repe insd": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "repne insd": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "rex64 repne insd": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "insw": {
+      "uops": 28,
+      "throughput": [
+        9567.53
+      ]
+    },
+    "repe insw": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "repne insw": {
+      "uops": 16,
+      "throughput": [
+        29
+      ]
+    },
+    "invlpg": {
+      "uops": 24,
+      "throughput": [
+        126
+      ]
+    },
+    "jb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jbe": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jl": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jle": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jmp": {
+      "uops": 1,
+      "throughput": [
+        5.22,
+        4.86
+      ]
+    },
+    "jnb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jnbe": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jnl": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jnle": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jno": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jnp": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jns": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jnz": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jo": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jp": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jrcxz": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "js": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "jz": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "lahf": {
+      "uops": 4,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        2
+      ]
+    },
+    "lar": {
+      "uops": 32,
+      "latency_cycles": [
+        86,
+        86
+      ],
+      "throughput": [
+        96,
+        99
+      ]
+    },
+    "rex64 lar": {
+      "uops": 32,
+      "latency_cycles": [
+        87,
+        86
+      ],
+      "throughput": [
+        96,
+        99
+      ]
+    },
+    "leave": {
+      "uops": 2,
+      "latency_cycles": [
+        4
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "leavew": {
+      "uops": 2,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "lea": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ]
+    },
+    "lgdt": {
+      "uops": 27,
+      "throughput": [
+        84
+      ]
+    },
+    "lidt": {
+      "uops": 27,
+      "throughput": [
+        84
+      ]
+    },
+    "lldt": {
+      "uops": 62,
+      "throughput": [
+        215,
+        214
+      ]
+    },
+    "lmsw": {
+      "uops": 15,
+      "throughput": [
+        5,
+        5
+      ]
+    },
+    "lodsb": {
+      "uops": 3,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne lodsb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "lodsd": {
+      "uops": 3,
+      "latency_cycles": [
+        6
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne lodsd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "lodsw": {
+      "uops": 3,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne lodsw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "loop": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.56
+      ]
+    },
+    "loope": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.56
+      ]
+    },
+    "loopne": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.56
+      ]
+    },
+    "lsl": {
+      "uops": 32,
+      "latency_cycles": [
+        86,
+        86
+      ],
+      "throughput": [
+        96,
+        61
+      ]
+    },
+    "rex64 lsl": {
+      "uops": 32,
+      "latency_cycles": [
+        87,
+        86
+      ],
+      "throughput": [
+        96,
+        61
+      ]
+    },
+    "mov": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "rex64 mov": {
+      "uops": 1,
+      "throughput": [
+        1
+      ]
+    },
+    "movsb": {
+      "uops": 5,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe movsb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne movsb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "movsd": {
+      "uops": 5,
+      "latency_cycles": [
+        4,
+        8
+      ],
+      "throughput": [
+        3,
+        1
+      ]
+    },
+    "repe movsd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne movsd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "movsw": {
+      "uops": 5,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe movsw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne movsw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "movsx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "movzx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "mul": {
+      "uops": 3,
+      "latency_cycles": [
+        3,
+        9
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "neg": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock neg": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.52
+      ]
+    },
+    "nop": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.31
+      ]
+    },
+    "not": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock not": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.52
+      ]
+    },
+    "or": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock or": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "out": {
+      "uops": 52,
+      "throughput": [
+        9598.37
+      ]
+    },
+    "outsb": {
+      "uops": 31,
+      "throughput": [
+        9598.3
+      ]
+    },
+    "repe outsb": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "repne outsb": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "outsd": {
+      "uops": 31,
+      "throughput": [
+        12405
+      ]
+    },
+    "repe outsd": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "rex64 repe outsd": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "repne outsd": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "rex64 repne outsd": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "outsw": {
+      "uops": 31,
+      "throughput": [
+        9597.8
+      ]
+    },
+    "repe outsw": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "repne outsw": {
+      "uops": 17,
+      "throughput": [
+        30
+      ]
+    },
+    "pop": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        1.15,
+        2
+      ]
+    },
+    "popfw": {
+      "uops": 34,
+      "throughput": [
+        13
+      ]
+    },
+    "push": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        12
+      ],
+      "throughput": [
+        1,
+        2
+      ]
+    },
+    "pushfw": {
+      "uops": 9,
+      "latency_cycles": [
+        12
+      ],
+      "throughput": [
+        4
+      ]
+    },
+    "pushw": {
+      "uops": 2,
+      "latency_cycles": [
+        12
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "rcl": {
+      "uops": 9,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "rcr": {
+      "uops": 7,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "rdmsr": {
+      "uops": 99,
+      "throughput": [
+        148
+      ]
+    },
+    "rdpmc": {
+      "uops": 17,
+      "throughput": [
+        20
+      ]
+    },
+    "rdtsc": {
+      "uops": 37,
+      "throughput": [
+        36.9
+      ]
+    },
+    "ret": {
+      "uops": 1,
+      "throughput": [
+        30.71
+      ]
+    },
+    "rol": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "ror": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "sahf": {
+      "uops": 2,
+      "latency_cycles": [
+        2
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "sar": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "sbb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock sbb": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "scasb": {
+      "uops": 3,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne scasb": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "scasd": {
+      "uops": 3,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne scasd": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "scasw": {
+      "uops": 3,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne scasw": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "setb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setbe": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        10
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setl": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        10
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setle": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        10
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setnb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setnbe": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        10
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setnl": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        10
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setnle": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        10
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setno": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setnp": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setns": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setnz": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "seto": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setp": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "sets": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "setz": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "sgdt": {
+      "uops": 9,
+      "latency_cycles": [
+        23
+      ],
+      "throughput": [
+        4
+      ]
+    },
+    "shl": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "shld": {
+      "uops": 6,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "shr": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "shrd": {
+      "uops": 6,
+      "latency_cycles": [
+        2,
+        9
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "sidt": {
+      "uops": 9,
+      "latency_cycles": [
+        23
+      ],
+      "throughput": [
+        4
+      ]
+    },
+    "sldt": {
+      "uops": 6,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "rex64 sldt": {
+      "uops": 6,
+      "throughput": [
+        3
+      ]
+    },
+    "smsw": {
+      "uops": 6,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "stc": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "std": {
+      "uops": 2,
+      "throughput": [
+        4
+      ]
+    },
+    "sti": {
+      "uops": 14,
+      "throughput": [
+        45
+      ]
+    },
+    "stosb": {
+      "uops": 3,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosb": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "repne stosb": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "stosd": {
+      "uops": 3,
+      "latency_cycles": [
+        4
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosd": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "repne stosd": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "stosw": {
+      "uops": 3,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosw": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "repne stosw": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "str": {
+      "uops": 6,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "rex64 str": {
+      "uops": 6,
+      "throughput": [
+        3
+      ]
+    },
+    "sub": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock sub": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "test": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "verr": {
+      "uops": 32,
+      "latency_cycles": [
+        91,
+        97
+      ],
+      "throughput": [
+        96,
+        99
+      ]
+    },
+    "verw": {
+      "uops": 32,
+      "latency_cycles": [
+        91,
+        97
+      ],
+      "throughput": [
+        96,
+        99
+      ]
+    },
+    "wbinvd": {
+      "uops": 111,
+      "throughput": [
+        69394.28
+      ]
+    },
+    "wrmsr": {
+      "uops": 105,
+      "throughput": [
+        240
+      ]
+    },
+    "xadd": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "lock xadd": {
+      "uops": 4,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        28.44
+      ]
+    },
+    "xchg": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        9
+      ],
+      "throughput": [
+        0.62,
+        29.38
+      ]
+    },
+    "xlat": {
+      "uops": 2,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        2
+      ]
+    },
+    "xor": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock xor": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        22.54
+      ]
+    },
+    "andn": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "bextr": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "blsi": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        8
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "blsmsk": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        8
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "blsr": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        8
+      ],
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "tzcnt": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ]
+    },
+    "bzhi": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "mulx": {
+      "uops": 2,
+      "latency_cycles": [
+        4,
+        10
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "pdep": {
+      "uops": 6,
+      "latency_cycles": [
+        3,
+        0
+      ],
+      "throughput": [
+        18,
+        35.75
+      ]
+    },
+    "pext": {
+      "uops": 7,
+      "latency_cycles": [
+        3,
+        0
+      ],
+      "throughput": [
+        18,
+        39.52
+      ]
+    },
+    "rorx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.38,
+        0.5
+      ]
+    },
+    "sarx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "shlx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "shrx": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.31,
+        0.5
+      ]
+    },
+    "clflushopt": {
+      "uops": 1,
+      "throughput": [
+        20.65
+      ]
+    },
+    "clflush": {
+      "uops": 1,
+      "throughput": [
+        20.67
+      ]
+    },
+    "clzero": {
+      "uops": 1,
+      "throughput": [
+        399.4
+      ]
+    },
+    "vcvtph2ps": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vcvtps2ph": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        9
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "vfmadd132pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub132pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub132ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub213pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub213ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub231pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub231ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd132pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd132ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd213pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd213ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd231pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd231ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231pd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231ps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231sd": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231ss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "cdqe": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "cmpsq": {
+      "uops": 6,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe cmpsq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne cmpsq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "cmpxchg16b": {
+      "uops": 27,
+      "latency_cycles": [
+        14
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "lock cmpxchg16b": {
+      "uops": 27,
+      "latency_cycles": [
+        25
+      ],
+      "throughput": [
+        26.12
+      ]
+    },
+    "cqo": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.25
+      ]
+    },
+    "lodsq": {
+      "uops": 3,
+      "latency_cycles": [
+        6
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne lodsq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "movsq": {
+      "uops": 5,
+      "latency_cycles": [
+        4
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe movsq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne movsq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "movsxd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "popfq": {
+      "uops": 35,
+      "throughput": [
+        14
+      ]
+    },
+    "pushfq": {
+      "uops": 9,
+      "latency_cycles": [
+        11
+      ],
+      "throughput": [
+        4
+      ]
+    },
+    "scasq": {
+      "uops": 3,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "repne scasq": {
+      "uops": 3,
+      "throughput": [
+        18
+      ]
+    },
+    "stosq": {
+      "uops": 3,
+      "latency_cycles": [
+        4
+      ],
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosq": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "repne stosq": {
+      "uops": 7,
+      "throughput": [
+        19
+      ]
+    },
+    "lzcnt": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.37,
+        0.5
+      ]
+    },
+    "emms": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "maskmovq": {
+      "uops": 30,
+      "latency_cycles": [
+        15
+      ],
+      "throughput": [
+        9
+      ]
+    },
+    "movd": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1.18,
+        1
+      ]
+    },
+    "movntq": {
+      "uops": 1,
+      "latency_cycles": [
+        1250
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movq": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1.18,
+        1
+      ]
+    },
+    "packssdw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "packsswb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "packuswb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "paddb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "paddd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "paddq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "paddsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddusb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddusw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pand": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pandn": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pavgb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pavgw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pcmpeqb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pcmpeqd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pcmpeqw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pcmpgtb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pcmpgtd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pcmpgtw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pextrw": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        9
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "pinsrw": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.31,
+        0.5
+      ]
+    },
+    "pmaddwd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pmaxsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pmaxub": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pminsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pminub": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pmulhw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pmullw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "por": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "psadbw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pshufw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pslld": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psllq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psllw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psrad": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psraw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psrld": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psrlq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psrlw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "psubb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "psubd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "psubsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubusb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubusw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "punpckhbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "punpckhdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "punpckhwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "punpcklbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "punpckldq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "punpcklwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pxor": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movbe": {
+      "uops": 1,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "pause": {
+      "uops": 8,
+      "throughput": [
+        3
+      ]
+    },
+    "pclmulqdq": {
+      "uops": 4,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "rdrand": {
+      "uops": 13,
+      "latency_cycles": [
+        1293
+      ],
+      "throughput": [
+        1290.7
+      ]
+    },
+    "rdseed": {
+      "uops": 13,
+      "latency_cycles": [
+        1292
+      ],
+      "throughput": [
+        1290.25
+      ]
+    },
+    "rdtscp": {
+      "uops": 37,
+      "throughput": [
+        65
+      ]
+    },
+    "rdfsbase": {
+      "uops": 5,
+      "throughput": [
+        4
+      ]
+    },
+    "rdgsbase": {
+      "uops": 5,
+      "throughput": [
+        3
+      ]
+    },
+    "wrfsbase": {
+      "uops": 11,
+      "latency_cycles": [
+        47
+      ],
+      "throughput": [
+        44
+      ]
+    },
+    "wrgsbase": {
+      "uops": 11,
+      "latency_cycles": [
+        46
+      ],
+      "throughput": [
+        44
+      ]
+    },
+    "sha1msg1": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        0.5,
+        0.56
+      ]
+    },
+    "sha1msg2": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "sha1nexte": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "sha1rnds4": {
+      "uops": 1,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "sha256msg1": {
+      "uops": 2,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        0.5,
+        0.6
+      ]
+    },
+    "sha256msg2": {
+      "uops": 4,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        2,
+        3
+      ]
+    },
+    "sha256rnds2": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "addps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "addss": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "andnps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "andps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cmpps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "cmpss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "comiss": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtpi2ps": {
+      "uops": 2,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtps2pi": {
+      "uops": 1,
+      "latency_cycles": [
+        6,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvtsi2ss": {
+      "uops": 2,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtss2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvttps2pi": {
+      "uops": 1,
+      "latency_cycles": [
+        6,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvttss2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "divps": {
+      "uops": 1,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "divss": {
+      "uops": 1,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "fxsave": {
+      "uops": 87,
+      "throughput": [
+        96
+      ]
+    },
+    "fxsave64": {
+      "uops": 87,
+      "throughput": [
+        96
+      ]
+    },
+    "ldmxcsr": {
+      "uops": 1,
+      "throughput": [
+        2
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "maxps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "maxss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "minps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "minss": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "movaps": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movhlps": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "movhps": {
+      "uops": 2,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "movlhps": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "movlps": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movmskps": {
+      "uops": 1,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movntps": {
+      "uops": 1,
+      "latency_cycles": [
+        1247
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movss": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movups": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "mulps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "mulss": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "orps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmovmskb": {
+      "uops": 1,
+      "latency_cycles": [
+        6
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "pmulhuw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "prefetchnta": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "prefetcht0": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "prefetcht1": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "prefetcht2": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "rcpps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        12
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "rcpss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "rsqrtps": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "rsqrtss": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        5
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "sfence": {
+      "uops": 4,
+      "throughput": [
+        23
+      ]
+    },
+    "shufps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "sqrtps": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        16
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "sqrtss": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "stmxcsr": {
+      "uops": 2,
+      "latency_cycles": [
+        18
+      ],
+      "throughput": [
+        15
+      ]
+    },
+    "subps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "subss": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "ucomiss": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "unpckhps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "unpcklps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "xorps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "addpd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "addsd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "andnpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "andpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cmppd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "comisd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtdq2pd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtdq2ps": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvtpd2dq": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtpd2pi": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        23
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtpd2ps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        10
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvtpi2pd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtps2dq": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvtps2pd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        10
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvtsd2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtsd2ss": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvtsi2sd": {
+      "uops": 2,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvtss2sd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvttpd2dq": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        13
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvttpd2pi": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        23
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "cvttps2dq": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "cvttsd2si": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        15
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "divpd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "divsd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "lfence": {
+      "uops": 1,
+      "throughput": [
+        17
+      ]
+    },
+    "maskmovdqu": {
+      "uops": 60,
+      "latency_cycles": [
+        13
+      ],
+      "throughput": [
+        18
+      ]
+    },
+    "maxpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "maxsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "mfence": {
+      "uops": 7,
+      "throughput": [
+        77.13
+      ]
+    },
+    "minpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "minsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "movapd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movdq2q": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movdqa": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movdqu": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movhpd": {
+      "uops": 2,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "movlpd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movmskpd": {
+      "uops": 1,
+      "latency_cycles": [
+        5
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movntdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1249
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movnti": {
+      "uops": 1,
+      "latency_cycles": [
+        1247
+      ],
+      "throughput": [
+        1
+      ]
+    },
+    "movntpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1248
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movq2dq": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movupd": {
+      "uops": 1,
+      "latency_cycles": [
+        8
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "mulpd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "mulsd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "orpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmuludq": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pshufd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pshufhw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pshuflw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pslldq": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "psrldq": {
+      "uops": 1,
+      "latency_cycles": [
+        1
+      ],
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "psubq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "punpckhqdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "punpcklqdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "shufpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "sqrtpd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        16
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "sqrtsd": {
+      "uops": 1,
+      "latency_cycles": [
+        8,
+        8
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "subpd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "subsd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "ucomisd": {
+      "uops": 2,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "unpckhpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "unpcklpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "xorpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "addsubpd": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "addsubps": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "haddpd": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "haddps": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "hsubpd": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "hsubps": {
+      "uops": 4,
+      "latency_cycles": [
+        6,
+        6
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "lddqu": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "movddup": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "movshdup": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "movsldup": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        7
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "blendpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "blendps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "blendvpd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "blendvps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "crc32": {
+      "uops": 3,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "dppd": {
+      "uops": 3,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "dpps": {
+      "uops": 8,
+      "latency_cycles": [
+        15,
+        15
+      ],
+      "throughput": [
+        4,
+        5
+      ]
+    },
+    "extractps": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "insertps": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "movntdqa": {
+      "uops": 1,
+      "latency_cycles": [
+        7
+      ],
+      "throughput": [
+        0.5
+      ]
+    },
+    "mpsadbw": {
+      "uops": 4,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        3
+      ]
+    },
+    "packusdw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pblendvb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pblendw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pcmpeqq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pcmpestri": {
+      "uops": 6,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "pcmpestriq": {
+      "uops": 8,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        6,
+        7
+      ]
+    },
+    "pcmpestrm": {
+      "uops": 7,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "pcmpestrmq": {
+      "uops": 7,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "pcmpgtq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pcmpistri": {
+      "uops": 2,
+      "latency_cycles": [
+        10,
+        10
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "pcmpistrm": {
+      "uops": 3,
+      "latency_cycles": [
+        7,
+        7
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "pextrb": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        9
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "pextrd": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "pextrq": {
+      "uops": 2,
+      "latency_cycles": [
+        6,
+        8
+      ],
+      "throughput": [
+        1,
+        1
+      ]
+    },
+    "phminposuw": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        10
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pinsrb": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.33,
+        0.5
+      ]
+    },
+    "pinsrd": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.33,
+        0.5
+      ]
+    },
+    "pinsrq": {
+      "uops": 2,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        1.33,
+        0.5
+      ]
+    },
+    "pmaxsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pmaxsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pmaxud": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pmaxuw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pminsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pminsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pminud": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pminuw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        3
+      ]
+    },
+    "pmovsxbd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxbq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxwq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxbd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxbq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxbw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxdq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxwd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxwq": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmuldq": {
+      "uops": 1,
+      "latency_cycles": [
+        3,
+        3
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pmulld": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "popcnt": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.37,
+        0.5
+      ]
+    },
+    "ptest": {
+      "uops": 1,
+      "latency_cycles": [
+        5,
+        6
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "roundpd": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "roundps": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        11
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "roundsd": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "roundss": {
+      "uops": 1,
+      "latency_cycles": [
+        0,
+        0
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        3
+      ]
+    },
+    "extrq": {
+      "uops": 2,
+      "throughput": [
+        2
+      ]
+    },
+    "insertq": {
+      "uops": 1,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        2
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "movntsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1247
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "movntss": {
+      "uops": 1,
+      "latency_cycles": [
+        1247
+      ],
+      "throughput": [
+        1
+      ],
+      "ports": [
+        2
+      ]
+    },
+    "pabsb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pabsd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pabsw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        8
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "palignr": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "phaddd": {
+      "uops": 3,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "phaddsw": {
+      "uops": 3,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "phaddw": {
+      "uops": 3,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "phsubd": {
+      "uops": 3,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "phsubsw": {
+      "uops": 3,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "phsubw": {
+      "uops": 3,
+      "latency_cycles": [
+        2,
+        2
+      ],
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "pmaddubsw": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pmulhrsw": {
+      "uops": 1,
+      "latency_cycles": [
+        4,
+        4
+      ],
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0
+      ]
+    },
+    "pshufb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "psignb": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psignd": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psignw": {
+      "uops": 1,
+      "latency_cycles": [
+        1,
+        1
+      ],
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "xgetbv": {
+      "uops": 28,
+      "latency_cycles": [
+        3
+      ],
+      "throughput": [
+        45.5
+      ]
+    },
+    "xsave": {
+      "uops": 90,
+      "throughput": [
+        125
+      ]
+    },
+    "xsave64": {
+      "uops": 90,
+      "throughput": [
+        125
+      ]
+    },
+    "xsetbv": {
+      "uops": 31,
+      "throughput": [
+        161.13
+      ]
+    },
+    "xsavec": {
+      "uops": 88,
+      "throughput": [
+        143
+      ]
+    },
+    "xsavec64": {
+      "uops": 88,
+      "throughput": [
+        143
+      ]
+    },
+    "xsaveopt": {
+      "uops": 90,
+      "throughput": [
+        124
+      ]
+    },
+    "xsaveopt64": {
+      "uops": 90,
+      "throughput": [
+        124
+      ]
+    },
+    "xsaves": {
+      "uops": 88,
+      "throughput": [
+        143
+      ]
+    },
+    "xsaves64": {
+      "uops": 88,
+      "throughput": [
+        143
+      ]
+    }
+  }
+}

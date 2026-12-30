@@ -54,8 +54,8 @@ category/flag is unsupported, use plain `perf list` and grep/check
   JSON schema can differ across perf versions; verify fields.
 - Modifiers (`:u`, `:k`, `:h`, `:G`, `:H`, `:p`/`:pp`/`:ppp`) and raw events
   (`rXXXX`) follow perf event syntax. perf-labs aliases (`@core`, `@topdown`,
-  `@ipc`, ...) are separate aliases defined in `etc/perfconfig`, not output of
-  `perf list`; see [`etc/README.md`](../../../etc/README.md#aliases).
+  `@ipc`, ...) are separate aliases defined in `src/perf/cfg.ini`, not output of
+  `perf list`; see [`src/README.md`](../../../src/README.md#aliases).
 
 ## Verify support before relying on an event
 
@@ -92,7 +92,7 @@ perf stat -e cycles:u -- ./app
   software/raw alternatives or fix the environment; do not fabricate a name.
 
 See [`bin/README.md`](../../../bin/README.md),
-[`etc/README.md`](../../../etc/README.md), and
+[`src/README.md`](../../../src/README.md), and
 [`TUTORIAL.md`](../../../TUTORIAL.md).
 
 ## Python API

@@ -4,5 +4,5 @@
 # CHECK: assembly-intel latency throughput uops ports
 # CHECK: addpd xmm0, xmm1 4.000 0.500 1.000 [0, 1]
 # CHECK: mulpd xmm0, xmm1 4.000 0.500 1.000 [0, 1]
-# CHECK: divpd xmm0, xmm1 15.000 4.030 1.000 [0]
+# CHECK: divpd xmm0, xmm1 14.000 4.030 1.000 [0]
 # CHECK-NOT: Traceback

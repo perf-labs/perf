@@ -1,0 +1,58 @@
+{
+  "name": "cortex_a55",
+  "vendor": "arm",
+  "family": "core",
+  "isa": "armv8.2-a",
+  "codename": "A55",
+  "year": 2017,
+  "pipeline": {
+    "decode_width": 2,
+    "issue_width": 2,
+    "execution_ports": 7,
+    "uop_buffer_size": 0,
+    "rename_width": 2,
+    "threads_per_core": 1,
+    "stores_per_cycle": 1,
+    "loads_per_cycle": 2,
+    "mem_ops_per_cycle": 2,
+    "ipc_st": 0.69,
+    "ipc_improvement_pct": 18.97,
+    "load_latency_cycles": 4
+  },
+  "dcache": {
+    "l1i_kb": 32,
+    "l1d_kb": 32,
+    "l2_kb": 256,
+    "l3_kb_per_core": 1000,
+    "l1d_latency_cycles": 2,
+    "l2_latency_cycles": 9,
+    "l3_latency_cycles": 24
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 8
+  },
+  "features": [
+    "aes",
+    "arm_fp",
+    "arm_neon",
+    "atomics",
+    "clz",
+    "crc32",
+    "crypto",
+    "directed_rounding",
+    "div",
+    "dotprod",
+    "f16",
+    "fma",
+    "fp16_scalar_arithmetic",
+    "fp16_vector_arithmetic",
+    "idiv",
+    "ldrex",
+    "numeric_maxmin",
+    "qrdmx",
+    "rcpc",
+    "sha2",
+    "unaligned"
+  ],
+  "metrics": {}
+}

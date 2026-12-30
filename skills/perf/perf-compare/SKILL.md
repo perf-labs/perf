@@ -8,8 +8,8 @@ description: "Decide whether a measured performance change is real with perf com
 `perf compare` is the verdict tool. Side-by-side tables, medians, plots, or
 linux-perf `perf diff` symbol deltas are observations, not statistical
 verdicts. Fix `--alpha` and `--correction` before looking at the result; defaults
-live in `etc/perfconfig` (`[compare]`), see
-[`etc/README.md`](../../../etc/README.md).
+live in `src/perf/cfg.ini` (`[compare]`), see
+[`src/README.md`](../../../src/README.md).
 
 ## Comparing benchmark/profile measurements
 

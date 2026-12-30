@@ -8,6 +8,6 @@
 # CHECK: mulss xmm0, xmm1 4.000 0.500 1.000 [0, 1]
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: sqrtss xmm0, xmm1 13.000 3.000 1.000 [0]
+# CHECK: sqrtss xmm0, xmm1 12.000 3.000 1.000 [0]
 # CHECK: rcpss xmm0, xmm1 4.000 1.000 1.000 [0]
 # CHECK-NOT: Traceback

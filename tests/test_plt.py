@@ -1402,7 +1402,7 @@ class TestChartRegistry(unittest.TestCase):
     def test_group_cell_blanks_missing_strings(self):
         import numpy as np
 
-        from perf.core.pmc import _text
+        from perf.pmc import _text
 
         self.assertEqual(_text(np.nan), "")
         self.assertEqual(_text(None), "")
@@ -3041,7 +3041,7 @@ class TestPlotDataResolution(_PlotTestBase):
 
     def test_resolve_x_series_data_and_config_attributes(self):
         df = pd.DataFrame({"cycles": [1, 2]})
-        df.attrs["data"] = {"regs": {"rdi": 5}, "mem": {}}
+        df.attrs["data"] = {"reg": {"rdi": 5}, "mem": {}}
         df.attrs["config"] = {"dcache": {"L1": {"hit_rate": 100}}}
         self.assertEqual(pl._resolve_x_series(df, "data.rdi").tolist(), [5, 5])
         cfg = pl._resolve_x_series(df, "config.dcache.L1.hit_rate")
@@ -3061,7 +3061,7 @@ class TestPlotDataResolution(_PlotTestBase):
 
         self.assertEqual(pl._data_reg_name("data.rdi"), "rdi")
         self.assertIsNone(pl._data_reg_name("data.0x10"))
-        self.assertIsNone(pl._data_reg_name("data.regs.rdi"))
+        self.assertIsNone(pl._data_reg_name("data.reg.rdi"))
         self.assertIsNone(pl._data_reg_name("data.mem.0x10"))
         self.assertIsNone(pl._data_reg_name("cycles"))
         self.assertIsNone(pl._data_reg_name(None))
@@ -4165,14 +4165,14 @@ class TestSeriesAndColumnPaths(unittest.TestCase):
 
     def test_resolve_x_data_attrs(self):
         df = self._df()
-        df.attrs["data"] = {"regs": {"rax": 7}}
+        df.attrs["data"] = {"reg": {"rax": 7}}
         self.assertEqual(list(pl._resolve_x_series(df, "data.rax")), [7, 7])
         with patch("perf.bench.data_param_columns", return_value={}):
             self.assertEqual(list(pl._resolve_x_series(df, "data.rax")), [7, 7])
 
     def test_resolve_x_data_column_failure(self):
         df = self._df()
-        df.attrs["data"] = {"regs": {"rax": 7}}
+        df.attrs["data"] = {"reg": {"rax": 7}}
         with patch("perf.bench.data_param_columns", side_effect=RuntimeError):
             self.assertEqual(list(pl._resolve_x_series(df, "data.rax")), [7, 7])
 
@@ -5336,3 +5336,376 @@ class TestPlotHelpers(unittest.TestCase):
             builtins, "get_ipython", side_effect=RuntimeError("bad"), create=True
         ):
             self.assertIsNone(pl._notebook_shell())
+
+
+class TestPltBranchCoverage(unittest.TestCase):
+    def setUp(self):
+        pl._ensure_backend("Agg")
+        patcher = patch.object(pl, "_ensure_backend", return_value="Agg")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_ascii_log_axes_real_axes(self):
+        from matplotlib.patches import PathPatch
+
+        _fig, ax = plt.subplots()
+        try:
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.plot([1, 10, 100], [1, 10, 100])
+            ax.scatter([10, 100], [10, 100])
+            ax.bar([10], [90], bottom=10)
+            ax.add_patch(PathPatch(_mpl_path_test()))
+            pl._ascii_log_axes(ax, update_axis=False)
+            line = ax.lines[0]
+            import numpy as _np
+
+            self.assertTrue(_np.allclose(line.get_xdata(), [0.0, 1.0, 2.0], atol=1e-9))
+            self.assertEqual(ax.get_xscale(), "log")
+            _fig2, ax2 = plt.subplots()
+            ax2.plot([1, 10], [1, 10])
+            pl._ascii_log_axes(ax2)
+            self.assertEqual(ax2.get_xscale(), "linear")
+        finally:
+            plt.close("all")
+
+    def test_ascii_log_axes_mock_failures(self):
+        from types import SimpleNamespace
+
+        bad = SimpleNamespace(
+            get_xscale=Mock(side_effect=RuntimeError("boom")),
+        )
+        pl._ascii_log_axes(bad)
+        bad_lim = SimpleNamespace(
+            get_xscale=lambda: "log",
+            get_yscale=lambda: "linear",
+            get_xlim=Mock(side_effect=RuntimeError("boom")),
+            get_ylim=lambda: (1, 10),
+        )
+        pl._ascii_log_axes(bad_lim)
+        ax = Mock()
+        ax.get_xscale.return_value = "log"
+        ax.get_yscale.return_value = "log"
+        ax.get_xlim.return_value = (1, 100)
+        ax.get_ylim.return_value = (1, 100)
+        ax.get_xticks.side_effect = RuntimeError("boom")
+        ax.get_yticks.return_value = [1, 10, 100]
+        ax.lines = []
+        ax.collections = []
+        ax.patches = []
+        pl._ascii_log_axes(ax)
+        ax.set_xscale.assert_called_once_with("linear")
+        ax.set_yscale.assert_called_once_with("linear")
+
+    def test_fast_grouped_xy_variants(self):
+        df = pd.DataFrame(
+            {
+                "x": [0, 1, 2, 3],
+                "cycles": [10, 20, 30, 40],
+                "name": ["a", "a", "b", "b"],
+            }
+        )
+        _fig, ax = plt.subplots()
+        try:
+            out = pl._fast_grouped_xy(
+                df,
+                "cycles",
+                "name",
+                {"a": "red"},
+                ["a", "b", "ghost"],
+                "x",
+                False,
+                {"ax": ax},
+            )
+            self.assertIs(out, ax)
+            self.assertEqual(len(ax.lines), 2)
+            _fig2, ax2 = plt.subplots()
+            out = pl._fast_grouped_xy(
+                df, "cycles", "missing", None, None, "x", True, {"ax": ax2}
+            )
+            self.assertIs(out, ax2)
+            self.assertTrue(ax2.collections)
+            _fig3, ax3 = plt.subplots()
+            out = pl._fast_grouped_xy(
+                df, "cycles", None, None, None, "nope", False, {"ax": ax3}
+            )
+            self.assertIs(out, ax3)
+            self.assertTrue(ax3.lines)
+        finally:
+            plt.close("all")
+        with patch.object(pl._plt, "gca", side_effect=RuntimeError("no ax")):
+            self.assertIsNone(
+                pl._fast_grouped_xy(df, "cycles", None, None, None, "x", False, {})
+            )
+        mock_ax = Mock()
+        mock_ax.set_ylabel.side_effect = RuntimeError("boom")
+        with patch.object(pl, "_xaxis", side_effect=RuntimeError("bad x")):
+            out = pl._fast_grouped_xy(
+                df, "cycles", None, None, None, "x", False, {"ax": mock_ax}
+            )
+        self.assertIs(out, mock_ax)
+        mock_ax.plot.assert_called()
+        _fig4, ax4 = plt.subplots()
+        try:
+            with patch.object(pl.pd, "unique", side_effect=RuntimeError("boom")):
+                out = pl._fast_grouped_xy(
+                    df, "cycles", "name", None, None, "x", False, {"ax": ax4}
+                )
+            self.assertIs(out, ax4)
+            self.assertFalse(ax4.lines)
+        finally:
+            plt.close("all")
+
+    def test_ecdf_medians_stats_and_fallback_paths(self):
+        _fig, ax = plt.subplots()
+        try:
+            df = pd.DataFrame(
+                {
+                    "name": [
+                        "a",
+                        "b",
+                        "c",
+                        "d",
+                        "e",
+                        "f",
+                        "a",
+                        "b",
+                        "c",
+                        "d",
+                        "e",
+                        "f",
+                    ],
+                    "cycles": [
+                        1.0,
+                        2.0,
+                        3.0,
+                        4.0,
+                        5.0,
+                        6.0,
+                        1.5,
+                        2.5,
+                        3.5,
+                        4.5,
+                        5.5,
+                        6.5,
+                    ],
+                }
+            )
+            pl._ecdf_medians(
+                df,
+                "cycles",
+                ax,
+                group="name",
+                palette={"a": "red"},
+                hue_order=["a", "b", "c", "d", "e", "f", "ghost"],
+            )
+            self.assertTrue(ax.lines)
+            _fig2, ax2 = plt.subplots()
+            with patch.object(pl.pd, "DataFrame", side_effect=RuntimeError("boom")):
+                pl._ecdf_medians(df, "cycles", ax2, group="name", hue_order=["a", "b"])
+            self.assertTrue(ax2.lines)
+            _fig3, ax3 = plt.subplots()
+            pl._ecdf_medians(df, "cycles", ax3)
+            self.assertTrue(ax3.lines)
+        finally:
+            plt.close("all")
+
+    def test_ecdf_medians_grouped_failure_path(self):
+        class _BadSeries(pd.Series):
+            @property
+            def _constructor(self):
+                return _BadSeries
+
+            # pylint: disable-next=overridden-final-method
+            def astype(self, *args, **kwargs):
+                raise RuntimeError("boom")
+
+        class _BadFrame(pd.DataFrame):
+            @property
+            def _constructor(self):
+                return _BadFrame
+
+            @property
+            def _constructor_sliced(self):
+                return _BadSeries
+
+        _fig, ax = plt.subplots()
+        try:
+            df = _BadFrame({"name": ["a", "a", "b"], "cycles": [1.0, 3.0, 10.0]})
+            pl._ecdf_medians(df, "cycles", ax, group="name", hue_order=["a", "b"])
+            self.assertTrue(ax.lines)
+        finally:
+            plt.close("all")
+
+    def test_style_axes_variants(self):
+        _fig, ax = plt.subplots()
+        try:
+            rc = {
+                "axes.spines.top": False,
+                "axes.spines.right": True,
+                "axes.grid": True,
+                "grid.color": "red",
+                "grid.linestyle": "-",
+                "grid.alpha": 0.5,
+                "grid.linewidth": 1.0,
+            }
+            with patch.object(pl._plt, "rcParams", rc):
+                pl._style_axes(ax)
+            self.assertFalse(ax.spines["top"].get_visible())
+            self.assertTrue(ax.spines["right"].get_visible())
+            from types import SimpleNamespace
+
+            bare_ax = SimpleNamespace(spines={}, set_axisbelow=Mock(), grid=Mock())
+            with patch.object(pl._plt, "rcParams", rc):
+                pl._style_axes(bare_ax)
+            bare_ax.set_axisbelow.assert_called_once_with(True)
+            bad_rc = Mock()
+            bad_rc.get.side_effect = RuntimeError("boom")
+            with patch.object(pl._plt, "rcParams", bad_rc):
+                pl._style_axes(ax)
+            with patch.object(pl._plt, "rcParams", {"axes.grid": False}):
+                pl._style_axes(ax)
+            self.assertFalse(ax.xaxis.get_gridlines()[0].get_visible())
+        finally:
+            plt.close("all")
+
+    def test_resolve_x_series_paths(self):
+        df = pd.DataFrame({"cycles": [10, 20], "rdi": [1, 2]})
+        self.assertIsNone(pl._resolve_x_series(df, None))
+        self.assertEqual(list(pl._resolve_x_series(df, "cycles")), [10, 20])
+
+        def canon(value):
+            return "cycles" if value == "data.cycles" else value
+
+        with patch.object(pl, "_canonical_data_col", side_effect=canon):
+            series = pl._resolve_x_series(df, "data.cycles")
+        self.assertEqual(series.name, "data.cycles")
+        self.assertEqual(list(series), [10, 20])
+
+        def canon2(value):
+            return "canon" if value in ("data.cycles", "cycles") else value
+
+        with patch.object(pl, "_canonical_data_col", side_effect=canon2):
+            series = pl._resolve_x_series(df, "data.cycles")
+        self.assertEqual(list(series), [10, 20])
+        alias_series = pd.Series([7, 8], name="data.foo")
+        with patch.object(
+            pl, "_alias_data_columns", return_value={"data.foo": alias_series}
+        ):
+            self.assertIs(pl._resolve_x_series(df, "data.foo"), alias_series)
+        with (
+            patch.object(
+                pl,
+                "_canonical_data_col",
+                side_effect=lambda v: "canonfoo" if v == "data.foo" else v,
+            ),
+            patch.object(
+                pl, "_alias_data_columns", return_value={"canonfoo": alias_series}
+            ),
+        ):
+            self.assertIs(pl._resolve_x_series(df, "data.foo"), alias_series)
+        dated = df.copy()
+        dated.attrs["data"] = {"reg": {"rdi": 5}}
+        series = pl._resolve_x_series(dated, "data.rdi")
+        self.assertEqual(list(series), [5, 5])
+        import perf.bench as bench_mod
+
+        with patch.object(
+            bench_mod, "config_param_columns", return_value={"config.x": 9}
+        ):
+            series = pl._resolve_x_series(df, "config.x")
+        self.assertEqual(list(series), [9, 9])
+        series = pl._resolve_x_series(df, "cycles * 2")
+        self.assertEqual(list(series), [20, 40])
+        with self.assertRaises(KeyError):
+            pl._resolve_x_series(df, "missing")
+
+    def test_window_backend_paths(self):
+        from types import SimpleNamespace
+
+        fake = SimpleNamespace(
+            get_backend=Mock(return_value="TkAgg"),
+            use=Mock(),
+            rcParamsDefault={"backend": "agg"},
+        )
+        self.assertEqual(pl._window_backend(fake), "TkAgg")
+        fake.get_backend = Mock(side_effect=RuntimeError("bad"))
+        self.assertEqual(pl._window_backend(fake), "agg")
+        fake.get_backend = Mock(return_value="agg")
+        fake.rcParamsDefault = {"backend": "qt5agg"}
+        with (
+            patch.object(pl, "_is_window_backend", side_effect=lambda n: n == "qt5agg"),
+            patch.object(pl, "_window_backend_available", return_value=False),
+        ):
+            self.assertEqual(pl._window_backend(fake), "qt5agg")
+        fake.rcParamsDefault = {"backend": "agg"}
+        fake.use = Mock(side_effect=RuntimeError("bad"))
+        with patch.object(pl, "_is_window_backend", side_effect=lambda n: n == "qtagg"):
+            self.assertEqual(pl._window_backend(fake), "agg")
+
+        class _BadRc:
+            @property
+            def interactive_bk(self):
+                raise RuntimeError("bad")
+
+        fake.get_backend = Mock(side_effect=RuntimeError("bad"))
+        with patch.object(pl, "rcsetup", _BadRc()):
+            with patch.object(
+                pl, "_is_window_backend", side_effect=lambda n: n == "qtagg"
+            ):
+                self.assertEqual(pl._window_backend(fake), "agg")
+
+    def test_draw_flow_layout_failure_and_sixel_without_size(self):
+        df = pd.DataFrame(
+            {
+                "address": [0x1000, 0x1010],
+                "size": [2, 1],
+                "encoding": ["90 90", "c3"],
+                "assembly-intel": ["nop", "ret"],
+            }
+        )
+        graph = pl._flow_from_frame(df)
+        _fig, ax = plt.subplots()
+        try:
+            with patch.object(
+                pl, "_flow_display_layout", side_effect=RuntimeError("bad")
+            ):
+                pl._draw_flow(ax, graph)
+            self.assertTrue(ax.texts)
+            self.assertFalse(ax.axison)
+            _fig2, ax2 = plt.subplots()
+            with (
+                patch.object(
+                    pl._plt,
+                    "get_backend",
+                    return_value="module://matplotlib_backend_sixel",
+                ),
+                patch.object(pl, "_available_inches", return_value=None),
+                patch.object(pl, "_is_sixel_backend", return_value=True),
+            ):
+                pl._draw_flow(ax2, graph)
+            self.assertTrue(ax2.patches)
+        finally:
+            plt.close("all")
+
+    def test_ensure_group_fallback_paths(self):
+        df = pd.DataFrame({"a": ["x", "y"], "b": ["u", "v"], "v": [1, 2]})
+        real_group_series = pl._data._group_series
+        calls = []
+
+        def flaky(series):
+            calls.append(1)
+            if len(calls) <= 1:
+                raise RuntimeError("boom")
+            return real_group_series(series)
+
+        with patch.object(pl._data, "_group_series", side_effect=flaky):
+            out, label = pl.ensure_group(df, ["a", "b"])
+        self.assertEqual(label, "a/b")
+        self.assertEqual(list(out["a/b"]), ["x/u", "y/v"])
+
+
+def _mpl_path_test():
+    from matplotlib.path import Path as _Path
+
+    return _Path([(0, 0), (1, 1)])

@@ -30,8 +30,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from perf.core import elf as info
-from perf.core.elf import _span, functions, perf_labels, targets
+from perf import elf as info
+from perf.elf import _span, functions, perf_labels, targets
 
 
 def _write_binary(case, blob):
@@ -170,7 +170,7 @@ class TestSymtabFallback(unittest.TestCase):
     def test_empty_symtab_falls_through_to_dynsym(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.elf")
+        info_mod = importlib.import_module("perf.elf")
 
         class _Sym:
             def __init__(self, name, value, size):
@@ -210,25 +210,25 @@ class TestSymtabFallback(unittest.TestCase):
 
 
 class TestTargets(unittest.TestCase):
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     @patch(
-        "perf.core.elf.functions",
+        "perf.elf.functions",
         return_value=({"foo": (0x1122, 0x1133)}, {}),
     )
     def test_regex_matches_function_names(self, mock_functions, mock_labels):
         self.assertEqual(list(targets(None, "foo")), [("foo", 0x1122, 0x1133)])
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     @patch(
-        "perf.core.elf.functions",
+        "perf.elf.functions",
         return_value=({"foo": (0x1122, 0x1133)}, {}),
     )
     def test_partial_name_does_not_match(self, mock_functions, mock_labels):
         got = list(targets(None, "o"))
         self.assertEqual(got, [])
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
-    @patch("perf.core.elf.functions", return_value=({}, {}))
+    @patch("perf.elf.perf_labels", return_value=[])
+    @patch("perf.elf.functions", return_value=({}, {}))
     def test_no_match_is_empty(self, mock_functions, mock_labels):
         self.assertEqual(list(targets(None, "nope")), [])
 
@@ -236,7 +236,7 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(list(targets(None, "   ", {})), [])
 
     @patch(
-        "perf.core.elf.perf_labels",
+        "perf.elf.perf_labels",
         return_value=[("hot_begin", 0x1000), ("hot_end", 0x2000)],
     )
     def test_range_spec_uses_labels(self, mock_labels):
@@ -245,12 +245,12 @@ class TestTargets(unittest.TestCase):
             [("hot_begin..hot_end", 0x1000, 0x2000)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[("hot_begin", 0x1000)])
+    @patch("perf.elf.perf_labels", return_value=[("hot_begin", 0x1000)])
     def test_range_spec_missing_end_is_empty(self, mock_labels):
         self.assertEqual(list(targets(None, "hot_begin..missing")), [])
 
     @patch(
-        "perf.core.elf.perf_labels",
+        "perf.elf.perf_labels",
         return_value=[("foo_end", 0x1000), ("foo_begin", 0x2000)],
     )
     def test_range_spec_normalizes_reordered_pair(self, mock_labels):
@@ -277,7 +277,7 @@ class TestTargets(unittest.TestCase):
             [("  0x1000 .. 8192  ", 0x1000, 8192)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_range_spec_func_endpoints(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100), "foo": (0x2000, 0x2100)}
         self.assertEqual(
@@ -289,7 +289,7 @@ class TestTargets(unittest.TestCase):
             [("main..main", 0x1000, 0x1100)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_range_spec_offsets(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100), "foo": (0x2000, 0x2100)}
         self.assertEqual(
@@ -310,7 +310,7 @@ class TestTargets(unittest.TestCase):
         )
 
     @patch(
-        "perf.core.elf.perf_labels",
+        "perf.elf.perf_labels",
         return_value=[("hot_begin", 0x1000), ("hot_end", 0x2000)],
     )
     def test_range_spec_labels_kept_with_offsets_and_mixed_sides(self, mock_labels):
@@ -332,7 +332,7 @@ class TestTargets(unittest.TestCase):
             [("hot_begin..foo", 0x1000, 0x3100)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_range_spec_partial_and_ambiguous(self, mock_labels):
         funcs = {"main": (0x1000, 0x1100)}
         self.assertEqual(list(targets(None, "mai..0x2000", funcs=funcs)), [])
@@ -344,9 +344,9 @@ class TestTargets(unittest.TestCase):
         self.assertEqual(list(targets(None, "mai..0x3000", funcs=ambiguous)), [])
         self.assertEqual(list(targets(None, "missing..0x3000", funcs=funcs)), [])
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     @patch(
-        "perf.core.elf.functions",
+        "perf.elf.functions",
         return_value=({"foo": (0x1000, 0x1005)}, {}),
     )
     def test_precomputed_functions_avoid_cfg(self, mock_functions, mock_labels):
@@ -372,7 +372,7 @@ class TestTargets(unittest.TestCase):
 
 
 class TestTargetsNamespace(unittest.TestCase):
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_bare_name_matches_namespaced_symbol(self, mock_labels):
         funcs = {"ns::foo": (0x1000, 0x1010)}
         self.assertEqual(
@@ -380,24 +380,24 @@ class TestTargetsNamespace(unittest.TestCase):
             [("ns::foo", 0x1000, 0x1010)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_qualified_name_does_not_suffix_match(self, mock_labels):
         funcs = {"ns::foo": (0x1000, 0x1010)}
         self.assertEqual(list(targets(None, "other::foo", funcs=funcs)), [])
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_ambiguous_suffix_is_empty(self, mock_labels):
         funcs = {"a::foo": (0x1000, 0x1010), "b::foo": (0x2000, 0x2010)}
         self.assertEqual(list(targets(None, "foo", funcs=funcs)), [])
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_same_address_suffix_resolves(self, mock_labels):
         funcs = {"a::foo": (0x1000, 0x1010), "b::foo": (0x1000, 0x1010)}
         got = list(targets(None, "foo", funcs=funcs))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0][1:], (0x1000, 0x1010))
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_signature_suffix_matches(self, mock_labels):
         funcs = {"ns::foo(int)": (0x1000, 0x1010)}
         self.assertEqual(
@@ -407,7 +407,7 @@ class TestTargetsNamespace(unittest.TestCase):
 
 
 class TestTargetsClones(unittest.TestCase):
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_constprop_clone_resolves_base(self, mock_labels):
         funcs = {
             "func(int)": (0x1000, 0x1100),
@@ -418,7 +418,7 @@ class TestTargetsClones(unittest.TestCase):
             [("func(int)", 0x1000, 0x1100)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_clone_bracket_form_resolves_base(self, mock_labels):
         funcs = {
             "func(int)": (0x1000, 0x1100),
@@ -429,7 +429,7 @@ class TestTargetsClones(unittest.TestCase):
             [("func(int)", 0x1000, 0x1100)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_cold_partition_resolves_base(self, mock_labels):
         funcs = {
             "func(int)": (0x1000, 0x1100),
@@ -440,7 +440,7 @@ class TestTargetsClones(unittest.TestCase):
             [("func(int)", 0x1000, 0x1100)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_namespaced_clone_resolves_base(self, mock_labels):
         funcs = {
             "ns::foo(int)": (0x1000, 0x1010),
@@ -451,7 +451,7 @@ class TestTargetsClones(unittest.TestCase):
             [("ns::foo(int)", 0x1000, 0x1010)],
         )
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_all_clones_stays_unresolved(self, mock_labels):
         funcs = {
             "func(int).constprop.0": (0x1000, 0x1100),
@@ -459,7 +459,7 @@ class TestTargetsClones(unittest.TestCase):
         }
         self.assertEqual(list(targets(None, "func", funcs=funcs)), [])
 
-    @patch("perf.core.elf.perf_labels", return_value=[])
+    @patch("perf.elf.perf_labels", return_value=[])
     def test_distinct_overloads_stay_unresolved(self, mock_labels):
         funcs = {
             "foo(int)": (0x1000, 0x1100),
@@ -531,14 +531,14 @@ class TestTargetsFromLabelBlob(unittest.TestCase):
 
 class TestMetadata(unittest.TestCase):
     @patch("angr.Project")
-    @patch("perf.core.elf.perf_labels")
-    @patch("perf.core.elf.functions")
+    @patch("perf.elf.perf_labels")
+    @patch("perf.elf.functions")
     def test_metadata_returns_all_kinds(
         self, mock_functions, mock_labels, _mock_project
     ):
         import pandas as pd
 
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         mock_labels.return_value = [("main", 0x401000), ("helper", 0x402000)]
         mock_functions.return_value = (
@@ -557,12 +557,12 @@ class TestMetadata(unittest.TestCase):
         self.assertNotIn("region", kinds)
 
     @patch("angr.Project")
-    @patch("perf.core.elf.perf_labels")
-    @patch("perf.core.elf.functions")
+    @patch("perf.elf.perf_labels")
+    @patch("perf.elf.functions")
     def test_only_functions_have_size(self, mock_functions, mock_labels, _mock_project):
         import pandas as pd
 
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         mock_labels.return_value = [("hot_begin", 0x401000)]
         mock_functions.return_value = ({"foo": (0x402000, 0x402010)}, {})
@@ -574,12 +574,12 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(sizes["foo"], 16)
 
     @patch("angr.Project")
-    @patch("perf.core.elf.perf_labels", return_value=[])
-    @patch("perf.core.elf.functions", return_value=({}, {}))
+    @patch("perf.elf.perf_labels", return_value=[])
+    @patch("perf.elf.functions", return_value=({}, {}))
     def test_metadata_empty_output(self, mock_functions, mock_labels, _mock_project):
         import pandas as pd
 
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         df = metadata("a.out")
 
@@ -588,12 +588,12 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(len(df), 0)
 
     @patch("angr.Project")
-    @patch("perf.core.elf.functions", return_value=({}, {}))
+    @patch("perf.elf.functions", return_value=({}, {}))
     def test_metadata_warns_on_reordered_pair(self, mock_functions, _mock_project):
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         with patch(
-            "perf.core.elf.perf_labels",
+            "perf.elf.perf_labels",
             return_value=[("foo_begin", 0x401135), ("foo_end", 0x40112E)],
         ):
             buf = io.StringIO()
@@ -603,12 +603,12 @@ class TestMetadata(unittest.TestCase):
         self.assertIn("'foo_end' (0x40112e) precedes 'foo_begin' (0x401135)", err)
 
     @patch("angr.Project")
-    @patch("perf.core.elf.functions", return_value=({}, {}))
+    @patch("perf.elf.functions", return_value=({}, {}))
     def test_metadata_no_warning_for_ordered_pair(self, mock_functions, _mock_project):
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         with patch(
-            "perf.core.elf.perf_labels",
+            "perf.elf.perf_labels",
             return_value=[("foo_begin", 0x40112E), ("foo_end", 0x401135)],
         ):
             buf = io.StringIO()
@@ -619,7 +619,7 @@ class TestMetadata(unittest.TestCase):
     def test_list_exported(self):
         import perf
 
-        self.assertTrue(callable(perf.core.elf.metadata))
+        self.assertTrue(callable(perf.elf.metadata))
         self.assertFalse(hasattr(perf, "metadata"))
         self.assertTrue(callable(perf.system.info))
         self.assertTrue(callable(perf.system.status))
@@ -635,12 +635,12 @@ class TestMetadata(unittest.TestCase):
 
 class TestDemangledNames(unittest.TestCase):
     def test_plain(self):
-        from perf.core.elf import _demangled_names
+        from perf.elf import _demangled_names
 
         self.assertEqual(_demangled_names("foo"), {"foo"})
 
     def test_mangled(self):
-        from perf.core.elf import _demangled_names
+        from perf.elf import _demangled_names
 
         names = _demangled_names("_Z3fooi")
         self.assertIn("_Z3fooi", names)
@@ -649,10 +649,10 @@ class TestDemangledNames(unittest.TestCase):
 
 class TestMetadataNewlineSanitization(unittest.TestCase):
     @patch("angr.Project")
-    @patch("perf.core.elf.perf_labels")
-    @patch("perf.core.elf.functions")
+    @patch("perf.elf.perf_labels")
+    @patch("perf.elf.functions")
     def test_names_have_no_newlines(self, mock_functions, mock_labels, _mock_project):
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         mock_labels.return_value = [("bad\nlabel", 0x401000)]
         mock_functions.return_value = ({"bad\nfunc": (0x402000, 0x402010)}, {})
@@ -666,13 +666,13 @@ class TestElfHelpers(unittest.TestCase):
     def test_resolve_exec_for_existing_file(self):
         import sys
 
-        from perf.core.elf import resolve_exec
+        from perf.elf import resolve_exec
 
         path = resolve_exec(sys.executable)
         self.assertTrue(path)
 
     def test_align_helpers(self):
-        from perf.core.elf import align_down, align_up
+        from perf.elf import align_down, align_up
 
         self.assertEqual(align_down(0x1234, 0x1000), 0x1000)
         self.assertEqual(align_up(0x1234, 0x1000), 0x2000)
@@ -682,7 +682,7 @@ class TestElfHelpers(unittest.TestCase):
         import tempfile  # pylint: disable=redefined-outer-name
         from pathlib import Path
 
-        from perf.core.elf import (
+        from perf.elf import (
             is_archive,
             is_pie,
             is_relocatable,
@@ -702,7 +702,7 @@ class TestElfHelpers(unittest.TestCase):
 
 class TestRegion(unittest.TestCase):
     def test_region_parses_begin_end(self):
-        from perf.core.elf import region
+        from perf.elf import region
 
         self.assertEqual(region("foo..bar"), ("foo", "bar"))
         self.assertEqual(region(("foo", "bar")), ("foo", "bar"))
@@ -710,7 +710,7 @@ class TestRegion(unittest.TestCase):
         self.assertIsNone(region(""))
 
     def test_region_rejects_invalid_input(self):
-        from perf.core.elf import region
+        from perf.elf import region
 
         with self.assertRaises(ValueError):
             region("foo..")
@@ -722,7 +722,7 @@ class TestHexAddresses(unittest.TestCase):
     def test_formats_int_columns(self):
         import pandas as pd
 
-        from perf.core.elf import hex_addresses
+        from perf.elf import hex_addresses
 
         df = pd.DataFrame({"begin": [4096, 8192], "name": ["a", "b"]})
         out = hex_addresses(df)
@@ -732,7 +732,7 @@ class TestHexAddresses(unittest.TestCase):
     def test_missing_column_skipped(self):
         import pandas as pd
 
-        from perf.core.elf import hex_addresses
+        from perf.elf import hex_addresses
 
         df = pd.DataFrame({"name": ["a"]})
         out = hex_addresses(df, columns=("begin",))
@@ -741,7 +741,7 @@ class TestHexAddresses(unittest.TestCase):
     def test_does_not_mutate_input(self):
         import pandas as pd
 
-        from perf.core.elf import hex_addresses
+        from perf.elf import hex_addresses
 
         df = pd.DataFrame({"begin": [4096]})
         hex_addresses(df)
@@ -781,19 +781,19 @@ class TestFunctionsCacheConcurrency(unittest.TestCase):
 
 class TestElfProject(unittest.TestCase):
     def test_unsupported_arch_is_a_clear_error(self):
-        from perf.core.elf import elf_project
+        from perf.elf import elf_project
 
-        with patch("perf.core.elf.get_arch", side_effect=ValueError("bogus")):
+        with patch("perf.elf.get_arch", side_effect=ValueError("bogus")):
             with self.assertRaisesRegex(ValueError, "no elf fallback"):
                 elf_project("a.out")
 
     def test_elf_project_resolves_the_executable(self):
-        from perf.core.elf import ElfProject, elf_project
+        from perf.elf import ElfProject, elf_project
 
         with (
-            patch("perf.core.elf.get_arch"),
-            patch("perf.core.elf.resolve_exec", return_value="/bin/true") as resolve,
-            patch("perf.core.elf._MainObject") as main,
+            patch("perf.elf.get_arch"),
+            patch("perf.elf.resolve_exec", return_value="/bin/true") as resolve,
+            patch("perf.elf._MainObject") as main,
         ):
             project = elf_project("prog")
         self.assertIsInstance(project, ElfProject)
@@ -803,7 +803,7 @@ class TestElfProject(unittest.TestCase):
     def test_main_object_reads_elf_metadata(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.elf")
+        info_mod = importlib.import_module("perf.elf")
 
         class Section:
             name = ".text"
@@ -830,7 +830,7 @@ class TestElfProject(unittest.TestCase):
     def test_main_object_no_pie_uses_zero_base(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.elf")
+        info_mod = importlib.import_module("perf.elf")
         elf = SimpleNamespace(
             header={"e_type": "ET_EXEC"},
             iter_sections=lambda: iter(()),
@@ -844,10 +844,10 @@ class TestElfProject(unittest.TestCase):
         self.assertEqual(obj.mapped_base, 0)
 
     def test_pic_base(self):
-        from perf.core.elf import _pic_base
+        from perf.elf import _pic_base
 
         with patch(
-            "perf.core.elf.elf_project",
+            "perf.elf.elf_project",
             return_value=SimpleNamespace(
                 loader=SimpleNamespace(
                     main_object=SimpleNamespace(pic=True, mapped_base=0x400000)
@@ -855,17 +855,17 @@ class TestElfProject(unittest.TestCase):
             ),
         ):
             self.assertEqual(_pic_base("prog"), (True, 0x400000))
-        with patch("perf.core.elf.elf_project", side_effect=ValueError("bad")):
+        with patch("perf.elf.elf_project", side_effect=ValueError("bad")):
             self.assertEqual(_pic_base("prog"), (False, 0))
 
     def test_project_loads_without_libraries(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.elf")
+        info_mod = importlib.import_module("perf.elf")
         project = object()
         with (
             patch("angr.Project", return_value=project) as load,
-            patch("perf.core.elf.resolve_exec", return_value="/bin/true"),
+            patch("perf.elf.resolve_exec", return_value="/bin/true"),
         ):
             self.assertIs(info_mod._project("prog"), project)
         load.assert_called_once_with(
@@ -877,7 +877,7 @@ class TestRelocations(unittest.TestCase):
     def setUp(self):
         import importlib
 
-        self.info = importlib.import_module("perf.core.elf")
+        self.info = importlib.import_module("perf.elf")
         fd, self.binary = tempfile.mkstemp()
         os.close(fd)
         self.addCleanup(os.remove, self.binary)
@@ -1004,11 +1004,11 @@ class TestLabelRelocations(unittest.TestCase):
         project = self._project(blob)
         with (
             patch(
-                "perf.core.elf._label_section_range",
+                "perf.elf._label_section_range",
                 return_value=(0x400000, 0, 9),
             ),
             patch(
-                "perf.core.elf._rela_addends",
+                "perf.elf._rela_addends",
                 return_value={0x400000: 0x5000},
             ),
         ):
@@ -1018,7 +1018,7 @@ class TestLabelRelocations(unittest.TestCase):
         blob = struct.pack("<Q", 0x1234) + b"main\0"
         project = self._project(blob)
         with patch(
-            "perf.core.elf._label_section_range",
+            "perf.elf._label_section_range",
             side_effect=ValueError("bad"),
         ):
             self.assertEqual(perf_labels(project), [("main", 0x1234)])
@@ -1029,11 +1029,11 @@ class TestLabelRelocations(unittest.TestCase):
 
         with (
             patch(
-                "perf.core.elf._label_section_range",
+                "perf.elf._label_section_range",
                 return_value=(0x400000, 0, 9),
             ),
             patch(
-                "perf.core.elf._rela_addends",
+                "perf.elf._rela_addends",
                 return_value=BrokenAddends(),
             ),
         ):
@@ -1044,11 +1044,11 @@ class TestLabelRelocations(unittest.TestCase):
         project = self._project(blob)
         with (
             patch(
-                "perf.core.elf._label_section_range",
+                "perf.elf._label_section_range",
                 return_value=(0x400000, 0, 9),
             ),
             patch(
-                "perf.core.elf._rela_addends",
+                "perf.elf._rela_addends",
                 side_effect=ValueError("bad"),
             ),
         ):
@@ -1059,7 +1059,7 @@ class TestFunctionTables(unittest.TestCase):
     def setUp(self):
         import importlib
 
-        self.info = importlib.import_module("perf.core.elf")
+        self.info = importlib.import_module("perf.elf")
         self.info._functions_cached.cache_clear()
         self.addCleanup(self.info._functions_cached.cache_clear)
 
@@ -1270,8 +1270,8 @@ class TestFunctionTables(unittest.TestCase):
 class TestTargetsRegions(unittest.TestCase):
     def test_range_falls_back_when_functions_fail(self):
         with (
-            patch("perf.core.elf.perf_labels", return_value=[]),
-            patch("perf.core.elf.functions", side_effect=RuntimeError("bad")),
+            patch("perf.elf.perf_labels", return_value=[]),
+            patch("perf.elf.functions", side_effect=RuntimeError("bad")),
         ):
             self.assertEqual(list(targets(None, "missing..0x2000")), [])
 
@@ -1294,7 +1294,7 @@ class TestTargetsRegions(unittest.TestCase):
         )
 
     def test_region_endpoint_resolution(self):
-        from perf.core.elf import _region_endpoint
+        from perf.elf import _region_endpoint
 
         entries = {"f": (0x1000, 0x2000), "ns::foo(int)": (0x3000, 0x4000)}
         self.assertEqual(_region_endpoint("0x1234", {}, {}, True), 0x1234)
@@ -1311,7 +1311,7 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_region_endpoint("0x1234-16", {}, {}, False), 0x1224)
 
     def test_region_endpoint_cloned_labels_follow_side(self):
-        from perf.core.elf import _region_endpoint
+        from perf.elf import _region_endpoint
 
         addrs = {"hot": [100, 200, 300]}
         self.assertEqual(_region_endpoint("hot", addrs, {}, True), 100)
@@ -1320,19 +1320,19 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(_region_endpoint("hot+5", addrs, {}, False), 305)
 
     def test_region_endpoint_rejects_ambiguous_short_names(self):
-        from perf.core.elf import _region_endpoint
+        from perf.elf import _region_endpoint
 
         entries = {"a::foo": (0x1000, 0x1100), "b::foo": (0x2000, 0x2100)}
         self.assertIsNone(_region_endpoint("foo", {}, entries, True))
 
     def test_metadata_skips_duplicate_function_ranges(self):
-        from perf.core.elf import metadata
+        from perf.elf import metadata
 
         with (
-            patch("perf.core.elf._project"),
-            patch("perf.core.elf.perf_labels", return_value=[]),
+            patch("perf.elf._project"),
+            patch("perf.elf.perf_labels", return_value=[]),
             patch(
-                "perf.core.elf.functions",
+                "perf.elf.functions",
                 return_value=(
                     {"a": (0x401000, 0x401010), "b": (0x401000, 0x401010)},
                     {},
@@ -1344,16 +1344,16 @@ class TestTargetsRegions(unittest.TestCase):
         self.assertEqual(df.iloc[0]["name"], "a")
 
     def test_safe_labels_and_span_errors(self):
-        from perf.core.elf import _safe_labels
+        from perf.elf import _safe_labels
 
-        with patch("perf.core.elf.perf_labels", side_effect=RuntimeError("bad")):
+        with patch("perf.elf.perf_labels", side_effect=RuntimeError("bad")):
             self.assertEqual(_safe_labels(None), [])
         project = Mock()
         project.loader.main_object.mapped_base = Mock(side_effect=ValueError("bad"))
         self.assertEqual(_span(project, "x", 1, 2), ("x", 1, 2))
 
     def test_inverted_and_cloned_labels(self):
-        from perf.core.elf import _cloned_labels, _inverted_pairs
+        from perf.elf import _cloned_labels, _inverted_pairs
 
         entries = [
             ("foo_begin", 0x2000),
@@ -1371,7 +1371,7 @@ class TestHexAddressFallbacks(unittest.TestCase):
     def test_numeric_conversion_fallback(self):
         import pandas as pd
 
-        from perf.core.elf import hex_addresses
+        from perf.elf import hex_addresses
 
         df = pd.DataFrame({"begin": ["4096"]})
         with patch.object(pd, "to_numeric", side_effect=ValueError("bad")):
@@ -1381,7 +1381,7 @@ class TestHexAddressFallbacks(unittest.TestCase):
     def test_unconvertible_values_are_left_alone(self):
         import pandas as pd
 
-        from perf.core.elf import hex_addresses
+        from perf.elf import hex_addresses
 
         df = pd.DataFrame({"begin": ["nope"]})
         with patch.object(pd, "to_numeric", side_effect=ValueError("bad")):
@@ -1451,6 +1451,7 @@ class TestFunctionsCachedRace(unittest.TestCase):
             again = info._functions_cached(("k",), [])
         self.assertEqual(again, (found, {}))
 
+
 class TestElfPureHelpers(unittest.TestCase):
     def test_resolve_exec_uses_path(self):
         import shutil
@@ -1483,6 +1484,7 @@ class TestElfPureHelpers(unittest.TestCase):
         self.assertEqual(info.region(0x1000, 0x1010), ("4096", "4112"))
         self.assertEqual(info.region("bad"), "bad")
 
+
 class TestElfMappingAndNameHelpers(unittest.TestCase):
     def test_align_helpers(self):
         self.assertEqual(info.align_down(0x1234, 0x1000), 0x1000)
@@ -1493,7 +1495,9 @@ class TestElfMappingAndNameHelpers(unittest.TestCase):
         self.assertTrue(path.endswith("12345.map"))
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "perf.map")
-            info.write_perf_map([(0x10, 4, "foo"), ("bad", 1, "skip")], path=out, append=False)
+            info.write_perf_map(
+                [(0x10, 4, "foo"), ("bad", 1, "skip")], path=out, append=False
+            )
             data = open(out, encoding="utf-8").read()
         self.assertIn("10 4 foo", data)
 
@@ -1522,6 +1526,7 @@ class TestElfMappingAndNameHelpers(unittest.TestCase):
         names = info._demangled_names("_Z3foov")
         self.assertIn("_Z3foov", names)
 
+
 class TestElfSymbolAndRegionHelpers(unittest.TestCase):
     def test_short_symbol(self):
         self.assertEqual(info._short_symbol("plain"), "plain")
@@ -1549,6 +1554,7 @@ class TestElfSymbolAndRegionHelpers(unittest.TestCase):
         libs = info.shared_libraries(path)
         self.assertIsInstance(libs, list)
 
+
 class TestElfMetadataHelpers(unittest.TestCase):
     def test_hex_addresses_no_columns(self):
         import pandas as pd
@@ -1566,6 +1572,7 @@ class TestElfMetadataHelpers(unittest.TestCase):
         self.assertIn("1 2 a", data)
         self.assertIn("3 4 b", data)
 
+
 class TestElfMapAndResolveHelpers(unittest.TestCase):
     def test_perf_map_path_default_pid(self):
         path = info.perf_map_path()
@@ -1579,6 +1586,7 @@ class TestElfMapAndResolveHelpers(unittest.TestCase):
             self.skipTest("ls not found")
         resolved = info.resolve_exec(path)
         self.assertTrue(os.path.exists(resolved))
+
 
 class TestElfMetadata(unittest.TestCase):
     def test_metadata_on_system_binary(self):
@@ -1599,6 +1607,7 @@ class TestElfMetadata(unittest.TestCase):
         self.assertEqual(out.loc[0, "begin"], "0x10")
         self.assertEqual(out.loc[0, "end"], "0x20")
 
+
 class TestElfSharedLibraryHelpers(unittest.TestCase):
     def test_load_shared_libraries_empty(self):
         self.assertEqual(info.load_shared_libraries([]), {})
@@ -1618,7 +1627,9 @@ class TestElfSharedLibraryHelpers(unittest.TestCase):
                     if len(parts) < 6:
                         continue
                     candidate = parts[-1]
-                    if os.path.basename(candidate).startswith("libc") and os.path.exists(candidate):
+                    if os.path.basename(candidate).startswith(
+                        "libc"
+                    ) and os.path.exists(candidate):
                         path = candidate
                         break
         if path is None:
@@ -1627,4 +1638,755 @@ class TestElfSharedLibraryHelpers(unittest.TestCase):
         self.assertIsInstance(info.image_end(path), int)
 
     def test_resolve_exec_missing_returns_name(self):
-        self.assertEqual(info.resolve_exec("definitely-missing-binary-xyz-123"), "definitely-missing-binary-xyz-123")
+        self.assertEqual(
+            info.resolve_exec("definitely-missing-binary-xyz-123"),
+            "definitely-missing-binary-xyz-123",
+        )
+
+
+class TestRandomizeLayout(unittest.TestCase):
+    def _layout_elf(self, codes=None):
+        import ctypes
+
+        elf = info.Elf.__new__(info.Elf)
+        elf.loader = SimpleNamespace(main_object=SimpleNamespace(mapped_base=0))
+        elf.arch = SimpleNamespace(
+            disassembler=lambda: SimpleNamespace(detail=False),
+            layout_hazard=lambda code, in_image, md=None: False,
+            _BRANCH_REACH=1 << 30,
+            _FILL_BYTE=0xCC,
+        )
+        elf.runtime_base = 0x555555554000
+        elf.mapped_regions = []
+        elf.is_pie = False
+        elf.moved_functions = {"stale": 1}
+        elf.layout_names = {"stale": 1}
+        elf.writes = []
+        buf = ctypes.create_string_buffer(1 << 20)
+        elf.buf = buf
+        region = ctypes.addressof(buf)
+        elf.region = region
+        data = dict(codes or {})
+        elf._text_range = lambda: (0, 0x10000)
+        elf.segment_runtime_ranges = lambda: [(0, 0x10000, 0, "RX")]
+        elf.runtime_addr = int
+        elf.read_memory = lambda addr, size: data.get(addr, b"")[:size]
+        elf.write_memory = lambda addr, blob: elf.writes.append((addr, bytes(blob)))
+        elf._relocate_blob = lambda code, fs, new_base, reloc_map, md, orig_base: code
+        elf.mmap = lambda *args: region
+        return elf
+
+    def test_randomize_layout_moves_functions(self):
+
+        elf = self._layout_elf({0x1000: b"\x90\x90\x90\xc3"})
+        result = elf.randomize_layout({"foo": (0x1000, 0x1004)}, seed=42)
+        self.assertEqual(list(result), ["foo"])
+        new_base = result["foo"]
+        self.assertTrue(elf.region <= new_base < elf.region + (1 << 20))
+        self.assertEqual(elf.layout_names, result)
+        self.assertEqual(elf.moved_functions, {0x1000: (0x1004, new_base)})
+        self.assertEqual(elf.writes, [(new_base, b"\x90\x90\x90\xc3")])
+        self.assertEqual(len(elf.mapped_regions), 1)
+        self.assertEqual(elf.mapped_regions[0][0], elf.region)
+
+    def test_randomize_layout_rejects_bad_arguments(self):
+
+        elf = self._layout_elf()
+        with self.assertRaises(ValueError):
+            elf.randomize_layout({}, alignment=16)
+        with self.assertRaises(TypeError):
+            elf.randomize_layout({}, bogus=1)
+        with self.assertRaises(ValueError):
+            elf.randomize_layout({}, align="nope")
+        with self.assertRaises(ValueError):
+            elf.randomize_layout({}, align=3)
+        with self.assertRaises(ValueError):
+            elf.randomize_layout({}, align=0)
+        elf.runtime_base = 0
+        with self.assertRaises(RuntimeError):
+            elf.randomize_layout({})
+
+    def test_randomize_layout_empty_and_filtered_inputs(self):
+
+        elf = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        self.assertEqual(elf.randomize_layout(None, seed=1), {})
+        self.assertEqual(elf.moved_functions, {})
+        self.assertEqual(elf.randomize_layout({"foo": (0x1000, 0x1000)}), {})
+        self.assertEqual(elf.randomize_layout({"foo": (0x1004, 0x1000)}), {})
+        self.assertEqual(elf.randomize_layout({"foo": ("bad",)}), {})
+        self.assertEqual(elf.randomize_layout({"plt_helper": (0x1000, 0x1004)}), {})
+        self.assertEqual(elf.randomize_layout({"far": (0x90000, 0x90004)}), {})
+
+    def test_randomize_layout_without_text_range_uses_segments(self):
+
+        elf = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        elf._text_range = lambda: None
+        result = elf.randomize_layout({"foo": (0x1000, 0x1004)}, seed=3)
+        self.assertEqual(list(result), ["foo"])
+        elf2 = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        elf2._text_range = lambda: None
+        elf2.segment_runtime_ranges = lambda: [(0, 0x10000, 0, "RW")]
+        self.assertEqual(elf2.randomize_layout({"foo": (0x1000, 0x1004)}), {})
+
+    def test_randomize_layout_skips_unreadable_hazardous_and_jump_table(self):
+
+        elf = self._layout_elf({0x2000: b"\xc3\x90\x90\x90"})
+
+        def read_memory(addr, size):
+            if addr == 0x1000:
+                raise ValueError("gone")
+            return b"\xc3\x90\x90\x90"[:size]
+
+        elf.read_memory = read_memory
+        result = elf.randomize_layout(
+            {"foo": (0x1000, 0x1004), "bar": (0x2000, 0x2004)}, seed=5
+        )
+        self.assertEqual(list(result), ["bar"])
+        elf.arch.layout_hazard = lambda code, in_image, md=None: not in_image(0x1000)
+        result = elf.randomize_layout({"bar": (0x2000, 0x2004)}, seed=5)
+        self.assertEqual(list(result), ["bar"])
+        elf.arch.layout_hazard = lambda code, in_image, md=None: in_image(0x1000)
+        self.assertEqual(elf.randomize_layout({"bar": (0x2000, 0x2004)}), {})
+        elf.arch.layout_hazard = lambda code, in_image, md=None: False
+        elf.arch.has_jump_table = lambda code, fs: False
+        result = elf.randomize_layout({"bar": (0x2000, 0x2004)}, seed=5)
+        self.assertEqual(list(result), ["bar"])
+        hazardous = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        hazardous.arch = SimpleNamespace(
+            disassembler=lambda: SimpleNamespace(detail=False),
+            layout_hazard=lambda code, in_image, md=None: True,
+            _BRANCH_REACH=1 << 30,
+            _FILL_BYTE=0xCC,
+        )
+        self.assertEqual(hazardous.randomize_layout({"foo": (0x1000, 0x1004)}), {})
+        jumpy = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        jumpy.arch = SimpleNamespace(
+            disassembler=lambda: SimpleNamespace(detail=False),
+            layout_hazard=lambda code, in_image, md=None: False,
+            has_jump_table=lambda code, fs: True,
+            _BRANCH_REACH=1 << 30,
+            _FILL_BYTE=0xCC,
+        )
+        self.assertEqual(jumpy.randomize_layout({"foo": (0x1000, 0x1004)}), {})
+        broken = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        broken.arch = SimpleNamespace(
+            disassembler=lambda: SimpleNamespace(detail=False),
+            layout_hazard=lambda code, in_image, md=None: False,
+            has_jump_table=Mock(side_effect=RuntimeError("boom")),
+            _BRANCH_REACH=1 << 30,
+            _FILL_BYTE=0xCC,
+        )
+        self.assertEqual(broken.randomize_layout({"foo": (0x1000, 0x1004)}), {})
+
+    def test_randomize_layout_retries_unrelocatable_blobs(self):
+
+        elf = self._layout_elf(
+            {0x1000: b"\xc3\x90\x90\x90", 0x2000: b"\xc3\x90\x90\x90"}
+        )
+        calls = []
+
+        def relocate(code, fs, new_base, reloc_map, md, orig_base):
+            calls.append(fs)
+            if fs == 0x1000:
+                raise info._Unrelocatable("never")
+            return code
+
+        elf._relocate_blob = relocate
+        result = elf.randomize_layout(
+            {"foo": (0x1000, 0x1004), "bar": (0x2000, 0x2004)}, seed=7
+        )
+        self.assertEqual(list(result), ["bar"])
+        self.assertEqual(elf.writes[0][1], b"\xc3\x90\x90\x90")
+        elf._relocate_blob = Mock(side_effect=info._Unrelocatable("never"))
+        self.assertEqual(elf.randomize_layout({"foo": (0x1000, 0x1004)}, seed=7), {})
+        self.assertEqual(elf.moved_functions, {})
+
+    def test_randomize_layout_pie_and_broken_loader(self):
+
+        elf = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        elf.is_pie = True
+        elf.loader = SimpleNamespace(main_object=SimpleNamespace(mapped_base=0x10000))
+        result = elf.randomize_layout({"foo": (0x11000, 0x11004)}, seed=9)
+        self.assertEqual(list(result), ["foo"])
+        self.assertEqual(list(elf.moved_functions), [0x1000])
+        broken = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        broken.loader = None
+        result = broken.randomize_layout({"foo": (0x1000, 0x1004)}, seed=9)
+        self.assertEqual(list(result), ["foo"])
+
+    def test_randomize_layout_mapping_failure(self):
+        import ctypes
+
+        elf = self._layout_elf({0x1000: b"\xc3\x90\x90\x90"})
+        elf.mmap = lambda *args: ctypes.c_void_p(-1).value
+        with self.assertRaises(OSError):
+            elf.randomize_layout({"foo": (0x1000, 0x1004)}, seed=11)
+
+
+class TestElfFakeMethods(unittest.TestCase):
+    def _bare_elf(self):
+        elf = info.Elf.__new__(info.Elf)
+        elf.loader = SimpleNamespace(
+            main_object=SimpleNamespace(mapped_base=0, binary="prog", segments=[])
+        )
+        elf.arch = SimpleNamespace(_POINTER_SIZE=8)
+        elf.runtime_base = 0x400000
+        elf.mapped_regions = []
+        elf.is_pie = False
+        elf.moved_functions = {}
+        elf.layout_names = {}
+        elf.relocated_units = {}
+        elf.stack_base = 1
+        elf.stack_top = 2
+        elf.writes = []
+        return elf
+
+    def test_close_unmaps_regions_and_resets_state(self):
+        import ctypes
+
+        elf = self._bare_elf()
+        elf.mapped_regions = [
+            (0x1000, 0x100),
+            (ctypes.c_void_p(0x2000), ctypes.c_size_t(0x100)),
+            (SimpleNamespace(value=0x3000), SimpleNamespace(value=0x100)),
+            ("bad", "bad"),
+            (0, 0x100),
+            (0x4000, 0),
+        ]
+        calls = []
+
+        def munmap(addr, size):
+            calls.append((addr.value, size.value))
+            if addr.value == 0x3000:
+                raise OSError("cannot unmap")
+
+        with patch.object(info.Elf, "munmap", side_effect=munmap):
+            elf.close()
+        self.assertEqual(calls, [(0x1000, 0x100), (0x2000, 0x100), (0x3000, 0x100)])
+        self.assertEqual(elf.mapped_regions, [])
+        self.assertEqual(elf.runtime_base, 0)
+        self.assertEqual((elf.stack_base, elf.stack_top), (0, 0))
+        self.assertEqual(elf.moved_functions, {})
+        self.assertEqual(elf.layout_names, {})
+        self.assertEqual(elf.relocated_units, {})
+
+    def test_close_without_regions_attribute(self):
+
+        elf = info.Elf.__new__(info.Elf)
+        elf.close()
+        self.assertEqual(elf.mapped_regions, [])
+
+    def test_write_and_read_memory_roundtrip(self):
+        import ctypes
+
+        elf = self._bare_elf()
+        buf = ctypes.create_string_buffer(b"\x00" * 8)
+        elf.write_memory(ctypes.addressof(buf), "AB")
+        elf.write_memory(ctypes.addressof(buf) + 2, b"CD")
+        self.assertEqual(buf.raw[:4], b"ABCD")
+        self.assertEqual(elf.read_memory(ctypes.addressof(buf), 4), b"ABCD")
+
+    def test_segment_runtime_ranges_flags_and_types(self):
+
+        elf = self._bare_elf()
+        elf.loader.main_object.segments = [
+            SimpleNamespace(vaddr=0x1000, memsize=0x100, type="PT_LOAD", flags=5),
+            SimpleNamespace(vaddr=0x2000, memsize=0x100, type="PT_GNU_STACK"),
+            SimpleNamespace(vaddr=0x3000, memsize=0x100),
+            SimpleNamespace(
+                vaddr=0x4000,
+                memsize=0x100,
+                type="PT_LOAD",
+                header=SimpleNamespace(p_flags=3),
+            ),
+            SimpleNamespace(vaddr=0x5000, memsize=0x100, type="PT_LOAD", flags="rw-"),
+            SimpleNamespace(vaddr=0x6000, memsize=0x100, type="PT_LOAD", flags=None),
+        ]
+        ranges = elf.segment_runtime_ranges()
+        self.assertEqual(
+            ranges,
+            [
+                (0x1000, 0x100, 0x401000, "RX"),
+                (0x3000, 0x100, 0x403000, ""),
+                (0x4000, 0x100, 0x404000, "WX"),
+                (0x5000, 0x100, 0x405000, "rw-"),
+                (0x6000, 0x100, 0x406000, ""),
+            ],
+        )
+        elf.runtime_base = 0
+        with self.assertRaises(RuntimeError):
+            elf.segment_runtime_ranges()
+
+    def test_runtime_addr_hit_and_miss(self):
+
+        elf = self._bare_elf()
+        elf.segment_runtime_ranges = lambda: [(0x1000, 0x100, 0x400000, "RX")]
+        self.assertEqual(elf.runtime_addr(0x1010), 0x400010)
+        with self.assertRaises(ValueError):
+            elf.runtime_addr(0x2000)
+
+    def test_text_range_from_section_header(self):
+
+        elf = self._bare_elf()
+        elf.loader.main_object.binary = _write_binary(self, b"\x7fELF")
+        section = SimpleNamespace(header={"sh_addr": 0x1000, "sh_size": 0x100})
+        fake = SimpleNamespace(get_section_by_name=lambda name: section)
+        with patch.object(info, "ELFFile", return_value=fake):
+            self.assertEqual(elf._text_range(), (0x1000, 0x1100))
+        fake_none = SimpleNamespace(get_section_by_name=lambda name: None)
+        with patch.object(info, "ELFFile", return_value=fake_none):
+            self.assertIsNone(elf._text_range())
+        elf.loader.main_object.binary = "/does/not/exist"
+        self.assertIsNone(elf._text_range())
+
+    def test_map_code_region_fallback_and_failure(self):
+        import ctypes
+
+        elf = self._bare_elf()
+        elf.segment_runtime_ranges = lambda: [(0, 0x10000, 0x400000, "RX")]
+        buf = ctypes.create_string_buffer(b"\x00" * 0x10000)
+        addr = ctypes.addressof(buf)
+        elf.mmap = lambda *args: addr
+        elf.munmap = lambda *args: 0
+        aligned = elf._map_code_region(32, 16)
+        self.assertEqual(aligned, (addr + 15) & ~15)
+        self.assertEqual(elf.mapped_regions, [(addr, 4096)])
+        elf.mmap = lambda *args: ctypes.c_void_p(-1).value
+        with self.assertRaises(OSError):
+            elf._map_code_region(32, 16)
+
+    def test_apply_copy_copies_and_warns(self):
+        import ctypes
+
+        elf = self._bare_elf()
+        src = ctypes.create_string_buffer(b"12345678")
+        dst = ctypes.create_string_buffer(b"\x00" * 8)
+        place = ctypes.addressof(dst)
+        sym = SimpleNamespace(name="obj", entry={"st_size": 4})
+        with patch.object(
+            info, "_resolve_external", return_value=ctypes.addressof(src)
+        ):
+            elf._apply_copy(place, sym)
+        self.assertEqual(dst.raw[:4], b"1234")
+        with patch.object(info, "_resolve_external", return_value=None):
+            elf._apply_copy(place, sym)
+        self.assertEqual(dst.raw[:8], b"\x00" * 8)
+        bad_size = SimpleNamespace(name="obj", entry={"st_size": 0})
+        with patch.object(
+            info, "_resolve_external", return_value=ctypes.addressof(src)
+        ):
+            elf._apply_copy(place, bad_size)
+        self.assertEqual(dst.raw[:8], b"\x00" * 8)
+        no_entry = SimpleNamespace(name="obj", entry={})
+        dst2 = ctypes.create_string_buffer(b"\x00" * 8)
+        with patch.object(
+            info, "_resolve_external", return_value=ctypes.addressof(src)
+        ):
+            elf._apply_copy(ctypes.addressof(dst2), no_entry)
+        self.assertEqual(dst2.raw[:8], b"12345678")
+        ctypes.memmove(place, b"XYZW", 4)
+        with patch.object(
+            info,
+            "_resolve_external",
+            return_value=ctypes.addressof(src),
+        ):
+            with patch.object(
+                info.ctypes, "memmove", side_effect=ctypes.ArgumentError("bad")
+            ):
+                elf._apply_copy(place, sym)
+        self.assertEqual(dst.raw[:8], b"\x00" * 8)
+
+    def test_resolve_ifuncs_limit_and_fallback(self):
+
+        elf = self._bare_elf()
+        elf.loader.main_object.binary = "prog"
+        symbols = [("a", 1, 1), ("b", 2, 1), ("c", 3, 1)]
+        with (
+            patch.object(info, "_dlopen_quiet", return_value=Mock()) as dlopen,
+            patch.object(info, "_ifunc_symbols", return_value=symbols),
+            patch.object(info, "_resolve_external", side_effect={"a": 0xA}.get),
+            patch.object(
+                info, "_dlsym", side_effect=lambda handle, name: {"b": 0xB}.get(name)
+            ),
+        ):
+            found = elf.resolve_ifuncs(limit=2)
+        dlopen.assert_called_once_with("prog")
+        self.assertEqual(found, {"a": 0xA, "b": 0xB})
+        self.assertEqual(elf.ifuncs, found)
+
+    def test_relocated_addresses_skips_bad_records(self):
+
+        elf = self._bare_elf()
+        elf.runtime_addr = lambda addr: addr + 0x400000
+        elf.applied_relocs = [
+            {"offset": 0x10},
+            {"bad": 1},
+            42,
+            {"offset": "bad"},
+        ]
+        self.assertEqual(elf.relocated_addresses(), {0x400010})
+
+    def test_perf_map_entries_segments_symbols_and_moved(self):
+
+        elf = self._bare_elf()
+        elf.loader.main_object.binary = _write_binary(self, b"\x7fELF")
+        elf.segment_runtime_ranges = lambda: [
+            (0x1000, 0x100, 0x400000, "RX"),
+            (0x2000, 0, 0x401000, "RW"),
+        ]
+        elf.moved_functions = {0x1000: (0x1010, 0x500000)}
+        elf.layout_names = {"foo": 0x500000, "other": 0x600000}
+
+        def sym(name, st_type="STT_FUNC", shndx="1", size=16, value=0x1000):
+            return SimpleNamespace(
+                name=name,
+                entry={
+                    "st_info": {"type": st_type},
+                    "st_shndx": shndx,
+                    "st_size": size,
+                    "st_value": value,
+                },
+            )
+
+        good = sym("func")
+        bad_entry = SimpleNamespace(name="bad", entry={})
+        symbols = [
+            good,
+            sym("object", "STT_OBJECT"),
+            sym("note", "STT_NOTYPE", value=0x1000),
+            bad_entry,
+            sym("section", "STT_SECTION"),
+            sym("undef", shndx="SHN_UNDEF"),
+            sym("", size=16),
+            sym("tiny", size=0),
+            sym("func"),
+        ]
+        section = SimpleNamespace(iter_symbols=lambda: iter(symbols))
+        fake = SimpleNamespace(
+            get_section_by_name=lambda name: section if name == ".symtab" else None
+        )
+
+        def get_symbol(name, value=0):
+            if name == "object":
+                raise ValueError("gone")
+            return value + 0x400000
+
+        elf.get_symbol = get_symbol
+        binary = os.path.basename(elf.loader.main_object.binary)
+        with patch.object(info, "ELFFile", return_value=fake):
+            entries = elf.perf_map_entries()
+        self.assertEqual(
+            entries,
+            [
+                (0x400000, 0x100, f"perf_exec:{binary}:seg0"),
+                (0x401000, 16, "func"),
+                (0x401000, 16, "note"),
+                (0x500000, 0x10, "foo"),
+            ],
+        )
+        bare = info.Elf.__new__(info.Elf)
+        bare.loader = SimpleNamespace(
+            main_object=SimpleNamespace(binary="/does/not/exist")
+        )
+        bare.segment_runtime_ranges = lambda: []
+        bare.moved_functions = {}
+        bare.layout_names = {}
+        self.assertEqual(bare.perf_map_entries(), [])
+        self.assertEqual(bare.perf_map_entries(include_symbols=False), [])
+        with (
+            patch.object(info, "ELFFile", return_value=fake),
+            patch.object(info, "write_perf_map", return_value="written") as write,
+        ):
+            self.assertEqual(elf.write_perf_map(pid=7, path="p"), "written")
+        write.assert_called_once()
+        self.assertEqual(write.call_args.kwargs["pid"], 7)
+
+    def test_disable_aslr_and_resolve_ifunc_at(self):
+
+        elf = self._bare_elf()
+        elf.arch = SimpleNamespace()
+        fake_libc = SimpleNamespace(personality=Mock(return_value=0))
+        with patch.object(info.Elf, "libc", fake_libc):
+            elf._disable_aslr()
+        fake_libc.personality.assert_called_once_with(0x40000)
+        fake_libc.personality = Mock(side_effect=OSError("nope"))
+        with patch.object(info.Elf, "libc", fake_libc):
+            elf._disable_aslr()
+        elf.ifunc_names = lambda: {0x1000: "foo"}
+        with patch.object(info, "_resolve_external", return_value=0xABCD):
+            self.assertEqual(elf._resolve_ifunc_at(0x1000, 0x1111), 0xABCD)
+        with patch.object(info, "_resolve_external", return_value=None):
+            self.assertEqual(elf._resolve_ifunc_at(0x1000, 0x1111), 0x1111)
+
+    def test_place_code_happy_path_and_cache(self):
+        import ctypes
+
+        from perf.arch import x86_64 as real_arch
+
+        elf = self._bare_elf()
+        elf.arch = real_arch
+        source = b"\x55\x48\x89\xe5\x5d\xc3"
+        region = ctypes.addressof(ctypes.create_string_buffer(b"\x00" * 4096))
+        elf.buf = ctypes.c_char.from_address(region)
+        elf.region = region
+        elf.runtime_addr = int
+        elf.read_memory = lambda addr, size: source[:size]
+        elf._map_code_region = lambda size, align: region
+        captured = {}
+
+        def relocate_span(blob, fs, new_base, reloc_map, md, orig_base):
+            captured["reloc_map"] = reloc_map
+            return blob
+
+        elf._relocate_span_blob = relocate_span
+        elf.write_memory = lambda addr, blob: elf.writes.append((addr, bytes(blob)))
+        elf.moved_functions = {
+            0x1000: (0x1006, 0x9999),
+            0x2000: (0x2004, 0x8888),
+        }
+        placed = elf.place_code(0x1000, 0x1006, 16)
+        self.assertEqual(placed, region)
+        self.assertEqual(elf.relocated_units, {(0x1000, 0x1006, 16, False): region})
+        self.assertEqual(elf.writes, [(region, source)])
+        self.assertEqual(
+            captured["reloc_map"],
+            {0x1000: (0x1006, region), 0x2000: (0x2004, 0x8888)},
+        )
+        elf.read_memory = Mock(side_effect=RuntimeError("must not read"))
+        self.assertEqual(elf.place_code(0x1000, 0x1006, 16), region)
+
+    def test_place_code_rejects_and_wraps_failures(self):
+
+        elf = self._bare_elf()
+        elf.runtime_addr = int
+        with self.assertRaises(ValueError):
+            elf.place_code(0x1000, 0x1000, 16)
+        with self.assertRaises(ValueError):
+            elf.place_code(0x1000, 0x1004, 3)
+        elf.runtime_base = 0
+        self.assertEqual(elf.place_code(0x1000, 0x1004, 1), 0x1000)
+        elf.relocated_units = {(0x1000, 0x1004, 16, False): 0x7777}
+        self.assertEqual(elf.place_code(0x1000, 0x1004, 16), 0x7777)
+        elf.relocated_units = {}
+        with self.assertRaises(RuntimeError):
+            elf.place_code(0x1000, 0x1004, 16)
+        elf.runtime_base = 0x400000
+        from perf.arch import x86_64 as real_arch
+
+        elf.arch = real_arch
+        elf.read_memory = Mock(side_effect=RuntimeError("gone"))
+        with self.assertRaises(info._Unrelocatable):
+            elf.place_code(0x1000, 0x1004, 16)
+        elf.read_memory = lambda addr, size: b""
+        with self.assertRaises(info._Unrelocatable):
+            elf.place_code(0x1000, 0x1004, 16)
+        elf.read_memory = lambda addr, size: b"\x90" * size
+
+        def bad_disasm(blob, addr):
+            raise RuntimeError("bad md")
+
+        bad_md = SimpleNamespace(disasm=bad_disasm, detail=False)
+        with self.assertRaises(info._Unrelocatable):
+            elf.place_code(0x1000, 0x1004, 16, md=bad_md)
+        short_md = SimpleNamespace(
+            disasm=lambda blob, addr: iter([SimpleNamespace(size=1)]),
+            detail=False,
+        )
+        with self.assertRaises(info._Unrelocatable):
+            elf.place_code(0x1000, 0x1004, 16, md=short_md)
+        empty_md = SimpleNamespace(disasm=lambda blob, addr: iter(()), detail=False)
+        with self.assertRaises(info._Unrelocatable):
+            elf.place_code(0x1000, 0x1004, 16, md=empty_md)
+
+    def test_place_code_terminate_and_jump_table(self):
+        import ctypes
+
+        from perf.arch import x86_64 as real_arch
+
+        elf = self._bare_elf()
+        elf.arch = real_arch
+        elf.runtime_addr = int
+        elf.read_memory = lambda addr, size: b"\xc3\x90\x90"[:size]
+        region = ctypes.addressof(ctypes.create_string_buffer(b"\x00" * 4096))
+        elf.buf = ctypes.c_char.from_address(region)
+        elf._map_code_region = lambda size, align: region
+        elf._relocate_span_blob = lambda blob, fs, new_base, reloc_map, md, orig_base: (
+            blob
+        )
+        elf.write_memory = lambda addr, blob: elf.writes.append((addr, bytes(blob)))
+        placed = elf.place_code(0x1000, 0x1003, 16, terminate=True)
+        self.assertEqual(placed, region)
+        self.assertTrue(elf.writes[0][1].startswith(b"\xc3"))
+        self.assertGreater(len(elf.writes[0][1]), 1)
+        jumpy = self._bare_elf()
+        jumpy.arch = SimpleNamespace(
+            disassembler=real_arch.disassembler,
+            has_jump_table=lambda blob, base: True,
+        )
+        jumpy.runtime_addr = int
+        jumpy.read_memory = lambda addr, size: b"\xc3\x90\x90"[:size]
+        jumpy._map_code_region = lambda size, align: region
+        with self.assertRaises(info._Unrelocatable):
+            jumpy.place_code(0x1000, 0x1003, 16)
+        jumpy.arch.has_jump_table = Mock(side_effect=RuntimeError("boom"))
+        jumpy._relocate_span_blob = (
+            lambda blob, fs, new_base, reloc_map, md, orig_base: blob
+        )
+        jumpy.write_memory = lambda addr, blob: jumpy.writes.append((addr, bytes(blob)))
+        self.assertEqual(jumpy.place_code(0x1000, 0x1003, 16), region)
+        jumpy.relocated_units = {}
+        jumpy._relocate_span_blob = Mock(side_effect=RuntimeError("nope"))
+        with self.assertRaises(info._Unrelocatable) as ctx:
+            jumpy.place_code(0x1000, 0x1003, 16)
+        self.assertIn("nope", str(ctx.exception))
+        jumpy._relocate_span_blob = Mock(side_effect=info._Unrelocatable("stuck"))
+        with self.assertRaises(info._Unrelocatable) as ctx:
+            jumpy.place_code(0x1000, 0x1003, 16)
+        self.assertIn("stuck", str(ctx.exception) + str(ctx.exception.__cause__))
+
+    def test_reachable_region_end_real_code(self):
+        from perf.arch import x86_64 as real_arch
+
+        elf = self._bare_elf()
+        elf.arch = real_arch
+        cases = [
+            (b"\x90\xc3", 2),
+            (b"\xe8\x00\x00\x00\x00\xc3", 6),
+            (b"\xeb\xfe", 2),
+            (b"\x74\x01\x90\xc3", 4),
+            (b"\xff\xd0\xc3", 3),
+            (b"\x55\x48\x89\xe5\x5d\xc3", 6),
+        ]
+        for source, expected in cases:
+            with self.subTest(source=source.hex()):
+                self.assertEqual(elf._reachable_region_end(source, 0x1000), expected)
+
+    def test_reachable_region_end_errors(self):
+
+        elf = self._bare_elf()
+
+        def bad_disasm(blob, addr):
+            raise RuntimeError("bad md")
+
+        bad_md = SimpleNamespace(disasm=bad_disasm, detail=False)
+        with self.assertRaises(info._Unrelocatable):
+            elf._reachable_region_end(b"\x90\xc3", 0x1000, bad_md)
+        empty_md = SimpleNamespace(disasm=lambda blob, addr: iter(()), detail=False)
+        with self.assertRaises(info._Unrelocatable):
+            elf._reachable_region_end(b"\x90\xc3", 0x1000, empty_md)
+        zero_md = SimpleNamespace(
+            disasm=lambda blob, addr: iter([SimpleNamespace(size=0)]),
+            detail=False,
+        )
+        with self.assertRaises(info._Unrelocatable):
+            elf._reachable_region_end(b"\x90\xc3", 0x1000, zero_md)
+        wide_md = SimpleNamespace(
+            disasm=lambda blob, addr: iter(
+                [SimpleNamespace(size=99, mnemonic="nop", operands=[])]
+            ),
+            detail=False,
+        )
+        with self.assertRaises(info._Unrelocatable):
+            elf._reachable_region_end(b"\x90\xc3", 0x1000, wide_md)
+
+        class BadInsn:
+            size = 2
+            mnemonic = "call"
+
+            @property
+            def operands(self):
+                raise RuntimeError("bad operands")
+
+        elf.arch = SimpleNamespace(
+            is_call=lambda insn: True,
+            is_jump=lambda insn: False,
+            is_unconditional_jump=lambda mnemonic: False,
+            is_return_mnemonic=lambda mnemonic: False,
+            disassembler=lambda: bad_md,
+        )
+        md = SimpleNamespace(disasm=lambda blob, addr: iter([BadInsn()]), detail=False)
+        self.assertEqual(elf._reachable_region_end(b"\x90\xc3", 0x1000, md), 2)
+
+    def test_offset_to_vaddr_and_file_vaddr(self):
+
+        elf = self._bare_elf()
+        elf.loader.main_object.segments = [
+            SimpleNamespace(offset="bad", vaddr=0x9999, filesize=1),
+            SimpleNamespace(offset=0x1000, vaddr=0x4000, filesize=0x100),
+        ]
+        elf.loader.main_object.mapped_base = 0x400000
+        self.assertEqual(elf._offset_to_vaddr(0x1010), 0x4010)
+        self.assertEqual(elf._offset_to_vaddr(0x9000), 0x9000)
+        elf.is_pie = True
+        self.assertEqual(elf._offset_to_vaddr(0x1010), 0x4010 - 0x400000)
+        elf.loader = None
+        self.assertEqual(elf._file_vaddr(0x4010), 0x4010)
+
+
+class TestMapHelpers(unittest.TestCase):
+    def test_live_ranges_and_overlap(self):
+        from unittest.mock import mock_open
+
+        lines = "00400000-00401000 r-xp\nbadline\nzz-zz r--\n00500000-00502000 rw-\n"
+        with patch("builtins.open", mock_open(read_data=lines)):
+            self.assertEqual(
+                info._live_ranges(),
+                [(0x400000, 0x401000), (0x500000, 0x502000)],
+            )
+        with patch("builtins.open", side_effect=OSError("no maps")):
+            self.assertEqual(info._live_ranges(), [])
+        with patch.object(info, "_live_ranges", return_value=[(0x1000, 0x2000)]):
+            self.assertEqual(info._live_overlap(0x1800, 0x100), (0x1000, 0x2000))
+            self.assertIsNone(info._live_overlap(0x9000, 0x100))
+
+    def test_module_mappings_parses_maps(self):
+        from unittest.mock import mock_open
+
+        lines = (
+            "00400000-00401000 r-xp 00000000 08:01 1 /lib/prog\n"
+            "short\n"
+            "00401000-00402000 r--p 00001000 08:01 2 relative/path\n"
+            "00402000-00403000 rw-p 00002000 08:01 3 /lib/prog (deleted)\n"
+            "bad-hex-00403000 rw-p 00003000 08:01 4 /lib/prog\n"
+        )
+        with patch("builtins.open", mock_open(read_data=lines)):
+            with patch.object(os.path, "realpath", side_effect=lambda p: p):
+                self.assertEqual(
+                    info._module_mappings("/lib/prog"),
+                    ((0x400000, 0x401000, 0), (0x402000, 0x403000, 0x2000)),
+                )
+        with patch("builtins.open", side_effect=OSError("no maps")):
+            self.assertEqual(info._module_mappings("/lib/prog"), ())
+
+    def test_module_base_matches_segments(self):
+        from unittest.mock import mock_open
+
+        segments = [
+            {
+                "p_offset": 0x1000,
+                "p_vaddr": 0x401000,
+                "p_memsz": 0x100,
+                "p_type": "PT_LOAD",
+            },
+            {
+                "p_offset": 0x2000,
+                "p_vaddr": 0x402000,
+                "p_memsz": 0x100,
+                "p_type": "PT_GNU_STACK",
+            },
+        ]
+        fake = SimpleNamespace(iter_segments=lambda: iter(segments))
+        mappings = (
+            (0x500000, 0x501000, 0x1000),
+            (0x600000, 0x601000, 0x9000),
+        )
+        with (
+            patch.object(info, "ELFFile", return_value=fake),
+            patch.object(info, "_module_mappings", return_value=mappings),
+            patch("builtins.open", mock_open(read_data=b"\x7fELF")),
+        ):
+            self.assertEqual(info._module_base("prog", 0x500010), 0x500000 - 0x401000)
+            self.assertEqual(info._module_base("prog", 0x600010), 0x600000 - 0x9000)
+            self.assertIsNone(info._module_base("prog", 0x700000))
+        with patch("builtins.open", side_effect=OSError("no file")):
+            self.assertIsNone(info._module_base("prog", 0x500010))

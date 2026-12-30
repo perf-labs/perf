@@ -1,0 +1,45 @@
+{
+  "name": "sifive_p550",
+  "vendor": "si_five",
+  "family": "core",
+  "isa": "rv64gc",
+  "pipeline": {
+    "issue_width": 3,
+    "uop_buffer_size": 96,
+    "load_latency_cycles": 4
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 9
+  },
+  "features": [
+    "a",
+    "arch_test",
+    "atomic",
+    "c",
+    "cmodel_medlow",
+    "compressed",
+    "d",
+    "div",
+    "f",
+    "fdiv",
+    "flen",
+    "float_abi_double",
+    "fsqrt",
+    "i",
+    "m",
+    "misaligned_avoid",
+    "mul",
+    "muldiv",
+    "v_intrinsic",
+    "xlen",
+    "zaamo",
+    "zalrsc",
+    "zca",
+    "zcd",
+    "zicsr",
+    "zifencei",
+    "zmmul"
+  ],
+  "metrics": {},
+  "dcache": {}
+}

@@ -54,8 +54,8 @@ Benchmark/profile input is aggregated by default.
 | `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                 |
 | `-i`, `--interactive`   | Open IPython with `perf` and the result frame `df`                                                        |
 
-Defaults for `-e`, `-g`, and `-s` come from `[view]` in `etc/perfconfig` (see
-[`etc/README.md`](../../../etc/README.md)). Every name in `-e` must exist in
+Defaults for `-e`, `-g`, and `-s` come from `[view]` in `src/perf/cfg.ini` (see
+[`src/README.md`](../../../src/README.md)). Every name in `-e` must exist in
 the data (or be a computable expression); missing events fail with the
 available column list rather than producing an empty column.
 
@@ -79,7 +79,7 @@ perf view -e 'size/latency' -- analyze.json
 ```
 
 - Metric aliases (`@ipc`, `@branch-miss-rate`, `@cache-miss-rate`, ...) are
-  defined in `etc/perfconfig`; see [`etc/README.md`](../../../etc/README.md#aliases).
+  defined in `src/perf/cfg.ini`; see [`src/README.md`](../../../src/README.md#aliases).
   They evaluate only when the columns they reference are present in the data.
 - `-e` names must match existing columns after expression evaluation; a
   missing dependency fails with `events not found in data: ...; available:
@@ -154,7 +154,7 @@ analysis; changes in the interactive session are not written back to artifacts.
   `tid` when per-thread behavior matters rather than collapsing all threads.
 
 See [`bin/README.md`](../../../bin/README.md#perf-view),
-[`etc/README.md`](../../../etc/README.md), and
+[`src/README.md`](../../../src/README.md), and
 [`TUTORIAL.md`](../../../TUTORIAL.md).
 
 ## Python API

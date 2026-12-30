@@ -1,0 +1,62 @@
+{
+  "name": "cortex_a78",
+  "vendor": "arm",
+  "family": "core",
+  "isa": "armv8.2-a",
+  "codename": "A78",
+  "year": 2020,
+  "pipeline": {
+    "decode_width": 4,
+    "issue_width": 5,
+    "execution_ports": 13,
+    "rob_size": 160,
+    "rs_size": 120,
+    "uop_cache_size": 1536,
+    "loop_uop_buffer_size": 16,
+    "rename_width": 6,
+    "threads_per_core": 1,
+    "stores_per_cycle": 2,
+    "loads_per_cycle": 3,
+    "mem_ops_per_cycle": 3,
+    "ipc_st": 2.5,
+    "ipc_improvement_pct": 7.3
+  },
+  "dcache": {
+    "l1i_kb": 32,
+    "l1d_kb": 32,
+    "l2_kb": 512,
+    "l3_kb_per_core": 1000,
+    "l1d_latency_cycles": 4,
+    "l2_latency_cycles": 9,
+    "l3_latency_cycles": 30
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 10
+  },
+  "features": [
+    "aes",
+    "arm_fp",
+    "arm_neon",
+    "atomics",
+    "clz",
+    "crc32",
+    "crypto",
+    "directed_rounding",
+    "div",
+    "dotprod",
+    "f16",
+    "fma",
+    "fp16_scalar_arithmetic",
+    "fp16_vector_arithmetic",
+    "idiv",
+    "ldrex",
+    "numeric_maxmin",
+    "profile",
+    "qrdmx",
+    "rcpc",
+    "sha2",
+    "ssbs",
+    "unaligned"
+  ],
+  "metrics": {}
+}

@@ -30,7 +30,7 @@ perf.benchmark(
     event=["duration_time"],
     config=config,
     data={
-        "regs": {"rsi": 1, "rdx": 8},
+        "reg": {"rsi": 1, "rdx": 8},
         "mem": {"0x5200000000": 0x1122334455667788},
     },
     teardown=["heap_report"],
@@ -51,7 +51,7 @@ for mode in ("latency", "throughput"):
         event=["duration_time"],
         config=config,
         data={
-            "regs": {"rdi": addr},
+            "reg": {"rdi": addr},
             "mem": {f"0x{addr:x}": 0x123456789ABCDEF0},
         },
         teardown=["stack_report"],

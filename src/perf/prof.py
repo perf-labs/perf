@@ -36,16 +36,19 @@ import meteorjson as orjson
 import pandas as pd
 from elftools.elf.elffile import ELFFile
 
+import perf.elf as _elfinfo
+import perf.sys as _sysinfo
 from perf import cfg as _cfg
 from perf.arch import arch as get_arch
 from perf.bench import _id_hash
-from perf.core.elf import (
+from perf.data import expand_aliases
+from perf.elf import (
     _elf_function_bounds,
     image_end,
     is_shared_library,
     resolve_exec,
 )
-from perf.core.pmc import (
+from perf.pmc import (
     _DURATION_TIME,
     _FORK_LOCK,
     _PTRACE_CONT,
@@ -72,7 +75,6 @@ from perf.core.pmc import (
     with_leader,
     write_mem,
 )
-from perf.data import expand_aliases
 from perf.util import (
     begin_stage,
     end_stage,
@@ -82,8 +84,7 @@ from perf.util import (
     with_progress,
 )
 
-from .core import elf as _elfinfo, sys as _sysinfo
-from .core.elf import _region_offset, functions, perf_labels
+from .elf import _region_offset, functions, perf_labels
 
 __all__ = [
     "RingReader",

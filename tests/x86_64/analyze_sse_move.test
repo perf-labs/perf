@@ -4,8 +4,8 @@
 # RUN: cat %t.log %t.err | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: movaps xmm0, xmm1 0.000 0.270 0.000
+# CHECK: movaps xmm0, xmm1 1.000 0.270 0.000
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK: movups xmm0, xmm1 0.000 0.270 0.000
+# CHECK: movups xmm0, xmm1 1.000 0.270 0.000
 # CHECK-NOT: Traceback

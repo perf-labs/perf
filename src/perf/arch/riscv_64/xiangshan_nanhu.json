@@ -1,0 +1,46 @@
+{
+  "name": "xiangshan_nanhu",
+  "vendor": "xiang_shan",
+  "family": "core",
+  "isa": "rv64gc",
+  "pipeline": {
+    "issue_width": 6,
+    "uop_buffer_size": 256,
+    "loop_uop_buffer_size": 48,
+    "load_latency_cycles": 4
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 11
+  },
+  "features": [
+    "a",
+    "arch_test",
+    "atomic",
+    "c",
+    "cmodel_medlow",
+    "compressed",
+    "d",
+    "div",
+    "f",
+    "fdiv",
+    "flen",
+    "float_abi_double",
+    "fsqrt",
+    "i",
+    "m",
+    "misaligned_avoid",
+    "mul",
+    "muldiv",
+    "v_intrinsic",
+    "xlen",
+    "zaamo",
+    "zalrsc",
+    "zca",
+    "zcd",
+    "zicsr",
+    "zifencei",
+    "zmmul"
+  ],
+  "metrics": {},
+  "dcache": {}
+}

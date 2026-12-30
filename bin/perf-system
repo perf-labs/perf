@@ -250,7 +250,7 @@ def _info(args):
         table = df
         if "freq" in table.columns:
             table = table.assign(
-                freq=[perf.core.sys.format_hz(v) for v in table["freq"]]
+                freq=[perf.sys.format_hz(v) for v in table["freq"]]
             )
         print(format_trace_table(table))
     if getattr(args, "interactive", False):

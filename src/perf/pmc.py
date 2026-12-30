@@ -232,6 +232,7 @@ _RUN_MEMORY_FRACTION = 0.5
 _MEMORY_CHECK_EVERY = 4
 _MEMORY_STATE = threading.local()
 _PROBE_TIMEOUT = 10.0
+_PROBE_DEATH_GRACE = 1.0
 _MODEL_PROBE_TIMEOUT = 0.5
 _FATAL_SIGNALS = tuple(
     s
@@ -1611,7 +1612,7 @@ def _func_prototype(proto, data=None):
     n = 0
     if data:
         arg_regs = list(get_arch()._ARG_REGS or [])
-        regs = (data or {}).get("regs") or {}
+        regs = (data or {}).get("reg") or {}
         canon_regs = set()
         for k in regs:
             try:
@@ -2529,7 +2530,7 @@ def _map_scratch_reg_pages(models):
     lo = _ARCH._ASM_SCRATCH_BASE & ~(mmap.PAGESIZE - 1)
     hi = lo
     for m in models or ():
-        for value in (m.get("regs") or {}).values():
+        for value in (m.get("reg") or {}).values():
             for item in value if isinstance(value, (list, tuple)) else [value]:
                 try:
                     addr = int(item, 0) if isinstance(item, str) else int(item)
@@ -2690,16 +2691,47 @@ def _fallback_budget_bytes():
 
 def _reset_fatal_handlers():
     seen = set()
+    fatal = []
+    c_signal = getattr(PerfCounter.libc, "signal", None)
+    sig_dfl = int(signal.SIG_DFL)
     for signum in list(_FATAL_SIGNALS) + list(range(1, 32)):
         if signum in seen:
             continue
         seen.add(signum)
         if signum in (signal.SIGKILL, signal.SIGSTOP):
             continue
+        fatal.append(signum)
         try:
             signal.signal(signum, signal.SIG_DFL)
-        except (OSError, ValueError, RuntimeError):
             continue
+        except (OSError, ValueError, RuntimeError):
+            pass
+        if c_signal is not None:
+            try:
+                c_signal(int(signum), sig_dfl)
+            except Exception:
+                pass
+    unblock = getattr(signal, "pthread_sigmask", None)
+    if unblock is not None:
+        try:
+            unblock(signal.SIG_UNBLOCK, fatal)
+        except Exception:
+            pass
+
+
+def _disable_core_dumps():
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except Exception:
+        pass
+    try:
+        prctl = getattr(PerfCounter.libc, "prctl", None)
+        if prctl is not None:
+            prctl(4, 0, 0, 0, 0)
+    except Exception:
+        pass
 
 
 def _memory_text(path):
@@ -2981,6 +3013,7 @@ def _check_target_runnable_locked(fn, args, map_name=None, config=None):
             raise
         if pid == 0:
             _reset_fatal_handlers()
+            _disable_core_dumps()
             try:
                 os.close(read_fd)
             except OSError:
@@ -2996,16 +3029,49 @@ def _check_target_runnable_locked(fn, args, map_name=None, config=None):
             os._exit(0)
 
         os.close(write_fd)
+        returned = False
+        status = None
         try:
-            ready, _w, _x = select.select([read_fd], [], [], _PROBE_TIMEOUT)
-            returned = bool(ready) and os.read(read_fd, 1) == b"1"
-        except OSError:
-            returned = False
+            deadline = time.monotonic() + _PROBE_TIMEOUT
+            give_up = deadline + max(_PROBE_TIMEOUT, _PROBE_DEATH_GRACE)
+            pipe_done = False
+            saw_eof = False
+            while status is None:
+                status = _poll_waitpid(pid)
+                if status is not None:
+                    break
+                now = time.monotonic()
+                if now >= (deadline if saw_eof else give_up):
+                    break
+                if pipe_done:
+                    time.sleep(0.01)
+                    continue
+                try:
+                    ready, _w, _x = select.select(
+                        [read_fd], [], [], min(0.05, give_up - now)
+                    )
+                    data = os.read(read_fd, 1) if ready else None
+                except OSError:
+                    ready = []
+                    data = b""
+                if not ready:
+                    continue
+                pipe_done = True
+                saw_eof = data != b"1"
+                if data == b"1" and time.monotonic() <= deadline:
+                    returned = True
+            if status is None:
+                _kill(pid)
+                status = _waitpid(pid)[1]
+            elif not returned:
+                try:
+                    ready, _w, _x = select.select([read_fd], [], [], 0)
+                    data = os.read(read_fd, 1) if ready else b""
+                except OSError:
+                    data = b""
+                returned = data == b"1" and time.monotonic() <= deadline
         finally:
             os.close(read_fd)
-            if not returned:
-                _kill(pid)
-        status = _waitpid(pid)[1]
     if os.WIFSIGNALED(status) and os.WTERMSIG(status) != signal.SIGKILL:
         signum = os.WTERMSIG(status)
         what = _FAULT_MESSAGES.get(signum, f"signal {signum}")
@@ -3042,6 +3108,17 @@ def _waitpid(pid):
             if ex.errno == errno.EINTR:
                 continue
             raise
+
+
+def _poll_waitpid(pid):
+    while True:
+        try:
+            wpid, status = os.waitpid(pid, os.WNOHANG)
+        except OSError as ex:
+            if ex.errno == errno.EINTR:
+                continue
+            raise
+        return status if wpid == pid else None
 
 
 def _evict_jit_pages_locked():

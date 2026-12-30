@@ -24,17 +24,16 @@ import bisect
 import ctypes
 import functools
 import importlib
+import json
 import mmap
 import os
 import random
 import re
 import struct
 import threading
-import xml.etree.ElementTree as ET
 
 import capstone
 import keystone
-import meteorjson as orjson
 
 __all__ = [
     "COLUMNS",
@@ -1006,7 +1005,7 @@ _BRANDS = (
     ("whiskey lake", "KBL"),
     ("kaby lake", "KBL"),
     ("cascade lake", "CLX"),
-    ("skylake", "SKX"),
+    ("skylake", "SKL"),
     ("broadwell", "BDW"),
     ("haswell", "HSW"),
     ("ivy bridge", "IVB"),
@@ -1022,6 +1021,7 @@ _BRANDS = (
     ("emerald rapids", "EMR"),
     ("sapphire rapids", "EMR"),
     ("ryzen ai", "ZEN5"),
+    ("zen 6", "ZEN6"),
     ("zen 5", "ZEN5"),
     ("zen 4", "ZEN4"),
     ("zen 3", "ZEN3"),
@@ -1137,22 +1137,80 @@ def costs(insns, target=None):
     return out
 
 
-def _model(target=None):
-    target = _target_arch(target)
-    if not target:
-        return None
-    path = _xml_path()
-    if not path:
-        return None
-    try:
-        stat = os.stat(path)
-    except OSError:
-        return None
-    stamp = f"{stat.st_size:x}-{stat.st_mtime_ns:x}"
-    try:
-        return _parse(path, stamp, target)
-    except Exception:  # pragma: no cover - defensive
-        return None
+_TARGET_TO_ETC = {
+    "hsw": "haswell",
+    "bdw": "broadwell",
+    "skl": "skylake",
+    "kbl": "skylake",
+    "cfl": "skylake",
+    "clx": "cascadelake",
+    "cnl": "icelake",
+    "icl": "icelake",
+    "tgl": "tigerlake",
+    "rkl": "rocketlake",
+    "adl-p": "alderlake",
+    "adl-e": "gracemont",
+    "mtl-p": "meteorlake",
+    "mtl-e": "meteorlake",
+    "arl-p": "arrowlake",
+    "arl-e": "arrowlake",
+    "lnl": "lunarlake",
+    "ptl": "pantherlake",
+    "nvl": "novalake",
+    "emr": "emeraldrapids",
+    "spr": "sapphirerapids",
+    "gnr": "graniterapids",
+    "srf": "sierraforest",
+    "gdr": "grandridge",
+    "cwf": "clearwaterforest",
+    "dmr": "diamondrapids",
+    "znver1": "zen1",
+    "zen": "zen1",
+    "zen+": "zen2",
+    "znver2": "zen2",
+    "znver3": "zen3",
+    "znver4": "zen4",
+    "znver5": "zen5",
+    "znver6": "zen6",
+    "zen1": "zen1",
+    "zen2": "zen2",
+    "zen3": "zen3",
+    "zen4": "zen4",
+    "zen5": "zen5",
+    "zen6": "zen6",
+    "trm": "tremont",
+    "glm": "goldmont",
+    "glp": "goldmont_plus",
+    "haswell": "haswell",
+    "broadwell": "broadwell",
+    "skylake": "skylake",
+    "skylake-avx512": "skylake_avx512",
+    "skylake_avx512": "skylake_avx512",
+    "cascadelake": "cascadelake",
+    "icelake-client": "icelake",
+    "icelake-server": "icelake",
+    "icelake": "icelake",
+    "tigerlake": "tigerlake",
+    "rocketlake": "rocketlake",
+    "alderlake": "alderlake",
+    "gracemont": "gracemont",
+    "meteorlake": "meteorlake",
+    "arrowlake": "arrowlake",
+    "lunarlake": "lunarlake",
+    "pantherlake": "pantherlake",
+    "novalake": "novalake",
+    "sapphirerapids": "sapphirerapids",
+    "emeraldrapids": "emeraldrapids",
+    "graniterapids": "graniterapids",
+    "sierraforest": "sierraforest",
+    "grandridge": "grandridge",
+    "clearwaterforest": "clearwaterforest",
+    "diamondrapids": "diamondrapids",
+    "tremont": "tremont",
+    "goldmont": "goldmont",
+    "goldmont-plus": "goldmont_plus",
+    "goldmont_plus": "goldmont_plus",
+}
 
 
 _PROC_CPUINFO_MAP = {
@@ -1187,6 +1245,7 @@ def _proc_cpuinfo():
 
 
 @functools.cache
+@functools.cache
 def _cpu_info():
     return _proc_cpuinfo()
 
@@ -1210,7 +1269,7 @@ def _target_arch(target=None):
     stepping = _int(info.get("stepping"))
     if "intel" in vendor or "intel" in brand:
         if family == 6 and model == 0x55:
-            return "CLX" if stepping and stepping >= 6 else "SKX"
+            return "CLX" if stepping and stepping >= 6 else "skylake_avx512"
         if family == 6 and model in _INTEL_MODELS:
             return _INTEL_MODELS[model]
     elif "amd" in vendor or "amd" in brand:
@@ -1244,85 +1303,133 @@ def _int(value):
         return None
 
 
-def _xml_path():
-    return importlib.import_module("perf.arch").xml_path()
+def _configs_dir():
+    return importlib.import_module("perf.arch").configs_dir()
 
 
-def _cache_path(stamp, target):
-    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(target)).strip("._-")[:64]
-    cache_dir = importlib.import_module("perf.arch").cache_dir()
-    return os.path.join(cache_dir, f"{name or 'arch'}-{stamp}.json")
+def _arch_file(name):
+    root = _configs_dir()
+    p = root / "x86_64" / f"{name}.json"
+    return p if p.is_file() else None
 
 
-def _load_cache(path, stamp, target):
+def _resolve_target_name(target=None):
+    if target is not None:
+        text = str(target).strip()
+        lowered = text.lower()
+        if lowered in _OFFLINE:
+            return None
+        key = lowered.replace(" ", "").replace("_", "-")
+        if key in _TARGET_TO_ETC:
+            return _TARGET_TO_ETC[key]
+        key2 = lowered.replace("-", "_")
+        if key2 in _TARGET_TO_ETC:
+            return _TARGET_TO_ETC[key2]
+        if lowered not in _NATIVE:
+            alias = _ARCH_ALIASES.get(_arch_key(text), text)
+            akey = str(alias).strip().lower()
+            if akey in _TARGET_TO_ETC:
+                return _TARGET_TO_ETC[akey]
+            akey2 = akey.replace("-", "_").replace(" ", "")
+            if akey2 in _TARGET_TO_ETC:
+                return _TARGET_TO_ETC[akey2]
+            if _arch_file(key2):
+                return key2
+            return None
     try:
-        with open(path, "rb") as source:
-            payload = orjson.loads(source.read())
-        if (
-            not isinstance(payload, dict)
-            or payload.get("version") != _CACHE_VERSION
-            or payload.get("arch") != target
-            or payload.get("source") != stamp
-        ):
-            return None
-        forms = payload.get("forms")
-        if not isinstance(forms, dict):
-            return None
-        return forms
-    except (OSError, TypeError, ValueError):
+        info = _cpu_info() or {}
+    except Exception:  # pragma: no cover - defensive
+        return None
+    brand = str(info.get("brand_raw") or info.get("brand") or "").lower()
+    vendor = str(info.get("vendor_id_raw") or info.get("vendor") or "").lower()
+    family = _int(info.get("family"))
+    model = _int(info.get("model"))
+    stepping = _int(info.get("stepping"))
+    arch_name = None
+    if "intel" in vendor or "intel" in brand:
+        if family == 6 and model == 0x55:
+            arch_name = "CLX" if stepping and stepping >= 6 else "skylake_avx512"
+        elif family == 6 and model in _INTEL_MODELS:
+            arch_name = _INTEL_MODELS[model]
+    elif "amd" in vendor or "amd" in brand:
+        arch_name = _amd_arch(family, model)
+    if arch_name is None:
+        for needle, name in _BRANDS:
+            if needle in brand:
+                arch_name = name
+                break
+    if arch_name is None:
+        return None
+    key = str(arch_name).strip().lower()
+    return _TARGET_TO_ETC.get(key) or _TARGET_TO_ETC.get(
+        key.replace("-", "_").replace(" ", "")
+    )
+
+
+def _model(target=None):
+    name = _resolve_target_name(target)
+    if not name:
+        return None
+    path = _arch_file(name)
+    if not path:
+        return None
+    try:
+        return _parse(path.as_posix(), name)
+    except Exception:  # pragma: no cover - defensive
         return None
 
 
-def _save_cache(path, stamp, target, forms):
-    temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+def _load_measurements(path):
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        payload = {
-            "version": _CACHE_VERSION,
-            "arch": target,
-            "source": stamp,
-            "forms": forms,
-        }
-        with open(temporary, "wb") as cached:
-            cached.write(orjson.dumps(payload))
-        os.replace(temporary, path)
+        with open(path, "rb") as source:
+            data = json.loads(source.read())
     except (OSError, TypeError, ValueError):
-        pass
-    finally:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
+        return None
+    if not isinstance(data, dict):
+        return None
+    meas = data.get("metrics")
+    if meas is None:
+        meas = data.get("measurements")
+    if not isinstance(meas, dict):
+        return None
+    forms = {}
+    for insn_name, entry in meas.items():
+        key = _name(insn_name).lower()
+        if not key:
+            continue
+        bucket = forms.setdefault(key, [])
+        if isinstance(entry, list):
+            for e in entry:
+                if not isinstance(e, dict):
+                    continue
+                if "operands" in e:
+                    pat = _pattern_from_form(e)
+                    lat = e.get("latency_cycles")
+                    tp = e.get("throughput")
+                    uops = e.get("uops")
+                    cost = [
+                        _float(lat) if lat is not None else float("nan"),
+                        _float(tp) if tp is not None else float("nan"),
+                        _float(uops) if uops is not None else float("nan"),
+                        _ports(e.get("ports")),
+                    ]
+                    bucket.append([pat, cost, 0])
+                else:
+                    bucket.append([_pattern_from_entry(e), _cost_from_entry(e), 0])
+        elif isinstance(entry, dict):
+            reg = _cost_from_compact(entry, mem=False)
+            if reg is not None:
+                bucket.append([[], reg, 0])
+            mem = _cost_from_compact(entry, mem=True)
+            if mem is not None:
+                bucket.append([["__mem__"], mem, 0])
+    return forms or None
 
 
 @functools.cache
-def _parse(xml, stamp, target):
-    path = _cache_path(stamp, target)
-    forms = _load_cache(path, stamp, target)
-    if forms is not None:
-        return forms
-    forms = {}
-    query = f"architecture[@name='{target}']"
-    try:
-        for _event, elem in ET.iterparse(xml, events=("end",)):
-            if elem.tag != "instruction":
-                continue
-            try:
-                name = _name(elem.get("asm"))
-                machine = elem.find(query)
-                measure = machine.find("measurement") if machine is not None else None
-                if name and measure is not None:
-                    pattern, penalty = _pattern(elem)
-                    forms.setdefault(name, []).append(
-                        [pattern, _cost(measure), penalty]
-                    )
-            finally:
-                elem.clear()
-    except (OSError, ET.ParseError):
-        return None
-    if forms:
-        _save_cache(path, stamp, target, forms)
-    return forms or None
+def _parse(path, name):
+    _ = name
+    return _load_measurements(path)
 
 
 def _name(value):
@@ -1333,25 +1440,46 @@ def _name(value):
     )
 
 
-def _pattern(elem):
+def _pattern_from_form(entry):
+    ops = entry.get("operands") or []
+    width = entry.get("width")
+    try:
+        width = int(width) if width is not None else 0
+    except (TypeError, ValueError):
+        width = 0
     pattern = []
-    for operand in elem.findall("operand"):
-        if (
-            operand.get("type") == "flags"
-            or operand.get("suppressed") == "1"
-            or operand.get("implicit") == "1"
-        ):
+    for t in ops:
+        kind = str(t or "").lower()
+        if kind == "flags":
             continue
-        kind = operand.get("type") or ""
         if kind in ("relbr", "absbr"):
             kind = "imm"
         elif kind == "agen":
             kind = "mem"
-        width = _int(operand.get("width")) or 0
-        register = _reg_class(operand.text) if kind == "reg" else ""
-        pattern.append([kind, width, register])
-    penalty = 1000 if "APX" in (elem.get("iform") or "") else 0
-    return pattern, penalty
+        pattern.append([kind, width, ""])
+    return pattern
+
+
+def _pattern_from_entry(entry):
+    pattern = []
+    for operand in entry.get("ops") or entry.get("operands") or ():
+        if not isinstance(operand, dict):
+            continue
+        if operand.get("implicit") or operand.get("suppressed"):
+            continue
+        kind = str(operand.get("t") or operand.get("type") or "").lower()
+        if kind == "flags":
+            continue
+        if kind in ("relbr", "absbr"):
+            kind = "imm"
+        elif kind == "agen":
+            kind = "mem"
+        width = _int(operand.get("w") if "w" in operand else operand.get("width")) or 0
+        reg = ""
+        if kind == "reg":
+            reg = str(operand.get("reg") or "").lower()
+        pattern.append([kind, width, reg])
+    return pattern
 
 
 def _reg_class(value):
@@ -1371,6 +1499,14 @@ def _reg_class(value):
 def _ports(value):
     if not value:
         return None
+    if isinstance(value, (list, tuple)):
+        ports = []
+        for v in value:
+            try:
+                ports.append(int(v))
+            except (TypeError, ValueError):
+                pass
+        return sorted(set(ports)) or None
     ports = set()
     for part in str(value).split("+"):
         part = part.strip()
@@ -1388,34 +1524,79 @@ def _ports(value):
     return sorted(ports) or None
 
 
-def _cost(measure):
-    values = []
-    for entry in measure.findall("latency"):
-        for key in (
-            "cycles",
-            "cycles_mem",
-            "cycles_addr",
-            "cycles_addr_index",
-            "min_cycles",
-            "max_cycles",
-            "min_cycles_addr",
-            "max_cycles_addr",
-            "min_cycles_addr_index",
-            "max_cycles_addr_index",
-        ):
-            value = _float(entry.get(key))
-            if value is not None:
-                values.append(value)
-    throughput = _float(measure.get("TP_unrolled"))
-    if throughput is None:
-        throughput = _float(measure.get("TP_loop"))
-    if throughput is None:
-        throughput = _float(measure.get("TP_ports"))
+def _cost_from_entry(entry):
+    lat = entry.get("lat")
+    if lat is None:
+        lat = entry.get("latency")
+        if isinstance(lat, dict):
+            lat = lat.get("min_cycles", lat.get("max_cycles"))
+    tp = entry.get("tp")
+    if tp is None:
+        t = entry.get("throughput")
+        if isinstance(t, dict):
+            tp = t.get("TP_unrolled", t.get("TP_loop", t.get("TP_ports")))
+        else:
+            tp = t
+    uops = entry.get("uops")
+    if uops is None:
+        t = entry.get("throughput")
+        if isinstance(t, dict):
+            uops = t.get("uops")
+    ports = entry.get("ports")
     return [
-        max(values) if values else None,
-        throughput,
-        _float(measure.get("uops")),
-        _ports(measure.get("ports")),
+        _float(lat) if lat is not None else float("nan"),
+        _float(tp) if tp is not None else float("nan"),
+        _float(uops) if uops is not None else float("nan"),
+        _ports(ports),
+    ]
+
+
+def _cost_from_compact(entry, mem=False):
+    lat = None
+    tp = None
+    if mem:
+        lc = entry.get("latency_cycles")
+        if isinstance(lc, list):
+            lat = lc[1] if len(lc) > 1 else None
+        else:
+            lat = entry.get("latency_mem_cycles")
+            if lat is None:
+                lat = entry.get("latency_mem")
+        th = entry.get("throughput")
+        if isinstance(th, list):
+            tp = th[1] if len(th) > 1 else None
+        else:
+            tp = entry.get("throughput_mem")
+    else:
+        lc = entry.get("latency_cycles")
+        if isinstance(lc, list):
+            lat = lc[0] if len(lc) > 0 else None
+        else:
+            lat = entry.get("latency_reg_cycles")
+            if lat is None:
+                lat = entry.get("latency_reg")
+        th = entry.get("throughput")
+        if isinstance(th, list):
+            tp = th[0] if len(th) > 0 else None
+        else:
+            tp = entry.get("throughput_reg")
+    if lat is None and not mem and not isinstance(entry.get("latency_cycles"), list):
+        lat = entry.get("latency")
+    if tp is None and not mem and not isinstance(entry.get("throughput"), list):
+        tp = entry.get("throughput")
+    uops = entry.get("uops")
+    if isinstance(uops, list):
+        uops = uops[1] if (mem and len(uops) > 1) else (uops[0] if uops else None)
+    ports = entry.get("ports")
+    if isinstance(ports, list) and ports and isinstance(ports[0], list):
+        ports = ports[1] if (mem and len(ports) > 1) else ports[0]
+    if lat is None and tp is None and uops is None:
+        return None
+    return [
+        _float(lat) if lat is not None else float("nan"),
+        _float(tp) if tp is not None else float("nan"),
+        _float(uops) if uops is not None else float("nan"),
+        _ports(ports),
     ]
 
 
@@ -1430,7 +1611,7 @@ def _lookup(model, insn):
     actual = _operands(insn)
     best = None
     for name in _candidates(insn):
-        for pattern, cost, penalty in model.get(name, ()):
+        for pattern, cost, penalty in model.get(name.lower(), ()):
             score = _score(pattern, actual)
             if score is None:
                 continue
@@ -1495,6 +1676,11 @@ def _canonical(mnemonic):
 
 
 def _score(pattern, actual):
+    if pattern == ["__mem__"]:
+        return 0 if any(k == "mem" for k, _, _ in actual) else None
+    if not pattern:
+        has_mem = any(k == "mem" for k, _, _ in actual)
+        return 10 if has_mem else 0
     if len(pattern) != len(actual):
         return None
     total = 0
@@ -1504,9 +1690,10 @@ def _score(pattern, actual):
         if kind != real:
             return None
         if kind == "reg":
-            if register != real_register:
+            if register and real_register and register != real_register:
                 return None
-            if register == "gpr" and width and real_width and width != real_width:
+            is_gpr = register == "gpr" or (not register and real_register == "gpr")
+            if is_gpr and width and real_width and width != real_width:
                 return None
         elif kind == "mem" and width and real_width:
             total += abs(width - real_width)
@@ -1630,11 +1817,11 @@ def cpuid_tsc_hz():
 
 
 def data_reload_asm(data):
-    if not data or not data.get("regs"):
+    if not data or not data.get("reg"):
         return ""
     return "\n".join(
         f"mov {canonical_data_reg(reg)}, {imm(_first_val(val))}"
-        for reg, val in data.get("regs", {}).items()
+        for reg, val in data.get("reg", {}).items()
     )
 
 
@@ -1676,7 +1863,7 @@ def data_setup_asm(data):
                 asm.append(f"mov byte ptr [r12], {imm(iv)}")
         else:
             asm.extend(_store_asm(base, _first_val(val)))
-    if data.get("regs"):
+    if data.get("reg"):
         asm.extend(data_reload_asm(data).splitlines())
     return "\n".join(asm)
 
@@ -2661,7 +2848,7 @@ def resolve_mem_cache(config):
     for key, tiers in _CACHE_TIERS_BY_KEY.items():
         for cache in _collect_cache_dicts(config, keys=(key,)):
             for name, entry in cache.items():
-                if name in ("mem", "memory"):
+                if name == "mem":
                     raise ValueError(
                         f"unknown cache key 'mem'; use {key!r} directly "
                         f"(e.g. {{{key!r}: {{'0x1000': 'hot'}}}})"
@@ -3124,7 +3311,7 @@ def patch_jmp(patch_addr, tramp_addr):
 
 def profile_ring_layout(n_events, slots=None):
     if slots is None:
-        from ..cfg import perfconfig_scalar
+        from ...cfg import perfconfig_scalar
 
         slots = perfconfig_scalar("profile", "buffer-size")
     capacity = 1
@@ -5687,8 +5874,9 @@ def _tier_levels(config, key, tiers):
             return {tier: rate}
         return {t: rate if t == tier else 0 for t in tiers}
     if any(k in ("mem", "memory") for k in spec):
+        bad = "memory" if "memory" in spec else "mem"
         raise ValueError(
-            f"unknown cache key 'mem'; use {key!r} directly "
+            f"unknown cache key {bad!r}; use {key!r} directly "
             f"(e.g. {{{key!r}: {{'L1': {{'hit_rate': 100}}}}}})"
         )
     out = {t: None for t in tiers}

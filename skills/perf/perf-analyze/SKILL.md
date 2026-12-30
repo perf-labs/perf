@@ -37,7 +37,7 @@ calls, branches, memory access, setup/teardown, or a faulting instruction),
 `disassemble` (target bytes only), `trace` (follows jumps and direct calls), or
 `explore` (trace then symbolic exploration); the default comes from
 `[analyze] mode`. Default columns come from `[analyze] event` in
-`etc/perfconfig`; select explicit columns with `-e`. `--setup`/`--teardown`
+`src/perf/cfg.ini`; select explicit columns with `-e`. `--setup`/`--teardown`
 run `FILE:SYMBOL` of the analyzed file (or an asm snippet for a snippet target)
 before/after the symbol during exploration.
 

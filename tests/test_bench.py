@@ -41,7 +41,7 @@ import numpy as np
 import pandas as pd
 
 import perf.mca as mca_mod
-from perf import bench
+from perf import bench, pmc as core
 from perf.bench import (
     _contains_call,
     _plan_iterations,
@@ -49,7 +49,6 @@ from perf.bench import (
     parse_code,
 )
 from perf.cfg import benchmark_config as _benchmark_config
-from perf.core import pmc as core
 from perf.data import region
 
 _DEFAULT_BENCH = _benchmark_config()
@@ -86,7 +85,7 @@ loop:
 
 def _ticks_to_ns(df, ticks):
     try:
-        from perf.core.sys import tsc_freq
+        from perf.sys import tsc_freq
 
         tsc = tsc_freq()
     except Exception:
@@ -912,7 +911,7 @@ class TestBenchCodePath(unittest.TestCase):
         for call in mock_bench.call_args_list:
             self.assertEqual(
                 call.kwargs["data"],
-                {"regs": {"rax": 32}, "mem": {"0x44000000000": 7}},
+                {"reg": {"rax": 32}, "mem": {"0x44000000000": 7}},
             )
 
 
@@ -920,7 +919,7 @@ class TestBenchDataSetup(unittest.TestCase):
     def test_data_registers_generate_movs(self):
         from perf.arch.x86_64 import data_setup_asm
 
-        data = {"regs": {"rax": 32, "rbx": 16}, "mem": {}}
+        data = {"reg": {"rax": 32, "rbx": 16}, "mem": {}}
         setup_asm = data_setup_asm(data)
         self.assertIn("mov rax, 0x20", setup_asm)
         self.assertIn("mov rbx, 0x10", setup_asm)
@@ -929,7 +928,7 @@ class TestBenchDataSetup(unittest.TestCase):
         from perf.arch.x86_64 import data_setup_asm
 
         data = {
-            "regs": {},
+            "reg": {},
             "mem": {
                 "0x430000000000000": 32,
                 "0x41000000000": 0x12345678,
@@ -945,9 +944,9 @@ class TestBenchDataSetup(unittest.TestCase):
     def test_map_data_pages_maps_and_writes(self):
         import ctypes
 
-        from perf.core.pmc import _map_data_pages
+        from perf.pmc import _map_data_pages
 
-        data = {"regs": {}, "mem": {"0x43000000000": 0xDEADBEEF}}
+        data = {"reg": {}, "mem": {"0x43000000000": 0xDEADBEEF}}
         _map_data_pages(data)
 
         ctypes.c_uint64.from_address(0x43000000000).value = 0xDEADBEEF
@@ -969,7 +968,7 @@ class TestBenchDataSetup(unittest.TestCase):
         buf = ctypes.create_string_buffer(4096)
         page = (ctypes.addressof(buf) + 4095) & ~4095
         with self.assertRaises(OSError) as ctx:
-            core._map_data_pages({"regs": {}, "mem": {hex(page): 1}})
+            core._map_data_pages({"reg": {}, "mem": {hex(page): 1}})
         self.assertNotIsInstance(ctx.exception, NameError)
         self.assertTrue(ctx.exception.errno)
         self.assertIn("address already mapped", str(ctx.exception))
@@ -978,10 +977,10 @@ class TestBenchDataSetup(unittest.TestCase):
         import keystone
 
         from perf.arch.x86_64 import data_setup_asm
-        from perf.core.pmc import _map_data_pages
+        from perf.pmc import _map_data_pages
 
         ks = keystone.Ks(keystone.KS_ARCH_X86, keystone.KS_MODE_64)
-        data = {"regs": {"rcx": 0x45000000000}, "mem": {"0x41000000000": 32}}
+        data = {"reg": {"rcx": 0x45000000000}, "mem": {"0x41000000000": 32}}
         _map_data_pages(data)
         asm = data_setup_asm(data)
         enc, _ = ks.asm(asm)
@@ -992,7 +991,7 @@ class TestBenchDataSetup(unittest.TestCase):
 
         for reg in ("r8", "r9", "r10", "rsp", "esp", "rip", "eip", "ip", "flags"):
             with self.assertRaises(ValueError) as ctx:
-                check_data({"regs": {reg: 1}, "mem": {}})
+                check_data({"reg": {reg: 1}, "mem": {}})
             self.assertIn("reserved by the measurement harness", str(ctx.exception))
 
     def test_harness_registers_reject_per_iteration_lists(self):
@@ -1000,7 +999,7 @@ class TestBenchDataSetup(unittest.TestCase):
 
         for reg in ("rbx", "r11", "r12", "r14"):
             with self.subTest(reg=reg), self.assertRaises(ValueError):
-                check_data({"regs": {reg: [1, 2, 3]}})
+                check_data({"reg": {reg: [1, 2, 3]}})
             with self.subTest(reg=reg), self.assertRaises(ValueError):
                 _per_iter_data(
                     [],
@@ -1009,15 +1008,15 @@ class TestBenchDataSetup(unittest.TestCase):
                     True,
                     random.Random(0),
                     get_arch(),
-                    explicit={"regs": {reg: [1, 2]}},
+                    explicit={"reg": {reg: [1, 2]}},
                 )
-        check_data({"regs": {"rbx": 1}})
+        check_data({"reg": {"rbx": 1}})
 
     def test_argument_registers_are_allowed(self):
         from perf.bench import check_data
 
         for reg in ("rdi", "rsi", "rdx", "rcx", "rax", "rbx", "rbp", "r12", "r15"):
-            check_data({"regs": {reg: 1}, "mem": {}})
+            check_data({"reg": {reg: 1}, "mem": {}})
 
     def test_bench_rejects_reserved_registers(self):
         with self.assertRaises(ValueError):
@@ -1255,7 +1254,7 @@ class TestSolverDataModels(unittest.TestCase):
         from perf.bench import _build_loop_asm, get_arch
 
         addr = 0x4100003000
-        models = [{"regs": {"rdi": addr}, "reads": [(addr, 8, 0)], "writes": []}]
+        models = [{"reg": {"rdi": addr}, "reads": [(addr, 8, 0)], "writes": []}]
         full, _meta, _buf = _build_loop_asm(
             10,
             "latency",
@@ -1332,7 +1331,7 @@ class TestSolverDataModels(unittest.TestCase):
             False,
             random.Random(0),
             get_arch(),
-            data={"regs": {"rbx": 7}, "mem": {}},
+            data={"reg": {"rbx": 7}, "mem": {}},
         )
         self.assertTrue(x86_64.assemble(full))
         match = re.search(r"or rax, rdx\nmov (\w+), rax", full)
@@ -1394,7 +1393,7 @@ class TestSolverDataModels(unittest.TestCase):
         from perf.bench import _build_loop_asm, get_arch
 
         addr = 0x4100003000
-        models = [{"regs": {"rdx": addr}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdx": addr}, "reads": [], "writes": []}]
         full, _meta, _buf = _build_loop_asm(
             1,
             "latency",
@@ -1438,8 +1437,8 @@ class TestSolverDataModels(unittest.TestCase):
         from perf.bench import _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15, "rcx": 3}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3, "rcx": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15, "rcx": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3, "rcx": 15}, "reads": [], "writes": []},
         ]
         buf, meta = _per_iter_data(models, 6, None, True, random.Random(1))
         k = int(meta["k"])
@@ -1455,8 +1454,8 @@ class TestSolverDataModels(unittest.TestCase):
         from perf.bench import _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [], "writes": []},
         ]
         buf, _meta = _per_iter_data(models, 200, None, False, random.Random(7))
         self.assertEqual(set(buf[0, 1:201]), {3, 15})
@@ -1498,7 +1497,7 @@ class TestSolverDataModels(unittest.TestCase):
 
         from perf.bench import _per_iter_data
 
-        models = [{"regs": {"r8": 99, "rdi": 5}, "reads": [], "writes": []}]
+        models = [{"reg": {"r8": 99, "rdi": 5}, "reads": [], "writes": []}]
         _buf, meta = _per_iter_data(models, 10, None, True, random.Random(1))
         self.assertNotIn("r8", meta["reg_col"])
         self.assertIn("rdi", meta["reg_col"])
@@ -1511,12 +1510,12 @@ class TestSolverDataModels(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rdi": 15, "rcx": 3},
+                "reg": {"rdi": 15, "rcx": 3},
                 "reads": [(0x41000000000, 4, 42)],
                 "writes": [],
             },
             {
-                "regs": {"rdi": 3, "rcx": 15},
+                "reg": {"rdi": 3, "rcx": 15},
                 "reads": [(0x41000000000, 4, 7)],
                 "writes": [],
             },
@@ -1545,8 +1544,8 @@ class TestSolverDataModels(unittest.TestCase):
 
         addrs = [0x41000000000 + i * 0x1000 for i in range(4)]
         models = [
-            {"regs": {"rdi": 15}, "reads": [(a, 4, 42) for a in addrs], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [(a, 4, 7) for a in addrs], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [(a, 4, 42) for a in addrs], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [(a, 4, 7) for a in addrs], "writes": []},
         ]
         buf, meta = _per_iter_data(models, 8, None, False, random.Random(1))
         _fill_evict_tables(buf, meta, buf.ctypes.data)
@@ -1570,7 +1569,7 @@ class TestSolverDataModels(unittest.TestCase):
 
         addr = 0x41000000000
         models = [
-            {"regs": {}, "reads": [(addr, 4, 1)], "writes": []},
+            {"reg": {}, "reads": [(addr, 4, 1)], "writes": []},
         ]
         buf, meta = _per_iter_data(models, 10, None, True, random.Random(1))
         data_ptr = buf.ctypes.data
@@ -1587,7 +1586,7 @@ class TestSolverDataModels(unittest.TestCase):
 
         addrs = [0x41000000000 + i * 0x1000 for i in range(50)]
         models = [
-            {"regs": {"rdi": 7}, "reads": [(a, 4, 1) for a in addrs], "writes": []},
+            {"reg": {"rdi": 7}, "reads": [(a, 4, 1) for a in addrs], "writes": []},
         ]
         buf, meta = _per_iter_data(
             models, 8, {"L1d": 0, "L2": 0, "L3": 0}, True, random.Random(1)
@@ -1765,7 +1764,7 @@ class TestStatisticalIterations(unittest.TestCase):
         self.assertEqual(
             _iteration_groups(
                 [{}, {}],
-                {"regs": {"rdi": [1, 2, 3], "rsi": [1, 2, 3, 4]}},
+                {"reg": {"rdi": [1, 2, 3], "rsi": [1, 2, 3, 4]}},
             ),
             12,
         )
@@ -1855,8 +1854,8 @@ class TestBenchFilePath(unittest.TestCase):
         self.assertTrue(mock_explore.called)
         call = mock_explore.call_args
 
-        self.assertEqual(call.kwargs["data"]["regs"]["rdi"], 42)
-        self.assertEqual(call.kwargs["data"]["regs"]["rsi"], 7)
+        self.assertEqual(call.kwargs["data"]["reg"]["rdi"], 42)
+        self.assertEqual(call.kwargs["data"]["reg"]["rsi"], 7)
 
         proto = call.kwargs["prototype"]
         self.assertIsNotNone(proto)
@@ -1904,19 +1903,19 @@ class TestBenchFilePath(unittest.TestCase):
         ]
         for alias, canon in pairs:
             for stored in (canon, alias, canon.upper()):
-                data = {"regs": {stored: 7}}
+                data = {"reg": {stored: 7}}
                 for query in (f"data.{canon}", f"data.{alias}"):
                     self.assertEqual(data_param_value(data, query), 7, query)
                 cols = data_param_columns(data)
                 self.assertEqual(cols[f"data.{canon}"], 7)
                 self.assertNotIn(f"data.{alias}", cols)
-                self.assertNotIn(f"data.regs.{canon}", cols)
-                self.assertNotIn(f"data.regs.{alias}", cols)
+                self.assertNotIn(f"data.reg.{canon}", cols)
+                self.assertNotIn(f"data.reg.{alias}", cols)
 
     def test_data_param_alias_shared_key_canonicalizes(self):
         from perf.bench import data_param_columns, data_param_value
 
-        data = {"regs": {"rdi": 1, "arg0": 2}}
+        data = {"reg": {"rdi": 1, "arg0": 2}}
         cols = data_param_columns(data)
         self.assertEqual(cols["data.rdi"], 2)
         self.assertNotIn("data.arg0", cols)
@@ -1926,11 +1925,11 @@ class TestBenchFilePath(unittest.TestCase):
     def test_data_param_value_mem_fallback_preserved(self):
         from perf.bench import data_param_value
 
-        data = {"regs": {"rdi": 1}, "mem": {"0x1000": 5}}
+        data = {"reg": {"rdi": 1}, "mem": {"0x1000": 5}}
         self.assertEqual(data_param_value(data, "data.0x1000"), 5)
         self.assertIsNone(data_param_value(data, "data.mem.0x1000"))
         self.assertIsNone(data_param_value(data, "data.memory.0x1000"))
-        self.assertIsNone(data_param_value(data, "data.regs.rdi"))
+        self.assertIsNone(data_param_value(data, "data.reg.rdi"))
         self.assertEqual(data_param_value(data, "data.rdi"), 1)
         self.assertEqual(data_param_value(data, "data.arg0"), 1)
         self.assertEqual(data_param_value(data, "data.rax"), None)
@@ -1938,7 +1937,7 @@ class TestBenchFilePath(unittest.TestCase):
     def test_data_param_columns_keep_distribution(self):
         from perf.bench import data_param_columns, data_param_value
 
-        data = {"regs": {"rdi": [1, 3, 5]}, "mem": {"0x1000": [7, 8]}}
+        data = {"reg": {"rdi": [1, 3, 5]}, "mem": {"0x1000": [7, 8]}}
         cols = data_param_columns(data)
         self.assertEqual(cols["data.rdi"], [1, 3, 5])
         self.assertNotIn("data.arg0", cols)
@@ -1952,13 +1951,13 @@ class TestBenchFilePath(unittest.TestCase):
         from perf.mca import explored_data_dict
 
         models = [
-            {"regs": {"rdi": 1}, "reads": [(0x1000, 8, 7)], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [(0x1000, 8, 8)], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [(0x1000, 8, 7)], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [(0x1000, 8, 7)], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [(0x1000, 8, 8)], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [(0x1000, 8, 7)], "writes": []},
         ]
         with patch("perf.mca.solve", return_value=models):
             d = explored_data_dict(["fake"])
-        self.assertEqual(d["regs"]["rdi"], [1, 2, 3])
+        self.assertEqual(d["reg"]["rdi"], [1, 2, 3])
         self.assertEqual(d["mem"]["0x1000"], [7, 8])
 
     def test_solver_data_single_value_is_scalar(self):
@@ -1968,11 +1967,11 @@ class TestBenchFilePath(unittest.TestCase):
         from perf.mca import explored_data_dict
 
         models = [
-            {"regs": {"rsi": 42}, "reads": [(0x2000, 8, 5)], "writes": []},
+            {"reg": {"rsi": 42}, "reads": [(0x2000, 8, 5)], "writes": []},
         ]
         with patch("perf.mca.solve", return_value=models):
             d = explored_data_dict(["fake"])
-        self.assertEqual(d["regs"]["rsi"], 42)
+        self.assertEqual(d["reg"]["rsi"], 42)
         self.assertEqual(d["mem"]["0x2000"], 5)
 
     def test_solver_data_skips_harness_regs(self):
@@ -1982,13 +1981,13 @@ class TestBenchFilePath(unittest.TestCase):
         from perf.mca import explored_data_dict
 
         models = [
-            {"regs": {"rdi": 1, "r8": 99}, "reads": [], "writes": []},
-            {"regs": {"rdi": 2, "r8": 100}, "reads": [], "writes": []},
+            {"reg": {"rdi": 1, "r8": 99}, "reads": [], "writes": []},
+            {"reg": {"rdi": 2, "r8": 100}, "reads": [], "writes": []},
         ]
         with patch("perf.mca.solve", return_value=models):
             d = explored_data_dict(["fake"])
-        self.assertEqual(d["regs"]["rdi"], [1, 2])
-        self.assertNotIn("r8", d["regs"])
+        self.assertEqual(d["reg"]["rdi"], [1, 2])
+        self.assertNotIn("r8", d["reg"])
 
     def test_solver_data_canonicalizes_no_alias_columns(self):
         from perf.mca import _models_cached
@@ -1998,31 +1997,31 @@ class TestBenchFilePath(unittest.TestCase):
         from perf.mca import explored_data_dict
 
         models = [
-            {"regs": {"rdi": 1}, "reads": [], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [], "writes": []},
         ]
         with patch("perf.mca.solve", return_value=models):
             d = explored_data_dict(["fake"])
-        cols = data_param_columns({"regs": d["regs"], "mem": d["mem"]})
+        cols = data_param_columns({"reg": d["reg"], "mem": d["mem"]})
         self.assertEqual(cols["data.rdi"], [1, 2])
         self.assertNotIn("data.arg0", cols)
 
     def test_func_prototype_imports_from_core(self):
-        from perf.core.pmc import _func_prototype
+        from perf.pmc import _func_prototype
 
         self.assertIsNotNone(_func_prototype(None, None))
 
     def test_scratch_value_filters_hex_strings(self):
         from perf.bench import _is_scratch_value, data_param_columns
-        from perf.core.pmc import _page_mappable
+        from perf.pmc import _page_mappable
 
         self.assertTrue(_is_scratch_value(0x4100001000))
         self.assertTrue(_is_scratch_value("0x4100001000"))
         self.assertTrue(_is_scratch_value(["0x4100001000"]))
         self.assertFalse(_is_scratch_value(123))
         self.assertFalse(_is_scratch_value("0x1000"))
-        self.assertEqual(data_param_columns({"regs": {"rdi": 0x4100001000}}), {})
-        self.assertEqual(data_param_columns({"regs": {"rdi": "0x4100001000"}}), {})
+        self.assertEqual(data_param_columns({"reg": {"rdi": 0x4100001000}}), {})
+        self.assertEqual(data_param_columns({"reg": {"rdi": "0x4100001000"}}), {})
         self.assertTrue(_page_mappable("0x4100001000"))
         self.assertTrue(_page_mappable(0x4100001000))
 
@@ -2051,8 +2050,8 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
         from perf.bench import _make_rng, _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [], "writes": []},
         ]
         buf1, _ = _per_iter_data(
             models, 64, None, False, _make_rng({"backend": {"seed": 9}})
@@ -2123,7 +2122,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
     def test_numa_mask(self):
         import ctypes
 
-        from perf.core.pmc import _node_mask
+        from perf.pmc import _node_mask
 
         mask, maxnode = _node_mask(0)
         self.assertEqual(ctypes.sizeof(mask), 8)
@@ -2191,7 +2190,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_numa_affinity_defaults_to_the_node(self, mock_bench):
-        with patch("perf.core.pmc._numa_cpus", return_value=[8, 9]):
+        with patch("perf.pmc._numa_cpus", return_value=[8, 9]):
             result = benchmark(
                 config={"backend": {"iterations": 8}, "thread": {"numa": 1}},
                 mode=["latency"],
@@ -2205,7 +2204,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_numa_leaves_an_explicit_affinity_alone(self, mock_bench):
-        with patch("perf.core.pmc._numa_cpus", return_value=[8, 9]):
+        with patch("perf.pmc._numa_cpus", return_value=[8, 9]):
             benchmark(
                 config={
                     "backend": {"iterations": 8},
@@ -2398,7 +2397,7 @@ class TestConfigSeedAffinityPriority(unittest.TestCase):
         fallback.assert_called_once_with([["p/slots/", "e"]], None)
 
     def test_numa_measures_and_is_recorded(self):
-        from perf.core.pmc import _numa_nodes
+        from perf.pmc import _numa_nodes
 
         nodes = _numa_nodes()
         if not nodes:
@@ -2496,7 +2495,7 @@ class TestExplicitMemSteering(unittest.TestCase):
             {"L1d": 100, "L2": 100, "L3": 100},
             True,
             random.Random(0),
-            explicit={"regs": {}, "mem": {"0x400000": 100}},
+            explicit={"reg": {}, "mem": {"0x400000": 100}},
         )
         self.assertIn(0x400000, meta["mem_addrs"])
         self.assertIn(0x400000, meta["val_col"])
@@ -2518,7 +2517,7 @@ class TestExplicitMemSteering(unittest.TestCase):
         addr = 0x41000000000
         models = [
             {
-                "regs": {},
+                "reg": {},
                 "reads": [(addr, 8, 10)],
                 "writes": [(addr, 8, 99)],
             }
@@ -2537,7 +2536,7 @@ class TestExplicitMemSteering(unittest.TestCase):
             {"L1d": 100, "L2": 0, "L3": 0},
             True,
             random.Random(0),
-            explicit={"regs": {}, "mem": {"0x400000": 9}},
+            explicit={"reg": {}, "mem": {"0x400000": 9}},
             extra_addrs={0x401000},
         )
         self.assertIn(0x400000, meta["write_addrs"])
@@ -2555,14 +2554,14 @@ class TestExplicitMemSteering(unittest.TestCase):
 
         from perf.bench import _per_iter_data
 
-        models = [{"regs": {}, "reads": [(0x400000, 8, 0)], "writes": []}]
+        models = [{"reg": {}, "reads": [(0x400000, 8, 0)], "writes": []}]
         buf, meta = _per_iter_data(
             models,
             8,
             {"L1d": 100, "L2": 100, "L3": 100},
             True,
             random.Random(0),
-            explicit={"regs": {}, "mem": {"0x400000": 100}},
+            explicit={"reg": {}, "mem": {"0x400000": 100}},
         )
         col = meta["val_col"][0x400000]
         self.assertTrue((buf[col, 1:9] == 100).all())
@@ -2575,7 +2574,7 @@ class TestExplicitMemSteering(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rax": 0x4100001000},
+                "reg": {"rax": 0x4100001000},
                 "reads": [(0x4100001000, 8, 0)],
                 "writes": [],
             }
@@ -2620,7 +2619,7 @@ class TestResultHash(unittest.TestCase):
         self.assertNotIn("config_hash", result.attrs)
         self.assertNotIn("data_hash", result.attrs)
         self.assertNotIn("data", result.attrs["config"])
-        self.assertEqual(result.attrs["data"]["regs"]["rdi"], 1)
+        self.assertEqual(result.attrs["data"]["reg"]["rdi"], 1)
         from perf.bench import _id_hash
 
         binary = result.attrs["info"]["binary"]
@@ -2642,7 +2641,7 @@ class TestIdHash(unittest.TestCase):
 
         self.assertIsNone(_id_hash(None, None))
         self.assertIsNone(_id_hash({}, {}))
-        self.assertIsNone(_id_hash({"regs": {}, "mem": {}}, {}))
+        self.assertIsNone(_id_hash({"reg": {}, "mem": {}}, {}))
         self.assertIsNone(_id_hash(None, {}))
         self.assertIsNone(_id_hash(None, None, None))
         self.assertIsNone(_id_hash(None, None, {}))
@@ -2650,19 +2649,17 @@ class TestIdHash(unittest.TestCase):
     def test_stable_and_sensitive(self):
         from perf.bench import _id_hash
 
-        d = {"regs": {"rdi": 1}, "mem": {}}
+        d = {"reg": {"rdi": 1}, "mem": {}}
         c = {"backend": {"samples": 10}}
         self.assertEqual(_id_hash(d, c), _id_hash(d, c))
         self.assertEqual(len(_id_hash(d, c)), 8)
-        self.assertNotEqual(
-            _id_hash(d, c), _id_hash({"regs": {"rdi": 2}, "mem": {}}, c)
-        )
+        self.assertNotEqual(_id_hash(d, c), _id_hash({"reg": {"rdi": 2}, "mem": {}}, c))
         self.assertNotEqual(_id_hash(d, c), _id_hash(d, {"backend": {"samples": 11}}))
 
     def test_binary_sensitive(self):
         from perf.bench import _id_hash
 
-        d = {"regs": {"rdi": 1}, "mem": {}}
+        d = {"reg": {"rdi": 1}, "mem": {}}
         c = {"backend": {"samples": 10}}
         b1 = {"path": "a.out", "sha": "abc"}
         b2 = {"path": "b.out", "sha": "def"}
@@ -2675,10 +2672,10 @@ class TestIdHash(unittest.TestCase):
     def test_data_only_and_config_only(self):
         from perf.bench import _id_hash
 
-        self.assertIsNotNone(_id_hash({"regs": {"rdi": 1}, "mem": {}}, {}))
+        self.assertIsNotNone(_id_hash({"reg": {"rdi": 1}, "mem": {}}, {}))
         self.assertIsNotNone(_id_hash(None, {"backend": {"samples": 10}}))
         self.assertIsNotNone(
-            _id_hash({"regs": {}, "mem": {}}, {"backend": {"samples": 10}})
+            _id_hash({"reg": {}, "mem": {}}, {"backend": {"samples": 10}})
         )
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
@@ -2788,7 +2785,7 @@ class TestConfigPruning(unittest.TestCase):
 
         combos = self._combos()
         features = _target_features(
-            None, None, "mov eax, 42;", combos[0], {"regs": {}, "mem": {}}
+            None, None, "mov eax, 42;", combos[0], {"reg": {}, "mem": {}}
         )
         self.assertEqual(features, {"branches": False, "memory": False})
 
@@ -2797,7 +2794,7 @@ class TestConfigPruning(unittest.TestCase):
 
         combos = self._combos()
         features = _target_features(
-            None, None, "mov rax, [rdi]", combos[0], {"regs": {}, "mem": {}}
+            None, None, "mov rax, [rdi]", combos[0], {"reg": {}, "mem": {}}
         )
         self.assertEqual(features, {"branches": False, "memory": True})
 
@@ -2806,7 +2803,7 @@ class TestConfigPruning(unittest.TestCase):
 
         combos = self._combos()
         features = _target_features(
-            None, None, "mov [rdi], rax;", combos[0], {"regs": {}, "mem": {}}
+            None, None, "mov [rdi], rax;", combos[0], {"reg": {}, "mem": {}}
         )
         self.assertTrue(features["memory"])
 
@@ -2819,7 +2816,7 @@ class TestConfigPruning(unittest.TestCase):
             None,
             "cmp rax, 5\njl .L1\nnop\n.L1:",
             combos[0],
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
         )
         self.assertTrue(features["branches"])
         self.assertFalse(features["memory"])
@@ -2833,7 +2830,7 @@ class TestConfigPruning(unittest.TestCase):
             None,
             "cmp rdi, 5\njl .L1\nnop\n.L1:",
             combos[0],
-            {"regs": {"rdi": [1, 9]}, "mem": {}},
+            {"reg": {"rdi": [1, 9]}, "mem": {}},
         )
         self.assertTrue(features["branches"])
 
@@ -2842,7 +2839,7 @@ class TestConfigPruning(unittest.TestCase):
 
         combos = self._combos()
         features = _target_features(
-            None, None, "mov eax, 42;", combos[0], {"regs": {}, "mem": {"0x1000": 1}}
+            None, None, "mov eax, 42;", combos[0], {"reg": {}, "mem": {"0x1000": 1}}
         )
         self.assertTrue(features["memory"])
 
@@ -2921,7 +2918,7 @@ class TestConfigPruning(unittest.TestCase):
 
         combos = self._combos()
         pruned = _prune_for_target(
-            None, None, "mov eax, 42;", combos, {"regs": {}, "mem": {}}
+            None, None, "mov eax, 42;", combos, {"reg": {}, "mem": {}}
         )
         self.assertEqual(len(pruned), 2)
 
@@ -2929,7 +2926,7 @@ class TestConfigPruning(unittest.TestCase):
         from perf.mca import _prune_for_target
 
         combos = self._combos()
-        pruned = _prune_for_target(None, None, "rdtsc", combos, {"regs": {}, "mem": {}})
+        pruned = _prune_for_target(None, None, "rdtsc", combos, {"reg": {}, "mem": {}})
         self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
         self.assertEqual({c["dcache"] for c in pruned}, {"hot"})
         self.assertEqual({c["dtlb"] for c in pruned}, {"hot"})
@@ -2942,7 +2939,7 @@ class TestConfigPruning(unittest.TestCase):
         for code in ("lea rax, [rdi + rsi*2]", "nop dword ptr [rax]"):
             with self.subTest(code=code):
                 pruned = _prune_for_target(
-                    None, None, code, self._combos(), {"regs": {}, "mem": {}}
+                    None, None, code, self._combos(), {"reg": {}, "mem": {}}
                 )
                 self.assertEqual({c["dcache"] for c in pruned}, {"hot"})
 
@@ -2954,7 +2951,7 @@ class TestConfigPruning(unittest.TestCase):
             None,
             "mov eax, 42;",
             self._combos(),
-            {"regs": {}, "mem": {"0x1000": 1}},
+            {"reg": {}, "mem": {"0x1000": 1}},
         )
         self.assertEqual({c["dcache"] for c in pruned}, {"hot", "cold"})
         self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
@@ -2988,7 +2985,7 @@ class TestConfigPruning(unittest.TestCase):
     def test_empty_snippet_exploration_keeps_everything(self):
         with patch.object(mca_mod, "_explore_asm_cached", return_value=[]):
             features = mca_mod._target_features(
-                None, None, "nop", self._combos()[0], {"regs": {}, "mem": {}}
+                None, None, "nop", self._combos()[0], {"reg": {}, "mem": {}}
             )
         self.assertEqual(features, {"branches": True, "memory": True})
 
@@ -3001,7 +2998,7 @@ class TestConfigPruning(unittest.TestCase):
             {"branch": "predictable", "dcache": {"0x2000": "cold"}, "dtlb": "hot"},
             {"branch": "unpredictable", "dcache": {"0x2000": "cold"}, "dtlb": "hot"},
         ]
-        pruned = _prune_for_target(None, None, "rdtsc", combos, {"regs": {}, "mem": {}})
+        pruned = _prune_for_target(None, None, "rdtsc", combos, {"reg": {}, "mem": {}})
         self.assertEqual(len(pruned), 2)
         self.assertEqual({c["branch"] for c in pruned}, {"predictable"})
         self.assertEqual(
@@ -3056,7 +3053,7 @@ class TestConfigPruning(unittest.TestCase):
         combos = self._combos()
         with patch.object(mca_mod, "_target_features") as target:
             pruned = mca_mod._prune_for_target(
-                None, None, "mov eax, 42;", combos, {"regs": {}, "mem": {}}
+                None, None, "mov eax, 42;", combos, {"reg": {}, "mem": {}}
             )
         target.assert_not_called()
         self.assertEqual(len(pruned), 2)
@@ -3087,7 +3084,7 @@ class TestConfigPruning(unittest.TestCase):
                     patch.object(mca_mod, "_explore_target_cached") as explore,
                 ):
                     features = mca_mod._target_features(
-                        "/tmp/x", "f", None, combos[0], {"regs": {}, "mem": {}}
+                        "/tmp/x", "f", None, combos[0], {"reg": {}, "mem": {}}
                     )
                 self.assertEqual(features, expected)
                 explore.assert_not_called()
@@ -3111,7 +3108,7 @@ class TestConfigPruning(unittest.TestCase):
             patch.object(mca_mod, "_explore_target_cached", return_value=[]) as explore,
         ):
             features = mca_mod._target_features(
-                "/tmp/x", "f", None, combos[0], {"regs": {}, "mem": {}}
+                "/tmp/x", "f", None, combos[0], {"reg": {}, "mem": {}}
             )
         self.assertEqual(features, {"branches": True, "memory": True})
         explore.assert_not_called()
@@ -3137,7 +3134,7 @@ class TestConfigPruning(unittest.TestCase):
             ) as target,
         ):
             mca_mod._prune_for_target(
-                None, None, "nop", self._combos(), {"regs": {}, "mem": {}}
+                None, None, "nop", self._combos(), {"reg": {}, "mem": {}}
             )
         target.assert_called_once()
 
@@ -3156,7 +3153,7 @@ class TestConfigPruning(unittest.TestCase):
                 ("a", "b"),
                 None,
                 {"stack": {"size": 256, "align": 16}},
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
             )
         self.assertEqual(features, {"branches": True, "memory": True})
         resolve.assert_called_once_with(None, "a..b", {})
@@ -3341,8 +3338,8 @@ class TestModelPicks(unittest.TestCase):
         from perf.bench import _model_picks
 
         models = [
-            {"regs": {"rdi": 1}, "reads": [], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [], "writes": []},
         ]
         picks = _model_picks(models, True, random.Random(0), None, 6)
         self.assertEqual(picks, [0, 0, 0, 1, 1, 1])
@@ -3351,8 +3348,8 @@ class TestModelPicks(unittest.TestCase):
         from perf.bench import _model_picks
 
         models = [
-            {"regs": {"rdi": 1}, "reads": [], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [], "writes": []},
         ]
         picks = _model_picks(models, True, random.Random(0), None, 1)
         self.assertEqual(picks, [0])
@@ -3363,9 +3360,9 @@ class TestExplicitDistributionBranching(unittest.TestCase):
         from perf.bench import _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [], "writes": []},
-            {"regs": {"rdi": 5}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 5}, "reads": [], "writes": []},
         ]
         buf, meta = _per_iter_data(
             models,
@@ -3373,7 +3370,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
             {"L1d": 100, "L2": 100, "L3": 100},
             True,
             random.Random(1),
-            explicit={"regs": {"rdi": [1, 3, 5]}},
+            explicit={"reg": {"rdi": [1, 3, 5]}},
         )
         col = meta["reg_col"]["rdi"]
         k = int(meta["k"])
@@ -3384,9 +3381,9 @@ class TestExplicitDistributionBranching(unittest.TestCase):
         from perf.bench import _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [], "writes": []},
-            {"regs": {"rdi": 5}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 5}, "reads": [], "writes": []},
         ]
         buf, meta = _per_iter_data(
             models,
@@ -3394,7 +3391,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
             {"L1d": 100, "L2": 100, "L3": 100},
             False,
             random.Random(7),
-            explicit={"regs": {"rdi": [1, 3, 5]}},
+            explicit={"reg": {"rdi": [1, 3, 5]}},
         )
         col = meta["reg_col"]["rdi"]
         k = int(meta["k"])
@@ -3407,9 +3404,9 @@ class TestExplicitDistributionBranching(unittest.TestCase):
 
         arch = get_arch()
         models = [
-            {"regs": {"rdi": 15}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [], "writes": []},
-            {"regs": {"rdi": 5}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 5}, "reads": [], "writes": []},
         ]
         asm, meta, buf = _build_loop_asm(
             9,
@@ -3424,7 +3421,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
             True,
             random.Random(1),
             arch,
-            data={"regs": {"rdi": [1, 3, 5]}},
+            data={"reg": {"rdi": [1, 3, 5]}},
         )
         self.assertIn("mov rdi, [r14 + r8*8]", asm)
         self.assertNotIn("mov rdi, 0x1", asm)
@@ -3459,7 +3456,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
         from perf.bench import _build_loop_asm
 
         arch = get_arch()
-        models = [{"regs": {"rdi": 9}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 9}, "reads": [], "writes": []}]
         asm, _meta, _buf = _build_loop_asm(
             6,
             "latency",
@@ -3473,7 +3470,7 @@ class TestExplicitDistributionBranching(unittest.TestCase):
             True,
             random.Random(1),
             arch,
-            data={"regs": {"r8": 7}},
+            data={"reg": {"r8": 7}},
         )
         self.assertIn("mov r8, 0x7", asm)
 
@@ -3535,12 +3532,12 @@ class TestToJson(unittest.TestCase):
             "cpu": {"freq": 3000000000.0, "arch": "x86_64"},
             "binary": {"name": "t"},
         }
-        df.attrs["data"] = {"regs": {"rdi": 3}, "mem": {}}
+        df.attrs["data"] = {"reg": {"rdi": 3}, "mem": {}}
         return df
 
     def test_to_json_envelope_structure(self):
         from perf.bench import to_json
-        from perf.core.sys import hostname
+        from perf.sys import hostname
 
         status = pd.DataFrame(
             [
@@ -3552,7 +3549,7 @@ class TestToJson(unittest.TestCase):
             ]
         )
         status.attrs["profile"] = {"aslr": 0}
-        with patch("perf.core.sys.status", return_value=status):
+        with patch("perf.sys.status", return_value=status):
             payload = json.loads(to_json(self._df()))
         self.assertEqual(
             list(payload), ["file", "name", "id", "time", "info", "output"]
@@ -3817,7 +3814,7 @@ class TestOverheadFallback(unittest.TestCase):
         from perf.bench import _bench_measure
 
         with patch(
-            "perf.core.pmc.refresh_indices",
+            "perf.pmc.refresh_indices",
             side_effect=RuntimeError("stale indices"),
         ):
             with self.assertRaises(RuntimeError):
@@ -3981,7 +3978,7 @@ class TestOverheadFallback(unittest.TestCase):
         from perf.bench import _bench_measure
 
         addr = 0x4200000000
-        models = [{"regs": {"rdi": addr}, "reads": [(addr, 4, 1)], "writes": []}]
+        models = [{"reg": {"rdi": addr}, "reads": [(addr, 4, 1)], "writes": []}]
         config = {
             "backend": {"iterations": 10, "seed": 1},
             "dcache": {"hit_rate": 100, "L1": {"rdi": "cold"}},
@@ -4131,7 +4128,7 @@ class TestThreads(unittest.TestCase):
                 None,
                 "m",
                 [],
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 "nop;",
                 "nop;",
             )
@@ -4255,7 +4252,7 @@ class TestPerIterationRows(unittest.TestCase):
                 "data.rdi": [1, 2],
             }
         )
-        df.attrs["data"] = {"regs": {}, "mem": {}}
+        df.attrs["data"] = {"reg": {}, "mem": {}}
         df.attrs["config"] = {"backend": {"samples": 2}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         env = json.loads(to_json(df))
@@ -4505,7 +4502,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             None,
             "m",
             [],
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             "nop;",
             "nop;",
             slots_out=slots_out,
@@ -4556,7 +4553,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             None,
             "m",
             [],
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             "nop;",
             "nop;",
         )
@@ -4597,7 +4594,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
                 None,
                 "m",
                 [],
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 "nop;",
                 "nop;",
             )
@@ -4628,7 +4625,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
                 None,
                 "m",
                 [],
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 "nop;",
                 "nop;",
             )
@@ -4672,7 +4669,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
                     None,
                     "m",
                     [],
-                    {"regs": {}, "mem": {}},
+                    {"reg": {}, "mem": {}},
                     "nop;",
                     "nop;",
                 )
@@ -4723,7 +4720,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
                     None,
                     "m",
                     [],
-                    {"regs": {}, "mem": {}},
+                    {"reg": {}, "mem": {}},
                     "nop;",
                     "nop;",
                 )
@@ -4756,9 +4753,9 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             **kw,
         ):
             with lock:
-                data["regs"]["touched"] = threading.get_ident()
+                data["reg"]["touched"] = threading.get_ident()
             return pd.DataFrame(
-                {"cycles": [1.0], "touched": [int(data["regs"]["touched"])]}
+                {"cycles": [1.0], "touched": [int(data["reg"]["touched"])]}
             ), 2
 
         self._install_fake_single(fake_single)
@@ -4767,7 +4764,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             {"affinity": "none", "priority": "normal"},
             {"affinity": "none", "priority": "normal"},
         ]
-        base_data = {"regs": {}, "mem": {}}
+        base_data = {"reg": {}, "mem": {}}
         res, _it = _measure_group(
             cfg,
             "latency",
@@ -4783,7 +4780,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             "nop;",
         )
         self.assertEqual(len(res), 2)
-        self.assertNotIn("touched", base_data["regs"])
+        self.assertNotIn("touched", base_data["reg"])
         self.assertEqual(len(set(res["touched"].tolist())), 2)
 
     def test_differing_priorities_run_sequentially(self):
@@ -4821,7 +4818,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             None,
             "m",
             tracker,
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             "nop;",
             "nop;",
         )
@@ -4856,7 +4853,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             None,
             "m",
             [],
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             "nop;",
             "nop;",
             slots_out=slots_out,
@@ -4889,7 +4886,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             None,
             "m",
             tracker,
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             "nop;",
             "nop;",
         )
@@ -4944,7 +4941,7 @@ class TestMeasureGroupThreadSafety(unittest.TestCase):
             None,
             "m",
             [],
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             "nop;",
             "nop;",
         )
@@ -5036,7 +5033,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         )
         df.attrs["config"] = {"backend": {"samples": 10}, "code": [{"align": 1}]}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
-        df.attrs["data"] = {"regs": {"rdi": 3}, "mem": {}}
+        df.attrs["data"] = {"reg": {"rdi": 3}, "mem": {}}
         return df
 
     def test_constant_columns_move_into_shared(self):
@@ -5121,7 +5118,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         from perf.bench import _record_envelope
 
         df = self._frame(samples=1, iterations=1, duration_time=[1.0])
-        with patch("perf.core.sys.status", side_effect=OSError("no sysfs")):
+        with patch("perf.sys.status", side_effect=OSError("no sysfs")):
             env = _record_envelope(df)
         self.assertIsNone(env["info"]["system"])
 
@@ -5130,7 +5127,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
 
         df = self._frame(samples=1, iterations=1, duration_time=[1.0])
         df.attrs["info"]["system"] = {"aslr": 2}
-        with patch("perf.core.sys.status") as status:
+        with patch("perf.sys.status") as status:
             env = _record_envelope(df)
         status.assert_not_called()
         self.assertEqual(env["info"]["system"], {"aslr": 2})
@@ -5139,14 +5136,14 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         from perf.bench import _system_status
 
         with patch(
-            "perf.core.sys.status",
+            "perf.sys.status",
             return_value={"aslr": np.int64(0), "turbo": True},
         ):
             self.assertEqual(_system_status(), {"aslr": 0, "turbo": True})
-        with patch("perf.core.sys.status", return_value=None):
+        with patch("perf.sys.status", return_value=None):
             self.assertIsNone(_system_status())
         status = pd.DataFrame([{"setting": "aslr", "status": "off"}])
-        with patch("perf.core.sys.status", return_value=status):
+        with patch("perf.sys.status", return_value=status):
             self.assertEqual(_system_status(), [{"setting": "aslr", "status": "off"}])
 
     def test_system_status_conversion_failure_returns_none(self):
@@ -5155,7 +5152,7 @@ class TestRecordEnvelopeCompaction(unittest.TestCase):
         broken = Mock()
         broken.attrs = {}
         broken.to_dict.side_effect = RuntimeError("bad frame")
-        with patch("perf.core.sys.status", return_value=broken):
+        with patch("perf.sys.status", return_value=broken):
             self.assertIsNone(_system_status())
 
     def test_unhashable_values_do_not_disable_shared_constants(self):
@@ -5568,18 +5565,18 @@ class TestSlotColumns(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rdi": 15, "rcx": 3},
+                "reg": {"rdi": 15, "rcx": 3},
                 "reads": [(0x41000000000, 4, 42)],
                 "writes": [],
             },
             {
-                "regs": {"rdi": 3, "rcx": 15},
+                "reg": {"rdi": 3, "rcx": 15},
                 "reads": [(0x41000000000, 4, 7)],
                 "writes": [],
             },
         ]
         data = {
-            "regs": {"rsi": [5, 6]},
+            "reg": {"rsi": [5, 6]},
             "mem": {"0x42000000000": [1, 2]},
         }
         buf, meta = _per_iter_data(
@@ -5791,7 +5788,7 @@ class TestSetupAsmFor(unittest.TestCase):
 
         import angr
 
-        from perf.core.elf import Elf, _symtab_values
+        from perf.elf import Elf, _symtab_values
         from perf.mca import _setup_asm_for
 
         name = None
@@ -6013,16 +6010,16 @@ class TestBranchMeasurement(unittest.TestCase):
         from perf.bench import _per_iter_data, _refresh_per_iter_data
 
         arch = get_arch()
-        branch_cfg = {"prediction": "unpredictable", "regs": {}, "mem": {}}
+        branch_cfg = {"prediction": "unpredictable", "reg": {}, "mem": {}}
         rng = random.Random(0)
         buf, meta = _per_iter_data(
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             32,
             None,
             False,
             rng,
             arch,
-            explicit={"regs": {"rdi": [0, 1]}, "mem": {}},
+            explicit={"reg": {"rdi": [0, 1]}, "mem": {}},
             branch_cfg=branch_cfg,
         )
         column = meta["reg_col"]["rdi"]
@@ -6031,12 +6028,12 @@ class TestBranchMeasurement(unittest.TestCase):
             buf,
             meta,
             32,
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             None,
             False,
             rng,
             arch,
-            data={"regs": {"rdi": [0, 1]}, "mem": {}},
+            data={"reg": {"rdi": [0, 1]}, "mem": {}},
             branch_cfg=branch_cfg,
         )
         after = buf[column, 1:33].tolist()
@@ -6048,16 +6045,16 @@ class TestBranchMeasurement(unittest.TestCase):
         from perf.bench import _per_iter_data, _refresh_per_iter_data
 
         arch = get_arch()
-        branch_cfg = {"prediction": "predictable", "regs": {}, "mem": {}}
+        branch_cfg = {"prediction": "predictable", "reg": {}, "mem": {}}
         rng = random.Random(0)
         buf, meta = _per_iter_data(
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             16,
             None,
             True,
             rng,
             arch,
-            explicit={"regs": {"rdi": [0, 1]}, "mem": {}},
+            explicit={"reg": {"rdi": [0, 1]}, "mem": {}},
             branch_cfg=branch_cfg,
         )
         column = meta["reg_col"]["rdi"]
@@ -6066,12 +6063,12 @@ class TestBranchMeasurement(unittest.TestCase):
             buf,
             meta,
             16,
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             None,
             True,
             rng,
             arch,
-            data={"regs": {"rdi": [0, 1]}, "mem": {}},
+            data={"reg": {"rdi": [0, 1]}, "mem": {}},
             branch_cfg=branch_cfg,
         )
         self.assertEqual(before, buf[column, 1:17].tolist())
@@ -6233,7 +6230,7 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
                 [],
                 0.0,
                 ["duration_time"],
-                {"regs": {"rdi": [1, 2]}},
+                {"reg": {"rdi": [1, 2]}},
                 get_arch(),
                 "m",
                 [],
@@ -6285,7 +6282,7 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
                 [],
                 118.0,
                 ["duration_time"],
-                {"regs": {"rdi": [1, 2]}},
+                {"reg": {"rdi": [1, 2]}},
                 get_arch(),
                 "m",
                 [],
@@ -6471,7 +6468,7 @@ class TestMeasurementCalibrationCost(unittest.TestCase):
                 True,
                 random.Random(0),
                 get_arch(),
-                data={"regs": {"rdi": [1, 2]}},
+                data={"reg": {"rdi": [1, 2]}},
                 slots_out=slots,
             )
         self.assertEqual(slots, [{"data.rdi": [3]}])
@@ -6482,15 +6479,15 @@ class TestBenchNormalization(unittest.TestCase):
         from perf.bench import _exploration_data
 
         data = {
-            "regs": {"rdi": [1, 2], "rsi": 3},
+            "reg": {"rdi": [1, 2], "rsi": 3},
             "mem": {"0x1000": [4, 5]},
             "heap": {"0x2000": 64},
         }
         explored = _exploration_data(data)
-        self.assertEqual(explored["regs"], {"rdi": 1, "rsi": 3})
+        self.assertEqual(explored["reg"], {"rdi": 1, "rsi": 3})
         self.assertEqual(explored["mem"], {"0x1000": 4})
         self.assertEqual(explored["heap"], {"0x2000": 64})
-        self.assertEqual(data["regs"]["rdi"], [1, 2])
+        self.assertEqual(data["reg"]["rdi"], [1, 2])
         self.assertEqual(data["mem"]["0x1000"], [4, 5])
         self.assertIsNone(_exploration_data(None))
 
@@ -6500,11 +6497,11 @@ class TestBenchNormalization(unittest.TestCase):
         merged = _merge_data(
             None,
             {
-                "regs": {"arg0": ["0x10"]},
+                "reg": {"arg0": ["0x10"]},
                 "mem": {"0x1000:": [1, 2], "4096": 3},
             },
         )
-        self.assertEqual(merged["regs"], {"rdi": [16]})
+        self.assertEqual(merged["reg"], {"rdi": [16]})
         self.assertEqual(merged["mem"], {"0x1000": 3, "0x1001": 2})
 
     def test_records_never_map_an_absent_event_to_another_column(self):
@@ -7308,7 +7305,7 @@ class TestBackend(unittest.TestCase):
             event=["cycles"],
             target={"asm": "mov eax, [rdi]"},
             data={
-                "regs": {"rdi": 0x42000000000},
+                "reg": {"rdi": 0x42000000000},
                 "mem": {"0x42000000000": 42},
             },
             name="mytarget",
@@ -7342,7 +7339,7 @@ class TestBackend(unittest.TestCase):
             event=["instructions"],
             target={"asm": "mov rax, [rdi]; mov rbx, [rsi]"},
             data={
-                "regs": {"rdi": 0x42000000000, "rsi": 0x42000001000},
+                "reg": {"rdi": 0x42000000000, "rsi": 0x42000001000},
                 "mem": {
                     "0x42000000000": 42,
                     "0x42000001000": 43,
@@ -7384,7 +7381,7 @@ class TestBackend(unittest.TestCase):
             event=["cycles"],
             target={"asm": "mov eax, [rdi]"},
             data={
-                "regs": {"rdi": 0x42000000000},
+                "reg": {"rdi": 0x42000000000},
                 "mem": {"0x42000000000": 42},
             },
             name="mytarget",
@@ -7556,7 +7553,7 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(repeats, [3, 3])
         self.assertNotEqual(codes[0], codes[1])
         try:
-            from perf.core.sys import tsc_freq as _tsc_fn
+            from perf.sys import tsc_freq as _tsc_fn
 
             _tsc = _tsc_fn()
         except Exception:
@@ -7873,7 +7870,7 @@ class TestBackend(unittest.TestCase):
         from perf.bench import _arch_asm, _fill_evict_tables, _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [(0x41000000000, 4, 42)], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [(0x41000000000, 4, 42)], "writes": []},
         ]
         buf, meta = _per_iter_data(
             models, 20, {"L1d": 100, "L2": 50, "L3": None}, False, random.Random(1)
@@ -7904,7 +7901,7 @@ class TestHarnessTimingRegisters(unittest.TestCase):
 
         models = [
             {
-                "regs": {},
+                "reg": {},
                 "reads": [(0x41000000000, 8, 1)],
                 "writes": [(0x41000000000, 8, 1)],
             }
@@ -7942,7 +7939,7 @@ class TestHarnessTimingRegisters(unittest.TestCase):
             True,
             random.Random(0),
             get_arch(),
-            data={"regs": {"rbx": 5}},
+            data={"reg": {"rbx": 5}},
         )
         before, after = full.split(".perfloop:")
         self.assertIn("mov rbx", before)
@@ -7958,14 +7955,14 @@ class TestHarnessTimingRegisters(unittest.TestCase):
             "mov eax, ebx;",
             "",
             "",
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             ["duration_time"],
             [None],
             {"L1d": 100, "L2": 0, "L3": 0},
             True,
             random.Random(0),
             get_arch(),
-            data={"regs": {"rdi": 1, "r12": 2}},
+            data={"reg": {"rdi": 1, "r12": 2}},
         )
         _before, after = full.split(".perfloop:")
         self.assertIn("mov rdi", after)
@@ -7977,7 +7974,7 @@ class TestModelProbeAlignment(unittest.TestCase):
         import ctypes
 
         from perf.bench import _model_returns, get_arch
-        from perf.core.pmc import _jit_page, _jit_release
+        from perf.pmc import _jit_page, _jit_release
 
         arch = get_arch()
         code = arch.assemble(
@@ -8002,7 +7999,7 @@ class TestModelProbeAlignment(unittest.TestCase):
                     arch.call_seq_asm(target),
                     "",
                     "",
-                    {"regs": {}, "reads": [], "writes": []},
+                    {"reg": {}, "reads": [], "writes": []},
                 )
             )
         finally:
@@ -8098,7 +8095,7 @@ class TestBuildLoopAsmNoModels(unittest.TestCase):
             True,
             random.Random(0),
             get_arch(),
-            data={"regs": {"rbx": 5}},
+            data={"reg": {"rbx": 5}},
         )
         before, after = full.split(".perfloop:")
         self.assertIn("mov rbx, 0x5", before)
@@ -8112,7 +8109,7 @@ class TestBuildLoopAsmTlbLevels(unittest.TestCase):
 
         arch = get_arch()
         addr = 0x42000000000
-        models = [{"regs": {"rdi": addr}, "reads": [(addr, 8, 123)], "writes": []}]
+        models = [{"reg": {"rdi": addr}, "reads": [(addr, 8, 123)], "writes": []}]
         return _build_loop_asm(
             4,
             "latency",
@@ -8152,7 +8149,7 @@ class TestBuildLoopAsmTlbLevels(unittest.TestCase):
 
         arch = get_arch()
         code = 0x401000
-        models = [{"regs": {"rdi": 0x42000000000}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 0x42000000000}, "reads": [], "writes": []}]
         asm, meta, _buf = _build_loop_asm(
             4,
             "latency",
@@ -8166,7 +8163,7 @@ class TestBuildLoopAsmTlbLevels(unittest.TestCase):
             True,
             random.Random(0),
             arch,
-            data={"regs": {"rdi": 0x42000000000}},
+            data={"reg": {"rdi": 0x42000000000}},
             mem_levels={code: {"L1i": 0}},
             extra_addrs=(code,),
             tlb_levels={"TLBi": 0},
@@ -8180,7 +8177,7 @@ class TestBuildLoopAsmTlbLevels(unittest.TestCase):
 
         arch = get_arch()
         code = 0x401000
-        models = [{"regs": {"rdi": 0x42000000000}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 0x42000000000}, "reads": [], "writes": []}]
         _asm, meta, _buf = _build_loop_asm(
             4,
             "latency",
@@ -8194,7 +8191,7 @@ class TestBuildLoopAsmTlbLevels(unittest.TestCase):
             True,
             random.Random(0),
             arch,
-            data={"regs": {"rdi": 0x42000000000}},
+            data={"reg": {"rdi": 0x42000000000}},
             mem_levels={code: {"L1i": 0}},
             extra_addrs=(code,),
             tlb_levels={"TLBi": 0},
@@ -8244,7 +8241,7 @@ class TestAsmNormalization(unittest.TestCase):
             "add r11, [rax]",
             None,
             None,
-            {"regs": {"rax": 0x400000}, "mem": {"0x400000": 100}},
+            {"reg": {"rax": 0x400000}, "mem": {"0x400000": 100}},
             x86_64,
         )
         self.assertIn("r11", avoid)
@@ -8533,7 +8530,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 [],
                 0.0,
                 ["duration_time"],
-                {"regs": {"rdi": [1, 2]}},
+                {"reg": {"rdi": [1, 2]}},
                 get_arch(),
                 "m",
                 [],
@@ -8571,7 +8568,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 None,
                 "target",
                 [],
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 None,
                 "nop;",
             )
@@ -8653,7 +8650,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 config={
                     "branch": {
                         "prediction": "predictable",
-                        "regs": {"rdi": "unpredictable"},
+                        "reg": {"rdi": "unpredictable"},
                     }
                 },
                 data={},
@@ -8668,7 +8665,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 is_region=False,
                 features=features,
                 config={"branch": "predictable"},
-                data={"regs": {"rdi": [1, 2]}},
+                data={"reg": {"rdi": [1, 2]}},
             )
         )
         self.assertIsNone(
@@ -8692,7 +8689,7 @@ class TestCallStubBaseline(unittest.TestCase):
                 is_region=False,
                 features={"branches": False},
                 config={"branch": "unpredictable"},
-                data={"regs": {"rdi": [1, 2]}},
+                data={"reg": {"rdi": [1, 2]}},
             ),
             ["rdi"],
         )
@@ -8797,7 +8794,7 @@ class TestHarnessHelperErrorHandling(unittest.TestCase):
             event=["cycles"],
             target={"asm": "mov eax, [rdi]"},
             data={
-                "regs": {"rdi": 0x42000000000},
+                "reg": {"rdi": 0x42000000000},
                 "mem": {"0x42000000000": 42},
             },
             name="mytarget",
@@ -8826,7 +8823,7 @@ class TestHarnessHelperErrorHandling(unittest.TestCase):
             event=["cycles"],
             target={"asm": "mov eax, [rdi]"},
             data={
-                "regs": {"rdi": 0x42000000000},
+                "reg": {"rdi": 0x42000000000},
                 "mem": {"0x42000000000": 42},
             },
             name="mytarget",
@@ -8854,7 +8851,7 @@ class TestHarnessHelperErrorHandling(unittest.TestCase):
             mode=["latency"],
             event=["cycles"],
             target={"asm": "idiv ecx"},
-            data={"regs": {"eax": 100, "edx": 0, "ecx": 3}},
+            data={"reg": {"eax": 100, "edx": 0, "ecx": 3}},
             name="mytarget",
             backend="loop",
         )
@@ -8880,7 +8877,7 @@ class TestHarnessHelperErrorHandling(unittest.TestCase):
             def randrange(self, _n):
                 return 0
 
-        models = [{"regs": {}, "reads": [], "writes": []}]
+        models = [{"reg": {}, "reads": [], "writes": []}]
         self.assertEqual(_model_picks(models, False, Rng(), None, 3), [0, 0, 0])
 
     @patch("perf.bench.get_arch", side_effect=RuntimeError("bad"))
@@ -8901,10 +8898,10 @@ class TestHarnessHelperErrorHandling(unittest.TestCase):
         from perf.bench import _per_iter_data, _refresh_per_iter_data
 
         arch = get_arch()
-        branch_cfg = {"prediction": "unpredictable", "regs": {}, "mem": {}}
-        models = [{"regs": {}, "reads": [], "writes": []}]
+        branch_cfg = {"prediction": "unpredictable", "reg": {}, "mem": {}}
+        models = [{"reg": {}, "reads": [], "writes": []}]
         rng = random.Random(0)
-        data = {"regs": {"rdi": [0, 1]}, "mem": {}}
+        data = {"reg": {"rdi": [0, 1]}, "mem": {}}
         buf, meta = _per_iter_data(
             models, 8, None, False, rng, arch, explicit=data, branch_cfg=branch_cfg
         )
@@ -8985,7 +8982,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x42000000000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 8, 123)],
                 "writes": [],
             }
@@ -9018,7 +9015,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x42000000000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 8, 123)],
                 "writes": [],
             }
@@ -9051,7 +9048,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x42000000000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [],
                 "writes": [(addr, 8, 123)],
             }
@@ -9201,7 +9198,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 0)],
                 "writes": [(addr, 4, 1)],
             }
@@ -9221,7 +9218,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 0), (0x4100020000, 4, 42)],
                 "writes": [(addr, 4, 1)],
             }
@@ -9272,7 +9269,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 0)],
                 "writes": [],
             }
@@ -9304,7 +9301,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 0), (addr + 4, 4, 42)],
                 "writes": [(addr, 4, 1)],
             }
@@ -9506,7 +9503,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 8, 0)],
                 "writes": [(addr, 8, 1)],
             }
@@ -9538,12 +9535,12 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 11), (0x4100020000, 4, 5)],
                 "writes": [(addr, 4, 99), (0x4100020000, 4, 1)],
             },
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 22), (0x4100020000, 4, 6)],
                 "writes": [(addr, 4, 88), (0x4100020000, 4, 2)],
             },
@@ -9576,7 +9573,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 8, 0)],
                 "writes": [(addr, 8, 1)],
             }
@@ -9638,7 +9635,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x4100010000
         models = [
             {
-                "regs": {"rdi": addr},
+                "reg": {"rdi": addr},
                 "reads": [(addr, 4, 0)],
                 "writes": [(addr, 4, 1)],
             }
@@ -9742,7 +9739,7 @@ class TestThroughputBatching(unittest.TestCase):
         addr = 0x42000000000
         models = [
             {
-                "regs": {},
+                "reg": {},
                 "reads": [(addr, 8, 123)],
                 "writes": [],
             }
@@ -9776,7 +9773,7 @@ class TestRuntableModelsUnit(unittest.TestCase):
     @staticmethod
     def _world(model):
         return {
-            "regs": dict(model.get("regs") or {}),
+            "reg": dict(model.get("reg") or {}),
             "reads": list(model.get("reads") or []),
             "writes": list(model.get("writes") or []),
         }
@@ -9790,15 +9787,15 @@ class TestRuntableModelsUnit(unittest.TestCase):
         return kept, mock
 
     def test_no_probe_keeps_the_models(self):
-        models = [{"regs": {"rdi": 1}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 1}, "reads": [], "writes": []}]
         with patch.object(bench, "_model_returns") as mock:
             self.assertIs(bench._runtable_models(models, object(), None), models)
         mock.assert_not_called()
 
     def test_worlds_that_do_not_return_are_dropped(self):
         models = [
-            {"regs": {"rdi": 1}, "reads": [(0x1000, 8, 0)], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [(0x1000, 8, 0)], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [], "writes": []},
         ]
         kept, _ = self._keep(
             models,
@@ -9806,10 +9803,10 @@ class TestRuntableModelsUnit(unittest.TestCase):
                 not world["reads"]
             ),
         )
-        self.assertEqual([w["regs"] for w in kept], [{"rdi": 2}])
+        self.assertEqual([w["reg"] for w in kept], [{"rdi": 2}])
 
     def test_all_blocked_falls_back_to_regs_only_world(self):
-        models = [{"regs": {"rdi": 7}, "reads": [(0x1000, 8, 0)], "writes": []}]
+        models = [{"reg": {"rdi": 7}, "reads": [(0x1000, 8, 0)], "writes": []}]
         kept, _ = self._keep(
             models,
             lambda _arch, _probe, _setup, _teardown, world, config=None: (
@@ -9817,19 +9814,19 @@ class TestRuntableModelsUnit(unittest.TestCase):
             ),
         )
         self.assertEqual(len(kept), 1)
-        self.assertEqual(kept[0]["regs"], {"rdi": 7})
+        self.assertEqual(kept[0]["reg"], {"rdi": 7})
         self.assertEqual(kept[0]["reads"], [])
 
     def test_every_world_kept_when_none_returns(self):
         models = [
-            {"regs": {"rdi": 1}, "reads": [(0x1000, 8, 0)], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [(0x2000, 8, 0)], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [(0x1000, 8, 0)], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [(0x2000, 8, 0)], "writes": []},
         ]
         kept, _ = self._keep(models, lambda *args, **kwargs: False)
         self.assertEqual(len(kept), 2)
 
     def test_verdict_is_cached_for_the_same_key(self):
-        models = [{"regs": {"rdi": 1}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 1}, "reads": [], "writes": []}]
         with (
             patch.object(bench, "_model_world", side_effect=self._world),
             patch.object(bench, "_model_returns", return_value=True) as mock,
@@ -9839,7 +9836,7 @@ class TestRuntableModelsUnit(unittest.TestCase):
         self.assertEqual(mock.call_count, 1)
 
     def test_setup_change_breaks_the_cache(self):
-        models = [{"regs": {"rdi": 1}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 1}, "reads": [], "writes": []}]
         with (
             patch.object(bench, "_model_world", side_effect=self._world),
             patch.object(bench, "_model_returns", return_value=True) as mock,
@@ -10029,8 +10026,8 @@ class TestBranchSetup(unittest.TestCase):
         from perf.bench import _branch_config, _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [], "writes": []},
-            {"regs": {"rdi": 3}, "reads": [], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [], "writes": []},
+            {"reg": {"rdi": 3}, "reads": [], "writes": []},
         ]
         for prediction, expected in (
             ("predictable", [15, 15, 3, 3]),
@@ -10053,7 +10050,7 @@ class TestBranchSetup(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rdi": 15},
+                "reg": {"rdi": 15},
                 "reads": [],
                 "writes": [],
                 "blocks": [0x401000],
@@ -10153,7 +10150,7 @@ class TestCodeTierDefaults(unittest.TestCase):
         data = self.DATA if data is None else data
         mem_levels = _apply_code_tier_defaults(arch, cfg, {}, data, code)
         buf, meta = _per_iter_data(
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             4,
             None,
             False,
@@ -10208,7 +10205,7 @@ class TestCodeTierDefaults(unittest.TestCase):
             arch, {"icache": "cold"}, {}, self.DATA, self.CODE
         )
         _buf, meta = _per_iter_data(
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             4,
             None,
             False,
@@ -10226,7 +10223,7 @@ class TestRegisterCacheLevels(unittest.TestCase):
     def _models(self):
         return [
             {
-                "regs": {"rdi": self.ADDR},
+                "reg": {"rdi": self.ADDR},
                 "reads": [(self.ADDR, 4, 1)],
                 "writes": [],
             }
@@ -10267,7 +10264,7 @@ class TestRegisterCacheLevels(unittest.TestCase):
             True,
             random.Random(1),
             mem_levels={"rdi": {"L1d": 0, "L2": 0, "L3": 0}},
-            explicit={"regs": {"rdi": self.ADDR}},
+            explicit={"reg": {"rdi": self.ADDR}},
         )
         self.assertEqual(meta["mem_levels"], {self.ADDR: {"L1d": 0, "L2": 0, "L3": 0}})
         self.assertIn(self.ADDR, meta["mem_addrs"])
@@ -10289,7 +10286,7 @@ class TestRegisterCacheLevels(unittest.TestCase):
             True,
             random.Random(1),
             get_arch(),
-            data={"regs": {}, "mem": {}},
+            data={"reg": {}, "mem": {}},
             mem_levels={"rdi": {"L1d": 0, "L2": 0, "L3": 0}},
         )
         self.assertIn("clflushopt", asm)
@@ -10356,7 +10353,7 @@ class TestConfigShapes(unittest.TestCase):
             ValueError("'fn' faulted with a segmentation fault (SIGSEGV)"),
             pd.DataFrame([{"mode": "latency"}]),
         ]
-        safe = {"regs": {"rdi": 1}, "mem": {}}
+        safe = {"reg": {"rdi": 1}, "mem": {}}
         with (
             patch("perf.bench.host_symbol", return_value=0x1000),
             patch("perf.bench._safe_inputs", return_value=safe),
@@ -10367,7 +10364,7 @@ class TestConfigShapes(unittest.TestCase):
                 config=dict(self._ONE),
             )
         self.assertEqual(mock_one.call_count, 2)
-        self.assertEqual(mock_one.call_args.kwargs["data"]["regs"]["rdi"], 1)
+        self.assertEqual(mock_one.call_args.kwargs["data"]["reg"]["rdi"], 1)
 
     @patch("perf.bench._bench_one")
     def test_benchmark_keeps_a_fault_when_no_safe_inputs_exist(self, mock_one):
@@ -10458,7 +10455,7 @@ class TestHeapConfig(unittest.TestCase):
         return _merge_data(
             None,
             {
-                "regs": {
+                "reg": {
                     "rsi": [1, 10],
                     "rdx": 4,
                     "rcx": 0x4200000000,
@@ -10512,15 +10509,15 @@ class TestHeapConfig(unittest.TestCase):
 
     def test_heap_fills_missing_leading_args_with_random_data(self):
         from perf.bench import _apply_heap_data, _heap_covers, data_param_columns
-        from perf.core.pmc import _FALLBACK_DATA_BASE
+        from perf.pmc import _FALLBACK_DATA_BASE
 
         data = self._data()
         out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         base = _FALLBACK_DATA_BASE
         size = 10 * 4
-        self.assertEqual(out["regs"]["rdi"], base)
-        self.assertNotIn("r8", out["regs"])
-        self.assertNotIn("r9", out["regs"])
+        self.assertEqual(out["reg"]["rdi"], base)
+        self.assertNotIn("r8", out["reg"])
+        self.assertNotIn("r9", out["reg"])
         self.assertEqual(out["heap"], {f"0x{base:x}": size})
         added = {
             int(addr, 0): value
@@ -10541,7 +10538,7 @@ class TestHeapConfig(unittest.TestCase):
             _per_iter_data,
             data_param_columns,
         )
-        from perf.core.pmc import _FALLBACK_DATA_BASE
+        from perf.pmc import _FALLBACK_DATA_BASE
 
         data = self._data()
         base = _FALLBACK_DATA_BASE
@@ -10567,7 +10564,7 @@ class TestHeapConfig(unittest.TestCase):
 
     def test_heap_helpers_cover_edge_forms(self):
         from perf.bench import _apply_heap_data, _heap_arg_regs, _heap_covers, _heap_rng
-        from perf.core.pmc import _FALLBACK_DATA_BASE
+        from perf.pmc import _FALLBACK_DATA_BASE
 
         data = self._data()
         self.assertIn("rdi", _heap_arg_regs(data))
@@ -10581,7 +10578,7 @@ class TestHeapConfig(unittest.TestCase):
             {"backend": {"seed": 7}, "heap": {"size": "auto"}},
             debug=True,
         )
-        self.assertEqual(out["regs"]["rdi"], _FALLBACK_DATA_BASE)
+        self.assertEqual(out["reg"]["rdi"], _FALLBACK_DATA_BASE)
 
     def test_heap_settings_rejects_aliases_and_bad_values(self):
         from perf.bench import _heap_settings
@@ -10604,22 +10601,22 @@ class TestHeapConfig(unittest.TestCase):
 
         arch = SimpleNamespace(_ARG_REGS=("rdi", "rsi", "rdx", "rcx"))
         self.assertIsNone(_heap_size_hint(None, arch))
-        self.assertIsNone(_heap_size_hint({"regs": {}}, arch))
-        self.assertIsNone(_heap_size_hint({"regs": {"rdx": 4}}, arch))
-        self.assertIsNone(_heap_size_hint({"regs": {"rsi": "bad"}}, arch))
-        self.assertIsNone(_heap_size_hint({"regs": {"rsi": 2**40}}, arch))
-        self.assertEqual(_heap_size_hint({"regs": {"rsi": 2, "rdx": 4}}), 8)
-        self.assertEqual(_heap_size_hint({"regs": {"rsi": 3}}, arch), 24)
+        self.assertIsNone(_heap_size_hint({"reg": {}}, arch))
+        self.assertIsNone(_heap_size_hint({"reg": {"rdx": 4}}, arch))
+        self.assertIsNone(_heap_size_hint({"reg": {"rsi": "bad"}}, arch))
+        self.assertIsNone(_heap_size_hint({"reg": {"rsi": 2**40}}, arch))
+        self.assertEqual(_heap_size_hint({"reg": {"rsi": 2, "rdx": 4}}), 8)
+        self.assertEqual(_heap_size_hint({"reg": {"rsi": 3}}, arch), 24)
         self.assertEqual(
             _heap_size_hint(
-                {"regs": {"rsi": [0, "bad", 10], "rdx": [4, 8]}},
+                {"reg": {"rsi": [0, "bad", 10], "rdx": [4, 8]}},
                 arch,
             ),
             80,
         )
         self.assertEqual(
             _heap_size_hint(
-                {"regs": {"rsi": [10], "esi": 3, "rdx": 4}},
+                {"reg": {"rsi": [10], "esi": 3, "rdx": 4}},
                 arch,
             ),
             40,
@@ -10629,17 +10626,17 @@ class TestHeapConfig(unittest.TestCase):
         from perf.bench import _heap_arg_regs
 
         arch = SimpleNamespace(_ARG_REGS=("rdi", "rsi", "rdx", "rcx", "r8"))
-        self.assertEqual(_heap_arg_regs({"regs": {}}, arch), [])
+        self.assertEqual(_heap_arg_regs({"reg": {}}, arch), [])
         self.assertEqual(
-            _heap_arg_regs({"regs": {"rsi": 10, "rdx": 4}}, arch),
+            _heap_arg_regs({"reg": {"rsi": 10, "rdx": 4}}, arch),
             ["rdi"],
         )
         self.assertEqual(
-            _heap_arg_regs({"regs": {"rdx": 4}}, arch),
+            _heap_arg_regs({"reg": {"rdx": 4}}, arch),
             ["rdi", "rsi"],
         )
         self.assertEqual(
-            _heap_arg_regs({"regs": {"rdi": 1, "rsi": 10}}, arch),
+            _heap_arg_regs({"reg": {"rdi": 1, "rsi": 10}}, arch),
             [],
         )
 
@@ -10654,18 +10651,18 @@ class TestHeapConfig(unittest.TestCase):
 
     def test_heap_allocates_one_buffer_per_leading_argument(self):
         from perf.bench import _HEAP_RANDOM_LIMIT, _apply_heap_data, _merge_data
-        from perf.core.pmc import _FALLBACK_DATA_BASE, _FALLBACK_DATA_STRIDE
+        from perf.pmc import _FALLBACK_DATA_BASE, _FALLBACK_DATA_STRIDE
 
         data = _merge_data(
             None,
             {
-                "regs": {"rdx": 4},
+                "reg": {"rdx": 4},
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
         out = _apply_heap_data(data, {"backend": {"seed": 7}, "heap": {"size": "auto"}})
         self.assertEqual(
-            [out["regs"]["rdi"], out["regs"]["rsi"]],
+            [out["reg"]["rdi"], out["reg"]["rsi"]],
             [_FALLBACK_DATA_BASE, _FALLBACK_DATA_BASE + _FALLBACK_DATA_STRIDE],
         )
         self.assertEqual(len(out["heap"]), 2)
@@ -10693,25 +10690,25 @@ class TestHeapConfig(unittest.TestCase):
         data["heap"] = {"0x5200000000": 64}
         out = _entry_data("main", "a.out", data, argv=["a.out"], env=[])
         self.assertEqual(out["heap"], {"0x5200000000": 64})
-        self.assertIn("rdi", out["regs"])
+        self.assertIn("rdi", out["reg"])
 
     def test_heap_marker_survives_fallback_merge(self):
         from perf.bench import _merge_fallback_data
 
         base = {
-            "regs": {"rdi": 1},
+            "reg": {"rdi": 1},
             "mem": {"0x5200000000": 1},
             "heap": {"0x5200000000": 64},
             "code": [0x400000],
         }
         grown = {
-            "regs": {"rsi": 2},
+            "reg": {"rsi": 2},
             "mem": {"0x5200000000": 9, "0x5300000000": 3},
             "heap": {"0x5300000000": 32},
             "code": [0x401000],
         }
         out = _merge_fallback_data(base, [grown])
-        self.assertEqual(out["regs"], {"rdi": 1, "rsi": 2})
+        self.assertEqual(out["reg"], {"rdi": 1, "rsi": 2})
         self.assertEqual(out["mem"], {"0x5200000000": 1, "0x5300000000": 3})
         self.assertEqual(
             out["heap"],
@@ -10724,7 +10721,7 @@ class TestHeapConfig(unittest.TestCase):
 
         out = _as_normalized_data(
             {
-                "regs": {},
+                "reg": {},
                 "mem": {},
                 "heap": {
                     "0x5200000000:": "64",
@@ -10755,7 +10752,7 @@ class TestHeapConfig(unittest.TestCase):
         data = _merge_data(
             None,
             {
-                "regs": {"rsi": 100000, "rdx": 4},
+                "reg": {"rsi": 100000, "rdx": 4},
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
@@ -10801,7 +10798,7 @@ class TestHeapConfig(unittest.TestCase):
         from perf.bench import _as_normalized_data, _merge_data
 
         heap = {"0x5200000000": 64}
-        out = _as_normalized_data({"regs": {}, "mem": {}, "heap": heap})
+        out = _as_normalized_data({"reg": {}, "mem": {}, "heap": heap})
         self.assertEqual(out["heap"], heap)
         merged = _merge_data(out, {"heap": {"0x5300000000": 32}})
         self.assertEqual(merged["heap"], {"0x5200000000": 64, "0x5300000000": 32})
@@ -10833,7 +10830,7 @@ class TestHeapConfig(unittest.TestCase):
         data = _merge_data(
             None,
             {
-                "regs": {"rsi": 2000, "rdx": 4, "rcx": 0x4200000000},
+                "reg": {"rsi": 2000, "rdx": 4, "rcx": 0x4200000000},
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
@@ -10846,7 +10843,7 @@ class TestHeapConfig(unittest.TestCase):
         data = _merge_data(
             None,
             {
-                "regs": {"rsi": 100000, "rdx": 4, "rcx": 0x4200000000},
+                "reg": {"rsi": 100000, "rdx": 4, "rcx": 0x4200000000},
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
@@ -10864,7 +10861,7 @@ class TestHeapConfig(unittest.TestCase):
         )
 
         out = _augment_data_with_fallback(
-            {"regs": {"rcx": 100}, "mem": {}},
+            {"reg": {"rcx": 100}, "mem": {}},
             pages=2,
         )
         size = 2 * int(mmap.PAGESIZE)
@@ -10884,7 +10881,7 @@ class TestHeapConfig(unittest.TestCase):
         )
 
         data = _apply_heap_data(
-            _merge_data(None, {"regs": {"rsi": 1}}),
+            _merge_data(None, {"reg": {"rsi": 1}}),
             {"backend": {"seed": 7}, "heap": {"size": "auto"}},
         )
         self.assertEqual(next(iter(data["heap"].values())), 8)
@@ -10910,7 +10907,7 @@ class TestHeapConfig(unittest.TestCase):
             target={"asm": "nop"},
             mode=["latency"],
             event=["duration_time"],
-            data={"regs": {"rsi": 2000, "rdx": 4}},
+            data={"reg": {"rsi": 2000, "rdx": 4}},
             config={
                 "backend": {"iterations": 1, "samples": 1},
                 "heap": {"size": "auto"},
@@ -10935,7 +10932,7 @@ class TestHeapConfig(unittest.TestCase):
         data = _merge_data(
             None,
             {
-                "regs": {
+                "reg": {
                     "rdi": 0x4300000000,
                     "rsi": 10,
                     "rdx": 4,
@@ -10964,11 +10961,11 @@ class TestHeapConfig(unittest.TestCase):
                 "branch": "predictable",
                 "code": {"align": 16},
             },
-            data={"regs": {"rsi": 10}},
+            data={"reg": {"rsi": 10}},
         )
         self.assertTrue(mock_bench.call_args_list)
         data = mock_bench.call_args_list[-1].kwargs["data"]
-        self.assertIn("rdi", data["regs"])
+        self.assertIn("rdi", data["reg"])
         self.assertIn("heap", data)
 
 
@@ -11100,7 +11097,7 @@ class TestStackConfig(unittest.TestCase):
         data = _merge_data(
             None,
             {
-                "regs": {"rsi": 1000, "rdx": 4},
+                "reg": {"rsi": 1000, "rdx": 4},
                 "mem": {"0x4200000000:": b"\x90"},
             },
         )
@@ -11196,14 +11193,14 @@ class TestConfigData(unittest.TestCase):
         from perf.bench import _config_data
 
         data = _config_data({"data": {"rdi": 21, "0x1234": 5}})
-        self.assertEqual(data["regs"]["rdi"], 21)
+        self.assertEqual(data["reg"]["rdi"], 21)
         self.assertEqual(data["mem"]["0x1234"], 5)
 
     def test_flat_rdi_maps_to_regs(self):
         from perf.bench import _config_data
 
         data = _config_data({"data": {"rdi": 21}})
-        self.assertEqual(data["regs"]["rdi"], 21)
+        self.assertEqual(data["reg"]["rdi"], 21)
 
     def test_memory_array_expands(self):
         from perf.bench import _config_data
@@ -11248,7 +11245,7 @@ class TestConfigData(unittest.TestCase):
         data = _config_data({"data": {"0x1234:": [1, 2, 3]}})
         self.assertEqual(data["mem"]["0x1235"], 2)
         data = _config_data({"data": {"rdi": [1, 2, 3]}})
-        self.assertEqual(data["regs"]["rdi"], [1, 2, 3])
+        self.assertEqual(data["reg"]["rdi"], [1, 2, 3])
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_bench_data_flows(self, mock_bench):
@@ -11260,7 +11257,7 @@ class TestConfigData(unittest.TestCase):
             name="t",
         )
         for call in mock_bench.call_args_list:
-            self.assertEqual(call.kwargs["data"]["regs"]["rdi"], 21)
+            self.assertEqual(call.kwargs["data"]["reg"]["rdi"], 21)
 
     @patch("perf.bench._bench", return_value=pd.Series([10, 20, 30]))
     def test_bench_config_data_rejected(self, mock_bench):
@@ -11268,7 +11265,7 @@ class TestConfigData(unittest.TestCase):
             benchmark(
                 config={
                     "backend": {"iterations": 1000, "samples": 3},
-                    "data": {"regs": {"rdi": 21}},
+                    "data": {"reg": {"rdi": 21}},
                 },
                 mode=["latency"],
                 target={"asm": "nop"},
@@ -11282,7 +11279,7 @@ class TestBranchConfig(unittest.TestCase):
         from perf.bench import _branch_config
 
         cfg = _branch_config({"branch": "predictable"})
-        self.assertEqual(cfg, {"prediction": "predictable", "mem": {}, "regs": {}})
+        self.assertEqual(cfg, {"prediction": "predictable", "mem": {}, "reg": {}})
 
     def test_dict_form(self):
         from perf.bench import _branch_config
@@ -11342,7 +11339,7 @@ class TestBranchConfig(unittest.TestCase):
         from perf.bench import _branch_config
 
         cfg = _branch_config({"branch": {"default": "predictable"}})
-        self.assertEqual(cfg["regs"], {"default": "predictable"})
+        self.assertEqual(cfg["reg"], {"default": "predictable"})
         self.assertEqual(cfg["prediction"], "unpredictable")
 
     def test_invalid_rejected(self):
@@ -11365,21 +11362,21 @@ class TestPerIterDataBranchPinning(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rcx": 5, "rsi": 1},
+                "reg": {"rcx": 5, "rsi": 1},
                 "reads": [],
                 "writes": [],
                 "blocks": [0x401000],
                 "branch_deps": {
-                    0x401000: {"regs": {"rcx"}, "mem": set()},
+                    0x401000: {"reg": {"rcx"}, "mem": set()},
                 },
             },
             {
-                "regs": {"rcx": 99, "rsi": 2},
+                "reg": {"rcx": 99, "rsi": 2},
                 "reads": [],
                 "writes": [],
                 "blocks": [0x401000],
                 "branch_deps": {
-                    0x401000: {"regs": {"rcx"}, "mem": set()},
+                    0x401000: {"reg": {"rcx"}, "mem": set()},
                 },
             },
         ]
@@ -11407,25 +11404,25 @@ class TestPerIterDataBranchPinning(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rax": 0x41000000000},
+                "reg": {"rax": 0x41000000000},
                 "reads": [(0x41000000000, 8, 1)],
                 "writes": [],
                 "blocks": [0x401000],
                 "branch_deps": {
                     0x401000: {
-                        "regs": {"rax"},
+                        "reg": {"rax"},
                         "mem": {0x41000000000},
                     },
                 },
             },
             {
-                "regs": {"rax": 0x41000000000},
+                "reg": {"rax": 0x41000000000},
                 "reads": [(0x41000000000, 8, 42)],
                 "writes": [],
                 "blocks": [0x401000],
                 "branch_deps": {
                     0x401000: {
-                        "regs": {"rax"},
+                        "reg": {"rax"},
                         "mem": {0x41000000000},
                     },
                 },
@@ -11451,18 +11448,18 @@ class TestPerIterDataBranchPinning(unittest.TestCase):
 
         models = [
             {
-                "regs": {"rax": 1},
+                "reg": {"rax": 1},
                 "reads": [],
                 "writes": [],
                 "blocks": [0x401000],
-                "branch_deps": {0x401000: {"regs": {"rax"}, "mem": set()}},
+                "branch_deps": {0x401000: {"reg": {"rax"}, "mem": set()}},
             },
             {
-                "regs": {"rax": 2},
+                "reg": {"rax": 2},
                 "reads": [],
                 "writes": [],
                 "blocks": [0x401000],
-                "branch_deps": {0x401000: {"regs": {"rax"}, "mem": set()}},
+                "branch_deps": {0x401000: {"reg": {"rax"}, "mem": set()}},
             },
         ]
         branch_cfg = {"prediction": "unpredictable", "mem": {0x401000: "unpredictable"}}
@@ -11991,7 +11988,7 @@ class TestBranchConfigChoices(unittest.TestCase):
         self.assertEqual(_branch_value("  UNPREDICTABLE "), "unpredictable")
         self.assertEqual(_branch_value("Predictable"), "predictable")
         cfg = _branch_config({"branch": "  UNPREDICTABLE "})
-        self.assertEqual(cfg, {"prediction": "unpredictable", "mem": {}, "regs": {}})
+        self.assertEqual(cfg, {"prediction": "unpredictable", "mem": {}, "reg": {}})
 
     def test_only_two_choices_exist(self):
         from perf.bench import _BRANCH_CHOICES
@@ -12030,12 +12027,12 @@ class TestBranchConfigChoices(unittest.TestCase):
                 "branch": {
                     "prediction": "unpredictable",
                     "mem": {"0x401000": "predictable"},
-                    "regs": {"rdi": "predictable"},
+                    "reg": {"rdi": "predictable"},
                 }
             }
         )
         self.assertEqual(cfg["mem"], {0x401000: "predictable"})
-        self.assertEqual(cfg["regs"], {"rdi": "predictable"})
+        self.assertEqual(cfg["reg"], {"rdi": "predictable"})
 
     def test_invalid_still_rejected(self):
         from perf.bench import _branch_config
@@ -12047,7 +12044,7 @@ class TestBranchConfigChoices(unittest.TestCase):
         with self.assertRaises(ValueError):
             _branch_config({"branch": {"mem": {"0x1": "sometimes"}}})
         with self.assertRaises(ValueError):
-            _branch_config({"branch": {"regs": {"rdi": "sometimes"}}})
+            _branch_config({"branch": {"reg": {"rdi": "sometimes"}}})
 
     def test_validate_accepts_branch_choices(self):
         from perf.bench import validate_spec
@@ -12077,7 +12074,7 @@ class TestBranchDistributions(unittest.TestCase):
         cfg = {
             "prediction": "unpredictable",
             "mem": {0x1000: "predictable"},
-            "regs": {"rdi": "predictable"},
+            "reg": {"rdi": "predictable"},
         }
         self.assertEqual(_branch_reg_distribution("rdi", cfg, False), "predictable")
         self.assertEqual(_branch_reg_distribution("rsi", cfg, False), "unpredictable")
@@ -12090,7 +12087,7 @@ class TestBranchDistributions(unittest.TestCase):
         cfg = {
             "prediction": "unpredictable",
             "mem": {0x1000: "  PREDICTABLE "},
-            "regs": {"rdi": "Predictable"},
+            "reg": {"rdi": "Predictable"},
         }
         self.assertEqual(_branch_reg_distribution("rdi", cfg, False), "predictable")
         self.assertEqual(_branch_mem_distribution(0x1000, cfg, False), "predictable")
@@ -12191,12 +12188,12 @@ class TestBranchModelsAndPerIter(unittest.TestCase):
         from perf.bench import _model_picks
 
         models = [
-            {"regs": {"rdi": 1}, "reads": [], "writes": []},
-            {"regs": {"rdi": 2}, "reads": [], "writes": []},
+            {"reg": {"rdi": 1}, "reads": [], "writes": []},
+            {"reg": {"rdi": 2}, "reads": [], "writes": []},
         ]
-        cfg = {"prediction": "predictable", "mem": {}, "regs": {}}
+        cfg = {"prediction": "predictable", "mem": {}, "reg": {}}
         picked = [
-            models[i]["regs"]["rdi"]
+            models[i]["reg"]["rdi"]
             for i in _model_picks(models, False, random.Random(0), cfg, 4)
         ]
         self.assertEqual(picked, [1, 1, 2, 2])
@@ -12204,25 +12201,25 @@ class TestBranchModelsAndPerIter(unittest.TestCase):
     def test_models_new_distributions_stay_in_set(self):
         from perf.bench import _model_picks
 
-        models = [{"regs": {"rdi": i}, "reads": [], "writes": []} for i in (1, 2, 3, 4)]
+        models = [{"reg": {"rdi": i}, "reads": [], "writes": []} for i in (1, 2, 3, 4)]
         for dist in ("unpredictable", "unpredictable.exponential"):
             rng = random.Random(3)
-            cfg = {"prediction": dist, "mem": {}, "regs": {}}
+            cfg = {"prediction": dist, "mem": {}, "reg": {}}
             for index in _model_picks(models, False, rng, cfg, 20):
-                self.assertIn(models[index]["regs"]["rdi"], [1, 2, 3, 4])
+                self.assertIn(models[index]["reg"]["rdi"], [1, 2, 3, 4])
 
     def test_per_iter_explicit_predictable_cycles(self):
         from perf.bench import _per_iter_data
 
-        models = [{"regs": {"rdi": 0}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 0}, "reads": [], "writes": []}]
         buf, meta = _per_iter_data(
             models,
             6,
             None,
             False,
             random.Random(0),
-            explicit={"regs": {"rdi": [1, 2, 3]}},
-            branch_cfg={"prediction": "predictable", "mem": {}, "regs": {}},
+            explicit={"reg": {"rdi": [1, 2, 3]}},
+            branch_cfg={"prediction": "predictable", "mem": {}, "reg": {}},
         )
         col = meta["reg_col"]["rdi"]
         k = int(meta["k"])
@@ -12232,7 +12229,7 @@ class TestBranchModelsAndPerIter(unittest.TestCase):
     def test_per_iter_explicit_new_distributions_cover_values(self):
         from perf.bench import _per_iter_data
 
-        models = [{"regs": {"rdi": 0}, "reads": [], "writes": []}]
+        models = [{"reg": {"rdi": 0}, "reads": [], "writes": []}]
         for dist in ("unpredictable", "unpredictable.exponential"):
             buf, meta = _per_iter_data(
                 models,
@@ -12240,8 +12237,8 @@ class TestBranchModelsAndPerIter(unittest.TestCase):
                 None,
                 False,
                 random.Random(0),
-                explicit={"regs": {"rdi": [1, 2, 3]}},
-                branch_cfg={"prediction": dist, "mem": {}, "regs": {}},
+                explicit={"reg": {"rdi": [1, 2, 3]}},
+                branch_cfg={"prediction": dist, "mem": {}, "reg": {}},
             )
             col = meta["reg_col"]["rdi"]
             k = int(meta["k"])
@@ -12255,31 +12252,31 @@ class TestFlatDataWithBuckets(unittest.TestCase):
         from perf.bench import _merge_data
 
         merged = _merge_data(None, {"rdi": 7, "mem": {"0x1000": 1}})
-        self.assertEqual(merged["regs"], {"rdi": 7})
+        self.assertEqual(merged["reg"], {"rdi": 7})
         self.assertEqual(merged["mem"], {"0x1000": 1})
 
     def test_bucket_keys_win_over_flat_keys_on_a_conflict(self):
         from perf.bench import _merge_data
 
-        merged = _merge_data(None, {"rdi": 7, "regs": {"rdi": 8}, "mem": {"0x1000": 1}})
-        self.assertEqual(merged["regs"], {"rdi": 8})
+        merged = _merge_data(None, {"rdi": 7, "reg": {"rdi": 8}, "mem": {"0x1000": 1}})
+        self.assertEqual(merged["reg"], {"rdi": 8})
         self.assertEqual(merged["mem"], {"0x1000": 1})
 
     def test_flat_dict_without_buckets_is_parsed(self):
         from perf.bench import _merge_data
 
         merged = _merge_data(None, {"rdi": 7, "0x1000": 1})
-        self.assertEqual(merged["regs"], {"rdi": 7})
+        self.assertEqual(merged["reg"], {"rdi": 7})
         self.assertEqual(merged["mem"], {"0x1000": 1})
 
     def test_merge_overrides_the_base(self):
         from perf.bench import _merge_data
 
         merged = _merge_data(
-            {"regs": {"rdi": 1}, "mem": {"0x10": 1}},
-            {"regs": {"rdi": 2}, "mem": {"0x20": 2}},
+            {"reg": {"rdi": 1}, "mem": {"0x10": 1}},
+            {"reg": {"rdi": 2}, "mem": {"0x20": 2}},
         )
-        self.assertEqual(merged["regs"], {"rdi": 2})
+        self.assertEqual(merged["reg"], {"rdi": 2})
         self.assertEqual(merged["mem"], {"0x10": 1, "0x20": 2})
 
 
@@ -12288,27 +12285,27 @@ class TestExplicitBoundFallback(unittest.TestCase):
         from perf.bench import _explicit_bound_values
 
         self.assertEqual(
-            _explicit_bound_values({"regs": {"rcx": 100}, "mem": {}}), [100]
+            _explicit_bound_values({"reg": {"rcx": 100}, "mem": {}}), [100]
         )
         self.assertEqual(
             _explicit_bound_values(
-                {"regs": {"rdi": 0x5000000000, "rcx": 100}, "mem": {}}
+                {"reg": {"rdi": 0x5000000000, "rcx": 100}, "mem": {}}
             ),
             [100],
         )
-        self.assertEqual(_explicit_bound_values({"regs": {}, "mem": {}}), [])
+        self.assertEqual(_explicit_bound_values({"reg": {}, "mem": {}}), [])
         self.assertEqual(
-            _explicit_bound_values({"regs": {"rcx": [1, 100]}, "mem": {}}), [1, 100]
+            _explicit_bound_values({"reg": {"rcx": [1, 100]}, "mem": {}}), [1, 100]
         )
 
     def test_pointer_fallback_only_for_missing_earlier_arguments(self):
         from perf.bench import _needs_pointer_fallback
 
-        self.assertTrue(_needs_pointer_fallback({"regs": {"rsi": 1000}}))
-        self.assertTrue(_needs_pointer_fallback({"regs": {"rsi": [10, 100]}}))
-        self.assertFalse(_needs_pointer_fallback({"regs": {"rdi": 15}}))
-        self.assertFalse(_needs_pointer_fallback({"regs": {"rdi": 0x41000000000}}))
-        self.assertFalse(_needs_pointer_fallback({"regs": {"rsi": 0x41000000000}}))
+        self.assertTrue(_needs_pointer_fallback({"reg": {"rsi": 1000}}))
+        self.assertTrue(_needs_pointer_fallback({"reg": {"rsi": [10, 100]}}))
+        self.assertFalse(_needs_pointer_fallback({"reg": {"rdi": 15}}))
+        self.assertFalse(_needs_pointer_fallback({"reg": {"rdi": 0x41000000000}}))
+        self.assertFalse(_needs_pointer_fallback({"reg": {"rsi": 0x41000000000}}))
 
     def test_sequence_probe_uses_the_largest_bound(self):
         from perf.bench import _sequence_probe_regs
@@ -12316,7 +12313,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
         self.assertEqual(
             _sequence_probe_regs(
                 {
-                    "regs": {
+                    "reg": {
                         "rsi": [1, 10, 1000, 100000],
                         "rdi": [0x41000000000, 0x42000000000],
                         "rdx": 5,
@@ -12331,20 +12328,20 @@ class TestExplicitBoundFallback(unittest.TestCase):
 
         from perf.bench import _augment_data_with_fallback
 
-        data = {"regs": {"rcx": 100}, "mem": {}, "code": [0x4200000000]}
+        data = {"reg": {"rcx": 100}, "mem": {}, "code": [0x4200000000]}
         out = _augment_data_with_fallback(dict(data), pages=2)
-        self.assertEqual(out["regs"]["rcx"], 100)
+        self.assertEqual(out["reg"]["rcx"], 100)
         self.assertEqual(out["code"], [0x4200000000])
         for reg in ("rdi", "rsi", "rdx"):
-            self.assertIn(reg, out["regs"])
-            base = int(out["regs"][reg])
+            self.assertIn(reg, out["reg"])
+            base = int(out["reg"][reg])
             self.assertEqual(base & 0xFFF, 0)
             ctypes.c_uint8.from_address(base).value = 0xAB
             self.assertEqual(ctypes.c_uint8.from_address(base).value, 0xAB)
             ctypes.c_uint8.from_address(base + 4096).value = 0xCD
             self.assertEqual(ctypes.c_uint8.from_address(base + 4096).value, 0xCD)
-        self.assertIn(f"0x{int(out['regs']['rdi']):x}", out["mem"])
-        self.assertIn(f"0x{int(out['regs']['rdi']) + 4096:x}", out["mem"])
+        self.assertIn(f"0x{int(out['reg']['rdi']):x}", out["mem"])
+        self.assertIn(f"0x{int(out['reg']['rdi']) + 4096:x}", out["mem"])
 
     def test_is_harness_fault_only_on_fault(self):
         from perf.bench import _is_harness_fault
@@ -12364,7 +12361,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
     def test_grow_doubles_until_probe_passes(self):
         from perf.bench import _grow_fallback_data
 
-        data = {"regs": {"rcx": 100}, "mem": {}}
+        data = {"reg": {"rcx": 100}, "mem": {}}
         seen = []
 
         def _probe(augmented):
@@ -12380,7 +12377,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
     def test_grow_propagates_non_fault(self):
         from perf.bench import _grow_fallback_data
 
-        data = {"regs": {"rcx": 100}, "mem": {}}
+        data = {"reg": {"rcx": 100}, "mem": {}}
         calls = []
 
         def _probe(augmented):
@@ -12395,7 +12392,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
 
         from perf.bench import _grow_fallback_data
 
-        data = {"regs": {"rcx": 100}, "mem": {}}
+        data = {"reg": {"rcx": 100}, "mem": {}}
 
         def _probe(augmented):
             raise ValueError("faulted with a segmentation fault (SIGSEGV)")
@@ -12411,7 +12408,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
     def test_missing_arg_regs_excludes_explicit_and_harness(self):
         from perf.bench import _missing_arg_regs
 
-        missing = _missing_arg_regs({"regs": {"rcx": 100}, "mem": {}})
+        missing = _missing_arg_regs({"reg": {"rcx": 100}, "mem": {}})
         self.assertIn("rdi", missing)
         self.assertIn("rsi", missing)
         self.assertIn("rdx", missing)
@@ -12421,7 +12418,7 @@ class TestExplicitBoundFallback(unittest.TestCase):
         self.assertEqual(
             _missing_arg_regs(
                 {
-                    "regs": {
+                    "reg": {
                         "rdi": 1,
                         "rsi": 2,
                         "rdx": 3,
@@ -12438,25 +12435,25 @@ class TestExplicitBoundFallback(unittest.TestCase):
 
         from perf.bench import _augment_data_with_fallback
 
-        data = {"regs": {"rcx": 100}, "mem": {}}
+        data = {"reg": {"rcx": 100}, "mem": {}}
         out = _augment_data_with_fallback(dict(data))
-        self.assertEqual(out["regs"]["rcx"], 100)
+        self.assertEqual(out["reg"]["rcx"], 100)
         for reg in ("rdi", "rsi", "rdx"):
-            self.assertIn(reg, out["regs"])
-            base = int(out["regs"][reg])
+            self.assertIn(reg, out["reg"])
+            base = int(out["reg"][reg])
             self.assertNotEqual(base & 0xFFF, 0xFFF + 1)
             self.assertEqual(base & 0xFFF, 0)
             ctypes.c_uint8.from_address(base).value = 0xAB
             self.assertEqual(ctypes.c_uint8.from_address(base).value, 0xAB)
-        self.assertIn(f"0x{int(out['regs']['rdi']):x}", out["mem"])
+        self.assertIn(f"0x{int(out['reg']['rdi']):x}", out["mem"])
 
     def test_augment_needs_explicit_bounds(self):
         from perf.bench import _augment_data_with_fallback
 
-        data = {"regs": {}, "mem": {}}
+        data = {"reg": {}, "mem": {}}
         inp = dict(data)
         self.assertIs(_augment_data_with_fallback(inp), inp)
-        data = {"regs": {"rdi": 0x5000000000}, "mem": {}}
+        data = {"reg": {"rdi": 0x5000000000}, "mem": {}}
         inp = dict(data)
         self.assertIs(_augment_data_with_fallback(inp), inp)
 
@@ -12506,10 +12503,10 @@ class TestAutoModelData(unittest.TestCase):
     def test_model_world_keeps_explicit_argument_registers_only(self):
         from perf.bench import _model_world
 
-        world = _model_world({"regs": {"rdi": 0x1000}, "reads": [], "writes": []})
-        self.assertEqual(world["regs"]["rdi"], 0x1000)
+        world = _model_world({"reg": {"rdi": 0x1000}, "reads": [], "writes": []})
+        self.assertEqual(world["reg"]["rdi"], 0x1000)
         for reg in ("rsi", "rdx", "rcx"):
-            self.assertNotIn(reg, world["regs"])
+            self.assertNotIn(reg, world["reg"])
 
     def test_safe_candidates_cover_scalar_and_pointer_arguments(self):
         import ctypes
@@ -12519,14 +12516,14 @@ class TestAutoModelData(unittest.TestCase):
         candidates = _safe_candidates()
         self.assertGreaterEqual(len(candidates), 2)
         scalar = candidates[0]
-        self.assertEqual(set(scalar["regs"].values()), {0})
+        self.assertEqual(set(scalar["reg"].values()), {0})
         self.assertFalse(scalar["mem"])
         pointer = max(
             candidates,
-            key=lambda item: sum(1 for value in item["regs"].values() if value),
+            key=lambda item: sum(1 for value in item["reg"].values() if value),
         )
-        self.assertEqual(sum(1 for value in pointer["regs"].values() if value), 4)
-        for value in pointer["regs"].values():
+        self.assertEqual(sum(1 for value in pointer["reg"].values() if value), 4)
+        for value in pointer["reg"].values():
             self.assertGreater(int(value), 0xFF)
             self.assertEqual(int(value) & 0xFFF, 0)
             self.assertEqual(ctypes.c_uint8.from_address(int(value)).value, 0)
@@ -12534,7 +12531,7 @@ class TestAutoModelData(unittest.TestCase):
     def test_safe_inputs_are_selected_by_a_trial_call(self):
 
         from perf.bench import _safe_inputs
-        from perf.core.elf import host_symbol
+        from perf.elf import host_symbol
 
         libc = next(
             (
@@ -12550,11 +12547,11 @@ class TestAutoModelData(unittest.TestCase):
         self.assertIsNotNone(target)
         data = _safe_inputs(target)
         self.assertIsNotNone(data)
-        self.assertGreater(int(data["regs"]["rdi"]), 0xFF)
+        self.assertGreater(int(data["reg"]["rdi"]), 0xFF)
 
     def test_safe_inputs_cache_is_arch_insensitive_and_copied(self):
 
-        from perf.core.elf import host_symbol
+        from perf.elf import host_symbol
 
         libc = next(
             (
@@ -12576,9 +12573,9 @@ class TestAutoModelData(unittest.TestCase):
             self.assertIsNotNone(second)
             self.assertEqual(first, second)
             mutated = copy.deepcopy(first)
-            mutated["regs"]["rdi"] = 1234
+            mutated["reg"]["rdi"] = 1234
             third = bench._safe_inputs(target)
-            self.assertNotEqual(int(third["regs"]["rdi"]), 1234)
+            self.assertNotEqual(int(third["reg"]["rdi"]), 1234)
             self.assertEqual(third, first)
         finally:
             bench._safe_inputs.cache_clear()
@@ -12588,7 +12585,7 @@ class TestAutoModelData(unittest.TestCase):
 
         arch = SimpleNamespace(range_features=lambda *_a: {"calls": True})
         with patch.object(
-            bench, "_safe_inputs", return_value={"regs": {"rdi": 7}, "mem": {}}
+            bench, "_safe_inputs", return_value={"reg": {"rdi": 7}, "mem": {}}
         ) as safe:
             data, explicit, used = _prepare_explore_data(
                 object(),
@@ -12598,15 +12595,15 @@ class TestAutoModelData(unittest.TestCase):
                 0x1010,
                 arch,
                 {},
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 features={"calls": True},
                 call_target=0x1234,
             )
         self.assertTrue(used)
         self.assertFalse(explicit)
-        self.assertEqual(data["regs"]["rdi"], 7)
-        self.assertIn("rsi", data["regs"])
-        self.assertIn("rdx", data["regs"])
+        self.assertEqual(data["reg"]["rdi"], 7)
+        self.assertIn("rsi", data["reg"])
+        self.assertIn("rdx", data["reg"])
         self.assertTrue(any(str(k).startswith("0x4200000000") for k in data["mem"]))
         safe.assert_called_once_with(0x1234, arch, {})
 
@@ -12614,7 +12611,7 @@ class TestAutoModelData(unittest.TestCase):
         from perf.bench import _prepare_explore_data
 
         arch = SimpleNamespace(range_features=lambda *_a: {"calls": True})
-        explicit_data = {"regs": {"rdi": 9}, "mem": {"0x1000": 1}}
+        explicit_data = {"reg": {"rdi": 9}, "mem": {"0x1000": 1}}
         with patch.object(bench, "_safe_inputs") as safe:
             data, explicit, used = _prepare_explore_data(
                 object(),
@@ -12631,15 +12628,15 @@ class TestAutoModelData(unittest.TestCase):
         self.assertTrue(explicit)
         self.assertFalse(used)
         safe.assert_not_called()
-        self.assertEqual(data["regs"]["rdi"], 9)
+        self.assertEqual(data["reg"]["rdi"], 9)
         self.assertEqual(data["mem"]["0x1000"], 1)
-        self.assertIn("rsi", data["regs"])
-        self.assertIn("rdx", data["regs"])
+        self.assertIn("rsi", data["reg"])
+        self.assertIn("rdx", data["reg"])
 
     def test_apply_safe_explore_data_guards(self):
         from perf.bench import _apply_safe_explore_data, get_arch
 
-        data = {"regs": {}, "mem": {}}
+        data = {"reg": {}, "mem": {}}
         base = {
             "explicit": False,
             "call_target": 0x1000,
@@ -12682,8 +12679,8 @@ class TestAutoModelData(unittest.TestCase):
     def test_safe_measurement_data_replaces_missing_inputs(self):
         from unittest import mock
 
-        original = {"regs": {}, "mem": {}}
-        safe = {"regs": {"rdi": 1}, "mem": {}}
+        original = {"reg": {}, "mem": {}}
+        safe = {"reg": {"rdi": 1}, "mem": {}}
         with (
             mock.patch.object(bench, "_safe_inputs", return_value=safe),
             mock.patch.object(bench, "_entry_data", return_value=safe),
@@ -12693,7 +12690,7 @@ class TestAutoModelData(unittest.TestCase):
                 0x1000, "fn", "lib.so", original, [], [], {}
             )
         self.assertTrue(used)
-        self.assertEqual(data["regs"]["rdi"], 1)
+        self.assertEqual(data["reg"]["rdi"], 1)
         self.assertEqual(
             bench._safe_measurement_data(None, "fn", "lib.so", original, [], [], {}),
             (original, False),
@@ -12731,7 +12728,7 @@ class TestAutoModelData(unittest.TestCase):
             candidates = bench._safe_candidates()
         self.assertTrue(candidates)
         for candidate in candidates:
-            self.assertEqual(set(candidate["regs"]), set(regs))
+            self.assertEqual(set(candidate["reg"]), set(regs))
 
     def test_access_pages_covers_reads_that_cross_a_page(self):
         from perf.bench import _access_pages
@@ -12800,15 +12797,15 @@ class TestAddParamColumns(unittest.TestCase):
         from perf.bench import add_param_columns
 
         df = pd.DataFrame({"cycles": []})
-        self.assertTrue(add_param_columns(df, {"regs": {"rdi": 1}}).empty)
-        self.assertIsNone(add_param_columns(None, {"regs": {"rdi": 1}}))
+        self.assertTrue(add_param_columns(df, {"reg": {"rdi": 1}}).empty)
+        self.assertIsNone(add_param_columns(None, {"reg": {"rdi": 1}}))
 
     def test_scalar_data_becomes_column(self):
 
         from perf.bench import add_param_columns
 
         df = pd.DataFrame({"cycles": [10.0, 20.0]})
-        out = add_param_columns(df, {"regs": {"rdi": 7}, "mem": {}})
+        out = add_param_columns(df, {"reg": {"rdi": 7}, "mem": {}})
         self.assertIn("data.rdi", out.columns)
         self.assertEqual(out["data.rdi"].tolist(), [7, 7])
 
@@ -12817,7 +12814,7 @@ class TestAddParamColumns(unittest.TestCase):
         from perf.bench import add_param_columns
 
         df = pd.DataFrame({"cycles": [1.0], "data.rdi": [5]})
-        out = add_param_columns(df, {"regs": {"rdi": 5}, "mem": {}})
+        out = add_param_columns(df, {"reg": {"rdi": 5}, "mem": {}})
         self.assertEqual(out["data.rdi"].tolist(), [5])
 
     def test_param_column_failures_leave_the_frame_usable(self):
@@ -12826,12 +12823,12 @@ class TestAddParamColumns(unittest.TestCase):
 
         df = pd.DataFrame({"cycles": [1.0]})
         with patch("perf.bench.data_param_columns", side_effect=RuntimeError("boom")):
-            self.assertIs(add_param_columns(df, {"regs": {"rdi": 1}}), df)
+            self.assertIs(add_param_columns(df, {"reg": {"rdi": 1}}), df)
         existing = pd.DataFrame({"cycles": [1.0], "data.rdi": [5]})
         with patch("perf.bench._order_bench_columns", side_effect=RuntimeError("boom")):
-            self.assertIs(add_param_columns(existing, {"regs": {"rdi": 5}}), existing)
+            self.assertIs(add_param_columns(existing, {"reg": {"rdi": 5}}), existing)
         with patch("perf.bench._order_bench_columns", side_effect=RuntimeError("boom")):
-            out = add_param_columns(df, {"regs": {"rdi": 1}})
+            out = add_param_columns(df, {"reg": {"rdi": 1}})
         self.assertEqual(out["data.rdi"].tolist(), [1])
 
     def test_param_columns_fall_back_when_concat_changes_length(self):
@@ -12840,7 +12837,7 @@ class TestAddParamColumns(unittest.TestCase):
 
         df = pd.DataFrame({"cycles": [1.0, 2.0]})
         with patch("perf.bench.pd.concat", return_value=pd.DataFrame({"x": [1]})):
-            out = add_param_columns(df, {"regs": {"rdi": 5}})
+            out = add_param_columns(df, {"reg": {"rdi": 5}})
         self.assertEqual(out["data.rdi"].tolist(), [5, 5])
 
 
@@ -12891,7 +12888,7 @@ class TestFillDynamic(unittest.TestCase):
         _fill_dynamic(
             buf,
             0,
-            [{"regs": {}, "reads": [], "writes": []}],
+            [{"reg": {}, "reads": [], "writes": []}],
             [],
             ["rdi"],
             {"rdi": 0},
@@ -12913,8 +12910,8 @@ class TestFillDynamic(unittest.TestCase):
         from perf.bench import _fill_dynamic
 
         models = [
-            {"regs": {"rdi": 7}, "reads": [], "writes": []},
-            {"regs": {"rdi": 9}, "reads": [], "writes": []},
+            {"reg": {"rdi": 7}, "reads": [], "writes": []},
+            {"reg": {"rdi": 9}, "reads": [], "writes": []},
         ]
         buf = np.zeros((2, 6), dtype=np.uint64)
         _fill_dynamic(
@@ -12931,7 +12928,7 @@ class TestFillDynamic(unittest.TestCase):
             set(),
             set(),
             {},
-            {"prediction": "predictable", "mem": {}, "regs": {}},
+            {"prediction": "predictable", "mem": {}, "reg": {}},
             True,
             random.Random(1),
         )
@@ -12943,7 +12940,7 @@ class TestFillDynamic(unittest.TestCase):
         from perf.bench import _fill_dynamic
 
         models = [
-            {"regs": {"rdi": 7}, "reads": [], "writes": []},
+            {"reg": {"rdi": 7}, "reads": [], "writes": []},
         ]
         buf = np.zeros((2, 9), dtype=np.uint64)
         _fill_dynamic(
@@ -12960,7 +12957,7 @@ class TestFillDynamic(unittest.TestCase):
             set(),
             set(),
             {},
-            {"prediction": "unpredictable", "mem": {}, "regs": {}},
+            {"prediction": "unpredictable", "mem": {}, "reg": {}},
             False,
             random.Random(3),
         )
@@ -12973,8 +12970,8 @@ class TestFillDynamic(unittest.TestCase):
         from perf.bench import _fill_dynamic
 
         models = [
-            {"regs": {"rdi": 7}, "reads": [], "writes": []},
-            {"regs": {"rdi": 9}, "reads": [], "writes": []},
+            {"reg": {"rdi": 7}, "reads": [], "writes": []},
+            {"reg": {"rdi": 9}, "reads": [], "writes": []},
         ]
         buf = np.zeros((2, 4), dtype=np.uint64)
         _fill_dynamic(
@@ -12991,7 +12988,7 @@ class TestFillDynamic(unittest.TestCase):
             {"rdi"},
             {0},
             {0: 11},
-            {"prediction": "predictable", "mem": {}, "regs": {}},
+            {"prediction": "predictable", "mem": {}, "reg": {}},
             True,
             random.Random(1),
         )
@@ -13007,8 +13004,8 @@ class TestFillDynamic(unittest.TestCase):
                 raise TypeError("not a list")
 
         models = [
-            {"regs": {"rdi": 7}, "reads": [], "writes": []},
-            {"regs": {"rdi": 9}, "reads": [], "writes": []},
+            {"reg": {"rdi": 7}, "reads": [], "writes": []},
+            {"reg": {"rdi": 9}, "reads": [], "writes": []},
         ]
         buf = np.zeros((2, 7), dtype=np.uint64)
         _fill_dynamic(
@@ -13039,20 +13036,20 @@ class TestEntryData(unittest.TestCase):
         data = _entry_data(
             "main",
             "a.out",
-            {"regs": {"rax": 5}, "mem": {}},
+            {"reg": {"rax": 5}, "mem": {}},
             argv=["a.out", "arg"],
             env=["K=V"],
         )
-        self.assertEqual(data["regs"]["rax"], 5)
-        self.assertIn("rdi", data["regs"])
-        self.assertIn("rsi", data["regs"])
-        self.assertIn("rdx", data["regs"])
+        self.assertEqual(data["reg"]["rax"], 5)
+        self.assertIn("rdi", data["reg"])
+        self.assertIn("rsi", data["reg"])
+        self.assertIn("rdx", data["reg"])
         self.assertTrue(any(str(k).startswith("0x4200000000") for k in data["mem"]))
 
     def test_non_entry_target_is_left_unchanged(self):
         from perf.bench import _entry_data
 
-        data = {"regs": {"rax": 5}, "mem": {"0x1000": 1}}
+        data = {"reg": {"rax": 5}, "mem": {"0x1000": 1}}
         self.assertIs(_entry_data("work", "a.out", data), data)
 
     def test_large_argv_env_does_not_overlap_the_pointer_table(self):
@@ -13063,7 +13060,7 @@ class TestEntryData(unittest.TestCase):
         data = _entry_data(
             "main",
             "prog",
-            {"regs": {}, "mem": {}},
+            {"reg": {}, "mem": {}},
             argv=argv,
             env=env,
         )
@@ -13080,8 +13077,8 @@ class TestEntryData(unittest.TestCase):
                 out += chunk
                 addr += 8
 
-        argv_at = data["regs"]["rsi"]
-        envp_at = data["regs"]["rdx"]
+        argv_at = data["reg"]["rsi"]
+        envp_at = data["reg"]["rdx"]
         self.assertEqual(
             [read_cstr(mem[argv_at + 8 * i]) for i in range(len(argv))],
             argv,
@@ -13200,7 +13197,7 @@ class TestBenchRegression(unittest.TestCase):
         from perf.bench import _build_loop_asm, get_arch
 
         meta_models = [
-            {"regs": {}, "reads": [(0x400000, 8, 0)], "writes": []},
+            {"reg": {}, "reads": [(0x400000, 8, 0)], "writes": []},
         ]
         full, _, _ = _build_loop_asm(
             10,
@@ -13241,7 +13238,7 @@ class TestBenchRegression(unittest.TestCase):
                 None,
                 "target",
                 [],
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 "nop;",
                 "call target;",
                 extra={"stack_info": stack_info},
@@ -13280,7 +13277,7 @@ class TestBenchRegression(unittest.TestCase):
                 None,
                 "target",
                 tracker,
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 "nop;",
                 "call target;",
             )
@@ -13360,7 +13357,7 @@ class TestByteRangeRegression(unittest.TestCase):
             None, {"mem": {f"0x{page:x}:": b"\x8b\x07"}, "code": [page]}
         )
         self.assertEqual(explicit["code"], [page])
-        carried = _merge_data(explicit, {"regs": {"rdx": 4}})
+        carried = _merge_data(explicit, {"reg": {"rdx": 4}})
         self.assertEqual(carried["code"], [page])
         normalized = _merge_data(
             None, {"mem": {}, "code": ["bad", page + 0x1001, page]}
@@ -13491,7 +13488,7 @@ class TestByteRangeRegression(unittest.TestCase):
         target = 0x440A50
         models = [
             {
-                "regs": {"rdi": 0x5200000000, "rsi": 10, "rdx": 4, "rcx": page},
+                "reg": {"rdi": 0x5200000000, "rsi": 10, "rdx": 4, "rcx": page},
                 "reads": [],
                 "writes": [],
             }
@@ -13556,20 +13553,20 @@ class TestConfigValidation(unittest.TestCase):
         )
         self.assertEqual(normalize_container("thread", [["a"], ["b"]]), [["a"], ["b"]])
         self.assertEqual(
-            data_param_columns({"regs": {"rdi": None}, "mem": {"0x1000": None}}),
+            data_param_columns({"reg": {"rdi": None}, "mem": {"0x1000": None}}),
             {},
         )
         self.assertIsNone(data_param_value({}, "bad"))
-        self.assertIsNone(data_param_value({}, "data.regs.rdi"))
-        self.assertIsNone(data_param_value({"regs": {"rdi": None}}, "data.rdi"))
+        self.assertIsNone(data_param_value({}, "data.reg.rdi"))
+        self.assertIsNone(data_param_value({"reg": {"rdi": None}}, "data.rdi"))
         for value in range(260):
-            data_param_columns({"regs": {"rdi": value}})
+            data_param_columns({"reg": {"rdi": value}})
 
     def test_param_columns_without_stable_keys(self):
         from perf.bench import config_param_columns, data_param_columns
 
         with patch.object(bench, "_stable", side_effect=RuntimeError("bad")):
-            self.assertEqual(data_param_columns({"regs": {"rdi": 1}}), {"data.rdi": 1})
+            self.assertEqual(data_param_columns({"reg": {"rdi": 1}}), {"data.rdi": 1})
             self.assertEqual(
                 config_param_columns({"branch": "predictable"}),
                 {"config.branch": "predictable"},
@@ -13794,7 +13791,7 @@ class TestBenchConstColumns(unittest.TestCase):
         from perf import bench as bn
 
         df = pd.DataFrame({"a": [1, 2]})
-        out = bn.add_param_columns(df, {"regs": {"rdi": [1, 2], "rsi": 7}})
+        out = bn.add_param_columns(df, {"reg": {"rdi": [1, 2], "rsi": 7}})
         self.assertEqual(out["data.rdi"].tolist(), [[1, 2], [1, 2]])
         self.assertEqual(out["data.rsi"].tolist(), [7, 7])
         self.assertIsNot(out["data.rdi"].iloc[0], out["data.rdi"].iloc[1])
@@ -13896,11 +13893,11 @@ class TestBenchAuditRegressions(unittest.TestCase):
             _needs_pointer_fallback,
         )
 
-        data = {"regs": {"esi": 4, "edx": 8}}
+        data = {"reg": {"esi": 4, "edx": 8}}
         self.assertNotIn("rsi", _missing_arg_regs(data))
         self.assertIn("rsi", _explicit_bound_arg_regs(data))
         self.assertEqual(_heap_size_hint(data), 32)
-        bound = {"regs": {"esi": 1}}
+        bound = {"reg": {"esi": 1}}
         self.assertEqual(_heap_arg_regs(bound), ["rdi"])
         self.assertTrue(_needs_pointer_fallback(bound))
 
@@ -14178,10 +14175,10 @@ class TestConfigValidationPaths(unittest.TestCase):
         self.assertIsNone(bench._env_words([]))
         self.assertEqual(bench._env_words("A=1"), ["A=1"])
         self.assertFalse(bench._has_argv_data("not-a-dict"))
-        self.assertFalse(bench._has_argv_data({"regs": 5}))
-        self.assertTrue(bench._has_argv_data({"regs": {"rdi": 1}}))
-        self.assertTrue(bench._has_argv_data({"regs": {"edi": 1}}))
-        self.assertFalse(bench._has_argv_data({"regs": {"rax": 1}}))
+        self.assertFalse(bench._has_argv_data({"reg": 5}))
+        self.assertTrue(bench._has_argv_data({"reg": {"rdi": 1}}))
+        self.assertTrue(bench._has_argv_data({"reg": {"edi": 1}}))
+        self.assertFalse(bench._has_argv_data({"reg": {"rax": 1}}))
 
     def test_heap_helpers_reject_bad_values(self):
         self.assertEqual(bench._heap_output_size({"heap": {"a": "bogus", "b": 16}}), 16)
@@ -14221,28 +14218,28 @@ class TestConfigValidationPaths(unittest.TestCase):
             raise KeyError(_key)
 
         arch = SimpleNamespace(_ARG_REGS={"rdi"}, canonical_data_reg=bad_names)
-        self.assertFalse(bench._has_full_arg_reg({"regs": {"bogus": 1}}, arch))
+        self.assertFalse(bench._has_full_arg_reg({"reg": {"bogus": 1}}, arch))
         arch_ok = SimpleNamespace(
             _ARG_REGS={"rdi"},
             canonical_data_reg=lambda key: {"edi": "rdi"}[key],
         )
-        self.assertTrue(bench._has_full_arg_reg({"regs": {"edi": 1}}, arch_ok))
+        self.assertTrue(bench._has_full_arg_reg({"reg": {"edi": 1}}, arch_ok))
 
         class BadArgRegs:
             @property
             def _ARG_REGS(self):  # pylint: disable=invalid-name
                 raise RuntimeError("boom")
 
-        self.assertFalse(bench._has_full_arg_reg({"regs": {"rdi": 1}}, BadArgRegs()))
+        self.assertFalse(bench._has_full_arg_reg({"reg": {"rdi": 1}}, BadArgRegs()))
 
     def test_data_param_value_and_check_data_fallbacks(self):
         self.assertEqual(bench.data_param_value({"mem": {"0x10": 7}}, "data.0x10"), 7)
-        self.assertEqual(bench.data_param_value({"regs": {"rax": 3}}, "data.rax"), 3)
+        self.assertEqual(bench.data_param_value({"reg": {"rax": 3}}, "data.rax"), 3)
         self.assertIsNone(bench.data_param_value({}, "bogus"))
         with patch.object(
             bench, "_canonical_data_reg_key", side_effect=RuntimeError("boom")
         ):
-            self.assertIsNone(bench.data_param_value({"regs": {}}, "data.bogus"))
+            self.assertIsNone(bench.data_param_value({"reg": {}}, "data.bogus"))
 
         def raising(_key):
             raise RuntimeError("boom")
@@ -14253,7 +14250,7 @@ class TestConfigValidationPaths(unittest.TestCase):
             canonical_data_reg=raising,
             canonical_register=raising,
         )
-        data = {"regs": {"RAX": 1}}
+        data = {"reg": {"RAX": 1}}
         self.assertIs(bench.check_data(data, arch=fake), data)
 
     def test_mem_entries_and_char_range_addrs(self):
@@ -14523,8 +14520,8 @@ class TestConfigValidationPaths(unittest.TestCase):
             bench._validate_scalar_key("iterations", [3])
         self.assertEqual(bench._resolve_heap_size(None), "auto")
         self.assertEqual(bench._canonical_arg_reg("edi"), "rdi")
-        self.assertTrue(bench._has_full_arg_reg({"regs": {"rdi": 1}}))
-        self.assertFalse(bench._has_full_arg_reg({"regs": {"edi": 1}}))
+        self.assertTrue(bench._has_full_arg_reg({"reg": {"rdi": 1}}))
+        self.assertFalse(bench._has_full_arg_reg({"reg": {"edi": 1}}))
         self.assertEqual(
             bench._expand_config_spec({"thread": "hot"}), [{"thread": "hot"}]
         )
@@ -14539,9 +14536,9 @@ class TestConfigValidationPaths(unittest.TestCase):
         )
         with patch.object(bench, "get_arch", return_value=fake_arch):
             with self.assertRaisesRegex(ValueError, "argv already sets rdi"):
-                bench._check_argv_regs({"regs": {"RDI": 1}}, ["prog"])
-            self.assertTrue(bench._has_argv_data({"regs": {"rdi": 1}}))
-            self.assertFalse(bench._has_argv_data({"regs": {"rax": 1}}))
+                bench._check_argv_regs({"reg": {"RDI": 1}}, ["prog"])
+            self.assertTrue(bench._has_argv_data({"reg": {"rdi": 1}}))
+            self.assertFalse(bench._has_argv_data({"reg": {"rax": 1}}))
 
         real_get_arch = bench.get_arch
         calls = []
@@ -14603,7 +14600,7 @@ class TestBenchParamHelpers(unittest.TestCase):
     def test_data_and_config_param_columns(self):
         from perf.bench import config_param_columns, data_param_columns
 
-        self.assertEqual(data_param_columns({"regs": {"rax": 1}}), {"data.rax": 1})
+        self.assertEqual(data_param_columns({"reg": {"rax": 1}}), {"data.rax": 1})
         self.assertEqual(
             config_param_columns({"branch": {"predictable": True}}),
             {"config.branch.predictable": True},

@@ -40,8 +40,7 @@ import pandas as pd
 
 import perf.bench as bench_impl
 import perf.bench as cfg_mod
-from perf import bench
-from perf.core import pmc as core
+from perf import bench, pmc as core
 
 
 class TestConstants(unittest.TestCase):
@@ -278,14 +277,14 @@ class TestResolveEvents(unittest.TestCase):
                 {},
             )
         ]
-        with patch("perf.core.pmc._sysfs_pmus", return_value=fake):
+        with patch("perf.pmc._sysfs_pmus", return_value=fake):
             self.assertEqual(core.resolve("cpu_core/frontend_bound/")[:2], (4, 0x100))
             self.assertEqual(core.resolve("frontend_bound")[:2], (4, 0x100))
             self.assertEqual(core.resolve("topdown_retiring")[:2], (4, 0x400))
 
 
 class TestOpenEvent(unittest.TestCase):
-    @patch("perf.core.pmc.PerfCounter")
+    @patch("perf.pmc.PerfCounter")
     def test_open_event_passes_resolved_type_and_flags(self, mock_cls):
         core.open_event("cycles")
         mock_cls.assert_called_once()
@@ -293,13 +292,13 @@ class TestOpenEvent(unittest.TestCase):
         self.assertEqual(kwargs["type"], core._PERF_TYPE_HARDWARE)
         self.assertEqual(kwargs["flags"], core._DEFAULT_FLAGS)
 
-    @patch("perf.core.pmc.PerfCounter")
+    @patch("perf.pmc.PerfCounter")
     def test_open_event_forwards_pid(self, mock_cls):
         core.open_event("cycles", pid=1234)
         _, kwargs = mock_cls.call_args
         self.assertEqual(kwargs["pid"], 1234)
 
-    @patch("perf.core.pmc.PerfCounter")
+    @patch("perf.pmc.PerfCounter")
     def test_open_counters_forwards_pid_and_skips_duration(self, mock_cls):
         mock_cls.return_value.rdpmc_index = 7
         counters, indices = core.open_counters(["duration_time", "cycles"], pid=1234)
@@ -309,7 +308,7 @@ class TestOpenEvent(unittest.TestCase):
         for _, kwargs in mock_cls.call_args_list:
             self.assertEqual(kwargs["pid"], 1234)
 
-    @patch("perf.core.pmc.PerfCounter")
+    @patch("perf.pmc.PerfCounter")
     def test_open_counters_groups_from_the_first_non_duration_event(self, mock_cls):
         leader, member = Mock(), Mock()
         leader.fd, leader.rdpmc_index = 41, 1
@@ -564,33 +563,33 @@ class TestPinPmuCpus(unittest.TestCase):
 
 class TestDemangle(unittest.TestCase):
     def setUp(self):
-        from perf.core.pmc import demangle
+        from perf.pmc import demangle
 
         demangle.cache_clear()
 
     def test_mangled_without_subprocess(self):
 
-        from perf.core.pmc import demangle
+        from perf.pmc import demangle
 
         with patch("subprocess.run", side_effect=AssertionError("must not shell out")):
             self.assertEqual(demangle("_Z3fooi"), "foo(int)")
 
     def test_plain_unchanged(self):
-        from perf.core.pmc import demangle
+        from perf.pmc import demangle
 
         self.assertEqual(demangle("plain"), "plain")
         self.assertEqual(demangle("hot_begin"), "hot_begin")
         self.assertEqual(demangle(""), "")
 
     def test_plain_name_newlines_stripped(self):
-        from perf.core.pmc import demangle
+        from perf.pmc import demangle
 
         self.assertNotIn("\n", demangle("foo\nbar"))
         self.assertNotIn("\r", demangle("foo\rbar"))
         self.assertEqual(demangle("foo\nbar"), "foo bar")
 
     def test_mangled_newline_in_demangled_output_stripped(self):
-        from perf.core.pmc import demangle
+        from perf.pmc import demangle
 
         with patch("cxxfilt.demangle", return_value="foo(int)\nbar"):
             out = demangle("_Z3fooi")
@@ -600,43 +599,43 @@ class TestDemangle(unittest.TestCase):
 
 class TestFuncPrototype(unittest.TestCase):
     def test_synthesized_from_data(self):
-        from perf.core.pmc import _func_prototype
+        from perf.pmc import _func_prototype
 
         empty = _func_prototype(None, None)
         self.assertIsNotNone(empty)
         self.assertEqual(len(empty.args), 0)
 
-        two = _func_prototype(None, {"regs": {"rdi": 1, "rsi": 2}})
+        two = _func_prototype(None, {"reg": {"rdi": 1, "rsi": 2}})
         self.assertEqual(len(two.args), 2)
 
         class Recovered:
             pass
 
         recovered = Recovered()
-        self.assertIs(_func_prototype(recovered, {"regs": {"rdi": 1}}), recovered)
+        self.assertIs(_func_prototype(recovered, {"reg": {"rdi": 1}}), recovered)
 
     def test_arg_alias_counts_as_first_arg(self):
-        from perf.core.pmc import _func_prototype
+        from perf.pmc import _func_prototype
 
-        proto = _func_prototype(None, {"regs": {"arg0": 15}})
+        proto = _func_prototype(None, {"reg": {"arg0": 15}})
         self.assertEqual(len(proto.args), 1)
 
     def test_physical_reg_counts(self):
-        from perf.core.pmc import _func_prototype
+        from perf.pmc import _func_prototype
 
-        self.assertEqual(len(_func_prototype(None, {"regs": {"rdi": 1}}).args), 1)
-        self.assertEqual(len(_func_prototype(None, {"regs": {"rsi": 1}}).args), 2)
+        self.assertEqual(len(_func_prototype(None, {"reg": {"rdi": 1}}).args), 1)
+        self.assertEqual(len(_func_prototype(None, {"reg": {"rsi": 1}}).args), 2)
 
     def test_uppercase_and_mixed_aliases(self):
-        from perf.core.pmc import _func_prototype
+        from perf.pmc import _func_prototype
 
-        self.assertEqual(len(_func_prototype(None, {"regs": {"RDI": 1}}).args), 1)
-        self.assertEqual(len(_func_prototype(None, {"regs": {"ARG1": 1}}).args), 2)
+        self.assertEqual(len(_func_prototype(None, {"reg": {"RDI": 1}}).args), 1)
+        self.assertEqual(len(_func_prototype(None, {"reg": {"ARG1": 1}}).args), 2)
 
     def test_empty_data_gives_zero_args(self):
-        from perf.core.pmc import _func_prototype
+        from perf.pmc import _func_prototype
 
-        self.assertEqual(len(_func_prototype(None, {"regs": {}}).args), 0)
+        self.assertEqual(len(_func_prototype(None, {"reg": {}}).args), 0)
 
 
 class TestParseAddrKey(unittest.TestCase):
@@ -852,7 +851,7 @@ class TestMemoryEvents(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "process memory"):
             core.open_event_on("peak-rss", 0)
 
-    @patch("perf.core.pmc.PerfCounter")
+    @patch("perf.pmc.PerfCounter")
     def test_open_counters_skips_memory_events(self, mock_cls):
         mock_cls.return_value.rdpmc_index = 7
         counters, indices = core.open_counters(["peak-rss", "cycles", "rss"], pid=1234)
@@ -2815,7 +2814,7 @@ class TestSplitListIterables(unittest.TestCase):
 
 class TestRawEvents(unittest.TestCase):
     def test_raw_hex_is_case_insensitive(self):
-        from perf.core.pmc import resolve
+        from perf.pmc import resolve
 
         for event in ("r3c", "R3c", "R3C", "r0x3c"):
             self.assertEqual(resolve(event)[0], 4)
@@ -3111,7 +3110,7 @@ class TestFuncPrototypeBranches(unittest.TestCase):
             _ARG_REGS=["rdi"],
             canonical_data_reg=Mock(side_effect=RuntimeError("bad")),
         )
-        data = {"regs": {BadKey(): 1}}
+        data = {"reg": {BadKey(): 1}}
         with patch.object(core, "get_arch", return_value=arch):
             proto = core._func_prototype(None, data)
         self.assertIsNotNone(proto)
@@ -3126,7 +3125,7 @@ class TestFuncPrototypeBranches(unittest.TestCase):
             canonical_data_reg=str,
         )
         with patch.object(core, "get_arch", return_value=arch):
-            proto = core._func_prototype(None, {"regs": {"rdi": 1}})
+            proto = core._func_prototype(None, {"reg": {"rdi": 1}})
         self.assertIsNotNone(proto)
 
 
@@ -3361,27 +3360,27 @@ class TestScratchValues(unittest.TestCase):
 
     def test_scratch_pages_are_mapped_for_scratch_regs(self):
         from perf.arch.x86_64 import _ASM_SCRATCH_BASE
-        from perf.core.pmc import _map_scratch_reg_pages
+        from perf.pmc import _map_scratch_reg_pages
 
-        with patch("perf.core.pmc._map_data_pages") as mock:
+        with patch("perf.pmc._map_data_pages") as mock:
             _map_scratch_reg_pages(
-                [{"regs": {"rdi": _ASM_SCRATCH_BASE + 0x1234}}, {"regs": {"rsi": 1}}]
+                [{"reg": {"rdi": _ASM_SCRATCH_BASE + 0x1234}}, {"reg": {"rsi": 1}}]
             )
         mem = mock.call_args.args[0]["mem"]
         self.assertTrue(mem)
         self.assertTrue(all(int(a, 0) >= (_ASM_SCRATCH_BASE & ~0xFFF) for a in mem))
 
     def test_no_scratch_regs_do_not_map(self):
-        from perf.core.pmc import _map_scratch_reg_pages
+        from perf.pmc import _map_scratch_reg_pages
 
-        with patch("perf.core.pmc._map_data_pages") as mock:
-            _map_scratch_reg_pages([{"regs": {"rdi": 1}}, {"regs": {}}])
+        with patch("perf.pmc._map_data_pages") as mock:
+            _map_scratch_reg_pages([{"reg": {"rdi": 1}}, {"reg": {}}])
         mock.assert_not_called()
 
 
 class TestPokeSafety(unittest.TestCase):
     def test_poke_addr_safe_rejects_unmapped(self):
-        from perf.core.pmc import _poke_addr_safe
+        from perf.pmc import _poke_addr_safe
 
         obj = SimpleNamespace(
             segment_runtime_ranges=lambda: [(0x1000, 0x1000, 0x401000, "RX")]
@@ -3417,7 +3416,7 @@ class TestLocks(unittest.TestCase):
 
 class TestThreadSharedState(unittest.TestCase):
     def test_bench_and_exec_share_the_fd_redirection_lock(self):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         self.assertIs(bench._OUTPUT_LOCK, exec_mod._OUTPUT_LOCK)
 
@@ -3491,7 +3490,7 @@ class TestThreadSharedState(unittest.TestCase):
                 None,
                 "m",
                 [],
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 "nop;",
                 "nop;",
                 simulated_ranges=ranges,
@@ -3662,30 +3661,30 @@ class TestFastProbePaths(unittest.TestCase):
     def test_merge_fallback_data_keeps_explicit_values(self):
         from perf.bench import _merge_fallback_data
 
-        base = {"regs": {"rdi": 1}, "mem": {"0x1000": 2}, "code": [0x4200000000]}
+        base = {"reg": {"rdi": 1}, "mem": {"0x1000": 2}, "code": [0x4200000000]}
         grown = [
             {
-                "regs": {"rdi": 9, "rsi": 3},
+                "reg": {"rdi": 9, "rsi": 3},
                 "mem": {"0x1000": 8, "0x2000": 4},
                 "code": [0x4300000000],
             },
-            {"regs": {"rdx": 5}, "mem": {"0x3000": 6}},
+            {"reg": {"rdx": 5}, "mem": {"0x3000": 6}},
             "not a dict",
         ]
         merged = _merge_fallback_data(base, grown)
-        self.assertEqual(merged["regs"], {"rdi": 1, "rsi": 3, "rdx": 5})
+        self.assertEqual(merged["reg"], {"rdi": 1, "rsi": 3, "rdx": 5})
         self.assertEqual(merged["mem"], {"0x1000": 2, "0x2000": 4, "0x3000": 6})
         self.assertEqual(merged["code"], [0x4200000000, 0x4300000000])
-        self.assertEqual(_merge_fallback_data(None, None), {"regs": {}, "mem": {}})
+        self.assertEqual(_merge_fallback_data(None, None), {"reg": {}, "mem": {}})
 
     def test_run_memory_reads_self_and_handles_a_missing_pid(self):
-        from perf.core.pmc import _run_memory
+        from perf.pmc import _run_memory
 
         self.assertGreater(_run_memory(), 0)
         self.assertEqual(_run_memory("no-such-perf-pid"), 0)
 
     def test_available_memory_reads_meminfo_and_falls_back_to_zero(self):
-        from perf.core.pmc import _available_memory
+        from perf.pmc import _available_memory
 
         self.assertGreater(_available_memory(), 0)
         with patch("builtins.open", side_effect=OSError("no meminfo")):
@@ -3734,17 +3733,60 @@ class TestFastProbePaths(unittest.TestCase):
         self.assertIsNone(core._check_target_runnable_locked(callback, args))
 
     def test_runnable_probe_reports_a_signal(self):
-        import signal
 
         if not hasattr(os, "fork"):
             self.skipTest("requires fork")
-        callback = ctypes.CFUNCTYPE(None, ctypes.POINTER(core._Args))(
-            lambda _args: os.kill(os.getpid(), signal.SIGSEGV)
-        )
+        abort_addr = ctypes.cast(ctypes.CDLL(None).abort, ctypes.c_void_p).value
+        callback = ctypes.CFUNCTYPE(None, ctypes.POINTER(core._Args))(abort_addr)
         args = SimpleNamespace(inputs=0, outputs=0, data=0)
         with self.assertRaises(ValueError) as ctx:
             core._check_target_runnable_locked(callback, args)
-        self.assertIn("faulted with a segmentation fault", str(ctx.exception))
+        self.assertIn("faulted with an abort", str(ctx.exception))
+
+    def test_runnable_probe_reports_a_slow_fatal_signal(self):
+        import time
+
+        if not hasattr(os, "fork"):
+            self.skipTest("requires fork")
+        old_timeout = core._PROBE_TIMEOUT
+        core._PROBE_TIMEOUT = 0.05
+        self.addCleanup(setattr, core, "_PROBE_TIMEOUT", old_timeout)
+        libc = ctypes.CDLL(None)
+
+        def fatal(_args):
+            time.sleep(0.2)
+            libc.abort()
+
+        callback = ctypes.CFUNCTYPE(None, ctypes.POINTER(core._Args))(fatal)
+        args = SimpleNamespace(inputs=0, outputs=0, data=0)
+        with self.assertRaises(ValueError) as ctx:
+            core._check_target_runnable_locked(callback, args)
+        self.assertIn("faulted with an abort", str(ctx.exception))
+
+    def test_disable_core_dumps_zeroes_the_core_limit(self):
+        try:
+            import resource
+        except ImportError:
+            self.skipTest("requires resource")
+        if not hasattr(os, "fork"):
+            self.skipTest("requires fork")
+
+        pid = os.fork()
+        if pid == 0:
+            core._disable_core_dumps()
+            dumpable = core.PerfCounter.libc.prctl(3, 0, 0, 0, 0)
+            ok = resource.getrlimit(resource.RLIMIT_CORE) == (0, 0) and dumpable == 0
+            os._exit(0 if ok else 1)
+        _pid, status = core._waitpid(pid)
+        self.assertTrue(os.WIFEXITED(status))
+        self.assertEqual(os.WEXITSTATUS(status), 0)
+
+    def test_poll_waitpid_reports_running_and_reaped_children(self):
+
+        with patch.object(core.os, "waitpid", return_value=(0, 0)):
+            self.assertIsNone(core._poll_waitpid(123))
+        with patch.object(core.os, "waitpid", return_value=(123, 0x7F00)):
+            self.assertEqual(core._poll_waitpid(123), 0x7F00)
 
     def test_runnable_probe_reports_a_hang(self):
         import time
@@ -3859,7 +3901,7 @@ class TestCoreFallbacks(unittest.TestCase):
 
 class TestElfCornerCases(unittest.TestCase):
     def _elf(self, segments, base=0, binary="/proc/self/exe"):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         obj = exec_mod.Elf.__new__(exec_mod.Elf)
         obj.loader = SimpleNamespace(
@@ -3875,7 +3917,7 @@ class TestElfCornerCases(unittest.TestCase):
         return obj
 
     def _map(self, obj, results=None):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         buffers = []
         calls = []
@@ -3903,7 +3945,7 @@ class TestElfCornerCases(unittest.TestCase):
         return obj.map_elf(), calls
 
     def test_relr_rejects_truncated_and_leading_bitmap_sections(self):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         self.assertEqual(exec_mod._relr_relocations(b""), [])
         with self.assertRaisesRegex(ValueError, "truncated RELR relocation section"):
@@ -3912,7 +3954,7 @@ class TestElfCornerCases(unittest.TestCase):
             exec_mod._relr_relocations(struct.pack("<Q", 0b11))
 
     def test_relr_decodes_addresses_and_bitmaps(self):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         data = b"".join(
             (
@@ -3927,7 +3969,7 @@ class TestElfCornerCases(unittest.TestCase):
         )
 
     def test_vaddr_to_offset_respects_file_backed_bytes(self):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         segments = [
             SimpleNamespace(
@@ -3983,12 +4025,12 @@ class TestElfCornerCases(unittest.TestCase):
             ),
         ]
         obj = self._elf(segments, base=0x10000000)
-        with patch("perf.core.elf._live_overlap", return_value=None):
+        with patch("perf.elf._live_overlap", return_value=None):
             self._map(obj)
         self.assertEqual(obj.read_memory(obj.runtime_base + 0x10, 0x10), b"\x00" * 16)
 
     def test_relocation_sections_without_a_symbol_table_are_skipped(self):
-        import perf.core.elf as exec_mod
+        import perf.elf as exec_mod
 
         class FakeRelocationSection:
             header = {"sh_type": "SHT_NULL"}
@@ -4051,9 +4093,7 @@ class TestCoreGroupAndMemoryState(unittest.TestCase):
         self.assertFalse(core._page_mappable(object()))
 
     def test_map_scratch_reg_pages_skips_invalid_values(self):
-        core._map_scratch_reg_pages(
-            [{"regs": {"rax": ["bad", "0x1"], "rbx": object()}}]
-        )
+        core._map_scratch_reg_pages([{"reg": {"rax": ["bad", "0x1"], "rbx": object()}}])
 
 
 if __name__ == "__main__":

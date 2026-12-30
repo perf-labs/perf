@@ -82,8 +82,9 @@ script-files = [
 where = ["src"]
 include = ["perf*"]
 
-[tool.setuptools.data-files]
-perf = ["etc/perfconfig"]
+[tool.setuptools.package-data]
+"perf" = ["cfg.ini"]
+"perf.arch" = ["aarch_64/*.json", "riscv_64/*.json", "x86_64/*.json"]
 
 [tool.audit]
 ignore-vulns = [

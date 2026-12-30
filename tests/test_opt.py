@@ -588,7 +588,7 @@ class TestHotness(unittest.TestCase):
         self.assertEqual(scores["cold"], 500.0)
 
     def test_mangled_names_match_demangled_scores(self):
-        with patch("perf.core.pmc.demangle", return_value="ns::foo()"):
+        with patch("perf.pmc.demangle", return_value="ns::foo()"):
             self.assertEqual(_match_hotness("_ZN2ns3fooEv", {"ns::foo": 10.0}), 10.0)
 
     def test_match_hotness(self):
@@ -1479,7 +1479,7 @@ class TestOptFileHelpers(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.core.elf.ELFFile") as elf:
+        with patch("perf.elf.ELFFile") as elf:
             elf.return_value.header = {"e_type": "ET_DYN"}
             self.assertTrue(_is_pie_elf(path))
             elf.return_value.header = {"e_type": "ET_EXEC"}
@@ -1567,7 +1567,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.core.elf.ELFFile") as elf:
+        with patch("perf.elf.ELFFile") as elf:
             elf.return_value.get_section_by_name.side_effect = lambda name: (
                 section if name == ".symtab" else None
             )
@@ -1595,7 +1595,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.core.elf.ELFFile") as elf:
+        with patch("perf.elf.ELFFile") as elf:
             elf.return_value.get_section_by_name.side_effect = lambda name: (
                 section if name == ".symtab" else None
             )
@@ -1620,7 +1620,7 @@ class TestSymtabFunctions(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.core.elf.ELFFile") as elf:
+        with patch("perf.elf.ELFFile") as elf:
             elf.return_value.get_section_by_name.return_value = section
             self.assertEqual(_symtab_functions(path), {})
 
@@ -1642,7 +1642,7 @@ class TestAngrFunctions(unittest.TestCase):
         with (
             patch.dict(sys.modules, {"angr": fake_angr}),
             patch(
-                "perf.core.elf.functions",
+                "perf.elf.functions",
                 return_value=({"f": (0x401000, 0x401010), "bad": ("x", 1)}, {}),
             ),
         ):
@@ -1675,7 +1675,7 @@ class TestAngrFunctions(unittest.TestCase):
         with (
             patch.dict(sys.modules, {"angr": fake_angr}),
             patch(
-                "perf.core.elf.functions",
+                "perf.elf.functions",
                 return_value=({"f": (0x401000, 0x401010)}, {}),
             ),
         ):
@@ -1825,9 +1825,9 @@ class TestEnvelopeHelpers(unittest.TestCase):
 
     def test_match_hotness_demangle_and_namespace(self):
 
-        with patch("perf.core.pmc.demangle", side_effect=RuntimeError("boom")):
+        with patch("perf.pmc.demangle", side_effect=RuntimeError("boom")):
             self.assertEqual(_match_hotness("ns::foo(int)", {"foo": 3.0}), 3.0)
-        with patch("perf.core.pmc.demangle", return_value="ns::foo()"):
+        with patch("perf.pmc.demangle", return_value="ns::foo()"):
             self.assertEqual(_match_hotness("_ZN2ns3fooEv", {"foo": 4.0}), 4.0)
         self.assertEqual(_match_hotness("foo-1234abcd", {"foo": 5.0}), 5.0)
 
@@ -2591,7 +2591,7 @@ class TestOptimizeGuards(unittest.TestCase):
         self.assertFalse(disproven)
         self.assertEqual(disproven.status, "counterexample")
         self.assertEqual(disproven.detail, "rax")
-        self.assertIn("regs", disproven.counterexample)
+        self.assertIn("reg", disproven.counterexample)
         reverted = _prove_rewrite(bad_before, bad_after, 0x400000)
         self.assertFalse(reverted)
         self.assertEqual(reverted.status, "counterexample")
@@ -3443,11 +3443,14 @@ class TestOptHelpers(unittest.TestCase):
         from perf import opt as opt_mod
 
         self.assertEqual(opt_mod._parse_opt("peephole,branch"), ["peephole", "branch"])
-        self.assertEqual(opt_mod._parse_opt(["peephole", "branch"]), ["peephole", "branch"])
+        self.assertEqual(
+            opt_mod._parse_opt(["peephole", "branch"]), ["peephole", "branch"]
+        )
         with self.assertRaises(ValueError):
             opt_mod._parse_opt(1)
         with self.assertRaises(ValueError):
             opt_mod._parse_opt("bogus")
+
 
 class TestOptPureHelpers(unittest.TestCase):
     def test_parse_opt_none_and_variants(self):
@@ -3483,6 +3486,7 @@ class TestOptPureHelpers(unittest.TestCase):
 
         self.assertEqual(opt_mod._fmt_timeout(None), "None")
 
+
 class TestCollectHotness(unittest.TestCase):
     def test_none_and_empty(self):
         from perf import opt as opt_mod
@@ -3491,6 +3495,7 @@ class TestCollectHotness(unittest.TestCase):
 
     def test_dataframe_input(self):
         import pandas as pd
+
         from perf import opt as opt_mod
 
         df = pd.DataFrame({"name": ["foo"], "cycles": [10]})
@@ -3500,16 +3505,19 @@ class TestCollectHotness(unittest.TestCase):
 
     def test_json_file_input(self):
         import json
+
         from perf import opt as opt_mod
 
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, "data.json")
             with open(path, "w", encoding="utf-8") as fh:
-                json.dump({"version": 1, "functions": [{"name": "foo", "samples": 5}]}, fh)
+                json.dump(
+                    {"version": 1, "functions": [{"name": "foo", "samples": 5}]}, fh
+                )
             try:
-                scores, details = opt_mod.collect_hotness(path)
+                scores, _details = opt_mod.collect_hotness(path)
             except Exception:
-                scores, details = {}, {}
+                scores, _details = {}, {}
         self.assertIsInstance(scores, dict)
 
     def test_missing_path_raises(self):
@@ -3520,11 +3528,14 @@ class TestCollectHotness(unittest.TestCase):
 
     def test_directory_scan(self):
         import json
+
         from perf import opt as opt_mod
 
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, "data.json")
             with open(path, "w", encoding="utf-8") as fh:
-                json.dump({"version": 1, "functions": [{"name": "foo", "samples": 5}]}, fh)
+                json.dump(
+                    {"version": 1, "functions": [{"name": "foo", "samples": 5}]}, fh
+                )
             scores, _details = opt_mod.collect_hotness(td)
         self.assertIsInstance(scores, dict)

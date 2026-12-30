@@ -162,7 +162,7 @@ def _env_df():
         }
     )
     df.attrs["config"] = {"backend": {"samples": 100}}
-    df.attrs["data"] = {"regs": {"rdi": 5}, "mem": {}}
+    df.attrs["data"] = {"reg": {"rdi": 5}, "mem": {}}
     df.attrs["info"] = {
         "cpu": {"arch": "x86_64"},
         "binary": {"path": "bin", "sha": "abc"},
@@ -296,17 +296,17 @@ class TestFormatNumber(unittest.TestCase):
 
 class TestSplitList(unittest.TestCase):
     def test_none_returns_empty(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(_split_list(None), [])
 
     def test_empty_string(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(_split_list(""), [])
 
     def test_comma_separated(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(
             _split_list("a,b,c"),
@@ -314,12 +314,12 @@ class TestSplitList(unittest.TestCase):
         )
 
     def test_single_string(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(_split_list(["x"]), ["x"])
 
     def test_list_of_strings(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(
             _split_list(["a,b", "c"]),
@@ -327,7 +327,7 @@ class TestSplitList(unittest.TestCase):
         )
 
     def test_none_elements_skipped(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(
             _split_list([None, "a"]),
@@ -335,14 +335,14 @@ class TestSplitList(unittest.TestCase):
         )
 
     def test_empty_list(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         self.assertEqual(_split_list([]), [])
 
 
 class TestGroups(unittest.TestCase):
     def _groups(self, value):
-        from perf.core.pmc import _split_groups
+        from perf.pmc import _split_groups
 
         return _split_groups(value, ["duration_time"])
 
@@ -634,7 +634,7 @@ class TestEnvelope(unittest.TestCase):
             }
         )
         df.attrs["config"] = {"backend": {"samples": 2}}
-        df.attrs["data"] = {"regs": {}, "mem": {}}
+        df.attrs["data"] = {"reg": {}, "mem": {}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         env = _record_envelope(df)
         self.assertEqual(env["file"], "")
@@ -655,7 +655,7 @@ class TestEnvelope(unittest.TestCase):
             }
         )
         df.attrs["config"] = {"backend": {"samples": 2}}
-        df.attrs["data"] = {"regs": {}, "mem": {}}
+        df.attrs["data"] = {"reg": {}, "mem": {}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         env = _record_envelope(df)
         self.assertEqual(env["file"], "")
@@ -664,7 +664,7 @@ class TestEnvelope(unittest.TestCase):
     def test_text_or_empty(self):
         import numpy as np
 
-        from perf.core.pmc import _text
+        from perf.pmc import _text
 
         self.assertEqual(_text(np.nan), "")
         self.assertEqual(_text(None), "")
@@ -1073,7 +1073,7 @@ class TestInteractiveBenchDf(unittest.TestCase):
             )
         )
         df.attrs["config"] = {"backend": {"samples": 2}}
-        df.attrs["data"] = {"regs": {"rdi": 15}, "mem": {}}
+        df.attrs["data"] = {"reg": {"rdi": 15}, "mem": {}}
         return df
 
     def test_mode_is_a_column(self):
@@ -1092,7 +1092,7 @@ class TestInteractiveBenchDf(unittest.TestCase):
 
     def test_attrs_preserved(self):
         rec = cli.bm._interactive_df(self._bench_df(), [["duration_time"]])
-        self.assertEqual(rec.attrs["data"], {"regs": {"rdi": 15}, "mem": {}})
+        self.assertEqual(rec.attrs["data"], {"reg": {"rdi": 15}, "mem": {}})
         self.assertEqual(rec.attrs["config"], {"backend": {"samples": 2}})
 
     def test_sort_by_sorts_interactive_frame(self):
@@ -1510,7 +1510,7 @@ class TestPrintBenchVerbose(unittest.TestCase):
         df = _df()
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         df.attrs["config"] = {"backend": {"samples": 10}}
-        df.attrs["data"] = {"regs": {"rdi": 5}}
+        df.attrs["data"] = {"reg": {"rdi": 5}}
         fake = io.StringIO()
         with patch("sys.stdout", fake):
             cli.bm._print_result(args, df, [["duration_time"]])
@@ -1754,15 +1754,15 @@ class TestDataOverridesParse(unittest.TestCase):
 
     def test_reg_by_name(self):
         args = self._parse("--data.rdi=15")
-        self.assertEqual(args.data, {"regs": {"rdi": 15}, "mem": {}})
+        self.assertEqual(args.data, {"reg": {"rdi": 15}, "mem": {}})
 
     def test_reg_by_arg_alias(self):
         args = self._parse("--data.arg0=15")
-        self.assertEqual(args.data, {"regs": {"rdi": 15}, "mem": {}})
+        self.assertEqual(args.data, {"reg": {"rdi": 15}, "mem": {}})
 
     def test_arg_alias_canonicalized(self):
         args = self._parse("--data.arg0=15", "--data.rdi=16")
-        self.assertEqual(args.data, {"regs": {"rdi": 16}, "mem": {}})
+        self.assertEqual(args.data, {"reg": {"rdi": 16}, "mem": {}})
 
     def test_namespaced_mem_form_rejected(self):
         with self.assertRaises(SystemExit):
@@ -1772,26 +1772,26 @@ class TestDataOverridesParse(unittest.TestCase):
         args = self._parse("--data[0x1000]=42")
         self.assertEqual(
             args.data,
-            {"regs": {}, "mem": {"0x1000": 42}},
+            {"reg": {}, "mem": {"0x1000": 42}},
         )
 
     def test_bracket_reg(self):
         args = self._parse("--data[rdi]=99")
         self.assertEqual(
             args.data,
-            {"regs": {"rdi": 99}, "mem": {}},
+            {"reg": {"rdi": 99}, "mem": {}},
         )
 
     def test_json_string(self):
-        args = self._parse("--data", '{"regs": {"rdi": 15}}')
+        args = self._parse("--data", '{"reg": {"rdi": 15}}')
         self.assertEqual(
             args.data,
-            {"regs": {"rdi": 15}, "mem": {}},
+            {"reg": {"rdi": 15}, "mem": {}},
         )
 
     def test_unknown_dotted_rejected(self):
         with self.assertRaises(SystemExit):
-            self._parse("--data.regs.rdi=15")
+            self._parse("--data.reg.rdi=15")
 
     def test_config_override(self):
         args = self._parse("--config.branch=predictable")
@@ -2350,11 +2350,11 @@ class TestMemEntries(unittest.TestCase):
 class TestConfigData(unittest.TestCase):
     def test_none(self):
         result = _pcfg._config_data(None)
-        self.assertEqual(result, {"regs": {}, "mem": {}})
+        self.assertEqual(result, {"reg": {}, "mem": {}})
 
     def test_empty(self):
         result = _pcfg._config_data({})
-        self.assertEqual(result, {"regs": {}, "mem": {}})
+        self.assertEqual(result, {"reg": {}, "mem": {}})
 
     def test_rejects_non_dict(self):
         with self.assertRaises(ValueError):
@@ -2380,14 +2380,14 @@ class TestEmbed(unittest.TestCase):
 
 class TestCachedCpuInfo(unittest.TestCase):
     def test_caches_result(self):
-        from perf.core.sys import _cpuinfo
+        from perf.sys import _cpuinfo
 
         info1 = _cpuinfo()
         info2 = _cpuinfo()
         self.assertIs(info1, info2)
 
     def test_returns_dict(self):
-        from perf.core.sys import _cpuinfo
+        from perf.sys import _cpuinfo
 
         result = _cpuinfo()
         self.assertIsInstance(result, dict)
@@ -2404,7 +2404,7 @@ class TestCpuInfoFreq(unittest.TestCase):
 
     def test_table_abbreviates_freq_only(self):
         df = cli.perf.system.info()[["cpu", "freq"]].head(2)
-        shown = df.assign(freq=[cli.perf.core.sys.format_hz(v) for v in df["freq"]])
+        shown = df.assign(freq=[cli.perf.sys.format_hz(v) for v in df["freq"]])
         self.assertEqual(list(df["freq"]), list(cli.perf.system.info()["freq"][:2]))
         for value in shown["freq"]:
             if value is not None:
@@ -3572,7 +3572,7 @@ class TestSystemInfo(unittest.TestCase):
             }
         )
         with (
-            patch.object(cli.perf.core.elf, "metadata", return_value=listing),
+            patch.object(cli.perf.elf, "metadata", return_value=listing),
             patch.object(cli.bm.Path, "exists", return_value=True),
         ):
             buf = io.StringIO()
@@ -4443,13 +4443,13 @@ class TestParseQuotedAndEscapedValues(unittest.TestCase):
 
     def test_data_file_json(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-            json.dump({"regs": {"rdi": 42}}, f)
+            json.dump({"reg": {"rdi": 42}}, f)
             f.flush()
             args = self._parse("--data", f.name)
         os.unlink(f.name)
         self.assertEqual(
             args.data,
-            {"regs": {"rdi": 42}, "mem": {}},
+            {"reg": {"rdi": 42}, "mem": {}},
         )
 
     def test_empty_data_file(self):
@@ -4487,14 +4487,14 @@ class TestParseQuotedAndEscapedValues(unittest.TestCase):
 
 class TestGlobalCaches(unittest.TestCase):
     def test_freq_cache_respected(self):
-        from perf.core.sys import _cpu_freq
+        from perf.sys import _cpu_freq
 
         first = _cpu_freq()
         self.assertEqual(_cpu_freq(), first)
         self.assertEqual(_cpu_freq.cache_info().hits >= 0, True)
 
     def test_cpuinfo_cache_respected(self):
-        from perf.core.sys import _cpuinfo
+        from perf.sys import _cpuinfo
 
         first = _cpuinfo()
         second = _cpuinfo()
@@ -4888,7 +4888,7 @@ class TestAsmCommands(unittest.TestCase):
         self.assertFalse(df.empty)
 
     def test_events(self):
-        from perf.core import pmc as core
+        from perf import pmc as core
 
         try:
             c = core.open_event("cycles")
@@ -4918,7 +4918,7 @@ class TestAsmCommands(unittest.TestCase):
         self.assertIn("instructions", df.columns)
 
     def test_single_instruction_zero_delta_reports_zero(self):
-        from perf.core import pmc as core
+        from perf import pmc as core
 
         try:
             c = core.open_event("cycles")
@@ -5213,9 +5213,9 @@ class TestArgvCommands(unittest.TestCase):
         self.assertEqual(words[6], "A=1")
 
     def test_entry_data_carries_the_argv_strings(self):
-        data = _entry_data("main", "/bin/prog", {"regs": {}, "mem": {}}, ["a", "b"], [])
+        data = _entry_data("main", "/bin/prog", {"reg": {}, "mem": {}}, ["a", "b"], [])
         self.assertEqual(
-            data["regs"], {"rdi": 2, "rsi": 0x4200000000, "rdx": 0x4200000018}
+            data["reg"], {"rdi": 2, "rsi": 0x4200000000, "rdx": 0x4200000018}
         )
         mem = data["mem"]
         self.assertEqual(mem["0x4200000000"], 0x4200000100)
@@ -5230,16 +5230,16 @@ class TestArgvCommands(unittest.TestCase):
         )
 
     def test_entry_data_without_argv_keeps_the_program_name(self):
-        data = _entry_data("main", "/bin/prog", {"regs": {}, "mem": {}})
-        self.assertEqual(data["regs"]["rdi"], 1)
+        data = _entry_data("main", "/bin/prog", {"reg": {}, "mem": {}})
+        self.assertEqual(data["reg"]["rdi"], 1)
         self.assertEqual(
             data["mem"]["0x4200000100"], int.from_bytes(b"prog\0\0\0\0\0", "little")
         )
 
     def test_entry_data_leaves_other_labels_and_registers_alone(self):
-        keep = {"regs": {"rdi": 3}, "mem": {}}
+        keep = {"reg": {"rdi": 3}, "mem": {}}
         self.assertIs(_entry_data("fizz_buzz", "/bin/prog", keep, ["a"], []), keep)
-        plain = {"regs": {}, "mem": {}}
+        plain = {"reg": {}, "mem": {}}
         self.assertIsNot(_entry_data("main", "/bin/prog", plain), plain)
 
 
@@ -5365,7 +5365,7 @@ class TestInfoCommands(unittest.TestCase):
         exe = _binary_with_labels(tmp)
         if exe is None:
             self.skipTest("g++ unavailable")
-        full = perf.core.elf.metadata(exe)
+        full = perf.elf.metadata(exe)
         kinds = full["kind"].tolist()
         self.assertIn("func", kinds)
         self.assertIn("label", kinds)
@@ -5377,22 +5377,18 @@ class TestInfoCommands(unittest.TestCase):
 
     def test_event_expands_a_wildcard(self):
         df = perf.system.info(event=["L*"])
-        self.assertTrue(
-            set(df.columns).issubset(set(cli.s.perf.core.sys._CPUINFO_FIELDS))
-        )
+        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.sys._CPUINFO_FIELDS)))
         self.assertTrue(all(c.startswith("L") for c in df.columns))
 
     def test_event_expands_a_bare_wildcard(self):
         df = perf.system.info(event=["*"])
-        self.assertTrue(
-            set(df.columns).issubset(set(cli.s.perf.core.sys._CPUINFO_FIELDS))
-        )
+        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.sys._CPUINFO_FIELDS)))
         self.assertGreater(len(df.columns), 0)
 
     def test_event_defaults_to_every_column(self):
         self.assertEqual(
             perf.system.info().columns.tolist(),
-            list(cli.s.perf.core.sys._CPUINFO_FIELDS),
+            list(cli.s.perf.sys._CPUINFO_FIELDS),
         )
 
 

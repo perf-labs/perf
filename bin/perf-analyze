@@ -259,11 +259,11 @@ def _list_targets(args):
                 "a file is required, e.g. `perf analyze a.out --list` or "
                 "`perf analyze a.out:func --list`"
             )
-    if perf.core.sys.is_asm_source(file):
+    if perf.sys.is_asm_source(file):
         if not Path(file).exists():
             raise SystemExit(f"file {file!r} does not exist")
         try:
-            labels = perf.core.sys.asm_labels(file)
+            labels = perf.sys.asm_labels(file)
         except FileNotFoundError as exc:
             raise SystemExit(f"file {file!r} does not exist") from exc
         except Exception as ex:
@@ -289,7 +289,7 @@ def _list_targets(args):
         if not Path(file).exists():
             raise SystemExit(f"file {file!r} does not exist")
         try:
-            df = perf.core.elf.metadata(file)
+            df = perf.elf.metadata(file)
         except FileNotFoundError as exc:
             raise SystemExit(f"file {file!r} does not exist") from exc
         except Exception as ex:
@@ -306,7 +306,7 @@ def _list_targets(args):
         if getattr(args, "json", False):
             emit_json(df.to_dict(orient="records"))
         else:
-            print(format_trace_table(perf.core.elf.hex_addresses(df)))
+            print(format_trace_table(perf.elf.hex_addresses(df)))
     if getattr(args, "interactive", False):
         embed({"perf": perf, "df": df})
 
@@ -358,8 +358,8 @@ def _build_parser():
         "`-` for stdin; merged over defaults, e.g. --config.stack.size=...); "
         "--config.* overrides win (e.g. --config.dcache=hot); "
         "--config.mode=auto|disassemble|trace|explore selects analysis work; "
-        "--config.arch=SKX pins the uops.info microarchitecture, using native "
-        "names (SKX, ADL-P, ZEN4), brand aliases (haswell, alderlake), or "
+        "--config.arch=skylake_avx512 pins the target microarchitecture, using "
+        "arch names (alderlake, zen4, skylake), brand aliases (haswell, alderlake), or "
         "native for host detection (default: detected host); "
         "--KEY=VALUE is shorthand for --config.KEY=VALUE unless KEY is a "
         "native option (e.g. --mode=auto)",

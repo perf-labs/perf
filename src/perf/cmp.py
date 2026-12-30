@@ -30,7 +30,6 @@ import numpy as np
 import pandas as pd
 
 from . import cfg as _cfg
-from .core.pmc import _split_list, _text
 from .data import (
     _CONFIG_PREFIX,
     _DATA_PREFIX,
@@ -48,6 +47,7 @@ from .data import (
     split_spec,
     strip_run_id as _strip_run_id,
 )
+from .pmc import _split_list, _text
 from .util import begin_stage, end_stage, with_progress
 
 __all__ = [

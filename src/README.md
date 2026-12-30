@@ -36,26 +36,24 @@ flowchart TD
     api --> mca["mca.py<br/>analyze / prove / explore / solve / disassemble / decompile"]
     api --> opt["opt.py<br/>hotness / optimize"]
     api --> prof["prof.py<br/>ptrace"]
-    api --> cmp["cmp.py<br/>statistical tests"]
-    api --> plot["plot.py<br/>sixel / matplotlib"]
+    api --> cmp["cmp.py<br/>compare / statistical tests"]
+    api --> plot["plt.py<br/>sixel / matplotlib"]
     api --> data["data.py<br/>perf.data"]
     api --> cfg["cfg.py<br/>config"]
-    api --> info["info.py<br/>metadata / info"]
-    api --> sysmod["core/sys.py<br/>system profiles / tune / test"]
-    api --> pmc["core/pmc.py<br/>events, paging, JIT, process primitives"]
+    api --> sysmod["sys.py<br/>system profiles / tune / test"]
+    api --> pmc["pmc.py<br/>events, paging, JIT, process primitives"]
     bench --> mca
     bench --> pmc
     bench --> cfg
-    bench --> arch["arch/x86_64.py<br/>asm, cache/TLB, optimizer"]
-    bench --> elf["core/elf.py<br/>map, relocate, run"]
+    bench --> arch["arch/x86_64<br/>asm, cache/TLB, optimizer"]
+    bench --> elf["elf.py<br/>map, relocate, run"]
     bench --> data
     mca --> bench
     mca --> pmc
     mca --> arch
     mca --> elf
     mca --> data
-    mca --> dbg["core/dwarf.py<br/>DWARF fields / source lines"]
-    mca --> info
+    mca --> dbg["dwarf.py<br/>DWARF fields / source lines"]
     plot --> bench
     plot --> cfg
     plot --> cmp
@@ -71,18 +69,18 @@ flowchart TD
 ```
 
 
-| Module             | Owns                                                         |
-| ------------------ | ------------------------------------------------------------ |
-| `bench.py`         | defaults, validation, config expansion, harness, measurement |
-| `mca.py`           | symbolic exploration, solving, disassembly                   |
-| `arch/x86_64.py`   | x86-64 instruction/cost/asm model                            |
-| `core/pmc.py`      | perf events, paging, JIT, process primitives                 |
-| `core/sys.py`      | system profiles, tuning, system tests                        |
-| `core/elf.py`      | ELF mapping, relocation, execution                           |
-| `core/dwarf.py`    | DWARF fields, source lines, debug-info detection             |
-| `info.py`          | metadata / system info                                       |
-| `opt.py`           | hotness / optimize                                           |
-| `prof.py`          | ptrace profiling                                             |
+| Module                    | Owns                                                         |
+| ------------------------- | ------------------------------------------------------------ |
+| `arch/x86_64/__init__.py` | x86-64 instruction/cost/asm model                            |
+| `bench.py`                | defaults, validation, config expansion, harness, measurement |
+| `mca.py`                  | symbolic exploration, solving, disassembly                   |
+| `pmc.py`                  | perf events, paging, JIT, process primitives                 |
+| `sys.py`                  | system profiles, tuning, system tests                        |
+| `elf.py`                  | ELF mapping, relocation, execution                           |
+| `dwarf.py`                | DWARF fields, source lines, debug-info detection             |
+| `cmp.py`                  | compare / statistical tests                                  |
+| `opt.py`                  | hotness / optimize                                           |
+| `prof.py`                 | ptrace profiling                                             |
 
 Benchmark pipeline:
 
@@ -140,12 +138,12 @@ other commands produce.
   [uops.info](https://uops.info), not counters. `config.arch` selects the target
   microarchitecture by native name or brand alias (default: detect the host,
   e.g. `--config.arch=SKX` or `--config.arch=haswell`).
-- `[analyze] mode` defaults from `etc/perfconfig`. `disassemble` lists target
+- `[analyze] mode` defaults from `src/perf/cfg.ini`. `disassemble` lists target
   bytes only, `trace` follows jumps and direct calls, and `explore` traces
   control flow then performs symbolic exploration. `auto` explores only when
   the target has calls, branches, memory access, setup/teardown, or a faulting
   instruction.
-- Default columns come from `[analyze] event` in `etc/perfconfig`.
+- Default columns come from `[analyze] event` in `src/perf/cfg.ini`.
 - `event=["assembly-intel"]` or `event=["assembly-att"]` selects the syntax;
   a lone assembly column is displayed with an `.intel_syntax` or `.att_syntax`
   header.
@@ -168,7 +166,7 @@ other commands produce.
 - `prove(left, right)` symbolically explores two asm snippets from the same
   initial machine state and proves that every path has the same registers,
   flags, vector registers, and memory effects.
-- Inputs are symbolic by default. Pass `data={"regs": ..., "mem": ...}` to
+- Inputs are symbolic by default. Pass `data={"reg": ..., "mem": ...}` to
   constrain them, `flags=False`/`vectors=False` to narrow the observable state,
   and `base=` for `bytes` inputs.
 - The result is truthy only when equivalence is proven. A counterexample model
@@ -201,7 +199,7 @@ other commands produce.
 - Before forking, each patched target is validated to lie in an executable
   segment of the main executable and on an instruction boundary; non-code and
   mid-instruction addresses are rejected.
-- Targets default from `[profile] filter` in `etc/perfconfig`; pass
+- Targets default from `[profile] filter` in `src/perf/cfg.ini`; pass
   `-f`/`filter=` to track other symbols.
 - The JSON envelope is in `df.attrs["payload"]`.
 
@@ -302,7 +300,7 @@ Raw snippets use Intel syntax. A bare file is not a target; list its symbols wit
 
 ```py
 data = {
-    "regs": {"rdi": 15, "rsi": [1, 2, 3]},
+    "reg": {"rdi": 15, "rsi": [1, 2, 3]},
     "mem": {"0x4200000000": 123, "0x4200000100:": "hello"},
 }
 ```
@@ -323,7 +321,7 @@ event = "topdown-*"
 ```
 
 Both `benchmark` and `profile` default to the `[benchmark]`/`[profile] event`
-in `etc/perfconfig`; pass `cycles` explicitly for core-cycle counts (requires
+in `src/perf/cfg.ini`; pass `cycles` explicitly for core-cycle counts (requires
 user-space `rdpmc`).
 Repeated groups are separate measurements; comma groups share one measurement.
 
@@ -336,7 +334,7 @@ high-water mark so runs and config sweeps do not accumulate prior peaks.
 
 ### config
 
-All default values live in `etc/perfconfig`; see `etc/README.md` for layering
+All default values live in `src/perf/cfg.ini`; see [Config](#config) for layering
 and syntax. The `config` dict accepts these keys (or a subset as overrides):
 
 | Key                      | Meaning                                                                                                                                                                                                                                                                             |
@@ -374,7 +372,7 @@ config = {
 ```
 
 See the [CLI reference](../bin/README.md) and
-[config reference](../etc/README.md#config) for dotted overrides, per-address
+[config reference](#config) for dotted overrides, per-address
 overrides, and cache/TLB hit-rate forms.
 
 ## perf.benchmark
@@ -642,6 +640,216 @@ filtered = perf.data.query(table, "cycles > 100")
 region = perf.data.region("hot_begin", "hot_end")
 ```
 
+## Config
+
+The single source of defaults is the shipped [`src/perf/cfg.ini`](perf/cfg.ini) file
+(installed as `perf/perfconfig` in the package).
+
+### Layers and precedence
+
+Config is merged key-by-key in this order (later wins):
+
+1. installed default config (`src/perf/cfg.ini` in source, `perf/cfg.ini` in the package)
+2. the first local `.perfconfig` found by walking up from the current directory:
+   the search stops at `$HOME` when the directory is under it (so files above
+   home are never read); otherwise it walks to the filesystem root and then
+   falls back to `~/.perfconfig`
+3. explicit `--config FILE` (JSON object or perfconfig INI section; also
+   inline JSON object or `-` for stdin; commands that accept it)
+4. CLI flags and `--config.KEY=VALUE` overrides
+5. Python API `config=` dict overrides
+
+A local `.perfconfig` overrides the installed defaults key-by-key, and explicit
+CLI or Python `config=` values override the file. Nested dicts merge key-by-key;
+lists and scalars are replaced as whole values when overridden. Dotted
+perfconfig keys such as `backend.explore.steps` or `layout.align` update only
+that leaf; dotted keys inside list-backed containers (`code`, `stack`, `heap`,
+`func`, `thread`) pin the first alternative and update the leaf.
+
+`--config FILE` is distinct from `--config.KEY=VALUE`: the former takes a file
+path (or inline JSON or `-` for stdin), the latter is a dotted override.
+`--config FILE` auto-detects JSON by `.json` suffix or a leading `{`; otherwise
+it parses the command's section from perfconfig INI syntax. Unknown config keys
+are rejected. `--config.KEY=VALUE` values try JSON first (`null`, quoted
+strings, arrays) and fall back to perfconfig shorthand (`cold,hot`,
+`hit_rate:100`, `0x1000`).
+
+### File format
+
+`~/.perfconfig` and `.perfconfig` are INI files whose sections are command names:
+`benchmark`, `analyze`, `optimize`, `view`, `plot`, `compare`, `system`, and
+`profile`. Keys are unprefixed long option names or config keys (`event`, `mode`,
+`stat`, `dcache`, `layout.align`).
+
+```ini
+[benchmark]
+dcache = cold
+backend.explore.time_budget = 5.0
+
+[view]
+stat = [min, median, p99]
+```
+
+Value syntax:
+
+- `key = value` — scalar; dotted keys path into nested config objects.
+- `key = [a, b, c]` — list.
+- `key = (a, b)` — tuple.
+- `key = {a: 1, b: true}` — dict.
+- `true`/`false`, integers (including `0x...`), and floats are parsed by type;
+  bare words are ordinary strings (`none` is a regular string).
+- `#` and `;` start comments.
+- A repeated key is injected repeatedly, like a repeated CLI flag.
+- Keys starting with `config.` are not special in config files; use unprefixed
+  names.
+
+Config keys that match native CLI options set those options; remaining keys are
+consumed as config overrides by the command implementation (or passed through
+for `[system]` `profile.*` tuning overrides). Native options keep priority:
+`perf benchmark --mode` is the benchmark mode, while `[analyze] mode` is the
+analyze config key.
+
+### Usage
+
+```sh
+perf benchmark a.out:func --config.dcache=cold,hot
+perf benchmark a.out:func --config.backend.explore.time_budget=5
+perf benchmark a.out:func --config '{"dcache": "cold"}'
+perf benchmark a.out:func --config - < config.json
+perf analyze a.out:func --config.mode=trace
+perf optimize a.out --config.layout.align=64 -- data/
+perf compare --config.backend.explore.time_budget=2 -- a.json b.json
+perf view -e @ipc --stat median -- bench.json
+perf plot --config.logx=false -- bench.json
+```
+
+```py
+import perf
+
+perf.benchmark("a.out:func", config={"dcache": ["cold", "hot"]})
+perf.analyze("a.out:func", config={"mode": "trace"})
+perf.optimize("a.out", data="data/", config={"layout": {"align": 64}})
+perf.compare(df, alpha=0.01, correction="bh")
+perf.plot(df, config={"logx": False})
+```
+
+CLI shorthand: a leading `--KEY=VALUE` is rewritten to `--config.KEY=VALUE`
+when `KEY` is not a native option, so `--dtlb=hot` equals
+`--config.dtlb=hot`, and `--dcache.L1=hit_rate:100` equals
+`--config.dcache.L1=hit_rate:100`. Native options always win.
+
+### Sections and keys
+
+Keys below are the accepted names; default values live only in
+`src/perf/cfg.ini`.
+
+- Lines ending with `\` continue on the next line; leading indentation on the
+  continuation is ignored. This keeps long aliases such as `@config` readable.
+
+- `[benchmark]`: `event`, `mode`, `dcache`, `icache`, `dtlb`, `itlb`, `branch`,
+  `code`, `stack`, `heap`, `func`, `thread`, `backend.*`.
+  `dcache`/`icache`/`dtlb`/`itlb` accept `hot`, `warm`, `cool`, `cold`, or a
+  hit-rate number. `code` supports `align` (`native` on architectures that
+  define one, or an explicit power of two >= 1; `1` emits no padding; applies to
+  snippets, labels, binary functions, and binary regions). `stack` supports
+  `size` (bytes) and `align` (`native` or a power of two >= 1). `heap` supports
+  `size` (`auto`, which grows to fit inferred input bounds with a 4 KiB
+  fallback, or explicit bytes). `func` supports `align` (power of two >= 1) and
+  `order` (`original`, `random`). Stack and heap are initialized with random
+  data; explicit `--data[addr]=...` values in those regions are pinned.
+  Resolved `config.*` values are always scalars: native alignments become byte
+  values and `heap.size=auto` becomes the maximum heap bytes used.
+  `thread` lists concurrent thread placements per alternative; `none` leaves
+  `affinity` or `numa` unset. `backend` holds
+  `loop.*`, `unroll.*`, `seed`, `samples`, `iterations.*`, `external.*`, and
+  `explore.*`. Config keys a target cannot observe are pruned.
+- `[analyze]`: `event`, `mode` (`auto`, `disassemble`, `trace`, `explore`),
+  `arch` (`native` or a uops.info architecture/brand; no `auto`/`host` aliases),
+  plus the benchmark keys above.
+- `[compare]`: `event`, `group-by`, `sort-by` (default `-diff`), `alpha`,
+  `correction` (`holm`, `bh`,
+  `none`), `power`, `resamples`, `permutations`, and `backend.explore.*`.
+- `[optimize]`: `opt`, `layout.align`, `layout.order`, `backend.explore.*`.
+- `[view]`: `event`, `group-by`, `stat`.
+- `[plot]`: `type`, `event` (default `auto/operations`), `group-by`, `backend`,
+  `style`, `figure.figsize`, `logx`,
+  `logy`, and matplotlib rcParams keys such as `axes.grid` and `grid.alpha`.
+- `[profile]`: `buffer-size`, `event`, `filter`.
+- `[system]`: `test` (path to the system test script, `{arch}` expands),
+  `cpu` (CPU id or comma-separated CPU ids; default `0`), `json` (boolean;
+  emit JSON to stdout), `output` (write output to a file instead of stdout),
+  `profile` (default tuning profile name), and `profile.*` tuning overrides.
+  `perf system test` accepts `--cpu <cpu>` to override the CPU list; it leaves
+  the iteration and sample counts to the benchmark defaults.
+- `backend.explore.steps|states|branches|time_budget`: symbolic exploration
+  bounds for `benchmark`, `analyze`, `optimize`, and `compare`; `0` steps, states,
+  branches, or `time_budget` are unlimited, otherwise `time_budget` is a time
+  limit in seconds.
+  Cache sizes are internal constants, not configuration.
+
+### Aliases
+
+Aliases are defined globally at the top of `src/perf/cfg.ini` or a local
+`.perfconfig` and are available on every CLI/Python entry point.
+
+Event group aliases use Linux-perf-style `@name` syntax:
+
+```ini
+@core = cycles,instructions
+@frontend = @core,branch-misses
+@mem-events = peak-rss,rss
+
+[benchmark]
+event = @core
+```
+
+```sh
+perf benchmark a.out:func -e @frontend
+perf analyze a.out:func -e @asm
+perf view -e @mem-events -- bench.json
+```
+
+Aliases can reference other aliases. A modifier applies to every expanded event,
+so `@core:u` becomes `cycles:u,instructions:u`.
+
+Metric aliases map a name to an expression and compose with each other and with
+surrounding expressions:
+
+```ini
+@ipc = (instructions/cycles)
+@branch-miss-rate = (branch-misses/branch-instructions)
+@ipc-per-operation = (@ipc/operations)
+```
+
+```sh
+perf view -e @ipc -- bench.json
+perf compare -e @branch-miss-rate -- baseline.json challenger.json
+perf view -e @ipc/operations -- bench.json
+perf view -e '@ipc/operations,@branch-miss-rate,@cache-miss-rate' \
+  --stat min,median,p99 -- bench.json
+perf view -e '@ipc.clip(0, 1),@cpi.round(2)' --stat min,median,p90 -- bench.json
+perf compare -e '@ipc,@branch-miss-rate,@cache-miss-rate' \
+  --sort-by=diff -- baseline.json challenger.json
+perf view -i -e '@ipc,@branch-miss-rate' -- bench.json
+```
+
+In the `-i` pandas shell, `df` has raw rows and evaluated event columns such as
+`df["cycles"]` and `df["instructions"]`; compute with pandas directly:
+
+```py
+df.assign(ipc=df["instructions"] / df["cycles"]).groupby("name")["ipc"].median()
+df.groupby(["name", "mode"])["cycles"].quantile([0.5, 0.9, 0.99])
+df.query("config.branch == 'unpredictable'").groupby("name")["branch-misses"].median()
+```
+
+The shipped `perfconfig` defines event groups (`@hw`, `@sw`, `@core`, `@cache`,
+`@branch`, `@memory`, `@mem`, `@tlb`, `@stalls`, `@topdown`), assembly shorthands
+(`@asm`, `@asm-intel`, `@asm-att`), `@config` for the standard benchmark
+parameters used by `group-by` defaults, and common metric aliases (`@ipc`,
+`@cpi`, `@branch-miss-rate`, `@cache-miss-rate`, `@l1-dcache-miss-rate`,
+`@llc-miss-rate`, `@dtlb-miss-rate`, `@itlb-miss-rate`, stall rates, and
+per-operation rates).
+
 # How it works
 
 ## Harness
@@ -685,7 +893,7 @@ callee-saved registers and aligns `rsp`.
 ```
 
 **Throughput** times the whole loop and repeats the target `backend.loop.count` times per trip
-(from `etc/perfconfig`):
+(from `src/perf/cfg.ini`):
 
 ```asm
     {setup}
@@ -921,7 +1129,7 @@ flowchart TD
 - Exploration stops at a return instruction/end address, after leaving the mapped world, or at the
   `backend.explore.*` budgets (`steps`, `states`, `branches` default `0` =
   unlimited; `time_budget` is in seconds, with `0` = unlimited, default from
-  `etc/perfconfig`). Collected states are `found`,
+  `src/perf/cfg.ini`). Collected states are `found`,
   `active`, and `deadended` (plus non-unmapped `errored` states in `analyze`).
 - Unconstrained snippet GPRs are pinned to mapped scratch pages; explicit register/memory scalars
   are concretized as solver constraints and initial memory stores, so defined inputs such as
@@ -1155,7 +1363,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 | Permissions              | Unprivileged when kernel/container policy allows: `duration_time` benchmark/profile, `analyze`, `optimize`, `view`/`compare`/`plot` on saved data, `system info`/`status`, and `tune --dry-run`/`--user`. Kernel/hypervisor counting (`:k`/`:h`) needs root or `CAP_PERFMON` (Linux 5.8+). Root is required to change `rdpmc`/`perf_event_paranoid` and for most `system tune` writes.                                                                                                                                                                                                                                                                                                                                                                          |
 | Simultaneous events      | A timed benchmark group supports at most 7 events, fewer when the loop needs a guard or callee-saved baselines (binary/call targets, or code using baseline/reserved registers; typically 6). Timed events need distinct scheduled `rdpmc` indices and available PMU counters; excess/aliased events raise an error. `topdown-*` reads one group outside the timed loop. `profile` has no 7-register cap but is still limited by available PMU indices.                                                                                                                                                                                                                                                                                                         |
 | Executables              | 64-bit x86-64 ELF only (`optimize` rejects other machines/classes). `benchmark` runs the JIT harness and mapped ELF/shared-library copies in the current Python process: non-PIE executables run only if their linked address range is free, else they are refused (rebuild with `-fPIE -pie`); `optimize` skips layout/align for non-PIE or unsafe images. Shared libraries named in `DT_NEEDED` must be loadable by the host loader.                                                                                                                                                                                                                                                                                                                          |
-| Exploration              | Defaults come from `backend.explore.*` in `etc/perfconfig` for all commands including `optimize` (`steps`, `states`, `branches` default `0` = unlimited; `time_budget` is timeout seconds, with `0` = unlimited). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
+| Exploration              | Defaults come from `backend.explore.*` in `src/perf/cfg.ini` for all commands including `optimize` (`steps`, `states`, `branches` default `0` = unlimited; `time_budget` is timeout seconds, with `0` = unlimited). Paths that need more than the configured budget, or stateful/call-heavy code angr cannot follow, can be inconclusive; such failures name the exhausted budget and suggest increasing it or concretizing inputs (`result.hint`/`exhausted`/`budget` for `prove`; a stderr warning for `analyze`). Explicit scalar data such as `rdi=1` (and explicit memory values) concretizes inputs and limits the explored solution space, while without explicit data call-heavy/writing targets retry generic zero/pointer candidates in a forked child. |
 | Cache/TLB steering       | `dcache` has L1/L2/L3/DRAM quotas or rates; `icache`, `dtlb`, and `itlb` only distinguish resident (`hot`) from evicted (any other level or rate below 100). Placement is best-effort: replacement policy, other load, SMT, and virtualization can move lines; ring 3 cannot `invlpg`. Without `cldemote`, the `clflushopt` + `prefetcht2` fallback can leave L2 and L3 latencies similar.                                                                                                                                                                                                                                                                                                                                                                      |
 | CPU placement and tuning | `thread` sets affinity, NUMA memory policy, and nice priority; affinity disjoint from a PMU's CPUs is an error, while NUMA/nice failures warn. Counters are pinned to the PMU's CPUs (`cpu_core`/`cpu_atom` on hybrid). Frequency/SMT/turbo/MSR/IRQ controls only work through `perf system tune` when the host exposes them; kernel boot arguments and power source are read-only.                                                                                                                                                                                                                                                                                                                                                                             |
 | `system test`            | Requires working hardware counters (including `cycles`) and a uops.info model for the host architecture. Missing counters/models or failed checks return `attrs["ok"] == False` and a non-zero exit status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -1164,8 +1372,8 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 
 - [angr](https://angr.io/) - Binary analysis platform
 - [linux-perf](https://perfwiki.github.io/main) - `perf script` for `perf.data` and `perf <command>` dispatch
-- [uops](https://uops.info/xml.html) - Instruction latency and throughput data
-- [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html) - Optional pipeline model for `analyze` output
+- [uops](https://uops.info/xml.html) - Instruction latency and throughput information
+- [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html) - LLVM Machine Code Analyzer
 - [capstone](https://www.capstone-engine.org) - Disassembly framework
 - [keystone](https://www.keystone-engine.org) - Assembler framework
 - [elf-tools](https://github.com/eliben/pyelftools) - ELF and DWARF parsing library

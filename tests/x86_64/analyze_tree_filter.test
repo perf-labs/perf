@@ -2,7 +2,7 @@
 # RUN: perf analyze %tree:main -e assembly-intel,latency,throughput,uops,ports --arch=skylake --data.rdi=1 2>&1 | perf view --filter 'latency >= 0' 2>&1 | %pandoc -f markdown -t plain --columns=1000 | %FileCheck %s
 # CHECK-NOT: Traceback
 # CHECK: assembly-intel latency throughput uops ports
-# CHECK-DAG: push r15 11.000 1.000 2.000 [2, 3, 4, 7]
-# CHECK-DAG: push r14 11.000 1.000 2.000 [2, 3, 4, 7]
-# CHECK-DAG: push rbp 11.000 1.000 2.000 [2, 3, 4, 7]
+# CHECK-DAG: push r15 2.000 1.000 2.000 [2, 3, 4, 7]
+# CHECK-DAG: push r14 2.000 1.000 2.000 [2, 3, 4, 7]
+# CHECK-DAG: push rbp 2.000 1.000 2.000 [2, 3, 4, 7]
 # CHECK-NOT: Traceback

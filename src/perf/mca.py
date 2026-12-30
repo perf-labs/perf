@@ -42,7 +42,19 @@ import pandas as pd
 from . import cfg as _cfg
 from .arch import arch as get_arch, costs as _arch_costs
 from .cfg import _deep_merge
-from .core.dwarf import (
+from .data import (
+    _CONFIG_PREFIX,
+    _DATA_PREFIX,
+    _IDENTITY_COLUMNS,
+    _WILDCARDS,
+    _is_metric_series,
+    _match,
+    expand_aliases,
+    format_frame as _format_frame,
+    format_table as _format_table_values,
+    quote_columns,
+)
+from .dwarf import (
     FIELD_COLUMNS,
     debug_entries as _debug_entries,
     debug_rows as _debug_rows,
@@ -50,7 +62,7 @@ from .core.dwarf import (
     field_rows as _field_rows,
     has_embedded_debug_info as _has_embedded_debug_info,
 )
-from .core.elf import (
+from .elf import (
     _exec_stamp,
     _ifunc_symbols,
     _unresolved,
@@ -61,8 +73,8 @@ from .core.elf import (
     resolve_exec,
     targets as resolve_targets,
 )
-from .core.libc import _hook_external_calls, _init_libc_state
-from .core.pmc import (
+from .libc import _hook_external_calls, _init_libc_state
+from .pmc import (
     _MIN_VALUE_CAP,
     _CacheEntryArg,
     _content_hash8,
@@ -80,18 +92,6 @@ from .core.pmc import (
     eval_int,
     eval_ints,
     min_ints,
-)
-from .data import (
-    _CONFIG_PREFIX,
-    _DATA_PREFIX,
-    _IDENTITY_COLUMNS,
-    _WILDCARDS,
-    _is_metric_series,
-    _match,
-    expand_aliases,
-    format_frame as _format_frame,
-    format_table as _format_table_values,
-    quote_columns,
 )
 from .util import (
     begin_stage,
@@ -258,7 +258,7 @@ def analyze(
     ):
         raise ValueError(
             f"entry point {resolved_target!r} needs concretized arguments: "
-            "pass --data.rdi/rsi/rdx (CLI) or data={'regs': {...}} (Python)"
+            "pass --data.rdi/rsi/rdx (CLI) or data={'reg': {...}} (Python)"
         )
     columns = _split_columns(event)
     fields_requested = _fields_requested(columns)
@@ -348,7 +348,7 @@ def analyze(
     df.attrs["config"] = _bench.resolve_config(
         config, _bench._config_output_resolvers(data)
     )
-    if data:
+    if data and any(data.get(k) for k in ("reg", "mem", "chars", "heap", "code")):
         df.attrs["data"] = data
         if data.get("chars"):
             df.attrs["data_chars"] = list(data["chars"])
@@ -426,9 +426,9 @@ def explore(
     sym_regs = _symbolic_regs(proj, state)
 
     if data is None:
-        data = {"regs": {}, "mem": {}}
+        data = {"reg": {}, "mem": {}}
 
-    explicit_regs = _bench._normalize_data_regs((data or {}).get("regs") or {})
+    explicit_regs = _bench._normalize_data_regs((data or {}).get("reg") or {})
     try:
         arch = get_arch(proj)
     except Exception:
@@ -533,7 +533,7 @@ def explore_asm(
     if arch is None:
         arch = get_arch()
     if data is None:
-        data = {"regs": {}, "mem": {}}
+        data = {"reg": {}, "mem": {}}
 
     raw = bytes(code) if isinstance(code, (bytes, bytearray, memoryview)) else None
     start = int(base) if base is not None else int(arch._SETUP_BASE)
@@ -637,7 +637,7 @@ def explore_asm(
         else {}
     )
 
-    explicit_regs = (data or {}).get("regs") or {}
+    explicit_regs = (data or {}).get("reg") or {}
     explicit_canon = {}
     for k, v in explicit_regs.items():
         try:
@@ -851,10 +851,10 @@ def prove(
     except (TypeError, ValueError) as ex:
         raise ValueError(str(ex)) from ex
 
-    run_data = copy.deepcopy(data) if data is not None else {"regs": {}, "mem": {}}
+    run_data = copy.deepcopy(data) if data is not None else {"reg": {}, "mem": {}}
     if not isinstance(run_data, dict):
         raise ValueError(f"data must be a dict, got {run_data!r}")
-    run_data.setdefault("regs", {})
+    run_data.setdefault("reg", {})
     run_data.setdefault("mem", {})
 
     explore_kwargs = {
@@ -958,7 +958,7 @@ def prove(
         return _inconclusive("exploration was incomplete")
     constrained = bool(pin) or bool(run_data.get("mem"))
     if not constrained:
-        for value in (run_data.get("regs") or {}).values():
+        for value in (run_data.get("reg") or {}).values():
             if not isinstance(value, (list, tuple)):
                 constrained = True
                 break
@@ -1087,7 +1087,7 @@ def solve(solutions, branch_cfg=None, arch=None, limit=None):
                         last=last,
                     )
 
-            model = {"regs": regs, "reads": reads, "writes": writes}
+            model = {"reg": regs, "reads": reads, "writes": writes}
             if pinned_addrs:
                 model["blocks"] = _executed_bbl_addrs([solution])
                 model["branch_deps"] = _branch_deps(st, model, pinned_addrs, arch)
@@ -1112,7 +1112,7 @@ def explored_data_dict(solutions=None, models=None):
     regs_vals = {}
     mem_vals = {}
     for m in models or []:
-        for name, v in (m.get("regs") or {}).items():
+        for name, v in (m.get("reg") or {}).items():
             canon = _bench._canonical_data_reg_key(name)
             if canon in harness:
                 continue
@@ -1137,7 +1137,7 @@ def explored_data_dict(solutions=None, models=None):
                 lst.append(iv)
     regs = {k: (v[0] if len(v) == 1 else list(v)) for k, v in regs_vals.items()}
     mem = {k: (v[0] if len(v) == 1 else list(v)) for k, v in mem_vals.items()}
-    return {"regs": regs, "mem": mem}
+    return {"reg": regs, "mem": mem}
 
 
 def is_analyze_frame(df):
@@ -1467,7 +1467,7 @@ def _explore_budget_hint(exhausted=(), budget=None):
         parts.append("increase backend.explore.steps/states/branches/timeout")
     arg_reg = get_arch().argument_register(0)
     parts.append(
-        f"or concretize inputs (e.g. data={{'regs': {{'{arg_reg}': 1}}}} / "
+        f"or concretize inputs (e.g. data={{'reg': {{'{arg_reg}': 1}}}} / "
         f"--data.{arg_reg}=1, plus explicit memory values) to limit the "
         "explored solution space"
     )
@@ -1801,7 +1801,7 @@ def _prove_counterexample(solver, diff, sym_regs):
             regs[str(name)] = int(values[0]) & 0xFFFFFFFFFFFFFFFF
         except Exception:  # pragma: no cover
             continue
-    return {"regs": regs}
+    return {"reg": regs}
 
 
 class _ModelEvaluator:
@@ -2625,7 +2625,7 @@ def _binary_instructions(
                 start,
                 end,
                 funcs,
-                {"regs": {}, "mem": {}},
+                {"reg": {}, "mem": {}},
                 _func_prototype(prototypes.get(label)),
                 _bench._stack_size(spec) or _cfg.default_stack_size(),
                 _bench._stack_align(spec),
@@ -2812,7 +2812,7 @@ def _explored_binary_addrs(
 
 
 def _explicit_data_records(arch, insns, data):
-    regs = (data or {}).get("regs") or {}
+    regs = (data or {}).get("reg") or {}
     try:
         harness = set(arch._HARNESS_REGS or ())
     except Exception:
@@ -4109,7 +4109,7 @@ def _data_touches_stack(data, arch, stack_size=None):
             return False
         return lo <= value < hi
 
-    for value in ((data or {}).get("regs") or {}).values():
+    for value in ((data or {}).get("reg") or {}).values():
         items = value if isinstance(value, (list, tuple)) else [value]
         if any(_inside(item) for item in items):
             return True
@@ -4664,7 +4664,7 @@ def _target_features(file, target, code, config, data, setup=None, debug=False):
                     start,
                     end,
                     funcs,
-                    {"regs": {}, "mem": {}},
+                    {"reg": {}, "mem": {}},
                     proto,
                     size,
                     align,
@@ -4834,7 +4834,7 @@ def _solution_summary(solutions):
         out.append(
             {
                 "index": i,
-                "regs": sorted((sol.get("reg") or {}).keys()),
+                "reg": sorted((sol.get("reg") or {}).keys()),
                 "branches": sol.get("branches", 0),
                 "reads": len(sol.get("reads") or []),
                 "writes": len(sol.get("writes") or []),
@@ -5050,7 +5050,7 @@ def _branch_deps(state, model, pinned_addrs, arch=None):
             arch = get_arch(project)
     except Exception:
         return deps
-    regs = model.get("regs") or {}
+    regs = model.get("reg") or {}
     for addr in pinned_addrs:
         try:
             block = project.factory.block(addr)
@@ -5083,7 +5083,7 @@ def _branch_deps(state, model, pinned_addrs, arch=None):
                 ((base or 0) + (index or 0) * (scale or 1) + (disp or 0))
                 & 0xFFFFFFFFFFFFFFFF
             )
-        deps[addr] = {"regs": cregs, "mem": read_addrs}
+        deps[addr] = {"reg": cregs, "mem": read_addrs}
     return deps
 
 

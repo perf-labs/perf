@@ -1,0 +1,53 @@
+{
+  "name": "apple_m5",
+  "vendor": "apple",
+  "family": "core",
+  "isa": "armv9.2-a",
+  "pipeline": {
+    "issue_width": 6,
+    "uop_buffer_size": 192,
+    "load_latency_cycles": 4
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 16
+  },
+  "features": [
+    "aes",
+    "arm_fp",
+    "arm_neon",
+    "atomics",
+    "bf16",
+    "bf16_scalar_arithmetic",
+    "bf16_vector_arithmetic",
+    "bti",
+    "clz",
+    "complex",
+    "crc32",
+    "crypto",
+    "directed_rounding",
+    "div",
+    "dotprod",
+    "fma",
+    "fp16_fml",
+    "fp16_scalar_arithmetic",
+    "fp16_vector_arithmetic",
+    "frint",
+    "idiv",
+    "jcvt",
+    "ldrex",
+    "locally_streaming",
+    "matmul_int8",
+    "numeric_maxmin",
+    "pauth",
+    "qrdmx",
+    "rcpc",
+    "sha2",
+    "sha3",
+    "sha512",
+    "sme",
+    "sme2",
+    "unaligned"
+  ],
+  "metrics": {},
+  "dcache": {}
+}

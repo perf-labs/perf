@@ -12,6 +12,6 @@
 # CHECK: fadd latency
 # CHECK: predictable 16 hot hot
 # CHECK: 32 random
-# CHECK: normal 1 2 1 {{[0-9.]+(ns|us|ms|s)}}
+# CHECK: normal [1] [2] 1 {{[0-9.]+(ns|us|ms|s)}}
 # CHECK-NOT: Traceback
 # CHECK-NOT: faulted

@@ -44,8 +44,8 @@ from rich.progress import (
 
 from .arch import arch as get_arch
 from .cfg import parse_value
-from .core.elf import region
-from .core.pmc import _split_list
+from .elf import region
+from .pmc import _split_list
 
 __all__ = [
     "Progress",
@@ -55,6 +55,7 @@ __all__ = [
     "embed",
     "end_stage",
     "format_table",
+    "normalize_argv",
     "parse_code",
     "parse_option_value",
     "parse_target_args",
@@ -335,7 +336,7 @@ def parse_target_args(
 
     bench_module = _module("bench")
     cfg_module = _module("cfg")
-    core_module = _module("core.pmc")
+    core_module = _module("pmc")
     data_module = _module("data")
     backends = bench_module._BACKENDS
     branch_choices = bench_module._BRANCH_CHOICES
@@ -416,7 +417,7 @@ def parse_target_args(
             if _is_mem_addr_key(inner):
                 _store_mem_range(inner, value, rest)
             else:
-                data["regs"][_canonical_data_reg_key(inner)] = value
+                data["reg"][_canonical_data_reg_key(inner)] = value
             return
         if "." in rest:
             parser.error(
@@ -427,7 +428,7 @@ def parse_target_args(
         if _is_mem_addr_key(rest):
             _store_mem_range(rest, value, rest)
             return
-        data["regs"][_canonical_data_reg_key(rest)] = value
+        data["reg"][_canonical_data_reg_key(rest)] = value
 
     def _expand_intermediate(top, cur):
         if top in cache_keys:
@@ -597,10 +598,10 @@ def parse_target_args(
             if top == "branch":
                 if len(parts) > 2:
                     parser.error(f"unknown argument: --config.{rest}")
-                if len(parts) == 2 and parts[1] not in ("mem", "regs"):
+                if len(parts) == 2 and parts[1] not in ("mem", "reg"):
                     parser.error(
                         f"unknown argument: --config.branch.{parts[1]} "
-                        "(expected 'mem' or 'regs')"
+                        "(expected 'mem' or 'reg')"
                     )
             elif top == "dcache":
                 if len(parts) > 2:
@@ -665,7 +666,7 @@ def parse_target_args(
                 node.pop(tier, None)
         node[parts[-1]] = value
 
-    data = {"regs": {}, "mem": {}}
+    data = {"reg": {}, "mem": {}}
     if getattr(args, "config", None):
         ini_omit = tuple(
             name.lstrip("-")
@@ -740,7 +741,7 @@ def parse_target_args(
         parser.error(str(ex))
     args.config = config
     args.config_explicit = tuple(sorted(explicit))
-    has_data = bool((data.get("regs") or data.get("mem")) or flag_data)
+    has_data = bool((data.get("reg") or data.get("mem")) or flag_data)
     try:
         args.data = _merge_data(flag_data, data) if has_data else None
     except ValueError as ex:

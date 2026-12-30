@@ -76,7 +76,7 @@ perf benchmark a.out:func -m latency -e cycles -e 'topdown-*'
 
 Comma-separated events share one measurement; repeated `-e` is a separate
 measurement. Use separate `-e` groups when events cannot share counters. The
-default event is configured in `[benchmark] event` (`etc/perfconfig`); pass
+default event is configured in `[benchmark] event` (`src/perf/cfg.ini`); pass
 `cycles` explicitly for core cycles when RDPMC is available.
 
 Process memory events are benchmark-only and need no PMU: `peak-rss` (`VmHWM`),
@@ -123,12 +123,12 @@ perf benchmark a.out:func --data.rdi=0x42000000000 '--data[0x42000000000:]=hello
 
 ## Default sweep
 
-The shipped `etc/perfconfig` sweeps several axes by default (mode, branch,
+The shipped `src/perf/cfg.ini` sweeps several axes by default (mode, branch,
 dcache, icache, dtlb, itlb, code alignment, func layout). **Always use the
 default sweep and never pin unless the user explicitly asks to pin a value** —
 benchmark the whole spectrum of options; performance is not a number.
 Inspect the defaults through `perf benchmark -h` and
-[`etc/README.md`](../../../etc/README.md). See the
+[`src/README.md`](../../../src/README.md). See the
 [notebook contract](../SKILL.md#notebook-contract) for the sweep policy in
 notebooks/studies: omit `config` entirely there.
 
@@ -144,8 +144,8 @@ config argument identical and change only the binary.
 
 ### Config controls
 
-Defaults live in `etc/perfconfig`; the accepted keys are documented in
-[`etc/README.md`](../../../etc/README.md) and
+Defaults live in `src/perf/cfg.ini`; the accepted keys are documented in
+[`src/README.md`](../../../src/README.md) and
 [`bin/README.md`](../../../bin/README.md).
 
 | Axis / key                 | Accurate meaning                                                                                                                                  |

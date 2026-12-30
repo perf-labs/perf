@@ -1,0 +1,62 @@
+{
+  "name": "neoverse_n1",
+  "vendor": "arm",
+  "family": "server",
+  "isa": "armv8.2-a",
+  "codename": "A76",
+  "year": 2018,
+  "pipeline": {
+    "decode_width": 4,
+    "issue_width": 3,
+    "execution_ports": 8,
+    "rob_size": 128,
+    "rs_size": 120,
+    "stq_size": 72,
+    "ldq_size": 68,
+    "loop_uop_buffer_size": 16,
+    "rename_width": 4,
+    "threads_per_core": 1,
+    "stores_per_cycle": 1,
+    "loads_per_cycle": 2,
+    "mem_ops_per_cycle": 2,
+    "ipc_st": 1.95,
+    "ipc_improvement_pct": 25.81
+  },
+  "dcache": {
+    "l1i_kb": 64,
+    "l1d_kb": 64,
+    "l2_kb": 512,
+    "l3_kb_per_core": 1000,
+    "l1d_latency_cycles": 4,
+    "l2_latency_cycles": 9,
+    "l3_latency_cycles": 30
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 11
+  },
+  "features": [
+    "aes",
+    "arm_fp",
+    "arm_neon",
+    "atomics",
+    "clz",
+    "crc32",
+    "crypto",
+    "directed_rounding",
+    "div",
+    "dotprod",
+    "f16",
+    "fma",
+    "fp16_scalar_arithmetic",
+    "fp16_vector_arithmetic",
+    "idiv",
+    "ldrex",
+    "numeric_maxmin",
+    "profile",
+    "qrdmx",
+    "rcpc",
+    "sha2",
+    "unaligned"
+  ],
+  "metrics": {}
+}

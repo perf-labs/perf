@@ -48,8 +48,8 @@ perf plot --json -- bench.json
 | `--output FILE`         | Write output to FILE instead of stdout (`-` means stdout)                                                                                                                                     |
 | `-i`, `--interactive`   | Open IPython with `perf`, `df`, and `plt`                                                                                                                                                     |
 
-Defaults come from `[plot]` in `etc/perfconfig` (see
-[`etc/README.md`](../../../etc/README.md)); `--config.KEY=VALUE` overrides a
+Defaults come from `[plot]` in `src/perf/cfg.ini` (see
+[`src/README.md`](../../../src/README.md)); `--config.KEY=VALUE` overrides a
 key, and `--KEY=VALUE` is shorthand unless `KEY` is a native option (for
 example `--backend=sixel`, `--logx=true`). `--json` writes the processed rows
 used for plotting, which is useful to inspect inputs in non-graphical contexts.
@@ -134,7 +134,7 @@ perf plot -t ecdf -e cycles -g '' --config.style=dark_background -- bench.json
   row/group selection with `perf view` before charting.
 
 See [`bin/README.md`](../../../bin/README.md#perf-plot),
-[`etc/README.md`](../../../etc/README.md), and
+[`src/README.md`](../../../src/README.md), and
 [`TUTORIAL.md`](../../../TUTORIAL.md).
 
 ## Python API

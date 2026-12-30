@@ -31,7 +31,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from perf.core import sys as info
+from perf import sys as info
 
 
 def _write_binary(case, blob):
@@ -44,7 +44,7 @@ def _write_binary(case, blob):
 
 class TestCpuinfo(unittest.TestCase):
     def test_cpuinfo_keys(self):
-        from perf.core.sys import cpuinfo
+        from perf.sys import cpuinfo
 
         df = cpuinfo()
         self.assertTrue(len(df) >= 1)
@@ -69,7 +69,7 @@ class TestCpuinfo(unittest.TestCase):
         self.assertNotIn("hz", df.columns)
 
     def test_freq_is_a_single_numeric_column(self):
-        from perf.core.sys import _cpu_freq, cpuinfo
+        from perf.sys import _cpu_freq, cpuinfo
 
         df = cpuinfo(["freq"])
         self.assertEqual(list(df.columns), ["freq"])
@@ -101,7 +101,7 @@ class TestCpuinfo(unittest.TestCase):
                 info._cpu_freq.cache_clear()
 
     def test_display_abbreviates_freq_but_values_stay_hz(self):
-        from perf.core.sys import cpuinfo
+        from perf.sys import cpuinfo
 
         rows = [
             {
@@ -136,7 +136,7 @@ class TestCpuinfo(unittest.TestCase):
 
     def test_cpuid_tsc_frequency_matches_calibration(self):
         from perf.arch import x86_64
-        from perf.core.sys import _tsc_calibrate
+        from perf.sys import _tsc_calibrate
 
         hz = x86_64.cpuid_tsc_hz()
         calibrated = _tsc_calibrate()
@@ -147,7 +147,7 @@ class TestCpuinfo(unittest.TestCase):
     def test_frequency_falls_back_when_cpuid_is_unavailable(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
         info_mod._cpu_freq.cache_clear()
         info_mod._tsc_hz.cache_clear()
         try:
@@ -169,7 +169,7 @@ class TestCpuinfoErrors(unittest.TestCase):
     def test_missing_cache_sizes_fall_back_without_failing(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
 
         info_mod._cpuinfo_rows_cached.cache_clear()
         with (
@@ -187,7 +187,7 @@ class TestCpuinfoErrors(unittest.TestCase):
     def test_missing_cache_sizes_and_fallbacks_keep_none_values(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
 
         info_mod._cpuinfo_rows_cached.cache_clear()
         with (
@@ -204,7 +204,7 @@ class TestCpuinfoErrors(unittest.TestCase):
     def test_no_online_cpus_raise_runtime_error(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
 
         with patch.object(info_mod, "_online_cpus", return_value=[]):
             with self.assertRaises(RuntimeError):
@@ -215,7 +215,7 @@ class TestCpuCoreId(unittest.TestCase):
     def setUp(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
         for helper in (
             "_online_cpus",
             "_cpu_core_id",
@@ -230,7 +230,7 @@ class TestCpuCoreId(unittest.TestCase):
     def test_siblings_list_fallback(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
 
         def fake_read(path):
             if path.endswith("core_id"):
@@ -245,7 +245,7 @@ class TestCpuCoreId(unittest.TestCase):
     def test_core_id_preferred(self):
         import importlib
 
-        info_mod = importlib.import_module("perf.core.sys")
+        info_mod = importlib.import_module("perf.sys")
 
         def fake_read(path):
             if path.endswith("core_id"):
@@ -288,7 +288,7 @@ class TestAsmSource(unittest.TestCase):
             fh.write(ASM_SOURCE)
 
     def test_is_asm_source(self):
-        from perf.core.sys import is_asm_source
+        from perf.sys import is_asm_source
 
         self.assertTrue(is_asm_source("a.s"))
         self.assertTrue(is_asm_source("a.asm"))
@@ -297,7 +297,7 @@ class TestAsmSource(unittest.TestCase):
         self.assertFalse(is_asm_source("asm"))
 
     def test_labels_with_size_and_position(self):
-        from perf.core.sys import asm_labels
+        from perf.sys import asm_labels
 
         text = Path(self.path).read_text(encoding="utf-8")
         labels = asm_labels(self.path)
@@ -310,7 +310,7 @@ class TestAsmSource(unittest.TestCase):
             self.assertTrue(body.strip())
 
     def test_body_of_a_label_ends_at_the_next_label(self):
-        from perf.core.sys import asm_labels
+        from perf.sys import asm_labels
 
         text = Path(self.path).read_text(encoding="utf-8")
         bodies = {
@@ -325,7 +325,7 @@ class TestAsmSource(unittest.TestCase):
         self.assertEqual(bodies[".Llocal"], "nop")
 
     def test_last_label_runs_to_the_end_of_the_file(self):
-        from perf.core.sys import asm_labels
+        from perf.sys import asm_labels
 
         name, position, size = asm_labels(self.path)[-1]
         self.assertEqual(name, "loop")
@@ -334,7 +334,7 @@ class TestAsmSource(unittest.TestCase):
         )
 
     def test_missing_file(self):
-        from perf.core.sys import asm_labels
+        from perf.sys import asm_labels
 
         with self.assertRaises(ValueError) as ctx:
             asm_labels(os.path.join(self.dir, "nope.s"))
@@ -344,10 +344,10 @@ class TestAsmSource(unittest.TestCase):
         import perf
 
         self.assertEqual(
-            [name for name, _pos, _size in perf.core.sys.asm_labels(self.path)],
+            [name for name, _pos, _size in perf.sys.asm_labels(self.path)],
             ["foo", "bar", ".Llocal", "loop"],
         )
-        self.assertTrue(callable(perf.core.sys.asm_labels))
+        self.assertTrue(callable(perf.sys.asm_labels))
         self.assertNotIn("metadata", perf.__all__)
         self.assertNotIn("data", perf.__all__)
         self.assertIn("system", perf.__all__)
@@ -363,7 +363,7 @@ class TestAsmSource(unittest.TestCase):
 
 class TestInfoHelpers(unittest.TestCase):
     def test_format_hz_units(self):
-        from perf.core.sys import format_hz
+        from perf.sys import format_hz
 
         self.assertEqual(format_hz(2700000000), "2.7Ghz")
         self.assertEqual(format_hz(1500000), "2Mhz")
@@ -372,7 +372,7 @@ class TestInfoHelpers(unittest.TestCase):
         self.assertIsNone(format_hz("bad"))
 
     def test_format_size(self):
-        from perf.core.sys import _format_size
+        from perf.sys import _format_size
 
         self.assertEqual(_format_size(2048), "2Kb")
         self.assertEqual(_format_size("4Kb"), "4Kb")
@@ -382,12 +382,12 @@ class TestInfoHelpers(unittest.TestCase):
         self.assertIsNone(_format_size(None))
 
     def test_hostname(self):
-        from perf.core.sys import hostname
+        from perf.sys import hostname
 
         self.assertTrue(hostname())
 
     def test_asm_read_missing(self):
-        from perf.core.sys import _asm_read
+        from perf.sys import _asm_read
 
         with self.assertRaises(ValueError):
             _asm_read("/nonexistent-perf-test-file.s")
@@ -397,7 +397,7 @@ class TestCpuInfoParsing(unittest.TestCase):
     def setUp(self):
         import importlib
 
-        self.info = importlib.import_module("perf.core.sys")
+        self.info = importlib.import_module("perf.sys")
         for name in (
             "_cpuinfo",
             "_proc_cpuinfo",
@@ -415,7 +415,7 @@ class TestCpuInfoParsing(unittest.TestCase):
 
     def test_asm_read_reports_open_errors(self):
         with (
-            patch("perf.core.sys.os.path.isfile", return_value=True),
+            patch("perf.sys.os.path.isfile", return_value=True),
             patch("builtins.open", side_effect=OSError("denied")),
         ):
             with self.assertRaisesRegex(ValueError, "cannot be read"):
@@ -511,7 +511,7 @@ class TestCpuInfoParsing(unittest.TestCase):
         with (
             patch.object(self.info, "_read_text", return_value=""),
             patch(
-                "perf.core.sys.glob.glob",
+                "perf.sys.glob.glob",
                 return_value=[
                     "/sys/devices/system/cpu/cpu2",
                     "/sys/devices/system/cpu/cpu0",
@@ -523,21 +523,21 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.assertEqual(self.info._online_cpus(), [0, 2])
         with (
             patch.object(self.info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", return_value=[]),
+            patch("perf.sys.glob.glob", return_value=[]),
             patch.object(self.info, "_proc_cpuinfo", return_value={"count": 3}),
         ):
             self.info._online_cpus.cache_clear()
             self.assertEqual(self.info._online_cpus(), [0, 1, 2])
         with (
             patch.object(self.info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", return_value=[]),
+            patch("perf.sys.glob.glob", return_value=[]),
             patch.object(self.info, "_proc_cpuinfo", return_value={"count": "bad"}),
         ):
             self.info._online_cpus.cache_clear()
             self.assertEqual(self.info._online_cpus(), [0])
         with (
             patch.object(self.info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", side_effect=OSError("bad")),
+            patch("perf.sys.glob.glob", side_effect=OSError("bad")),
             patch.object(self.info, "_proc_cpuinfo", return_value={}),
         ):
             self.info._online_cpus.cache_clear()
@@ -576,7 +576,7 @@ class TestCpuInfoParsing(unittest.TestCase):
 
         with (
             patch(
-                "perf.core.sys.glob.glob",
+                "perf.sys.glob.glob",
                 return_value=[
                     "/sys/devices/system/node/node0",
                     "/sys/devices/system/node/node1",
@@ -589,7 +589,7 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.assertEqual(self.info._cpu_numa_node(1), 1)
         with (
             patch(
-                "perf.core.sys.glob.glob",
+                "perf.sys.glob.glob",
                 return_value=["/sys/devices/system/node/nodeX"],
             ),
             patch.object(self.info, "_read_text", return_value=""),
@@ -599,7 +599,7 @@ class TestCpuInfoParsing(unittest.TestCase):
             self.assertEqual(self.info._cpu_numa_node(1), 0)
         with (
             patch(
-                "perf.core.sys.glob.glob",
+                "perf.sys.glob.glob",
                 return_value=["/sys/devices/system/node/node2"],
             ),
             patch.object(self.info, "_read_text", return_value=""),
@@ -607,7 +607,7 @@ class TestCpuInfoParsing(unittest.TestCase):
         ):
             self.info._cpu_numa_node.cache_clear()
             self.assertEqual(self.info._cpu_numa_node(1), 2)
-        with patch("perf.core.sys.glob.glob", side_effect=OSError("bad")):
+        with patch("perf.sys.glob.glob", side_effect=OSError("bad")):
             self.info._cpu_numa_node.cache_clear()
             self.assertEqual(self.info._cpu_numa_node(1), 0)
 
@@ -645,7 +645,7 @@ class TestCpuInfoParsing(unittest.TestCase):
             f"/sys/devices/system/cpu/cpu0/cache/index{index}" for index in range(7)
         ]
         with (
-            patch("perf.core.sys.glob.glob", return_value=indices),
+            patch("perf.sys.glob.glob", return_value=indices),
             patch.object(self.info, "_read_text", side_effect=fake_read),
         ):
             self.info._sysfs_cache_sizes.cache_clear()
@@ -862,7 +862,7 @@ class TestCpuInfoErrorPaths(unittest.TestCase):
         self.assertIsInstance(info._cpuinfo_cache_key(), tuple)
 
     def test_function_project_mock_is_not_needed(self):
-        from perf.core import elf as elfmod
+        from perf import elf as elfmod
 
         with patch.object(elfmod, "_project", Mock()) as project:
             self.assertIsNotNone(project)
@@ -884,7 +884,7 @@ class TestFormatSizeFallbacks(unittest.TestCase):
     def test_online_cpus_falls_back_to_cpu_count(self):
         with (
             patch.object(info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", return_value=[]),
+            patch("perf.sys.glob.glob", return_value=[]),
             patch.object(info, "_proc_cpuinfo", return_value={}),
             patch.object(info.os.path, "exists", return_value=False),
             patch.object(info.os, "cpu_count", return_value=4),
@@ -893,7 +893,7 @@ class TestFormatSizeFallbacks(unittest.TestCase):
             self.assertEqual(info._online_cpus(), [0, 1, 2, 3])
         with (
             patch.object(info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", return_value=[]),
+            patch("perf.sys.glob.glob", return_value=[]),
             patch.object(info, "_proc_cpuinfo", return_value={}),
             patch.object(info.os.path, "exists", return_value=False),
             patch.object(info.os, "cpu_count", return_value=0),
@@ -905,7 +905,7 @@ class TestFormatSizeFallbacks(unittest.TestCase):
     def test_online_cpus_falls_back_to_affinity_and_zero(self):
         with (
             patch.object(info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", return_value=[]),
+            patch("perf.sys.glob.glob", return_value=[]),
             patch.object(info, "_proc_cpuinfo", return_value={}),
             patch.object(info.os.path, "exists", return_value=False),
             patch.object(info.os, "cpu_count", side_effect=OSError("bad")),
@@ -915,7 +915,7 @@ class TestFormatSizeFallbacks(unittest.TestCase):
             self.assertEqual(info._online_cpus(), [0, 2])
         with (
             patch.object(info, "_read_text", return_value=""),
-            patch("perf.core.sys.glob.glob", return_value=[]),
+            patch("perf.sys.glob.glob", return_value=[]),
             patch.object(info, "_proc_cpuinfo", return_value={}),
             patch.object(info.os.path, "exists", return_value=False),
             patch.object(info.os, "cpu_count", side_effect=OSError("bad")),
@@ -947,7 +947,7 @@ class TestFormatSizeFallbacks(unittest.TestCase):
 
 class TestCpuinfoEvent(unittest.TestCase):
     def test_event_none_string_list(self):
-        from perf.core.sys import cpuinfo
+        from perf.sys import cpuinfo
 
         full = cpuinfo()
         self.assertGreater(len(full.columns), 0)
@@ -984,7 +984,7 @@ class TestResolveProfile(unittest.TestCase):
     def test_resolve_profile_from_json_file(self):
         import json
 
-        from perf.core.sys import resolve_profile
+        from perf.sys import resolve_profile
 
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "profile.json"
@@ -993,16 +993,17 @@ class TestResolveProfile(unittest.TestCase):
         self.assertEqual(resolved["cpu_frequency"], "max")
 
     def test_resolve_profile_rejects_unknown_name(self):
-        from perf.core.sys import resolve_profile
+        from perf.sys import resolve_profile
 
         with self.assertRaises(ValueError):
             resolve_profile("not-a-profile")
 
     def test_resolve_profile_applies_overrides(self):
-        from perf.core.sys import resolve_profile
+        from perf.sys import resolve_profile
 
         resolved = resolve_profile(overrides={"cpu_frequency": "min"})
         self.assertEqual(resolved["cpu_frequency"], "min")
+
 
 class TestTuner(unittest.TestCase):
     def test_status_current_and_apply_dry_run(self):
@@ -1159,9 +1160,15 @@ class TestTuner(unittest.TestCase):
 
         tuner = info.Tuner()
         cp = subprocess.CompletedProcess(["systemctl"], 0, stdout="loaded\n", stderr="")
-        cp2 = subprocess.CompletedProcess(["systemctl"], 0, stdout="active\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None), patch(
-            "perf.core.sys.subprocess.run", side_effect=[cp, cp2]
+        cp2 = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="active\n", stderr=""
+        )
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None,
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[cp, cp2]),
         ):
             self.assertIs(tuner._service_state("svc"), True)
 
@@ -1169,9 +1176,15 @@ class TestTuner(unittest.TestCase):
         import subprocess
 
         tuner = info.Tuner()
-        cp = subprocess.CompletedProcess(["systemctl"], 0, stdout="not-found\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None), patch(
-            "perf.core.sys.subprocess.run", return_value=cp
+        cp = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="not-found\n", stderr=""
+        )
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None,
+            ),
+            patch("perf.sys.subprocess.run", return_value=cp),
         ):
             self.assertIsNone(tuner._service_state("svc"))
 
@@ -1180,8 +1193,12 @@ class TestTuner(unittest.TestCase):
 
         tuner = info.Tuner()
         cp = subprocess.CompletedProcess(["service"], 0, stdout="running\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/usr/sbin/service" if n == "service" else None), patch(
-            "perf.core.sys.subprocess.run", return_value=cp
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/usr/sbin/service" if n == "service" else None,
+            ),
+            patch("perf.sys.subprocess.run", return_value=cp),
         ):
             self.assertIs(tuner._service_state("svc"), True)
 
@@ -1238,7 +1255,7 @@ class TestTuner(unittest.TestCase):
 
     def test_service_set_without_service_manager(self):
         tuner = info.Tuner()
-        with patch("perf.core.sys.shutil.which", return_value=None):
+        with patch("perf.sys.shutil.which", return_value=None):
             with self.assertRaises(OSError):
                 tuner._service_set("irqbalance", False)
 
@@ -1247,11 +1264,17 @@ class TestTuner(unittest.TestCase):
 
         tuner = info.Tuner()
         ok = subprocess.CompletedProcess(["systemctl"], 0, stdout="", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None), patch(
-            "perf.core.sys.subprocess.run", return_value=ok
-        ) as run:
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None,
+            ),
+            patch("perf.sys.subprocess.run", return_value=ok) as run,
+        ):
             tuner._service_set("irqbalance", True)
-        self.assertEqual(run.call_args.args[0], ["/bin/systemctl", "start", "irqbalance"])
+        self.assertEqual(
+            run.call_args.args[0], ["/bin/systemctl", "start", "irqbalance"]
+        )
 
     def test_service_set_systemctl_failure_then_service(self):
         import subprocess
@@ -1259,12 +1282,21 @@ class TestTuner(unittest.TestCase):
         tuner = info.Tuner()
         bad = subprocess.CompletedProcess(["systemctl"], 1, stdout="", stderr="denied")
         ok = subprocess.CompletedProcess(["service"], 0, stdout="", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: { "systemctl": "/bin/systemctl", "service": "/usr/sbin/service" }.get(n)), patch(
-            "perf.core.sys.subprocess.run", side_effect=[bad, ok]
-        ) as run:
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: {
+                    "systemctl": "/bin/systemctl",
+                    "service": "/usr/sbin/service",
+                }.get(n),
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[bad, ok]) as run,
+        ):
             tuner._service_set("irqbalance", False)
         self.assertEqual(run.call_count, 2)
-        self.assertEqual(run.call_args_list[1].args[0], ["/usr/sbin/service", "irqbalance", "stop"])
+        self.assertEqual(
+            run.call_args_list[1].args[0], ["/usr/sbin/service", "irqbalance", "stop"]
+        )
 
     def test_current_and_status_row_for_sysctl_file(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1327,8 +1359,18 @@ class TestTuner(unittest.TestCase):
     def test_status_row_frequency_and_service(self):
         tuner = info.Tuner()
         rows = [
-            {"setting": "cpu_frequency", "path": "p", "status": "planned", "after": "max"},
-            {"setting": "irqbalance", "path": "s", "status": "unavailable", "after": "off"},
+            {
+                "setting": "cpu_frequency",
+                "path": "p",
+                "status": "planned",
+                "after": "max",
+            },
+            {
+                "setting": "irqbalance",
+                "path": "s",
+                "status": "unavailable",
+                "after": "off",
+            },
         ]
         with patch.object(info.Tuner, "_row", side_effect=rows):
             fr = tuner._status_row("cpu_frequency", "max")
@@ -1425,25 +1467,45 @@ class TestTuner(unittest.TestCase):
             d.mkdir(parents=True)
             (d / "default_smp_affinity").write_text("f\n")
             tuner = info.Tuner(root=root)
-            with patch.object(info.Tuner, "_irq_affinity_current", return_value="off"), patch.object(info.Tuner, "_isolated_cpus", return_value={2}):
-                row = tuner._irq_affinity_row("irq_affinity", "housekeeping", dry_run=True)
+            with (
+                patch.object(info.Tuner, "_irq_affinity_current", return_value="off"),
+                patch.object(info.Tuner, "_isolated_cpus", return_value={2}),
+            ):
+                row = tuner._irq_affinity_row(
+                    "irq_affinity", "housekeeping", dry_run=True
+                )
         self.assertEqual(row["status"], "planned")
 
     def test_row_dispatches(self):
         tuner = info.Tuner()
-        with patch.object(info.Tuner, "_frequency_row", return_value={"setting": "cpu_frequency"}) as f, patch.object(
-            info.Tuner, "_service_row", return_value={"setting": "irqbalance"}
-        ) as s, patch.object(info.Tuner, "_power_row", return_value={"setting": "power_supply"}) as p, patch.object(
-            info.Tuner, "_kernel_arg_row", return_value={"setting": "isolcpus"}
-        ) as k:
-            self.assertEqual(tuner._row("cpu_frequency", "max", True)["setting"], "cpu_frequency")
-            self.assertEqual(tuner._row("irqbalance", False, True)["setting"], "irqbalance")
-            self.assertEqual(tuner._row("power_supply", "ac", True)["setting"], "power_supply")
+        with (
+            patch.object(
+                info.Tuner, "_frequency_row", return_value={"setting": "cpu_frequency"}
+            ) as f,
+            patch.object(
+                info.Tuner, "_service_row", return_value={"setting": "irqbalance"}
+            ) as s,
+            patch.object(
+                info.Tuner, "_power_row", return_value={"setting": "power_supply"}
+            ) as p,
+            patch.object(
+                info.Tuner, "_kernel_arg_row", return_value={"setting": "isolcpus"}
+            ) as k,
+        ):
+            self.assertEqual(
+                tuner._row("cpu_frequency", "max", True)["setting"], "cpu_frequency"
+            )
+            self.assertEqual(
+                tuner._row("irqbalance", False, True)["setting"], "irqbalance"
+            )
+            self.assertEqual(
+                tuner._row("power_supply", "ac", True)["setting"], "power_supply"
+            )
             self.assertEqual(tuner._row("isolcpus", True, True)["setting"], "isolcpus")
         self.assertTrue(f.called and s.called and p.called and k.called)
 
     def test_status_current_and_apply_dry_run_user_mode(self):
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         status = tuner.status(user=True)
@@ -1453,10 +1515,9 @@ class TestTuner(unittest.TestCase):
         applied = tuner.apply(dry_run=True, user=True)
         self.assertTrue(hasattr(applied, "columns"))
 
-
         import pandas as pd
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         with (
@@ -1481,7 +1542,7 @@ class TestTuner(unittest.TestCase):
 
         import pandas as pd
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         with (
@@ -1504,7 +1565,7 @@ class TestTuner(unittest.TestCase):
 
     def test_user_includes_writable_path(self):
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         with patch.object(tuner, "_is_writable_path", return_value=True):
@@ -1514,7 +1575,7 @@ class TestTuner(unittest.TestCase):
 class TestTunerPathHelpers(unittest.TestCase):
     def test_paths_and_read_write_with_temp_root(self):
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -1538,7 +1599,7 @@ class TestTunerPathHelpers(unittest.TestCase):
 
     def test_user_includes_matches_current_value(self):
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         with (
@@ -1547,8 +1608,6 @@ class TestTunerPathHelpers(unittest.TestCase):
         ):
             self.assertTrue(tuner._user_includes("cpu_governor", "performance"))
             self.assertFalse(tuner._user_includes("cpu_governor", "powersave"))
-
-
 
 
 class TestSysHelpers(unittest.TestCase):
@@ -1580,10 +1639,15 @@ class TestSysHelpers(unittest.TestCase):
             info._override_items(["nope"])
 
     def test_system_test_pattern_uses_configured_value(self):
-        with patch("perf.core.sys.perfconfig_entries", return_value={"test": "/bin/echo-{arch}"}):
+        with patch(
+            "perf.sys.perfconfig_entries",
+            return_value={"test": "/bin/echo-{arch}"},
+        ):
             pattern = info._system_test_pattern({})
         self.assertIn("{arch}", "/bin/echo-{arch}")
-        self.assertTrue(pattern.endswith(info._system_test_arch()) or "{arch}" not in pattern)
+        self.assertTrue(
+            pattern.endswith(info._system_test_arch()) or "{arch}" not in pattern
+        )
 
     def test_system_test_path_finds_existing_file(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1593,10 +1657,11 @@ class TestSysHelpers(unittest.TestCase):
         self.assertEqual(found, p)
 
     def test_system_test_path_rejects_missing(self):
-        with patch("perf.core.sys.shutil.which", return_value=None):
+        with patch("perf.sys.shutil.which", return_value=None):
             with self.assertRaises(ValueError):
-                info._system_test_path("definitely-missing-perf-system-test", "/no/such/dir")
-
+                info._system_test_path(
+                    "definitely-missing-perf-system-test", "/no/such/dir"
+                )
 
     def test_resolve_profile_rejects_bad_json_object(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1639,15 +1704,20 @@ class TestSysHelpers(unittest.TestCase):
         self.assertIn("setting", frame.columns)
 
     def test_module_tune_and_status(self):
-        with patch("perf.core.sys._tune", return_value=info._tune(profile="performance", root=tempfile.mkdtemp(), dry_run=True)) as t:
+        with patch(
+            "perf.sys._tune",
+            return_value=info._tune(
+                profile="performance", root=tempfile.mkdtemp(), dry_run=True
+            ),
+        ):
             out = info.tune(profile="performance", dry_run=True)
         self.assertIn("setting", out.columns)
-        with patch("perf.core.sys._status", return_value=info._status(profile="performance", root=tempfile.mkdtemp())) as s:
+        with patch(
+            "perf.sys._status",
+            return_value=info._status(profile="performance", root=tempfile.mkdtemp()),
+        ):
             out = info.status(profile="performance")
         self.assertIn("setting", out.columns)
-
-
-
 
 
 class TestSysModuleHelpers(unittest.TestCase):
@@ -1673,7 +1743,6 @@ class TestSysModuleHelpers(unittest.TestCase):
         self.assertEqual(info._decode("smt", "off"), "off")
         self.assertEqual(info._decode("isolcpus", "0"), "off")
         self.assertEqual(info._decode("irq_affinity", "1"), "on")
-
 
     def test_as_bool_and_as_int(self):
         self.assertIs(info._as_bool(True), True)
@@ -1736,12 +1805,12 @@ class TestSysModuleHelpers(unittest.TestCase):
         self.assertIs(out["aslr"], False)
 
     def test_system_test_base_uses_which(self):
-        with patch("perf.core.sys.shutil.which", return_value="/tmp/perf-system"):
+        with patch("perf.sys.shutil.which", return_value="/tmp/perf-system"):
             base = info._system_test_base()
         self.assertEqual(base, Path("/tmp").resolve())
 
     def test_system_test_script_with_missing_pattern(self):
-        with patch("perf.core.sys.perfconfig_entries", return_value={}):
+        with patch("perf.sys.perfconfig_entries", return_value={}):
             with self.assertRaises(ValueError):
                 info._system_test_pattern({})
 
@@ -1758,19 +1827,14 @@ class TestSysModuleHelpers(unittest.TestCase):
         self.assertEqual(found.resolve(), p.resolve())
 
     def test_tune_drops_status_column(self):
-        frame = info.tune.__wrapped__ if hasattr(info.tune, "__wrapped__") else None
         with tempfile.TemporaryDirectory() as td:
             out = info._tune(profile="performance", root=td, dry_run=True)
         self.assertIn("status", out.columns)
 
     def test_resolve_profile_applies_configured_overrides(self):
-        with patch("perf.core.sys.system_profile_overrides", return_value={"aslr": "off"}):
+        with patch("perf.sys.system_profile_overrides", return_value={"aslr": "off"}):
             resolved = info.resolve_profile("performance")
         self.assertIs(resolved["aslr"], False)
-
-
-
-
 
 
 class TestTunerMsrTurboRows(unittest.TestCase):
@@ -1826,9 +1890,15 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         import subprocess
 
         tuner = info.Tuner()
-        bad = subprocess.CompletedProcess(["systemctl"], 1, stdout="", stderr="permission denied")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None), patch(
-            "perf.core.sys.subprocess.run", return_value=bad
+        bad = subprocess.CompletedProcess(
+            ["systemctl"], 1, stdout="", stderr="permission denied"
+        )
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None,
+            ),
+            patch("perf.sys.subprocess.run", return_value=bad),
         ):
             with self.assertRaises(PermissionError):
                 tuner._service_set("irqbalance", True)
@@ -1837,10 +1907,18 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         import subprocess
 
         tuner = info.Tuner()
-        load = subprocess.CompletedProcess(["systemctl"], 0, stdout="loaded\n", stderr="")
-        active = subprocess.CompletedProcess(["systemctl"], 0, stdout="active\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None), patch(
-            "perf.core.sys.subprocess.run", side_effect=[load, active]
+        load = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="loaded\n", stderr=""
+        )
+        active = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="active\n", stderr=""
+        )
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None,
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[load, active]),
         ):
             self.assertIs(tuner._service_state("svc"), True)
 
@@ -1850,7 +1928,9 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             gov = root / "sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
             gov.parent.mkdir(parents=True)
             gov.write_text("powersave\n")
-            (gov.parent / "scaling_available_governors").write_text("powersave performance\n")
+            (gov.parent / "scaling_available_governors").write_text(
+                "powersave performance\n"
+            )
             tuner = info.Tuner(root=root)
             row = tuner._row("governor", "schedutil", dry_run=True)
             self.assertEqual(row["status"], "unsupported")
@@ -1873,13 +1953,13 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             irq = root / "proc/irq/default_smp_affinity"
             irq.parent.mkdir(parents=True)
             irq.write_text("ff\n")
-            (root / "sys/devices/system/cpu/isolated").parent.mkdir(parents=True, exist_ok=True)
+            (root / "sys/devices/system/cpu/isolated").parent.mkdir(
+                parents=True, exist_ok=True
+            )
             (root / "sys/devices/system/cpu/isolated").write_text("\n")
             tuner = info.Tuner(root=root)
             row = tuner._irq_affinity_row("irq_affinity", True, dry_run=False)
         self.assertEqual(row["status"], "unchanged")
-
-
 
     def test_user_includes_permission_and_mismatch(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1906,8 +1986,12 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             tuner = info.Tuner(root=td)
             st = tuner.status(profile="performance", user=True)
             ap = tuner.apply(profile="performance", dry_run=True, user=True)
-        self.assertTrue(all(s not in ("unavailable", "unsupported") for s in st["status"]))
-        self.assertTrue(all(s not in ("unavailable", "unsupported") for s in ap["status"]))
+        self.assertTrue(
+            all(s not in ("unavailable", "unsupported") for s in st["status"])
+        )
+        self.assertTrue(
+            all(s not in ("unavailable", "unsupported") for s in ap["status"])
+        )
 
     def test_freq_targets_base_and_missing(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1917,18 +2001,39 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             (d / "cpuinfo_min_freq").write_text("800000")
             (d / "cpuinfo_max_freq").write_text("5000000")
             (d / "base_frequency").write_text("3500000")
-            (root / "sys/devices/system/cpu/intel_pstate/no_turbo").parent.mkdir(parents=True, exist_ok=True)
+            (root / "sys/devices/system/cpu/intel_pstate/no_turbo").parent.mkdir(
+                parents=True, exist_ok=True
+            )
             (root / "sys/devices/system/cpu/intel_pstate/no_turbo").write_text("0")
             tuner = info.Tuner(root=root)
-            self.assertEqual(tuner._freq_targets("base", d / "scaling_min_freq"), (3500000, 3500000))
-            self.assertEqual(tuner._freq_targets("max", d / "scaling_min_freq"), (5000000, 5000000))
+            self.assertEqual(
+                tuner._freq_targets("base", d / "scaling_min_freq"), (3500000, 3500000)
+            )
+            self.assertEqual(
+                tuner._freq_targets("max", d / "scaling_min_freq"), (5000000, 5000000)
+            )
 
     def test_service_state_systemctl_exception_fallback(self):
         import subprocess
 
         tuner = info.Tuner()
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: { "systemctl": "/bin/systemctl", "service": "/usr/sbin/service" }.get(n)), patch(
-            "perf.core.sys.subprocess.run", side_effect=[OSError("boom"), subprocess.CompletedProcess(["service"], 0, stdout="running\n", stderr="")]
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: {
+                    "systemctl": "/bin/systemctl",
+                    "service": "/usr/sbin/service",
+                }.get(n),
+            ),
+            patch(
+                "perf.sys.subprocess.run",
+                side_effect=[
+                    OSError("boom"),
+                    subprocess.CompletedProcess(
+                        ["service"], 0, stdout="running\n", stderr=""
+                    ),
+                ],
+            ),
         ):
             self.assertIs(tuner._service_state("svc"), True)
 
@@ -1938,8 +2043,15 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         tuner = info.Tuner()
         load = subprocess.CompletedProcess(["systemctl"], 1, stdout="", stderr="nope")
         svc = subprocess.CompletedProcess(["service"], 3, stdout="stopped\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: { "systemctl": "/bin/systemctl", "service": "/usr/sbin/service" }.get(n)), patch(
-            "perf.core.sys.subprocess.run", side_effect=[load, svc]
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: {
+                    "systemctl": "/bin/systemctl",
+                    "service": "/usr/sbin/service",
+                }.get(n),
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[load, svc]),
         ):
             self.assertIs(tuner._service_state("svc"), False)
 
@@ -1948,9 +2060,16 @@ class TestTunerMsrTurboRows(unittest.TestCase):
 
         tuner = info.Tuner()
         ok = subprocess.CompletedProcess(["service"], 0, stdout="", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: { "systemctl": "/bin/systemctl", "service": "/usr/sbin/service" }.get(n)), patch(
-            "perf.core.sys.subprocess.run", side_effect=[OSError("boom"), ok]
-        ) as run:
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: {
+                    "systemctl": "/bin/systemctl",
+                    "service": "/usr/sbin/service",
+                }.get(n),
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[OSError("boom"), ok]) as run,
+        ):
             tuner._service_set("irqbalance", False)
         self.assertEqual(run.call_args_list[-1].args[0][0], "/usr/sbin/service")
 
@@ -1982,14 +2101,21 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             tuner = info.Tuner(root=root)
             self.assertIsNone(tuner._current_turbo_msr())
 
-
     def test_msr_value_and_write(self):
         tuner = info.Tuner()
         data = (0).to_bytes(8, "little")
-        with patch("perf.core.sys.os.open", return_value=3), patch("perf.core.sys.os.pread", return_value=data), patch("perf.core.sys.os.close"):
+        with (
+            patch("perf.sys.os.open", return_value=3),
+            patch("perf.sys.os.pread", return_value=data),
+            patch("perf.sys.os.close"),
+        ):
             self.assertIs(tuner._msr_value(Path("/dev/cpu/0/msr")), True)
         turbo_off = (1 << info._MSR_TURBO_BIT).to_bytes(8, "little")
-        with patch("perf.core.sys.os.open", return_value=3), patch("perf.core.sys.os.pread", return_value=turbo_off), patch("perf.core.sys.os.close"):
+        with (
+            patch("perf.sys.os.open", return_value=3),
+            patch("perf.sys.os.pread", return_value=turbo_off),
+            patch("perf.sys.os.close"),
+        ):
             self.assertIs(tuner._msr_value(Path("/dev/cpu/0/msr")), False)
 
     def test_msr_write_updates_bit(self):
@@ -2001,7 +2127,12 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             writes.append((payload, offset))
             return len(payload)
 
-        with patch("perf.core.sys.os.open", return_value=3), patch("perf.core.sys.os.pread", return_value=initial), patch("perf.core.sys.os.pwrite", side_effect=fake_pwrite), patch("perf.core.sys.os.close"):
+        with (
+            patch("perf.sys.os.open", return_value=3),
+            patch("perf.sys.os.pread", return_value=initial),
+            patch("perf.sys.os.pwrite", side_effect=fake_pwrite),
+            patch("perf.sys.os.close"),
+        ):
             tuner._msr_write(Path("/dev/cpu/0/msr"), True)
         self.assertEqual(writes[0][1], info._MSR_ENABLE)
         value = int.from_bytes(writes[0][0], "little")
@@ -2024,7 +2155,10 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             def fake_write(_path, enabled):
                 state["value"] = bool(enabled)
 
-            with patch.object(info.Tuner, "_msr_value", side_effect=fake_read), patch.object(info.Tuner, "_msr_write", side_effect=fake_write):
+            with (
+                patch.object(info.Tuner, "_msr_value", side_effect=fake_read),
+                patch.object(info.Tuner, "_msr_write", side_effect=fake_write),
+            ):
                 row = tuner._msr_turbo_row("turbo_msr", False, dry_run=False)
         self.assertEqual(row["status"], "tuned")
 
@@ -2037,7 +2171,9 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             msr.parent.mkdir(parents=True)
             msr.write_bytes(b"\0" * 8)
             tuner = info.Tuner(root=root)
-            with patch.object(info.Tuner, "_msr_value", side_effect=OSError(13, "denied")):
+            with patch.object(
+                info.Tuner, "_msr_value", side_effect=OSError(13, "denied")
+            ):
                 row = tuner._msr_turbo_row("turbo_msr", True, dry_run=True)
         self.assertEqual(row["status"], "denied")
 
@@ -2047,9 +2183,13 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             d = root / "proc/irq/10"
             d.mkdir(parents=True)
             (d / "smp_affinity").write_text("ff\n")
-            (root / "proc/irq/default_smp_affinity").parent.mkdir(parents=True, exist_ok=True)
+            (root / "proc/irq/default_smp_affinity").parent.mkdir(
+                parents=True, exist_ok=True
+            )
             (root / "proc/irq/default_smp_affinity").write_text("ff\n")
-            (root / "sys/devices/system/cpu/isolated").parent.mkdir(parents=True, exist_ok=True)
+            (root / "sys/devices/system/cpu/isolated").parent.mkdir(
+                parents=True, exist_ok=True
+            )
             (root / "sys/devices/system/cpu/isolated").write_text("2\n")
             tuner = info.Tuner(root=root)
             row = tuner._irq_affinity_row("irq_affinity", True, dry_run=True)
@@ -2072,8 +2212,6 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             row = tuner._irq_affinity_row("irq_affinity", True, dry_run=False)
         self.assertIn(row["status"], ("tuned", "unchanged", "failed", "denied"))
 
-
-
     def test_format_bytes_and_size(self):
         self.assertEqual(info._format_bytes(1024), "1Kb")
         self.assertEqual(info._format_bytes(1024 * 1024), "1Mb")
@@ -2083,7 +2221,15 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         self.assertIsNone(info._format_size(None))
 
     def test_parse_cpuinfo_and_proc_cpuinfo(self):
-        text = "processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t: 142\nmodel name\t: Intel(R)\nstepping\t: 10\ncpu cores\t: 4\n\n"
+        text = (
+            "processor\t: 0\n"
+            "vendor_id\t: GenuineIntel\n"
+            "cpu family\t: 6\n"
+            "model\t: 142\n"
+            "model name\t: Intel(R)\n"
+            "stepping\t: 10\n"
+            "cpu cores\t: 4\n\n"
+        )
         with patch("builtins.open", unittest.mock.mock_open(read_data=text)):
             parsed = info._proc_cpuinfo()
         self.assertEqual(parsed["vendor_id"], "GenuineIntel")
@@ -2097,36 +2243,39 @@ class TestTunerMsrTurboRows(unittest.TestCase):
 
     def test_hostname_cached(self):
         info.hostname.cache_clear()
-        with patch("perf.core.sys.socket.gethostname", return_value="box"):
+        with patch("perf.sys.socket.gethostname", return_value="box"):
             self.assertEqual(info.hostname(), "box")
         info.hostname.cache_clear()
 
     def test_cpuinfo_cache_key_fallback(self):
-        with patch("perf.core.sys._online_cpus", side_effect=RuntimeError("x")):
+        with patch("perf.sys._online_cpus", side_effect=RuntimeError("x")):
             self.assertIsNone(info._cpuinfo_cache_key())
 
     def test_online_cpus_from_sysfs(self):
-        with patch("perf.core.sys._read_text", return_value="0-2"), patch("perf.core.sys.glob.glob", return_value=[]):
+        with (
+            patch("perf.sys._read_text", return_value="0-2"),
+            patch("perf.sys.glob.glob", return_value=[]),
+        ):
             info._online_cpus.cache_clear()
             cpus = info._online_cpus()
         info._online_cpus.cache_clear()
         self.assertEqual(cpus, [0, 1, 2])
 
     def test_resolve_cpu_fallback(self):
-        with patch("perf.core.sys._online_cpus", return_value=[3, 4]):
+        with patch("perf.sys._online_cpus", return_value=[3, 4]):
             self.assertEqual(info._resolve_cpu(None), 3)
             self.assertEqual(info._resolve_cpu("5"), 5)
 
     def test_read_khz(self):
-        with patch("perf.core.sys._read_text", return_value="800000"):
+        with patch("perf.sys._read_text", return_value="800000"):
             self.assertEqual(info._read_khz(0, "cpuinfo_min_freq"), 800000)
-        with patch("perf.core.sys._read_text", return_value="bad"):
+        with patch("perf.sys._read_text", return_value="bad"):
             self.assertIsNone(info._read_khz(0, "cpuinfo_min_freq"))
 
     def test_system_test_arch_and_path_candidates(self):
         arch = info._system_test_arch()
         self.assertIsInstance(arch, str)
-        with patch("perf.core.sys.shutil.which", return_value=None):
+        with patch("perf.sys.shutil.which", return_value=None):
             with self.assertRaises(ValueError):
                 info._system_test_path("missing-perf-system-test", "/nope")
 
@@ -2134,15 +2283,13 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "perf-system-test"
             p.write_text("def st_test(cpu=None):\n    return {'cpu': cpu}\n")
-            with patch("perf.core.sys._system_test_script", return_value=p):
+            with patch("perf.sys._system_test_script", return_value=p):
                 out = info.test(cpu=0)
         self.assertEqual(out, {"cpu": 0})
 
-
-
     def test_glob_handles_oserror(self):
         tuner = info.Tuner()
-        with patch("perf.core.sys.glob.glob", side_effect=OSError("boom")):
+        with patch("perf.sys.glob.glob", side_effect=OSError("boom")):
             self.assertEqual(tuner._glob("/nope/*"), [])
 
     def test_read_int_invalid(self):
@@ -2158,7 +2305,9 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             gov = root / "sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
             gov.parent.mkdir(parents=True)
             gov.write_text("powersave\n")
-            (gov.parent / "scaling_available_governors").write_text("powersave performance\n")
+            (gov.parent / "scaling_available_governors").write_text(
+                "powersave performance\n"
+            )
             tuner = info.Tuner(root=root)
             paths = tuner.paths("governor")
             self.assertTrue(tuner._supported("governor", "performance", paths))
@@ -2187,13 +2336,19 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             (d / "cpuinfo_min_freq").write_text("800000")
             (d / "cpuinfo_max_freq").write_text("5000000")
             (d / "base_frequency").write_text("3500000")
-            (root / "sys/devices/system/cpu/intel_pstate/no_turbo").parent.mkdir(parents=True, exist_ok=True)
+            (root / "sys/devices/system/cpu/intel_pstate/no_turbo").parent.mkdir(
+                parents=True, exist_ok=True
+            )
             (root / "sys/devices/system/cpu/intel_pstate/no_turbo").write_text("1")
             tuner = info.Tuner(root=root)
             low, high = tuner._freq_targets("max", d / "scaling_min_freq")
             self.assertEqual((low, high), (3500000, 3500000))
-            self.assertEqual(tuner._freq_targets("min", d / "scaling_min_freq"), (800000, 800000))
-            self.assertEqual(tuner._freq_targets("range", d / "scaling_min_freq"), (800000, 5000000))
+            self.assertEqual(
+                tuner._freq_targets("min", d / "scaling_min_freq"), (800000, 800000)
+            )
+            self.assertEqual(
+                tuner._freq_targets("range", d / "scaling_min_freq"), (800000, 5000000)
+            )
             self.assertTrue(tuner._turbo_disabled())
 
     def test_freq_write_order(self):
@@ -2214,10 +2369,18 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         import subprocess
 
         tuner = info.Tuner()
-        ok_load = subprocess.CompletedProcess(["systemctl"], 0, stdout="loaded\n", stderr="")
-        ok_active = subprocess.CompletedProcess(["systemctl"], 0, stdout="inactive\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None), patch(
-            "perf.core.sys.subprocess.run", side_effect=[ok_load, ok_active]
+        ok_load = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="loaded\n", stderr=""
+        )
+        ok_active = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="inactive\n", stderr=""
+        )
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/bin/systemctl" if n == "systemctl" else None,
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[ok_load, ok_active]),
         ):
             self.assertIs(tuner._service_state("svc"), False)
 
@@ -2225,9 +2388,15 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         import subprocess
 
         tuner = info.Tuner()
-        cp = subprocess.CompletedProcess(["service"], 3, stdout="unrecognized service\n", stderr="")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: "/usr/sbin/service" if n == "service" else None), patch(
-            "perf.core.sys.subprocess.run", return_value=cp
+        cp = subprocess.CompletedProcess(
+            ["service"], 3, stdout="unrecognized service\n", stderr=""
+        )
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: "/usr/sbin/service" if n == "service" else None,
+            ),
+            patch("perf.sys.subprocess.run", return_value=cp),
         ):
             self.assertIsNone(tuner._service_state("svc"))
 
@@ -2237,8 +2406,15 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         tuner = info.Tuner()
         bad1 = subprocess.CompletedProcess(["systemctl"], 1, stdout="", stderr="denied")
         bad2 = subprocess.CompletedProcess(["service"], 1, stdout="", stderr="denied")
-        with patch("perf.core.sys.shutil.which", side_effect=lambda n: { "systemctl": "/bin/systemctl", "service": "/usr/sbin/service" }.get(n)), patch(
-            "perf.core.sys.subprocess.run", side_effect=[bad1, bad2]
+        with (
+            patch(
+                "perf.sys.shutil.which",
+                side_effect=lambda n: {
+                    "systemctl": "/bin/systemctl",
+                    "service": "/usr/sbin/service",
+                }.get(n),
+            ),
+            patch("perf.sys.subprocess.run", side_effect=[bad1, bad2]),
         ):
             with self.assertRaises(OSError):
                 tuner._service_set("irqbalance", True)
@@ -2286,9 +2462,10 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             msr.parent.mkdir(parents=True)
             msr.write_bytes(b"\0" * 8)
             tuner = info.Tuner(root=root)
-            self.assertTrue(any(p.name == "scaling_min_freq" for p in tuner.paths("cpu_frequency")))
+            self.assertTrue(
+                any(p.name == "scaling_min_freq" for p in tuner.paths("cpu_frequency"))
+            )
             self.assertTrue(any(p.name == "msr" for p in tuner.paths("turbo_msr")))
-
 
     def test_service_row_unavailable_root(self):
         tuner = info.Tuner(root=tempfile.mkdtemp())
@@ -2338,12 +2515,11 @@ class TestTunerMsrTurboRows(unittest.TestCase):
             current = tuner.current(user=True)
         self.assertIsInstance(current, dict)
 
-
     def test_apply_returns_warnings_in_attrs(self):
 
         import pandas as pd
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         with (
@@ -2368,7 +2544,7 @@ class TestTunerMsrTurboRows(unittest.TestCase):
 
         import pandas as pd
 
-        from perf.core.sys import Tuner
+        from perf.sys import Tuner
 
         tuner = Tuner()
         with (
@@ -2393,11 +2569,22 @@ class TestTunerMsrTurboRows(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
 class TestSysCpuinfoAndFormatHelpers(unittest.TestCase):
     def test_cpuinfo_chip_info(self):
         info._cpuinfo.cache_clear()
         info._proc_cpuinfo.cache_clear()
-        with patch("perf.core.sys._proc_cpuinfo", return_value={"vendor_id": "GenuineIntel", "brand_raw": "Intel", "model": 1, "family": 6, "stepping": 1, "count": 1}):
+        with patch(
+            "perf.sys._proc_cpuinfo",
+            return_value={
+                "vendor_id": "GenuineIntel",
+                "brand_raw": "Intel",
+                "model": 1,
+                "family": 6,
+                "stepping": 1,
+                "count": 1,
+            },
+        ):
             chip = info._chip_info()
         info._cpuinfo.cache_clear()
         info._proc_cpuinfo.cache_clear()
@@ -2410,33 +2597,50 @@ class TestSysCpuinfoAndFormatHelpers(unittest.TestCase):
 
     def test_online_cpus_fallbacks(self):
         info._online_cpus.cache_clear()
-        with patch("perf.core.sys._read_text", return_value=""), patch("perf.core.sys.glob.glob", return_value=["/sys/devices/system/cpu/cpu0", "/sys/devices/system/cpu/cpu2"]):
+        with (
+            patch("perf.sys._read_text", return_value=""),
+            patch(
+                "perf.sys.glob.glob",
+                return_value=[
+                    "/sys/devices/system/cpu/cpu0",
+                    "/sys/devices/system/cpu/cpu2",
+                ],
+            ),
+        ):
             cpus = info._online_cpus()
         info._online_cpus.cache_clear()
         self.assertEqual(cpus, [0, 2])
 
+
 class TestSysProbeHelpers(unittest.TestCase):
     def test_os_cpu_max_hz(self):
-        with patch("perf.core.sys._read_khz", side_effect=[None, 2400000]):
+        with patch("perf.sys._read_khz", side_effect=[None, 2400000]):
             self.assertEqual(info._os_cpu_max_hz(0), 2400000 * 1000)
-        with patch("perf.core.sys._read_khz", return_value=None):
+        with patch("perf.sys._read_khz", return_value=None):
             self.assertIsNone(info._os_cpu_max_hz(0))
 
     def test_os_cpu_cur_hz_fallback(self):
-        with patch("perf.core.sys._read_khz", return_value=None), patch("perf.core.sys._proc_cpu_mhz", return_value=1234.0):
+        with (
+            patch("perf.sys._read_khz", return_value=None),
+            patch("perf.sys._proc_cpu_mhz", return_value=1234.0),
+        ):
             self.assertEqual(info._os_cpu_cur_hz(0), 1234.0)
 
     def test_cpu_freq_prefers_stable(self):
         info._cpu_freq.cache_clear()
-        with patch("perf.core.sys._os_cpu_max_hz", return_value=3000000000), patch("perf.core.sys._tsc_hz", return_value=None), patch("perf.core.sys._os_cpu_cur_hz", return_value=None):
+        with (
+            patch("perf.sys._os_cpu_max_hz", return_value=3000000000),
+            patch("perf.sys._tsc_hz", return_value=None),
+            patch("perf.sys._os_cpu_cur_hz", return_value=None),
+        ):
             self.assertEqual(info._cpu_freq(0), 3000000000)
         info._cpu_freq.cache_clear()
 
     def test_tsc_hz_fallback(self):
         info._tsc_hz.cache_clear()
-        with patch("perf.core.sys.get_arch") as arch:
+        with patch("perf.sys.get_arch") as arch:
             arch.return_value.cpuid_tsc_hz.return_value = None
-            with patch("perf.core.sys._tsc_calibrate", return_value=123456789):
+            with patch("perf.sys._tsc_calibrate", return_value=123456789):
                 self.assertEqual(info._tsc_hz(), 123456789)
         info._tsc_hz.cache_clear()
 
@@ -2445,14 +2649,24 @@ class TestSysProbeHelpers(unittest.TestCase):
 
         info._cpuinfo.cache_clear()
         info._proc_cpuinfo.cache_clear()
-        with patch("perf.core.sys._proc_cpuinfo", return_value={"brand_raw": "Intel", "model": 1, "family": 6, "stepping": 2, "vendor_id": "GenuineIntel", "count": 2}):
+        with patch(
+            "perf.sys._proc_cpuinfo",
+            return_value={
+                "brand_raw": "Intel",
+                "model": 1,
+                "family": 6,
+                "stepping": 2,
+                "vendor_id": "GenuineIntel",
+                "count": 2,
+            },
+        ):
             ci = info._cpuinfo()
         info._cpuinfo.cache_clear()
         info._proc_cpuinfo.cache_clear()
         self.assertEqual(ci["arch_string_raw"], _platform.machine())
 
     def test_fallback_cache_sizes(self):
-        with patch("perf.core.sys._cpuinfo", return_value={"l1d_cache_size": "32K"}):
+        with patch("perf.sys._cpuinfo", return_value={"l1d_cache_size": "32K"}):
             sizes = info._fallback_cache_sizes()
         self.assertEqual(sizes.get("L1d"), "32Kb")
 
@@ -2480,11 +2694,18 @@ class TestSysProbeHelpers(unittest.TestCase):
                 if "index2" in path:
                     return "8192K"
             return ""
-        with patch("perf.core.sys.glob.glob", return_value=[
-            "/sys/devices/system/cpu/cpu0/cache/index0",
-            "/sys/devices/system/cpu/cpu0/cache/index1",
-            "/sys/devices/system/cpu/cpu0/cache/index2",
-        ]), patch("perf.core.sys._read_text", side_effect=fake_read):
+
+        with (
+            patch(
+                "perf.sys.glob.glob",
+                return_value=[
+                    "/sys/devices/system/cpu/cpu0/cache/index0",
+                    "/sys/devices/system/cpu/cpu0/cache/index1",
+                    "/sys/devices/system/cpu/cpu0/cache/index2",
+                ],
+            ),
+            patch("perf.sys._read_text", side_effect=fake_read),
+        ):
             sizes = info._sysfs_cache_sizes(0)
         self.assertEqual(sizes.get("L1d"), "32Kb")
         self.assertEqual(sizes.get("L2"), "256Kb")
@@ -2492,13 +2713,743 @@ class TestSysProbeHelpers(unittest.TestCase):
 
     def test_compute_cpuinfo_rows(self):
         info._cpuinfo_rows_cached.cache_clear()
-        with patch("perf.core.sys._chip_info", return_value={"arch": "x86_64", "platform": "linux", "vendor": "Intel", "model": 1, "family": 6, "stepping": 1}), \
-             patch("perf.core.sys._online_cpus", return_value=[0]), \
-             patch("perf.core.sys._sysfs_cache_sizes", return_value={"L1d": "32Kb"}), \
-             patch("perf.core.sys._cpu_core_id", return_value=0), \
-             patch("perf.core.sys._cpu_numa_node", return_value=0), \
-             patch("perf.core.sys._cpu_freq", return_value=1000000000):
+        with (
+            patch(
+                "perf.sys._chip_info",
+                return_value={
+                    "arch": "x86_64",
+                    "platform": "linux",
+                    "vendor": "Intel",
+                    "model": 1,
+                    "family": 6,
+                    "stepping": 1,
+                },
+            ),
+            patch("perf.sys._online_cpus", return_value=[0]),
+            patch("perf.sys._sysfs_cache_sizes", return_value={"L1d": "32Kb"}),
+            patch("perf.sys._cpu_core_id", return_value=0),
+            patch("perf.sys._cpu_numa_node", return_value=0),
+            patch("perf.sys._cpu_freq", return_value=1000000000),
+        ):
             rows = info._compute_cpuinfo_rows()
         info._cpuinfo_rows_cached.cache_clear()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["cpu"], 0)
+
+
+class TestTunerBranches(unittest.TestCase):
+    def _root(self):
+        path = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, path, ignore_errors=True)
+        return path
+
+    def _put(self, root, rel, text):
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def _cpufreq(self, root, cpu, **values):
+        base = f"sys/devices/system/cpu/cpu{cpu}/cpufreq"
+        names = {
+            "min": "scaling_min_freq",
+            "max": "scaling_max_freq",
+            "info_min": "cpuinfo_min_freq",
+            "info_max": "cpuinfo_max_freq",
+            "base": "base_frequency",
+        }
+        for key, filename in names.items():
+            if key in values:
+                self._put(root, f"{base}/{filename}", str(values[key]))
+
+    def test_current_frequency_modes(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self.assertIsNone(tuner._current_frequency())
+        self._cpufreq(
+            root, 0, min=800000, max=3000000, info_min=800000, info_max=3000000
+        )
+        self.assertEqual(tuner._current_frequency(), "range")
+        self._cpufreq(
+            root,
+            0,
+            min=2000000,
+            max=2000000,
+            info_min=800000,
+            info_max=3000000,
+            base=1500000,
+        )
+        self.assertEqual(tuner._current_frequency(), 2000000)
+        self._cpufreq(
+            root,
+            0,
+            min=3000000,
+            max=3000000,
+            info_min=800000,
+            info_max=3000000,
+            base=1500000,
+        )
+        self._cpufreq(
+            root,
+            1,
+            min=2000000,
+            max=2000000,
+            info_min=800000,
+            info_max=2000000,
+            base=1500000,
+        )
+        result = tuner._current_frequency()
+        self.assertEqual(result, "max")
+        self._cpufreq(
+            root,
+            0,
+            min=800000,
+            max=800000,
+            info_min=800000,
+            info_max=3000000,
+            base=1500000,
+        )
+        self._cpufreq(
+            root,
+            1,
+            min=1000000,
+            max=1000000,
+            info_min=1000000,
+            info_max=3000000,
+            base=1500000,
+        )
+        self.assertEqual(tuner._current_frequency(), "min")
+        self._cpufreq(
+            root, 0, min=800000, max=3000000, info_min=900000, info_max=3000000
+        )
+        self.assertIsNone(tuner._current_frequency())
+        self._put(root, "sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq", "bad")
+        self.assertIsNone(tuner._current_frequency())
+
+    def test_freq_pairs_skip_missing_max(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._cpufreq(root, 0, min=800000)
+        self.assertEqual(tuner._freq_pairs(), [])
+        self._cpufreq(root, 0, max=3000000)
+        self.assertEqual(len(tuner._freq_pairs()), 1)
+
+    def test_freq_targets_and_turbo_disabled(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._cpufreq(root, 0, info_min=800000, info_max=3000000, base=2000000)
+        minimum = root / "sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq"
+        self.assertEqual(tuner._freq_targets(123, minimum), (123, 123))
+        self.assertEqual(tuner._freq_targets("range", minimum), (800000, 3000000))
+        self.assertEqual(tuner._freq_targets("min", minimum), (800000, 800000))
+        self.assertEqual(tuner._freq_targets("max", minimum), (3000000, 3000000))
+        self.assertEqual(tuner._freq_targets("base", minimum), (2000000, 2000000))
+        self._put(root, "sys/devices/system/cpu/intel_pstate/no_turbo", "1\n")
+        self.assertTrue(tuner._turbo_disabled())
+        self.assertEqual(tuner._freq_targets("max", minimum), (2000000, 2000000))
+        (root / "sys/devices/system/cpu/cpu0/cpufreq/base_frequency").unlink()
+        self.assertEqual(tuner._freq_targets("max", minimum), (3000000, 3000000))
+        self.assertEqual(tuner._freq_targets("base", minimum), (3000000, 3000000))
+        (root / "sys/devices/system/cpu/intel_pstate/no_turbo").unlink()
+        self._put(root, "sys/devices/system/cpu/cpufreq/boost", "0\n")
+        self.assertTrue(tuner._turbo_disabled())
+        self._put(root, "sys/devices/system/cpu/cpufreq/boost", "1\n")
+        self.assertFalse(tuner._turbo_disabled())
+
+    def test_frequency_row_failed_unchanged_and_write_failure(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        row = tuner._frequency_row("range", dry_run=True)
+        self.assertEqual(row["status"], "unavailable")
+        self._cpufreq(root, 0, min=800000, max=3000000)
+        row = tuner._frequency_row("range", dry_run=True)
+        self.assertEqual(row["status"], "failed")
+        self._cpufreq(root, 0, min=2000000, max=2000000)
+        row = tuner._frequency_row(2000000, dry_run=True)
+        self.assertEqual(row["status"], "unchanged")
+        self.assertEqual(row["after"], row["before"])
+        row = tuner._frequency_row(2500000, dry_run=False)
+        self.assertEqual(row["status"], "tuned")
+        tuner._freq_write = Mock(side_effect=PermissionError(13, "denied"))
+        row = tuner._frequency_row(2600000, dry_run=False)
+        self.assertEqual(row["status"], "denied")
+        tuner._freq_write = Mock(side_effect=OSError("boom"))
+        row = tuner._frequency_row(2700000, dry_run=False)
+        self.assertEqual(row["status"], "failed")
+
+    def test_current_turbo_msr_paths(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._put(root, "proc/cpuinfo", "vendor_id\t: AuthenticAMD\n")
+        self.assertIsNone(tuner._current_turbo_msr())
+        self._put(root, "proc/cpuinfo", "vendor_id\t: GenuineIntel\n")
+        self.assertIsNone(tuner._current_turbo_msr())
+        self._put(root, "sys/devices/system/cpu/intel_pstate/no_turbo", "0\n")
+        self.assertIsNone(tuner._current_turbo_msr())
+        (root / "sys/devices/system/cpu/intel_pstate/no_turbo").unlink()
+        self._put(root, "dev/cpu/0/msr", "")
+        self._put(root, "dev/cpu/1/msr", "")
+        tuner._msr_value = Mock(return_value=True)
+        self.assertIs(tuner._current_turbo_msr(), True)
+        tuner._msr_value = Mock(side_effect=[True, False])
+        self.assertIsNone(tuner._current_turbo_msr())
+        tuner._msr_value = Mock(return_value=None)
+        self.assertIsNone(tuner._current_turbo_msr())
+
+    def test_compat_warnings(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self.assertEqual(tuner._compat_warnings({"nohz_full": False}), [])
+        self._put(root, "sys/devices/system/cpu/intel_pstate/no_turbo", "0\n")
+        warnings = tuner._compat_warnings({"nohz_full": True})
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("nohz_full", warnings[0])
+        broken = SimpleNamespace(get=Mock(side_effect=RuntimeError("bad")))
+        self.assertEqual(tuner._compat_warnings(broken), [])
+
+    def test_current_profile_value_rejections(self):
+        tuner = info.Tuner()
+        self.assertIsNone(tuner._current_profile_value("aslr", "9"))
+        self.assertEqual(tuner._current_profile_value("aslr", "2"), 2)
+        self.assertIsNone(tuner._current_profile_value("rdpmc", "9"))
+
+    def test_current_value_duplicate_and_invalid_paths(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        first = self._put(root, "a", "1\n")
+        second = self._put(root, "b", "bad\n")
+        tuner.paths = lambda name: [first, second]
+        self.assertIsNone(tuner._current_value("nmi_watchdog"))
+        second.write_text("1\n", encoding="utf-8")
+        self.assertIs(tuner._current_value("nmi_watchdog"), True)
+
+    def test_user_includes_display_failure_and_writable(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self.assertTrue(tuner._is_writable_path("power_supply"))
+        self.assertFalse(tuner._is_writable_path("irqbalance"))
+        tuner._current_value = Mock(return_value="cur")
+        with patch.object(info, "_display", side_effect=RuntimeError("bad")):
+            self.assertTrue(tuner._user_includes("nmi_watchdog", "cur"))
+            self.assertFalse(tuner._user_includes("nmi_watchdog", "other"))
+
+    def test_supported_smt_notsupported(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        path = self._put(root, "smt", "notsupported\n")
+        self.assertFalse(tuner._supported("smt", True, [path]))
+        path.write_text("on\n", encoding="utf-8")
+        self.assertTrue(tuner._supported("smt", True, [path]))
+
+    def test_service_state_variants(self):
+        tuner = info.Tuner()
+
+        def fake_run_factory(
+            active_out="active",
+            active_rc=0,
+            load_out="loaded",
+            load_rc=0,
+            active_exc=None,
+        ):
+            def fake_run(argv, **kwargs):
+                if any("LoadState" in arg for arg in argv):
+                    return SimpleNamespace(
+                        returncode=load_rc, stdout=load_out + "\n", stderr=""
+                    )
+                if active_exc is not None:
+                    raise active_exc
+                return SimpleNamespace(
+                    returncode=active_rc, stdout=active_out + "\n", stderr=""
+                )
+
+            return fake_run
+
+        def which(cmd):
+            return "/usr/bin/systemctl" if cmd == "systemctl" else None
+
+        with (
+            patch.object(info.shutil, "which", side_effect=which),
+            patch.object(info.subprocess, "run", side_effect=fake_run_factory()),
+        ):
+            self.assertIs(tuner._service_state("irqbalance"), True)
+        with (
+            patch.object(info.shutil, "which", side_effect=which),
+            patch.object(
+                info.subprocess,
+                "run",
+                side_effect=fake_run_factory(active_out="weird"),
+            ),
+        ):
+            self.assertIsNone(tuner._service_state("irqbalance"))
+        with (
+            patch.object(info.shutil, "which", side_effect=which),
+            patch.object(
+                info.subprocess,
+                "run",
+                side_effect=fake_run_factory(active_rc=1, active_out=""),
+            ),
+        ):
+            self.assertIsNone(tuner._service_state("irqbalance"))
+        with (
+            patch.object(info.shutil, "which", side_effect=which),
+            patch.object(
+                info.subprocess,
+                "run",
+                side_effect=fake_run_factory(active_exc=OSError("no")),
+            ),
+        ):
+            self.assertIsNone(tuner._service_state("irqbalance"))
+        with (
+            patch.object(info.shutil, "which", side_effect=which),
+            patch.object(
+                info.subprocess,
+                "run",
+                side_effect=fake_run_factory(load_out="not-loaded"),
+            ),
+        ):
+            self.assertIsNone(tuner._service_state("irqbalance"))
+        with (
+            patch.object(info.shutil, "which", side_effect=which),
+            patch.object(
+                info.subprocess,
+                "run",
+                side_effect=fake_run_factory(load_rc=1, load_out=""),
+            ),
+        ):
+            self.assertIsNone(tuner._service_state("irqbalance"))
+
+        def service_which(cmd):
+            return "/usr/sbin/service" if cmd == "service" else None
+
+        def service_run(argv, **kwargs):
+            return SimpleNamespace(returncode=0, stdout="running", stderr="")
+
+        with (
+            patch.object(info.shutil, "which", side_effect=service_which),
+            patch.object(info.subprocess, "run", side_effect=service_run),
+        ):
+            self.assertIs(tuner._service_state("irqbalance"), True)
+
+        def service_fail_run(argv, **kwargs):
+            return SimpleNamespace(returncode=1, stdout="", stderr="dead")
+
+        with (
+            patch.object(info.shutil, "which", side_effect=service_which),
+            patch.object(info.subprocess, "run", side_effect=service_fail_run),
+        ):
+            self.assertIs(tuner._service_state("irqbalance"), False)
+
+        def service_missing_run(argv, **kwargs):
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr="irqbalance: unrecognized service"
+            )
+
+        with (
+            patch.object(info.shutil, "which", side_effect=service_which),
+            patch.object(info.subprocess, "run", side_effect=service_missing_run),
+        ):
+            self.assertIsNone(tuner._service_state("irqbalance"))
+
+    def test_service_set_failures(self):
+        tuner = info.Tuner()
+
+        def fake_run(argv, **kwargs):
+            return SimpleNamespace(returncode=5, stdout="", stderr="boom")
+
+        with (
+            patch.object(info.shutil, "which", return_value="/usr/bin/systemctl"),
+            patch.object(info.subprocess, "run", side_effect=fake_run),
+        ):
+            with self.assertRaises(OSError) as ctx:
+                tuner._service_set("irqbalance", True)
+        self.assertEqual(ctx.exception.errno, 5)
+
+        def service_which(cmd):
+            return "/usr/sbin/service" if cmd == "service" else None
+
+        with (
+            patch.object(info.shutil, "which", side_effect=service_which),
+            patch.object(info.subprocess, "run", side_effect=OSError("cannot run")),
+        ):
+            with self.assertRaises(OSError):
+                tuner._service_set("irqbalance", False)
+
+    def test_service_row_variants(self):
+        tuner = info.Tuner()
+        tuner._service_state = Mock(return_value=None)
+        row = tuner._service_row("irqbalance", True, dry_run=False)
+        self.assertEqual(row["status"], "unavailable")
+        tuner._service_state = Mock(return_value=True)
+        row = tuner._service_row("irqbalance", True, dry_run=False)
+        self.assertEqual(row["status"], "unchanged")
+        tuner._service_state = Mock(return_value=False)
+        row = tuner._service_row("irqbalance", True, dry_run=True)
+        self.assertEqual(row["status"], "planned")
+        tuner._service_state = Mock(side_effect=[False, False])
+        tuner._service_set = Mock(side_effect=PermissionError(13, "denied"))
+        row = tuner._service_row("irqbalance", True, dry_run=False)
+        self.assertEqual(row["status"], "denied")
+        tuner._service_state = Mock(side_effect=[False, True])
+        tuner._service_set = Mock(return_value=None)
+        row = tuner._service_row("irqbalance", True, dry_run=False)
+        self.assertEqual(row["status"], "tuned")
+        tuner._service_state = Mock(side_effect=[False, False])
+        row = tuner._service_row("irqbalance", True, dry_run=False)
+        self.assertEqual(row["status"], "failed")
+
+    def test_isolated_cpus_parsing(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._put(root, "sys/devices/system/cpu/isolated", "0-3\n")
+        self._put(root, "proc/cmdline", "quiet isolcpus=0,2 nohz_full=4-5\n")
+        self.assertEqual(tuner._isolated_cpus(), {0, 1, 2, 3, 4, 5})
+        self._put(root, "sys/devices/system/cpu/isolated", "1,,2\n")
+        self._put(root, "proc/cmdline", "quiet\n")
+        self.assertEqual(tuner._isolated_cpus(), {1, 2})
+        self._put(root, "sys/devices/system/cpu/isolated", "-\n")
+        self.assertEqual(tuner._isolated_cpus(), set())
+        self._put(root, "sys/devices/system/cpu/isolated", "")
+        self._put(root, "proc/cmdline", "isolcpus=-\n")
+        self.assertEqual(tuner._isolated_cpus(), set())
+
+    def test_irq_affinity_current_variants(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._put(root, "proc/irq/default_smp_affinity", "zz\n")
+        self._put(root, "proc/irq/1/smp_affinity", "f\n")
+        real_read = tuner._read
+        tuner._read = lambda path: None if "default" in str(path) else real_read(path)
+        self.assertEqual(tuner._irq_affinity_current(), "on")
+        tuner._read = real_read
+        (root / "proc/irq/1/smp_affinity").write_text("zz\n", encoding="utf-8")
+        self.assertIsNone(tuner._irq_affinity_current())
+        (root / "proc/irq/default_smp_affinity").write_text("f\n", encoding="utf-8")
+        self._put(root, "sys/devices/system/cpu/isolated", "0-3\n")
+        self.assertEqual(tuner._irq_affinity_current(), "off")
+
+    def test_irq_affinity_row_variants(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        row = tuner._irq_affinity_row("irq_affinity", True)
+        self.assertEqual(row["status"], "unavailable")
+        self._put(root, "proc/irq/default_smp_affinity", "zz\n")
+        row = tuner._irq_affinity_row("irq_affinity", True)
+        self.assertEqual(row["status"], "unavailable")
+        self._put(root, "proc/irq/default_smp_affinity", "0\n")
+        row = tuner._irq_affinity_row("irq_affinity", False)
+        self.assertEqual(row["status"], "unchanged")
+        self._put(root, "sys/devices/system/cpu/isolated", "0-3\n")
+        self._put(root, "proc/irq/default_smp_affinity", "ff\n")
+        self._put(root, "proc/irq/1/smp_affinity", "f0\n")
+        self._put(root, "proc/irq/2/smp_affinity", "zz\n")
+        (root / "proc/irq/3").mkdir(parents=True, exist_ok=True)
+        (root / "proc/irq/3/smp_affinity").mkdir(exist_ok=True)
+        row = tuner._irq_affinity_row("irq_affinity", True, dry_run=False)
+        self.assertEqual(row["status"], "tuned")
+        self.assertEqual(
+            (root / "proc/irq/default_smp_affinity").read_text().strip(), "f0"
+        )
+        (root / "proc/irq/default_smp_affinity").write_text("ff\n", encoding="utf-8")
+        tuner._write = Mock(side_effect=PermissionError(13, "denied"))
+        row = tuner._irq_affinity_row("irq_affinity", True, dry_run=False)
+        self.assertEqual(row["status"], "denied")
+        del tuner._write
+        (root / "proc/irq/default_smp_affinity").write_text("f\n", encoding="utf-8")
+        row = tuner._irq_affinity_row("irq_affinity", True, dry_run=False)
+        self.assertEqual(row["status"], "failed")
+
+    def test_msr_value_short_and_fallbacks(self):
+        import struct
+
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        short = self._put(root, "msr", "x")
+        self.assertIsNone(tuner._msr_value(short))
+        with self.assertRaises(OSError):
+            tuner._msr_write(short, True)
+        data = bytearray(1024)
+        struct.pack_into("<Q", data, info._MSR_ENABLE, 1 << info._MSR_TURBO_BIT)
+        full = root / "msr_full"
+        full.write_bytes(bytes(data))
+        self.assertIs(tuner._msr_value(full), False)
+        with patch.object(info.os, "pread", side_effect=OSError("no pread")):
+            self.assertIs(tuner._msr_value(full), False)
+            tuner._msr_write(full, True)
+            self.assertIs(tuner._msr_value(full), True)
+        struct.pack_into("<Q", data, info._MSR_ENABLE, 1 << info._MSR_TURBO_BIT)
+        full.write_bytes(bytes(data))
+        with patch.object(info.os, "pwrite", side_effect=OSError("no pwrite")):
+            tuner._msr_write(full, True)
+        self.assertIs(info.Tuner()._msr_value(full), True)
+
+    def test_msr_turbo_row_variants(self):
+        import struct
+
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._put(root, "proc/cpuinfo", "vendor_id\t: AuthenticAMD\n")
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=True)
+        self.assertEqual(row["status"], "unavailable")
+        self._put(root, "proc/cpuinfo", "vendor_id\t: GenuineIntel\n")
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=True)
+        self.assertEqual(row["status"], "unavailable")
+        self._put(root, "sys/devices/system/cpu/intel_pstate/no_turbo", "0\n")
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=True)
+        self.assertEqual(row["status"], "unavailable")
+        (root / "sys/devices/system/cpu/intel_pstate/no_turbo").unlink()
+        self._put(root, "proc/cpuinfo", "vendor_id\t: GenuineIntel\n")
+        data = bytearray(1024)
+        struct.pack_into("<Q", data, info._MSR_ENABLE, 1 << info._MSR_TURBO_BIT)
+        msr0 = root / "dev/cpu/0/msr"
+        msr0.parent.mkdir(parents=True, exist_ok=True)
+        msr0.write_bytes(bytes(data))
+        short = root / "dev/cpu/1/msr"
+        short.parent.mkdir(parents=True, exist_ok=True)
+        short.write_text("x", encoding="utf-8")
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=True)
+        self.assertEqual(row["status"], "failed")
+        short.unlink()
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=False)
+        self.assertEqual(row["status"], "tuned")
+        self.assertIs(tuner._msr_value(msr0), True)
+        tuner._msr_write = Mock(side_effect=PermissionError(13, "denied"))
+        struct.pack_into("<Q", data, info._MSR_ENABLE, 1 << info._MSR_TURBO_BIT)
+        msr0.write_bytes(bytes(data))
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=False)
+        self.assertEqual(row["status"], "denied")
+        del tuner._msr_write
+        tuner._msr_value = Mock(side_effect=[False, False, False, True])
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=False)
+        self.assertEqual(row["status"], "tuned")
+        tuner._msr_value = Mock(side_effect=[True, True])
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=True)
+        self.assertEqual(row["status"], "unchanged")
+
+    def test_generic_row_write_failure(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._put(root, "proc/sys/kernel/nmi_watchdog", "0\n")
+        tuner._write = Mock(side_effect=PermissionError(13, "denied"))
+        row = tuner._row("nmi_watchdog", True, dry_run=False)
+        self.assertEqual(row["status"], "denied")
+
+    def test_power_current_skips_battery_entry(self):
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._put(root, "sys/class/power_supply/BAT0/type", "Battery\n")
+        self._put(root, "sys/class/power_supply/BAT0/online", "1\n")
+        self._put(root, "sys/class/power_supply/AC/type", "Mains\n")
+        self._put(root, "sys/class/power_supply/AC/online", "1\n")
+        self.assertEqual(tuner._power_current(), "ac")
+
+    def test_tune_and_status_wrappers(self):
+        import pandas as pd
+
+        frame = pd.DataFrame([{"setting": "x", "status": "tuned"}])
+        with (
+            patch.object(info, "system_profile", return_value=None),
+            patch.object(info, "_tune", return_value=frame) as tune_mock,
+        ):
+            result = info.tune()
+        self.assertNotIn("status", result.columns)
+        self.assertEqual(tune_mock.call_args.kwargs["profile"], info._TUNE_PROFILE)
+        with (
+            patch.object(info, "system_profile", return_value=None),
+            patch.object(info, "_status", return_value=frame) as status_mock,
+        ):
+            result = info.status()
+        self.assertIsNotNone(result)
+        self.assertEqual(status_mock.call_args.kwargs["profile"], info._TUNE_PROFILE)
+
+    def test_system_test_helpers(self):
+
+        with patch.object(info, "get_arch", side_effect=RuntimeError("bad")):
+            self.assertEqual(info._system_test_arch(), info.platform.machine().lower())
+        with patch.object(info, "perfconfig_entries", return_value={}):
+            self.assertEqual(
+                info._system_test_pattern({"test": ["first", "second"]}), "second"
+            )
+        with patch.object(info, "perfconfig_entries", return_value={}):
+            with self.assertRaises(ValueError):
+                info._system_test_pattern({})
+        if Path("/bin/true").exists():
+            self.assertEqual(
+                info._system_test_script({"test": "/bin/true"}), Path("/bin/true")
+            )
+
+    def test_decode_and_normalize_edges(self):
+
+        self.assertEqual(info._decode("rdpmc", "bad"), "bad")
+        self.assertEqual(info._decode("watchdog", "maybe"), "maybe")
+        self.assertEqual(info._decode("turbo", "maybe"), "maybe")
+        self.assertEqual(info._decode("irqbalance", "weird"), "weird")
+        self.assertEqual(info._decode("smt", "forceoff"), "off")
+        self.assertEqual(info._encode("irq_affinity", True), "1")
+        self.assertEqual(info._encode("irq_affinity", False), "0")
+        with self.assertRaises(ValueError):
+            info._normalize("governor", "")
+        self.assertEqual(info._freq_text(None), "")
+        self.assertEqual(info._display("cpu_frequency", 2400000), "2.4GHz")
+
+    def test_override_items_invalid(self):
+
+        with self.assertRaises(ValueError):
+            info._override_items([123])
+        target = {}
+        info._apply_overrides(target, {"profile.swappiness": "30"})
+        self.assertEqual(target, {"swappiness": 30})
+        with patch.object(
+            info, "system_profile_overrides", return_value={"swappiness": "30"}
+        ):
+            resolved = info.resolve_profile("latency", overrides=["boost=true"])
+        self.assertEqual(resolved["swappiness"], 30)
+        self.assertIs(resolved["boost"], True)
+
+    def test_cpuinfo_extra_and_unknown_columns(self):
+
+        rows = [{"cpu": 0, "freq": 3000000000}]
+        with (
+            patch.object(info, "_cpuinfo_rows", return_value=rows),
+            patch.object(info, "_arch_spec_fields", return_value={"extra_col": 5}),
+        ):
+            frame = info.cpuinfo(event="extra_col")
+        self.assertIn("extra_col", frame.columns)
+        with (
+            patch.object(info, "_cpuinfo_rows", return_value=rows),
+            patch.object(info, "_arch_spec_fields", return_value={"extra_col": 5}),
+        ):
+            with self.assertRaises(ValueError):
+                info.cpuinfo(event="nope_col")
+        import perf.arch as arch_mod
+
+        with patch.object(arch_mod, "spec_fields", side_effect=RuntimeError("bad")):
+            self.assertEqual(info._arch_spec_fields(), {})
+
+    def test_cpuinfo_frame_display_and_tsc(self):
+        import pandas as pd
+
+        frame = info._CpuInfoFrame([{"cpu": 0, "freq": 3000000000}])
+        self.assertIn("Ghz", repr(frame))
+        self.assertIn("Ghz", str(frame))
+        self.assertIn("Ghz", frame._repr_html_())
+        plain = info._CpuInfoFrame([{"cpu": 0}])
+        self.assertEqual(plain._display().iloc[0]["cpu"], 0)
+        with patch.object(info, "_tsc_hz", return_value=12345):
+            self.assertEqual(info.tsc_freq(), 12345)
+        self.assertIsInstance(frame, pd.DataFrame)
+
+    def test_compute_cpuinfo_rows_fallback_sizes(self):
+        chip = {
+            "arch": "x86_64",
+            "platform": "linux",
+            "vendor": "Intel",
+            "model": 1,
+            "family": 6,
+            "stepping": 1,
+        }
+        fallback = Mock(return_value={"L2": "1Mb"})
+        with (
+            patch.object(info, "_chip_info", return_value=chip),
+            patch.object(info, "_online_cpus", return_value=[0, 1]),
+            patch.object(info, "_sysfs_cache_sizes", return_value={}),
+            patch.object(info, "_fallback_cache_sizes", fallback),
+            patch.object(info, "_cpu_core_id", return_value=0),
+            patch.object(info, "_cpu_numa_node", return_value=0),
+            patch.object(info, "_cpu_freq", return_value=1000000000),
+        ):
+            rows = info._compute_cpuinfo_rows()
+        self.assertEqual([row["L2"] for row in rows], ["1Mb", "1Mb"])
+        self.assertEqual(fallback.call_count, 1)
+        with (
+            patch.object(info, "_chip_info", return_value=chip),
+            patch.object(info, "_online_cpus", return_value=[0]),
+            patch.object(info, "_sysfs_cache_sizes", return_value={}),
+            patch.object(
+                info,
+                "_fallback_cache_sizes",
+                Mock(side_effect=RuntimeError("bad")),
+            ),
+            patch.object(info, "_cpu_core_id", return_value=0),
+            patch.object(info, "_cpu_numa_node", return_value=0),
+            patch.object(info, "_cpu_freq", return_value=1000000000),
+        ):
+            rows = info._compute_cpuinfo_rows()
+        self.assertIsNone(rows[0]["L2"])
+
+    def test_proc_cpu_mhz_bad_value(self):
+        from unittest.mock import mock_open
+
+        text = "processor\t: 0\ncpu MHz\t: bad\ncpu MHz\t: 2500.0\n"
+        with patch("builtins.open", mock_open(read_data=text)):
+            self.assertEqual(info._proc_cpu_mhz(0), 2500000000)
+        with patch("builtins.open", mock_open(read_data="nothing\n")):
+            self.assertIsNone(info._proc_cpu_mhz(0))
+
+    def test_remaining_arcs(self):
+        from unittest.mock import mock_open
+
+        root = self._root()
+        tuner = info.Tuner(root=root)
+        self._cpufreq(
+            root,
+            0,
+            min=2000000,
+            max=2000000,
+            info_min=800000,
+            info_max=3000000,
+            base=2000000,
+        )
+        self._cpufreq(
+            root,
+            1,
+            min=2500000,
+            max=2500000,
+            info_min=800000,
+            info_max=3000000,
+            base=2500000,
+        )
+        self.assertEqual(tuner._current_frequency(), "base")
+        text = "processor\t: 0\ncpu MHz\t: 0\ncpu MHz\t: 2500.0\n"
+        with patch("builtins.open", mock_open(read_data=text)):
+            self.assertEqual(info._proc_cpu_mhz(0), 2500000000)
+        self.assertEqual(info._decode("turbo", "1"), "off")
+        self.assertIsNone(info._parse_freq_khz(True))
+        with patch.object(info, "get_arch", return_value=SimpleNamespace()):
+            self.assertEqual(info._system_test_arch(), info.platform.machine().lower())
+        with patch.object(info.shutil, "which", return_value=None):
+            self.assertTrue(str(info._system_test_base()).endswith("bin"))
+        self._put(root, "proc/irq/default_smp_affinity", "0\n")
+        self._put(root, "sys/devices/system/cpu/isolated", "0-3\n")
+        row = tuner._irq_affinity_row("irq_affinity", True, dry_run=False)
+        self.assertEqual(row["status"], "unchanged")
+        self._put(root, "proc/cpuinfo", "vendor_id\t: GenuineIntel\n")
+        msr = root / "dev/cpu/0/msr"
+        msr.parent.mkdir(parents=True, exist_ok=True)
+        msr.write_text("x", encoding="utf-8")
+        tuner._msr_value = Mock(side_effect=[False, False, None, True])
+        tuner._msr_write = Mock(return_value=None)
+        row = tuner._msr_turbo_row("turbo_msr", True, dry_run=False)
+        self.assertEqual(row["status"], "tuned")
+        tuner2 = info.Tuner(root=root)
+        tuner2._current_value = Mock(return_value=1)
+        with patch.object(info, "resolve_profile", side_effect=RuntimeError("bad")):
+            profile = tuner2.current(user=True)
+        self.assertTrue(profile)
+        self.assertTrue(
+            all(
+                info._SETTINGS[name]["kind"] in info._READONLY_KINDS for name in profile
+            )
+        )
+
+    def test_online_cpus_final_fallback(self):
+        info._online_cpus.cache_clear()
+        self.addCleanup(info._online_cpus.cache_clear)
+        with (
+            patch.object(info, "_read_text", return_value=""),
+            patch.object(info.glob, "glob", return_value=[]),
+            patch.object(info, "_proc_cpuinfo", return_value={}),
+            patch.object(info.os.path, "exists", return_value=False),
+            patch.object(info.os, "cpu_count", return_value=0),
+            patch.object(info.os, "sched_getaffinity", return_value=[]),
+        ):
+            self.assertEqual(info._online_cpus(), [0])

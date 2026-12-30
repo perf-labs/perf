@@ -47,7 +47,7 @@ perf profile -f work -e cycles --buffer-size 262144 -- ./app
 
 | Option            | Meaning                                                                                                 |
 | ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `-f`, `--filter`  | track symbol/label/hex/region; repeatable; default from `[profile] filter` in `etc/perfconfig`          |
+| `-f`, `--filter`  | track symbol/label/hex/region; repeatable; default from `[profile] filter` in `src/perf/cfg.ini`          |
 | `-e`, `--event`   | comma-separated events (default from `[profile] event`; `duration_time` via `rdtsc`; others need RDPMC) |
 | `--buffer-size N` | ring slots, rounded up to a power of two; default from `[profile] buffer-size`                          |
 | `--list`          | list executable symbols/labels (`-f` filters by regex); requires `-- ./exe`                             |

@@ -75,32 +75,12 @@ class TestModuleExports(unittest.TestCase):
         self.assertEqual(perf.system.tune.__name__, "tune")
         self.assertEqual(perf.system.test.__name__, "test")
         mod = importlib.import_module("perf.dbg")
-        self.assertEqual(mod.__name__, "perf.core.dwarf")
+        self.assertEqual(mod.__name__, "perf.dwarf")
         mod2 = importlib.import_module("perf.exec")
-        self.assertEqual(mod2.__name__, "perf.core.elf")
+        self.assertEqual(mod2.__name__, "perf.elf")
         with self.assertRaises(AttributeError):
             getattr(perf, "nope")
         self.assertIn("analyze", dir(perf))
-        import perf.core as core
-        self.assertIs(core.elf, core.elf)
-        self.assertIs(core.sys, core.sys)
-        self.assertIs(perf.analyze, perf.mca.analyze)
-        self.assertIs(perf.benchmark, perf.bench.benchmark)
-        self.assertIs(perf.compare, perf.cmp.compare)
-        self.assertIs(perf.optimize, perf.opt.optimize)
-        self.assertIs(perf.profile, perf.prof.profile)
-        self.assertIs(perf.prove, perf.mca.prove)
-        self.assertIs(perf.plot, perf.plot)
-        self.assertEqual(perf.system.info.__name__, "cpuinfo")
-        self.assertEqual(perf.system.status.__name__, "status")
-        self.assertEqual(perf.system.tune.__name__, "tune")
-        self.assertEqual(perf.system.test.__name__, "test")
-        mod = importlib.import_module("perf.dbg")
-        self.assertEqual(mod.__name__, "perf.core.dwarf")
-        mod2 = importlib.import_module("perf.exec")
-        self.assertEqual(mod2.__name__, "perf.core.elf")
-        with self.assertRaises(AttributeError):
-            getattr(perf, "nope")
 
     def test_every_module_declares_a_sorted_minimal_api(self):
         for path in _source_files():
@@ -226,7 +206,7 @@ class TestPublicPackage(unittest.TestCase):
             getattr(perf, "_definitely_not_a_public_api_name")
 
     def test_core_lazy_modules(self):
-        import perf.core as core  # pylint: disable=consider-using-from-import
+        import perf as core  # pylint: disable=consider-using-from-import
 
         for name in ("dwarf", "elf", "libc", "pmc", "sys"):
             mod = getattr(core, name)

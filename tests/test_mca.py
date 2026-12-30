@@ -41,7 +41,7 @@ import pandas as pd
 import pytest
 
 import perf
-import perf.core.dwarf as dbg_mod
+import perf.dwarf as dbg_mod
 import perf.mca as mca_mod
 from perf.arch import arch as get_arch
 from perf.bench import to_json
@@ -230,7 +230,7 @@ class TestAsm(unittest.TestCase):
         )
 
     def test_default_takes_the_state_columns(self):
-        df = perf.analyze(target={"asm": "mov rax, rdi"}, data={"regs": {"rdi": 5}})
+        df = perf.analyze(target={"asm": "mov rax, rdi"}, data={"reg": {"rdi": 5}})
         self.assertIn("data.rdi", df.columns)
 
     def test_attrs(self):
@@ -281,7 +281,7 @@ class TestAsm(unittest.TestCase):
 
     def test_state_columns_hold_the_explored_data(self):
         code = "mov rax, rdi; add rax, 1; ret"
-        df = perf.analyze(target={"asm": code}, data={"regs": {"rdi": 15}})
+        df = perf.analyze(target={"asm": code}, data={"reg": {"rdi": 15}})
         self.assertEqual(
             df["assembly-intel"].tolist(), ["mov rax, rdi", "add rax, 1", "ret"]
         )
@@ -289,7 +289,7 @@ class TestAsm(unittest.TestCase):
 
     def test_only_the_data_the_target_reads_is_state(self):
         code = "mov rax, rdi; add rax, 1; ret"
-        df = perf.analyze(target={"asm": code}, data={"regs": {"rdi": 15}})
+        df = perf.analyze(target={"asm": code}, data={"reg": {"rdi": 15}})
         self.assertEqual([c for c in df.columns if c.startswith("data.")], ["data.rdi"])
         self.assertNotIn("data.rax", df.columns)
 
@@ -305,7 +305,7 @@ class TestAsm(unittest.TestCase):
         self.assertNotIn("data.rip", df.columns)
 
     def test_state_columns_are_always_lists(self):
-        df = perf.analyze(target={"asm": "mov rax, rdi"}, data={"regs": {"rdi": 1}})
+        df = perf.analyze(target={"asm": "mov rax, rdi"}, data={"reg": {"rdi": 1}})
         self.assertEqual(df["data.rdi"].tolist(), [[1]])
 
     def test_column_selects_columns(self):
@@ -330,7 +330,7 @@ class TestAsm(unittest.TestCase):
     def test_column_selects_data(self):
         df = perf.analyze(
             target={"asm": "mov rax, rdi"},
-            data={"regs": {"rdi": 15}},
+            data={"reg": {"rdi": 15}},
             event=["assembly-intel", "data*"],
         )
         self.assertEqual(df.columns.tolist(), ["assembly-intel", "data.rdi"])
@@ -398,7 +398,7 @@ class TestAsm(unittest.TestCase):
 
     def test_memory_columns_hold_the_data(self):
         code = "mov rax, [rsi]; mov rcx, [rsi+8]; ret"
-        data = {"regs": {"rsi": 0x3232}, "mem": {"0x3232": 99, "0x323a": 7}}
+        data = {"reg": {"rsi": 0x3232}, "mem": {"0x3232": 99, "0x323a": 7}}
         df = perf.analyze(target={"asm": code}, data=data)
         self.assertEqual(df["data.0x3232"].iloc[0], [99])
         self.assertEqual(df["data.0x323a"].iloc[1], [7])
@@ -406,7 +406,7 @@ class TestAsm(unittest.TestCase):
 
     def test_a_store_overrides_the_data_for_the_next_load(self):
         code = "mov qword ptr [rdi], rsi; mov rax, [rdi]; ret"
-        data = {"regs": {"rdi": 0x3232, "rsi": 7}, "mem": {"0x3232": 0}}
+        data = {"reg": {"rdi": 0x3232, "rsi": 7}, "mem": {"0x3232": 0}}
         df = perf.analyze(target={"asm": code}, data=data)
         store = df[df["assembly-intel"].str.startswith("mov qword")]
         load = df[df["assembly-intel"].str.startswith("mov rax")]
@@ -424,12 +424,12 @@ class TestAsm(unittest.TestCase):
     def test_rejects_reserved_data_regs(self):
         for reg in ("r8", "r9", "r10", "rsp", "rip"):
             with self.subTest(reg=reg), self.assertRaisesRegex(ValueError, "reserved"):
-                perf.analyze(target={"asm": "mov eax, 42"}, data={"regs": {reg: 1}})
+                perf.analyze(target={"asm": "mov eax, 42"}, data={"reg": {reg: 1}})
         with self.assertRaisesRegex(ValueError, "reserved"):
             perf.analyze(target={"asm": "mov eax, 42"}, data={"r8": 1})
 
     def test_json_envelope(self):
-        df = perf.analyze(target={"asm": "mov eax, 42"}, data={"regs": {"rax": 15}})
+        df = perf.analyze(target={"asm": "mov eax, 42"}, data={"reg": {"rax": 15}})
         payload = json.loads(to_json(df))
         self.assertIn("output", payload)
         row = payload["output"][0]
@@ -1869,19 +1869,19 @@ class TestExploredDataDict(unittest.TestCase):
     def test_models_are_merged_and_harness_registers_are_skipped(self):
         models = [
             {
-                "regs": {"rdi": 1, "rsp": 0x999},
+                "reg": {"rdi": 1, "rsp": 0x999},
                 "reads": [(0x1000, 4, 7)],
                 "writes": [],
             },
             {
-                "regs": {"rdi": 2},
+                "reg": {"rdi": 2},
                 "reads": [],
                 "writes": [(0x1000, 4, 8), (0x2000, 8, 0)],
             },
-            {"regs": {"rdi": "bad"}, "reads": [(object(), 1, 1)], "writes": []},
+            {"reg": {"rdi": "bad"}, "reads": [(object(), 1, 1)], "writes": []},
         ]
         out = mca_mod.explored_data_dict(models=models)
-        self.assertEqual(out["regs"], {"rdi": [1, 2]})
+        self.assertEqual(out["reg"], {"rdi": [1, 2]})
         self.assertEqual(out["mem"]["0x1000"], [7, 8])
         self.assertEqual(out["mem"]["0x2000"], 0)
 
@@ -2268,7 +2268,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
                 setup_asm="setup",
                 teardown_asm="teardown",
                 funcs={"f": (0x1000, 0x1100)},
-                data={"regs": {"rdi": [1, 2]}, "mem": {}},
+                data={"reg": {"rdi": [1, 2]}, "mem": {}},
                 prototype="proto",
                 stack_size=32,
                 stack_align=8,
@@ -2283,7 +2283,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
         kwargs = explored.call_args.kwargs
         self.assertEqual(kwargs["setup_asm"], "setup")
         self.assertEqual(kwargs["teardown_asm"], "teardown")
-        self.assertEqual(kwargs["data"], {"regs": {"rdi": 1}, "mem": {}})
+        self.assertEqual(kwargs["data"], {"reg": {"rdi": 1}, "mem": {}})
         self.assertTrue(kwargs["errors"])
         self.assertEqual(kwargs["stack_size"], 32)
         self.assertEqual(kwargs["stack_align"], 8)
@@ -2341,7 +2341,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
             SimpleNamespace(address=0x1001),
         ]
         records = _explicit_data_records(
-            arch, insns, {"regs": {"rdi": 15, "rsi": [1, 2]}}
+            arch, insns, {"reg": {"rdi": 15, "rsi": [1, 2]}}
         )
         self.assertEqual(records[0x1000]["data.rdi"], {15})
         self.assertEqual(records[0x1001]["data.rsi"], {1, 2})
@@ -2452,7 +2452,7 @@ class TestMcaParsingHelpers(unittest.TestCase):
 
 class TestMcaDebugHelpers(unittest.TestCase):
     def test_source_text_reads_and_caches(self):
-        from perf.core.dwarf import source_text
+        from perf.dwarf import source_text
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.c"
@@ -2467,12 +2467,12 @@ class TestMcaDebugHelpers(unittest.TestCase):
             self.assertEqual(source_text(str(Path(tmp) / "missing"), 1, {}), "")
 
     def test_debug_rows_tolerates_a_malformed_entry(self):
-        from perf.core.dwarf import debug_rows
+        from perf.dwarf import debug_rows
 
         self.assertEqual(debug_rows([0x1000], {0x1000: 1}), [None])
 
     def test_debug_rows(self):
-        from perf.core.dwarf import debug_rows
+        from perf.dwarf import debug_rows
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.c"
@@ -2491,7 +2491,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(rows[3], (str(path), 99, ""))
 
     def test_debug_entries_filters_bad_entries(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         def project_with(table):
             return SimpleNamespace(
@@ -2518,7 +2518,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(broken), {})
 
     def test_debug_entries_skips_unorderable_entries(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2528,7 +2528,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(project), {})
 
     def test_debug_entries_use_the_first_source_line_at_an_address(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2540,7 +2540,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(project), {0x1000: ("a.c", 7)})
 
     def test_debug_entries_skip_a_repeated_return_line(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
@@ -2568,7 +2568,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
             )
 
     def test_debug_entries_skip_a_closing_brace_when_possible(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.c"
@@ -2589,7 +2589,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
             )
 
     def test_debug_entries_uses_the_compilation_unit_path(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -2611,7 +2611,7 @@ class TestMcaDebugHelpers(unittest.TestCase):
         self.assertEqual(debug_entries(project), {0x401000: ("/src/right.c", 3)})
 
     def test_debug_entries_maps_relative_compilation_unit_ranges(self):
-        from perf.core.dwarf import debug_entries
+        from perf.dwarf import debug_entries
 
         project = SimpleNamespace(
             loader=SimpleNamespace(
@@ -3143,18 +3143,18 @@ class TestMcaExecutionHelpers(unittest.TestCase):
         data = _prepare_asm_explore_data(
             arch,
             "mov eax, [rdi]; ret",
-            {"regs": {"rsi": 4}, "mem": {}},
+            {"reg": {"rsi": 4}, "mem": {}},
             config,
         )
-        self.assertIn("rdi", data["regs"])
+        self.assertIn("rdi", data["reg"])
         self.assertTrue(any(str(key).startswith("0x") for key in data["mem"]))
         explicit = _prepare_asm_explore_data(
             arch,
             "mov eax, [rdi]; ret",
-            {"regs": {"rdi": 0x1234}, "mem": {}},
+            {"reg": {"rdi": 0x1234}, "mem": {}},
             config,
         )
-        self.assertEqual(explicit["regs"]["rdi"], 0x1234)
+        self.assertEqual(explicit["reg"]["rdi"], 0x1234)
 
     def test_debug_exploration_solutions_logs_only_when_debug(self):
         from perf.mca import _debug_exploration_solutions
@@ -3615,7 +3615,7 @@ class TestSolveReturnValueSplit(unittest.TestCase):
         )
         models = solve([sol])
         self.assertEqual(len(models), 2)
-        vals = {m["regs"]["rdi"] for m in models}
+        vals = {m["reg"]["rdi"] for m in models}
         self.assertIn(0, vals)
         self.assertEqual(len(vals), 2)
 
@@ -3699,7 +3699,7 @@ class TestExploreAsm(unittest.TestCase):
     def test_solver_maps_scratch_without_data(self):
         from perf.mca import explore_asm, solve
 
-        sols = explore_asm("add r11, [rax];", data={"regs": {}, "mem": {}})
+        sols = explore_asm("add r11, [rax];", data={"reg": {}, "mem": {}})
         self.assertTrue(sols)
         models = solve(sols)
         self.assertTrue(models)
@@ -3711,7 +3711,7 @@ class TestExploreAsm(unittest.TestCase):
     def test_solver_respects_explicit_rax(self):
         from perf.mca import explore_asm, solve
 
-        data = {"regs": {"rax": 0x400000}, "mem": {"0x400000": 100}}
+        data = {"reg": {"rax": 0x400000}, "mem": {"0x400000": 100}}
         sols = explore_asm("add r11, [rax];", data=data)
         self.assertTrue(sols)
         models = solve(sols)
@@ -3721,7 +3721,7 @@ class TestExploreAsm(unittest.TestCase):
     def test_nop_needs_no_models(self):
         from perf.mca import explore_asm
 
-        sols = explore_asm("nop;", data={"regs": {}, "mem": {}})
+        sols = explore_asm("nop;", data={"reg": {}, "mem": {}})
         self.assertTrue(
             all(
                 not s.get("reg") and not s.get("reads") and not s.get("writes")
@@ -3732,7 +3732,7 @@ class TestExploreAsm(unittest.TestCase):
     def test_idiv_needs_explicit_state(self):
         from perf.mca import explore_asm
 
-        data = {"regs": {"eax": 100, "edx": 0, "ecx": 42}, "mem": {}}
+        data = {"reg": {"eax": 100, "edx": 0, "ecx": 42}, "mem": {}}
         sols = explore_asm("idiv ecx;", data=data)
         self.assertTrue(sols)
 
@@ -3753,10 +3753,10 @@ class TestProve(unittest.TestCase):
         self.assertEqual(result, False)
         self.assertEqual(result.status, "counterexample")
         self.assertEqual(result.detail, "rax")
-        self.assertIn("rdi", result.counterexample["regs"])
+        self.assertIn("rdi", result.counterexample["reg"])
         self.assertNotEqual(
-            result.counterexample["regs"]["rdi"],
-            result.counterexample["regs"]["rsi"],
+            result.counterexample["reg"]["rdi"],
+            result.counterexample["reg"]["rsi"],
         )
 
     def test_flags_are_part_of_the_state(self):
@@ -3782,7 +3782,7 @@ class TestProve(unittest.TestCase):
             mca_mod.prove(
                 "mov rax, rdi",
                 "mov rax, 0x4100010000",
-                data={"regs": {"rdi": 0x4100010000}},
+                data={"reg": {"rdi": 0x4100010000}},
             )
         )
 
@@ -3798,10 +3798,10 @@ class TestProve(unittest.TestCase):
             mca_mod.prove(
                 "cmp rdi, 1; ret",
                 "cmp rdi, 1; ret",
-                data={"regs": {"rdi": 1}},
+                data={"reg": {"rdi": 1}},
             )
         )
-        result = mca_mod.prove("mov eax, edi", "mov eax, 1", data={"regs": {"rdi": 1}})
+        result = mca_mod.prove("mov eax, edi", "mov eax, 1", data={"reg": {"rdi": 1}})
         self.assertTrue(result)
 
     def test_bytes_inputs_use_the_base_address(self):
@@ -4197,7 +4197,7 @@ class TestExploreConfig(unittest.TestCase):
                 _explore_asm_cached(
                     "nop",
                     None,
-                    {"regs": {}, "mem": {}},
+                    {"reg": {}, "mem": {}},
                     arch,
                     16,
                     16,
@@ -4245,7 +4245,7 @@ class TestExploreConfig(unittest.TestCase):
                 _explore_asm_cached(
                     "nop",
                     None,
-                    {"regs": {}, "mem": {}},
+                    {"reg": {}, "mem": {}},
                     arch,
                     16,
                     16,
@@ -4296,8 +4296,8 @@ class TestExploreConfig(unittest.TestCase):
         funcs = {"f": (0x1000, 0x1010)}
         with patch.object(mca_mod, "explore", return_value=[]) as explored:
             for data in (
-                {"regs": {"rdi": [1, 2]}, "mem": {}},
-                {"regs": {"rdi": 1}, "mem": {}},
+                {"reg": {"rdi": [1, 2]}, "mem": {}},
+                {"reg": {"rdi": 1}, "mem": {}},
             ):
                 _explore_target_cached(
                     None,
@@ -4323,7 +4323,7 @@ class TestExploreConfig(unittest.TestCase):
             result = _explore_asm(
                 "nop",
                 setup_asm="setup",
-                data={"regs": {}, "mem": {}},
+                data={"reg": {}, "mem": {}},
                 arch=get_arch(),
                 stack_size=32,
                 stack_align=8,
@@ -4442,7 +4442,7 @@ class TestExploreConfig(unittest.TestCase):
 
     def test_prove_pin_and_teardown(self):
         result = mca_mod.prove(
-            "mov eax, edi", "mov eax, 1", data={"regs": {"rdi": 1}}, pin=True
+            "mov eax, edi", "mov eax, 1", data={"reg": {"rdi": 1}}, pin=True
         )
         self.assertTrue(result)
         result = mca_mod.prove(
@@ -4934,8 +4934,8 @@ class TestBranchDeps(unittest.TestCase):
         code = bytes.fromhex("48837f0800750290c3")
         project = angr.load_shellcode(code, arch="x86_64", load_address=0x400000)
         state = project.factory.blank_state(addr=0x400000)
-        deps = _branch_deps(state, {"regs": {"rdi": 0x500000}}, {0x400000})
-        self.assertEqual(deps[0x400000]["regs"], {"rdi"})
+        deps = _branch_deps(state, {"reg": {"rdi": 0x500000}}, {0x400000})
+        self.assertEqual(deps[0x400000]["reg"], {"rdi"})
         self.assertEqual(deps[0x400000]["mem"], {0x500008})
 
     def test_non_branch_and_broken_blocks_are_skipped(self):
@@ -4948,7 +4948,7 @@ class TestBranchDeps(unittest.TestCase):
         state = project.factory.blank_state(addr=0x500000)
         deps = _branch_deps(
             state,
-            {"regs": {"rdi": 1}},
+            {"reg": {"rdi": 1}},
             {0x500005, 0x700000},
         )
         self.assertEqual(deps, {})
@@ -4956,7 +4956,7 @@ class TestBranchDeps(unittest.TestCase):
     def test_a_state_without_a_project_has_no_dependencies(self):
         from perf.mca import _branch_deps
 
-        self.assertEqual(_branch_deps(SimpleNamespace(), {"regs": {}}, {0x1000}), {})
+        self.assertEqual(_branch_deps(SimpleNamespace(), {"reg": {}}, {0x1000}), {})
 
 
 class TestRetAddrs(unittest.TestCase):
@@ -5055,7 +5055,7 @@ class TestDebugSources(unittest.TestCase):
     def test_missing_source_files_are_unavailable(self):
         from tempfile import TemporaryDirectory
 
-        from perf.core.dwarf import debug_sources_available
+        from perf.dwarf import debug_sources_available
 
         with TemporaryDirectory() as directory:
             path = f"{directory}/ok.c"
@@ -5082,7 +5082,7 @@ class TestSlowProbeAsm(unittest.TestCase):
                 None,
                 arch,
                 7,
-                data={"regs": {"rdi": arch._STACK_ADDR + 0x100}},
+                data={"reg": {"rdi": arch._STACK_ADDR + 0x100}},
             ),
             7,
         )
@@ -5113,7 +5113,7 @@ class TestSlowProbeAsm(unittest.TestCase):
 
         sols = explore_asm(
             "mov eax, 42",
-            data={"regs": {"rax": "0x10", "rsi": "bad"}, "mem": {}},
+            data={"reg": {"rax": "0x10", "rsi": "bad"}, "mem": {}},
         )
         self.assertTrue(sols)
 
@@ -5319,10 +5319,10 @@ class TestMcaPure(unittest.TestCase):
             ]
         )
         self.assertEqual(len(out), 3)
-        self.assertEqual(out[0]["regs"], ["rax"])
+        self.assertEqual(out[0]["reg"], ["rax"])
         self.assertEqual(out[0]["branches"], 2)
         self.assertEqual(out[0]["reads"], 1)
-        self.assertEqual(out[1]["regs"], [])
+        self.assertEqual(out[1]["reg"], [])
 
     def test_faulted_on_unmapped(self):
         from perf.mca import _faulted_on_unmapped
@@ -5523,7 +5523,7 @@ class TestAnalyzeFrameHelpers(unittest.TestCase):
         self.assertNotIn("[]", text)
         analyzed = perf.analyze(
             target={"asm": "mov rax, rdi"},
-            data={"regs": {"rdi": 15}},
+            data={"reg": {"rdi": 15}},
             event=["assembly-intel", "data*"],
         )
         rendered = format_analyze_table(analyzed)
@@ -5642,7 +5642,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
         meta = {}
         records = explore_asm(
             "mov eax, edi; ret",
-            data={"regs": {"rdi": 1}},
+            data={"reg": {"rdi": 1}},
             pin=False,
             stack_mode="zero",
             meta=meta,
@@ -5658,7 +5658,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
         meta = {}
         records = explore_asm(
             code,
-            data={"regs": {"rdi": 3}},
+            data={"reg": {"rdi": 3}},
             pin=False,
             stack_mode="zero",
             meta=meta,
@@ -5676,7 +5676,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
         meta = {}
         records = explore_asm(
             code,
-            data={"regs": {"rdi": addr}, "mem": {hex(addr): 7}},
+            data={"reg": {"rdi": addr}, "mem": {hex(addr): 7}},
             pin=False,
             stack_mode="zero",
             meta=meta,
@@ -5702,7 +5702,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
                 meta = {}
                 records = explore_asm(
                     code,
-                    data={"regs": {"rdi": value}},
+                    data={"reg": {"rdi": value}},
                     pin=False,
                     stack_mode="zero",
                     meta=meta,
@@ -5763,7 +5763,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
                 meta = {}
                 records = explore_asm(
                     code,
-                    data={"regs": {"rdi": addr}, "mem": {hex(addr): value}},
+                    data={"reg": {"rdi": addr}, "mem": {hex(addr): value}},
                     pin=False,
                     stack_mode="zero",
                     meta=meta,
@@ -5792,7 +5792,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
                 meta = {}
                 records = explore_asm(
                     code,
-                    data={"regs": {"rdi": addr}, "mem": {hex(addr): count}},
+                    data={"reg": {"rdi": addr}, "mem": {hex(addr): count}},
                     pin=False,
                     stack_mode="zero",
                     meta=meta,
@@ -5818,7 +5818,7 @@ class TestMcAAuditRegressions(unittest.TestCase):
         records = explore_asm(
             code,
             data={
-                "regs": {"rdi": addr, "rsi": 5},
+                "reg": {"rdi": addr, "rsi": 5},
                 "mem": {hex(addr): 7},
             },
             pin=False,
@@ -6197,7 +6197,7 @@ class TestMcaHelperFallbacks(unittest.TestCase):
         self.assertTrue(
             mca_mod._data_touches_stack({"mem": {f"0x{stack:x}:": 1}}, arch)
         )
-        self.assertFalse(mca_mod._data_touches_stack({"regs": {"rax": "bogus"}}, arch))
+        self.assertFalse(mca_mod._data_touches_stack({"reg": {"rax": "bogus"}}, arch))
         self.assertFalse(mca_mod._data_touches_stack({}, arch))
         self.assertIsNone(mca_mod._explore_asm_seed_key("nop", None, arch, None))
 
@@ -6667,7 +6667,7 @@ class TestProveHelperFallbacks(unittest.TestCase):
             result = mca_mod._prove_counterexample(
                 claripy.Solver(), claripy.BoolV(True), {"rax": sym}
             )
-        self.assertEqual(result, {"regs": {}})
+        self.assertEqual(result, {"reg": {}})
 
         class EmptySolver:
             def eval(self, *args, **kwargs):
@@ -6677,7 +6677,7 @@ class TestProveHelperFallbacks(unittest.TestCase):
             mca_mod._prove_counterexample(
                 EmptySolver(), claripy.BoolV(True), {"rax": sym}
             ),
-            {"regs": {}},
+            {"reg": {}},
         )
 
 
@@ -7159,7 +7159,7 @@ class TestMcaBranchAndRetFallbacks(unittest.TestCase):
             ):
                 return mca_mod._branch_deps(
                     state,
-                    {"regs": {"rax": 0x1000, "rcx": 2}},
+                    {"reg": {"rax": 0x1000, "rcx": 2}},
                     {0x4000},
                     arch=arch,
                 )

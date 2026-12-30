@@ -1,0 +1,12941 @@
+{
+  "name": "zen6",
+  "vendor": "amd",
+  "family": "core",
+  "isa": "x86_64_v4",
+  "codename": "Zen 6",
+  "year": 2026,
+  "pipeline": {
+    "decode_width": 8,
+    "issue_width": 6,
+    "execution_ports": 16,
+    "retire_width": 8,
+    "decode_queue_size": 192,
+    "rob_size": 448,
+    "rs_size": 260,
+    "stq_size": 104,
+    "ldq_size": 202,
+    "uop_cache_size": 6144,
+    "uop_buffer_size": 320,
+    "loop_uop_buffer_size": 108,
+    "rename_width": 8,
+    "threads_per_core": 2,
+    "stores_per_cycle": 2,
+    "loads_per_cycle": 4,
+    "mem_ops_per_cycle": 4,
+    "ipc_st": 4,
+    "ipc_smt": 5,
+    "ipc_improvement_pct": 16.28,
+    "high_latency": 13
+  },
+  "dcache": {
+    "l1i_kb": 32,
+    "l1d_kb": 48,
+    "l2_kb": 1000,
+    "l3_kb_per_core": 4000,
+    "l1d_latency_cycles": 4,
+    "l2_latency_cycles": 14,
+    "l3_latency_cycles": 50
+  },
+  "branch": {
+    "branch_mispredict_penalty_cycles": 13
+  },
+  "features": [
+    "abm",
+    "adx",
+    "aes",
+    "avx",
+    "avx2",
+    "avx512bf16",
+    "avx512bitalg",
+    "avx512bw",
+    "avx512cd",
+    "avx512dq",
+    "avx512f",
+    "avx512ifma",
+    "avx512vbmi",
+    "avx512vbmi2",
+    "avx512vl",
+    "avx512vnni",
+    "avx512vpopcntdq",
+    "avx_vnni",
+    "bmi",
+    "bmi2",
+    "clflushopt",
+    "clwb",
+    "clzero",
+    "crc32",
+    "cx16",
+    "f16c",
+    "fma",
+    "fsgsbase",
+    "fxsr",
+    "gfni",
+    "lzcnt",
+    "mmx",
+    "movbe",
+    "movdir64b",
+    "movdiri",
+    "mwait",
+    "mwaitx",
+    "pclmul",
+    "pku",
+    "popcnt",
+    "prefetchi",
+    "prfchw",
+    "rdpid",
+    "rdrnd",
+    "rdseed",
+    "sahf",
+    "sha",
+    "sse",
+    "sse2",
+    "sse3",
+    "sse4",
+    "sse4.1",
+    "sse4.2",
+    "sse4a",
+    "ssse3",
+    "stv",
+    "vaes",
+    "vpclmulqdq",
+    "vzeroupper",
+    "wbnoinvd",
+    "xsave",
+    "xsavec",
+    "xsaveopt",
+    "xsaves"
+  ],
+  "metrics": {
+    "prefetchw": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "prefetch": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "adcx": {
+      "uops": 1,
+      "throughput": [
+        0.4,
+        0.45
+      ]
+    },
+    "adox": {
+      "uops": 1,
+      "throughput": [
+        0.4,
+        0.45
+      ]
+    },
+    "aesdec": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesdeclast": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesenc": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesenclast": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aesimc": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "aeskeygenassist": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaddpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddsubpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vaddsubps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vandnpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vandnps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vandpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vandps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vblendpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vblendps": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vblendvpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vblendvps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vbroadcastf128": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "vbroadcastsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcastss": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vcmppd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcmpps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcmpsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcmpss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcomisd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcomiss": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvtdq2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtdq2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtpd2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtpd2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtps2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtps2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtsd2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvtsd2ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtsi2sd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtsi2ss": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtss2sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtss2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvttpd2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttps2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttsd2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvttss2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vdivpd": {
+      "uops": 1,
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vdivps": {
+      "uops": 1,
+      "throughput": [
+        2.5,
+        2.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vdivsd": {
+      "uops": 1,
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vdivss": {
+      "uops": 1,
+      "throughput": [
+        2.5,
+        2.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vdppd": {
+      "uops": 3,
+      "throughput": [
+        3,
+        7
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vdpps": {
+      "uops": 8,
+      "throughput": [
+        4,
+        8
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextractf128": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextractps": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vhaddpd": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "vhaddps": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "vhsubpd": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "vhsubps": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "vinsertf128": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinsertps": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vlddqu": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "vldmxcsr": {
+      "uops": 1,
+      "throughput": [
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmaskmovdqu": {
+      "uops": 59,
+      "throughput": [
+        17
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vmaskmovpd": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vmaskmovps": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vmaxpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vmaxps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vmaxsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vmaxss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vminpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vminps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vminsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vminss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vmovapd": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovaps": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovddup": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovdqa": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovdqu": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovhlps": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovhpd": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vmovhps": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vmovlhps": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovlpd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovlps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovmskpd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovmskps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovntdq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovntdqa": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "vmovntpd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovntps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vmovsd": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovshdup": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovsldup": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovss": {
+      "uops": 1,
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovupd": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovups": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmpsadbw": {
+      "uops": 4,
+      "throughput": [
+        2,
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2
+      ]
+    },
+    "vmulpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmulps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmulsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vmulss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vorpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vorps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpabsb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpabsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpabsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpackssdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpacksswb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpackusdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpackuswb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpaddb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpaddd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpaddq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpaddsb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddusb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddusw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpaddw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpalignr": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpand": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpandn": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpavgb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpavgw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpblendvb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpblendw": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpclmulqdq": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpeqb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpeqd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpeqq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpcmpeqw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpestri": {
+      "uops": 8,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpcmpestriq": {
+      "uops": 8,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpcmpestrm": {
+      "uops": 7,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpcmpestrmq": {
+      "uops": 7,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpcmpgtb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpgtd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpgtq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpcmpgtw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpcmpistri": {
+      "uops": 4,
+      "throughput": [
+        2,
+        3
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vpcmpistrm": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vperm2f128": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermilpd": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpermilps": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpextrb": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vpextrd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpextrq": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpextrw": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vphaddd": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vphaddsw": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vphaddw": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vphminposuw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vphsubd": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vphsubsw": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vphsubw": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpinsrb": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpinsrd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpinsrq": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpinsrw": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmaddubsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmaddwd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmaxsb": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmaxsd": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmaxsw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmaxub": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmaxud": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmaxuw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpminsb": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpminsd": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpminsw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpminub": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpminud": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpminuw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmovmskb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "vpmovsxbd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxbq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxbw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxdq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxwd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsxwq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxbd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxbq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxbw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxdq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxwd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovzxwq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmuldq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmulhrsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmulhuw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmulhw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmulld": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmullw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmuludq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpor": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpsadbw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshufb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpshufd": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpshufhw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpshuflw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpsignb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsignd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsignw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpslld": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpslldq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpsllq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsllw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrad": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsraw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrld": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrldq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpsrlq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrlw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsubb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpsubd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpsubq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpsubsb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubusb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubusw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpsubw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vptest": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vpunpckhbw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpckhdq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpckhqdq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpckhwd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpcklbw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpckldq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpcklqdq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpunpcklwd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpxor": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vrcpps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrcpss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vroundpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vroundps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vroundsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vroundss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrsqrtps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrsqrtss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vshufpd": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vshufps": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vsqrtpd": {
+      "uops": 1,
+      "throughput": [
+        7.5,
+        7.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vsqrtps": {
+      "uops": 1,
+      "throughput": [
+        4.5,
+        4.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vsqrtsd": {
+      "uops": 1,
+      "throughput": [
+        7.5,
+        7.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vsqrtss": {
+      "uops": 1,
+      "throughput": [
+        4.5,
+        4.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vstmxcsr": {
+      "uops": 2,
+      "throughput": [
+        14
+      ],
+      "ports": [
+        0,
+        1,
+        2
+      ]
+    },
+    "vsubpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vsubps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vsubsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vsubss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vtestpd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vtestps": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vucomisd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vucomiss": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vunpckhpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vunpckhps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vunpcklpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vunpcklps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vxorpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vxorps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vzeroall": {
+      "uops": 18,
+      "throughput": [
+        6
+      ]
+    },
+    "vzeroupper": {
+      "uops": 1,
+      "throughput": [
+        1
+      ]
+    },
+    "vbroadcasti128": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "vextracti128": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vinserti128": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpblendd": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpbroadcastb": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpbroadcastd": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpbroadcastq": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpbroadcastw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vperm2i128": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmaskmovd": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vpmaskmovq": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "vpsllvd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsllvq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsravd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrlvd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrlvq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgatherdpd": {
+      "uops": 14,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vgatherdps": {
+      "uops": 20,
+      "throughput": [
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vgatherqpd": {
+      "uops": 14,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vgatherqps": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpgatherdd": {
+      "uops": 20,
+      "throughput": [
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpgatherdq": {
+      "uops": 14,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpgatherqd": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpgatherqq": {
+      "uops": 14,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vaesdec": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesdeclast": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesenc": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaesenclast": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "valignd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "valignq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vblendmpd": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vblendmps": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vbroadcastf32x2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcastf32x4": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcastf32x8": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcastf64x2": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcastf64x4": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcasti32x2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcasti32x4": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcasti32x8": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcasti64x2": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vbroadcasti64x4": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vcompresspd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        3
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vcompressps": {
+      "uops": 2,
+      "throughput": [
+        1,
+        3
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vcvtne2ps2bf16": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtneps2bf16": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtpd2qq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtpd2udq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtpd2uqq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtph2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtps2ph": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtps2qq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtps2udq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtps2uqq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtqq2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtqq2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtsd2usi": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvtss2usi": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvttpd2qq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttpd2udq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttpd2uqq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttps2qq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttps2udq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttps2uqq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvttsd2usi": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvttss2usi": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vcvtudq2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtudq2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtuqq2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtuqq2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtusi2sd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vcvtusi2ss": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vdbpsadbw": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vdpbf16ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vexpandpd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vexpandps": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vextractf32x4": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextractf32x8": {
+      "uops": 1,
+      "throughput": [
+        0.42,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextractf64x2": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextractf64x4": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextracti32x4": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextracti32x8": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextracti64x2": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vextracti64x4": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vfixupimmpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfixupimmps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfixupimmsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfixupimmss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd132ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd213ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmadd231ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub132pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub132ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub213pd": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub213ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub231pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmaddsub231ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub132ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub213ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsub231ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd132pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd132ps": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd213pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd213ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd231pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfmsubadd231ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132pd": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd132ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd213ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmadd231ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132sd": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub132ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub213ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfnmsub231ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vfpclasspd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vfpclassps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vfpclasssd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vfpclassss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vgetexppd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetexpps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetexpsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetexpss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetmantpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetmantps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetmantsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgetmantss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vgf2p8affineinvqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vgf2p8affineqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vgf2p8mulb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinsertf32x4": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinsertf32x8": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinsertf64x2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinsertf64x4": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinserti32x4": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinserti32x8": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinserti64x2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vinserti64x4": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vmovdqa32": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovdqa64": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovdqu16": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovdqu32": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovdqu64": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vmovdqu8": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vp2intersectd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        2
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vp2intersectq": {
+      "uops": 2,
+      "throughput": [
+        1,
+        2
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpabsq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpandd": {
+      "uops": 1,
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpandnd": {
+      "uops": 1,
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpandnq": {
+      "uops": 1,
+      "throughput": [
+        0.36,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpandq": {
+      "uops": 1,
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpblendmb": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpblendmd": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpblendmq": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpblendmw": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpbroadcastmb2q": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpbroadcastmw2d": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpub": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpud": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpuq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpuw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcmpw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcompressb": {
+      "uops": 2,
+      "throughput": [
+        1,
+        3
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcompressd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        3
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcompressq": {
+      "uops": 2,
+      "throughput": [
+        1,
+        3
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpcompressw": {
+      "uops": 2,
+      "throughput": [
+        1,
+        3
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpconflictd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpconflictq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpdpbusd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpdpbusds": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpdpwssd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpdpwssds": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpermb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermi2b": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermi2d": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermi2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermi2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermi2q": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermi2w": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermt2b": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermt2d": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermt2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermt2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermt2q": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermt2w": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpermw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpexpandb": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpexpandd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpexpandq": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpexpandw": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vplzcntd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vplzcntq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpmadd52huq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmadd52luq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmaxsq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpmaxuq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpminsq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpminuq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpmovb2m": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovd2m": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovdb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovm2b": {
+      "uops": 1,
+      "throughput": [
+        0.37
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmovm2d": {
+      "uops": 1,
+      "throughput": [
+        0.37
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmovm2q": {
+      "uops": 1,
+      "throughput": [
+        0.37
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmovm2w": {
+      "uops": 1,
+      "throughput": [
+        0.37
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpmovq2m": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovqd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovqw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsdb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsqd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovsqw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovswb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovusdb": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovusdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovusqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovusqd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovusqw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovuswb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovw2m": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmovwb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpmullq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpmultishiftqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpopcntb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpopcntd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpopcntq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpopcntw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vpord": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vporq": {
+      "uops": 1,
+      "throughput": [
+        0.37,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vprold": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprolq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprolvd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprolvq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprord": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprorq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprorvd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vprorvq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpscatterdd": {
+      "uops": 27,
+      "throughput": [
+        5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpscatterdq": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpscatterqd": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpscatterqq": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vpshldd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshldq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshldvd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshldvq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshldvw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshldw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshrdd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshrdq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshrdvd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshrdvq": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshrdvw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshrdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vpshufbitqmb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpsllvw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsraq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsravq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsravw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpsrlvw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vpternlogd": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpternlogq": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vptestmb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestmd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestmq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestmw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestnmb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestnmd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestnmq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vptestnmw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vpxord": {
+      "uops": 1,
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vpxorq": {
+      "uops": 1,
+      "throughput": [
+        0.35,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vrangepd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrangeps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrangesd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrangess": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrcp14pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrcp14ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrcp14sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrcp14ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vreducepd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        4
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vreduceps": {
+      "uops": 2,
+      "throughput": [
+        1,
+        4
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "vreducesd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        4
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vreducess": {
+      "uops": 2,
+      "throughput": [
+        1,
+        4
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrndscalepd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrndscaleps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrndscalesd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrndscaless": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vrsqrt14pd": {
+      "uops": 1,
+      "throughput": [
+        0.62,
+        0.62
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrsqrt14ps": {
+      "uops": 1,
+      "throughput": [
+        0.62,
+        0.62
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrsqrt14sd": {
+      "uops": 1,
+      "throughput": [
+        0.62,
+        0.62
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vrsqrt14ss": {
+      "uops": 1,
+      "throughput": [
+        0.62,
+        0.63
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vscalefpd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "vscalefps": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "vscalefsd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vscalefss": {
+      "uops": 2,
+      "throughput": [
+        1,
+        1
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "vscatterdpd": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vscatterdps": {
+      "uops": 27,
+      "throughput": [
+        5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vscatterqpd": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vscatterqps": {
+      "uops": 16,
+      "throughput": [
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "vshuff32x4": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vshuff64x2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vshufi32x4": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "vshufi64x2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "kaddb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kaddd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kaddq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kaddw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandnb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandnd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandnq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandnw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kandw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kmovb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kmovd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kmovq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kmovw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "knotb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "knotd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "knotq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "knotw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "korb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kord": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "korq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kortestb": {
+      "uops": 2,
+      "throughput": [
+        0.98
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "kortestd": {
+      "uops": 2,
+      "throughput": [
+        0.52
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "kortestq": {
+      "uops": 2,
+      "throughput": [
+        0.75
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "kortestw": {
+      "uops": 2,
+      "throughput": [
+        0.75
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "korw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftlb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftld": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftlq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftlw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftrb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftrd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftrq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kshiftrw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "ktestb": {
+      "uops": 2,
+      "throughput": [
+        0.52
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "ktestd": {
+      "uops": 2,
+      "throughput": [
+        0.52
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "ktestq": {
+      "uops": 2,
+      "throughput": [
+        0.52
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "ktestw": {
+      "uops": 2,
+      "throughput": [
+        0.98
+      ],
+      "ports": [
+        0,
+        3,
+        4,
+        5
+      ]
+    },
+    "kunpckbw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kunpckdq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kunpckwd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxnorb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxnord": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxnorq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxnorw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxorb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxord": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxorq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "kxorw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "vaesimc": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "vaeskeygenassist": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "adc": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock adc": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "add": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock add": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "and": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock and": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "bsf": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "bsr": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "bswap": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "bt": {
+      "uops": 1,
+      "throughput": [
+        0.36,
+        0.36
+      ]
+    },
+    "btc": {
+      "uops": 2,
+      "throughput": [
+        0.73,
+        2
+      ]
+    },
+    "lock btc": {
+      "uops": 4,
+      "throughput": [
+        19.78
+      ]
+    },
+    "btr": {
+      "uops": 2,
+      "throughput": [
+        0.73,
+        2
+      ]
+    },
+    "lock btr": {
+      "uops": 4,
+      "throughput": [
+        19.78
+      ]
+    },
+    "bts": {
+      "uops": 2,
+      "throughput": [
+        0.75,
+        2
+      ]
+    },
+    "lock bts": {
+      "uops": 4,
+      "throughput": [
+        19.78
+      ]
+    },
+    "call": {
+      "uops": 2,
+      "throughput": [
+        18,
+        44
+      ]
+    },
+    "cbw": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "cdq": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "clc": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "cld": {
+      "uops": 1,
+      "throughput": [
+        3
+      ]
+    },
+    "cli": {
+      "uops": 7,
+      "throughput": [
+        8
+      ]
+    },
+    "clts": {
+      "uops": 10,
+      "throughput": [
+        4
+      ]
+    },
+    "cmc": {
+      "uops": 1,
+      "throughput": [
+        0.55
+      ]
+    },
+    "cmovb": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovbe": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        0.37
+      ]
+    },
+    "cmovl": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        0.37
+      ]
+    },
+    "cmovle": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        0.37
+      ]
+    },
+    "cmovnb": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovnbe": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        0.37
+      ]
+    },
+    "cmovnl": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        0.37
+      ]
+    },
+    "cmovnle": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        0.37
+      ]
+    },
+    "cmovno": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovnp": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovns": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovnz": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovo": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovp": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovs": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.36
+      ]
+    },
+    "cmovz": {
+      "uops": 1,
+      "throughput": [
+        0.29,
+        0.36
+      ]
+    },
+    "cmp": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.31
+      ]
+    },
+    "cmpsb": {
+      "uops": 6,
+      "throughput": [
+        3
+      ]
+    },
+    "repe cmpsb": {
+      "uops": 64,
+      "throughput": [
+        27.22
+      ]
+    },
+    "repne cmpsb": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "cmpsd": {
+      "uops": 6,
+      "throughput": [
+        3,
+        0.5
+      ]
+    },
+    "repe cmpsd": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne cmpsd": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "cmpsw": {
+      "uops": 6,
+      "throughput": [
+        3
+      ]
+    },
+    "repe cmpsw": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne cmpsw": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "cmpxchg": {
+      "uops": 5,
+      "throughput": [
+        3,
+        3
+      ]
+    },
+    "cmpxchg8b": {
+      "uops": 15,
+      "throughput": [
+        5
+      ]
+    },
+    "lock cmpxchg8b": {
+      "uops": 15,
+      "throughput": [
+        19.38
+      ]
+    },
+    "lock cmpxchg": {
+      "uops": 6,
+      "throughput": [
+        19.73
+      ]
+    },
+    "cpuid": {
+      "uops": 86,
+      "throughput": [
+        125.75
+      ]
+    },
+    "cwd": {
+      "uops": 2,
+      "throughput": [
+        1
+      ]
+    },
+    "cwde": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "dec": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock dec": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "div": {
+      "uops": 2,
+      "latency_cycles": [
+        10
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "enter": {
+      "uops": 17,
+      "throughput": [
+        23
+      ]
+    },
+    "enterw": {
+      "uops": 17,
+      "throughput": [
+        23
+      ]
+    },
+    "idiv": {
+      "uops": 2,
+      "latency_cycles": [
+        10
+      ],
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "imul": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "latency_cycles": [
+        3
+      ]
+    },
+    "in": {
+      "uops": 50,
+      "throughput": [
+        5445.83
+      ]
+    },
+    "inc": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock inc": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "insb": {
+      "uops": 26,
+      "throughput": [
+        19237.43
+      ]
+    },
+    "repe insb": {
+      "uops": 16,
+      "throughput": [
+        31
+      ]
+    },
+    "repne insb": {
+      "uops": 16,
+      "throughput": [
+        31
+      ]
+    },
+    "insd": {
+      "uops": 26,
+      "throughput": [
+        25881.8
+      ]
+    },
+    "repe insd": {
+      "uops": 16,
+      "throughput": [
+        31.1
+      ]
+    },
+    "rex64 repe insd": {
+      "uops": 16,
+      "throughput": [
+        31
+      ]
+    },
+    "repne insd": {
+      "uops": 16,
+      "throughput": [
+        31
+      ]
+    },
+    "rex64 repne insd": {
+      "uops": 16,
+      "throughput": [
+        31.1
+      ]
+    },
+    "insw": {
+      "uops": 26,
+      "throughput": [
+        21349.12
+      ]
+    },
+    "repe insw": {
+      "uops": 16,
+      "throughput": [
+        30.9
+      ]
+    },
+    "repne insw": {
+      "uops": 16,
+      "throughput": [
+        30.9
+      ]
+    },
+    "invlpg": {
+      "uops": 27,
+      "throughput": [
+        144.62
+      ]
+    },
+    "jb": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jbe": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jl": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jle": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jmp": {
+      "uops": 1,
+      "throughput": [
+        16,
+        24
+      ]
+    },
+    "jnb": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jnbe": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jnl": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jnle": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jno": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jnp": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jns": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jnz": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jo": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jp": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jrcxz": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "js": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "jz": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "lahf": {
+      "uops": 1,
+      "throughput": [
+        1
+      ]
+    },
+    "lar": {
+      "uops": 23,
+      "throughput": [
+        114.1,
+        116.1
+      ]
+    },
+    "rex64 lar": {
+      "uops": 23,
+      "throughput": [
+        114,
+        116
+      ]
+    },
+    "leave": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ]
+    },
+    "leavew": {
+      "uops": 3,
+      "throughput": [
+        2
+      ]
+    },
+    "lea": {
+      "uops": 2,
+      "throughput": [
+        0.25
+      ]
+    },
+    "lgdt": {
+      "uops": 26,
+      "throughput": [
+        89.6
+      ]
+    },
+    "lidt": {
+      "uops": 26,
+      "throughput": [
+        89.69
+      ]
+    },
+    "lldt": {
+      "uops": 53,
+      "throughput": [
+        235.2,
+        234.2
+      ]
+    },
+    "lmsw": {
+      "uops": 17,
+      "throughput": [
+        6,
+        6
+      ]
+    },
+    "lodsb": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsb": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne lodsb": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "lodsd": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsd": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne lodsd": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "lodsw": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsw": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne lodsw": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "loop": {
+      "uops": 1,
+      "throughput": [
+        0.56
+      ]
+    },
+    "loope": {
+      "uops": 1,
+      "throughput": [
+        0.56
+      ]
+    },
+    "loopne": {
+      "uops": 1,
+      "throughput": [
+        0.56
+      ]
+    },
+    "lsl": {
+      "uops": 23,
+      "throughput": [
+        114.1,
+        59
+      ]
+    },
+    "rex64 lsl": {
+      "uops": 23,
+      "throughput": [
+        114,
+        59
+      ]
+    },
+    "mov": {
+      "uops": 1,
+      "throughput": [
+        0.28,
+        1
+      ]
+    },
+    "rex64 mov": {
+      "uops": 1,
+      "throughput": [
+        1
+      ]
+    },
+    "movsb": {
+      "uops": 5,
+      "throughput": [
+        3
+      ]
+    },
+    "repe movsb": {
+      "uops": 48,
+      "throughput": [
+        10
+      ]
+    },
+    "repne movsb": {
+      "uops": 48,
+      "throughput": [
+        10
+      ]
+    },
+    "movsd": {
+      "uops": 5,
+      "throughput": [
+        3,
+        0.5
+      ]
+    },
+    "repe movsd": {
+      "uops": 58,
+      "throughput": [
+        17
+      ]
+    },
+    "repne movsd": {
+      "uops": 58,
+      "throughput": [
+        17
+      ]
+    },
+    "movsw": {
+      "uops": 5,
+      "throughput": [
+        3
+      ]
+    },
+    "repe movsw": {
+      "uops": 62,
+      "throughput": [
+        18
+      ]
+    },
+    "repne movsw": {
+      "uops": 62,
+      "throughput": [
+        18
+      ]
+    },
+    "movsx": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.36
+      ]
+    },
+    "movzx": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.36
+      ]
+    },
+    "mul": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ]
+    },
+    "neg": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        1
+      ]
+    },
+    "lock neg": {
+      "uops": 1,
+      "throughput": [
+        19.8
+      ]
+    },
+    "nop": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.31
+      ]
+    },
+    "not": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        1.03
+      ]
+    },
+    "lock not": {
+      "uops": 1,
+      "throughput": [
+        19.8
+      ]
+    },
+    "or": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1.02
+      ]
+    },
+    "lock or": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "out": {
+      "uops": 50,
+      "throughput": [
+        5456.17
+      ]
+    },
+    "outsb": {
+      "uops": 29,
+      "throughput": [
+        19394.08
+      ]
+    },
+    "repe outsb": {
+      "uops": 17,
+      "throughput": [
+        30.9
+      ]
+    },
+    "repne outsb": {
+      "uops": 17,
+      "throughput": [
+        30.9
+      ]
+    },
+    "outsd": {
+      "uops": 29,
+      "throughput": [
+        25877.35
+      ]
+    },
+    "repe outsd": {
+      "uops": 17,
+      "throughput": [
+        31
+      ]
+    },
+    "rex64 repe outsd": {
+      "uops": 17,
+      "throughput": [
+        30.9
+      ]
+    },
+    "repne outsd": {
+      "uops": 17,
+      "throughput": [
+        30.9
+      ]
+    },
+    "rex64 repne outsd": {
+      "uops": 17,
+      "throughput": [
+        30.9
+      ]
+    },
+    "outsw": {
+      "uops": 29,
+      "throughput": [
+        21706.2
+      ]
+    },
+    "repe outsw": {
+      "uops": 17,
+      "throughput": [
+        31
+      ]
+    },
+    "repne outsw": {
+      "uops": 17,
+      "throughput": [
+        30.9
+      ]
+    },
+    "pop": {
+      "uops": 3,
+      "throughput": [
+        1,
+        2
+      ]
+    },
+    "popfw": {
+      "uops": 34,
+      "throughput": [
+        13
+      ]
+    },
+    "push": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        2
+      ]
+    },
+    "pushfw": {
+      "uops": 9,
+      "throughput": [
+        4
+      ]
+    },
+    "pushw": {
+      "uops": 2,
+      "throughput": [
+        1
+      ]
+    },
+    "rcl": {
+      "uops": 9,
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "rcr": {
+      "uops": 7,
+      "throughput": [
+        3,
+        4
+      ]
+    },
+    "rdmsr": {
+      "uops": 109,
+      "throughput": [
+        172.5
+      ]
+    },
+    "rdpmc": {
+      "uops": 23,
+      "throughput": [
+        23.5
+      ]
+    },
+    "rdtsc": {
+      "uops": 27,
+      "throughput": [
+        38
+      ]
+    },
+    "ret": {
+      "uops": 1,
+      "throughput": [
+        23.67
+      ]
+    },
+    "rol": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        1
+      ]
+    },
+    "ror": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        1
+      ]
+    },
+    "sahf": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "sar": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.98
+      ]
+    },
+    "sbb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.98
+      ]
+    },
+    "lock sbb": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "scasb": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasb": {
+      "uops": 78,
+      "throughput": [
+        37.98
+      ]
+    },
+    "repne scasb": {
+      "uops": 78,
+      "throughput": [
+        37.95
+      ]
+    },
+    "scasd": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasd": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne scasd": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "scasw": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasw": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne scasw": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "setb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setbe": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setl": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setle": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setnb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setnbe": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setnl": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setnle": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setno": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setnp": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setns": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setnz": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "seto": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setp": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "sets": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "setz": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ]
+    },
+    "sgdt": {
+      "uops": 13,
+      "throughput": [
+        5
+      ]
+    },
+    "shl": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        1.14
+      ]
+    },
+    "shld": {
+      "uops": 4,
+      "throughput": [
+        1,
+        1.09
+      ]
+    },
+    "shr": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.98
+      ]
+    },
+    "shrd": {
+      "uops": 4,
+      "throughput": [
+        1,
+        1.09
+      ]
+    },
+    "sidt": {
+      "uops": 13,
+      "throughput": [
+        5
+      ]
+    },
+    "sldt": {
+      "uops": 10,
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "rex64 sldt": {
+      "uops": 10,
+      "throughput": [
+        4
+      ]
+    },
+    "smsw": {
+      "uops": 10,
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "stc": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "std": {
+      "uops": 1,
+      "throughput": [
+        4
+      ]
+    },
+    "sti": {
+      "uops": 15,
+      "throughput": [
+        55.5
+      ]
+    },
+    "stosb": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosb": {
+      "uops": 36,
+      "throughput": [
+        9.1
+      ]
+    },
+    "repne stosb": {
+      "uops": 36,
+      "throughput": [
+        9.1
+      ]
+    },
+    "stosd": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosd": {
+      "uops": 50,
+      "throughput": [
+        15
+      ]
+    },
+    "repne stosd": {
+      "uops": 50,
+      "throughput": [
+        15
+      ]
+    },
+    "stosw": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosw": {
+      "uops": 50,
+      "throughput": [
+        15
+      ]
+    },
+    "repne stosw": {
+      "uops": 50,
+      "throughput": [
+        15
+      ]
+    },
+    "str": {
+      "uops": 10,
+      "throughput": [
+        4,
+        4
+      ]
+    },
+    "rex64 str": {
+      "uops": 10,
+      "throughput": [
+        4
+      ]
+    },
+    "sub": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock sub": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "test": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.37
+      ]
+    },
+    "verr": {
+      "uops": 23,
+      "throughput": [
+        114,
+        116
+      ]
+    },
+    "verw": {
+      "uops": 23,
+      "throughput": [
+        114,
+        116
+      ]
+    },
+    "wbinvd": {
+      "uops": 1003,
+      "throughput": [
+        4726.22
+      ]
+    },
+    "wrmsr": {
+      "uops": 111,
+      "throughput": [
+        248
+      ]
+    },
+    "xadd": {
+      "uops": 2,
+      "throughput": [
+        0.38,
+        2
+      ]
+    },
+    "lock xadd": {
+      "uops": 4,
+      "throughput": [
+        19.78
+      ]
+    },
+    "xchg": {
+      "uops": 2,
+      "throughput": [
+        0.42,
+        20
+      ]
+    },
+    "xlat": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ]
+    },
+    "xor": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        1
+      ]
+    },
+    "lock xor": {
+      "uops": 1,
+      "throughput": [
+        19.77
+      ]
+    },
+    "andn": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.31
+      ]
+    },
+    "bextr": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "blsi": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "blsmsk": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "blsr": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "tzcnt": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.43
+      ]
+    },
+    "bzhi": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "mulx": {
+      "uops": 2,
+      "throughput": [
+        0.67,
+        0.67
+      ]
+    },
+    "pdep": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "pext": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "rorx": {
+      "uops": 1,
+      "throughput": [
+        0.36,
+        0.36
+      ]
+    },
+    "sarx": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "shlx": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "shrx": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.33
+      ]
+    },
+    "clflushopt": {
+      "uops": 1,
+      "throughput": [
+        358.2
+      ]
+    },
+    "clflush": {
+      "uops": 1,
+      "throughput": [
+        358.22
+      ]
+    },
+    "clwb": {
+      "uops": 1,
+      "throughput": [
+        358.25
+      ]
+    },
+    "clzero": {
+      "uops": 1,
+      "throughput": [
+        234.67
+      ]
+    },
+    "gf2p8affineinvqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "gf2p8affineqb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "gf2p8mulb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "cdqe": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "cmpsq": {
+      "uops": 6,
+      "throughput": [
+        3
+      ]
+    },
+    "repe cmpsq": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne cmpsq": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "cmpxchg16b": {
+      "uops": 26,
+      "throughput": [
+        10
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "lock cmpxchg16b": {
+      "uops": 26,
+      "throughput": [
+        17.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "cqo": {
+      "uops": 1,
+      "throughput": [
+        0.33
+      ]
+    },
+    "lodsq": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe lodsq": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne lodsq": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "movsq": {
+      "uops": 5,
+      "throughput": [
+        3
+      ]
+    },
+    "repe movsq": {
+      "uops": 54,
+      "throughput": [
+        16
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "repne movsq": {
+      "uops": 54,
+      "throughput": [
+        16
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movsxd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.25
+      ]
+    },
+    "popfq": {
+      "uops": 35,
+      "throughput": [
+        14
+      ]
+    },
+    "pushfq": {
+      "uops": 9,
+      "throughput": [
+        4
+      ]
+    },
+    "scasq": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe scasq": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "repne scasq": {
+      "uops": 3,
+      "throughput": [
+        21
+      ]
+    },
+    "stosq": {
+      "uops": 3,
+      "throughput": [
+        3
+      ]
+    },
+    "repe stosq": {
+      "uops": 50,
+      "throughput": [
+        15
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "repne stosq": {
+      "uops": 50,
+      "throughput": [
+        15
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "lzcnt": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.42
+      ]
+    },
+    "emms": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "maskmovq": {
+      "uops": 32,
+      "throughput": [
+        9
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "movd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movntq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movq": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "packssdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "packsswb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "packuswb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "paddb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "paddd": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "paddq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "paddsb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddusb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddusw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "paddw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pand": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pandn": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pavgb": {
+      "uops": 1,
+      "throughput": [
+        0.2,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pavgw": {
+      "uops": 1,
+      "throughput": [
+        0.42,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpeqb": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.52
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpeqd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpeqw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpgtb": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpgtd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpgtw": {
+      "uops": 1,
+      "throughput": [
+        0.14,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pextrw": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "pinsrw": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaddwd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pmaxsw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaxub": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pminsw": {
+      "uops": 1,
+      "throughput": [
+        0.32,
+        0.47
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pminub": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmulhw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pmullw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "por": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.52
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "psadbw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pshufw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pslld": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psllq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psllw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psrad": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psraw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psrld": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psrlq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psrlw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "psubb": {
+      "uops": 1,
+      "throughput": [
+        0.14,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "psubd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "psubsb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubusb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubusw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psubw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpckhbw": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpckhdq": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.52
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpckhwd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpcklbw": {
+      "uops": 1,
+      "throughput": [
+        0.2,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpckldq": {
+      "uops": 1,
+      "throughput": [
+        0.2,
+        0.52
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpcklwd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pxor": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.52
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movbe": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "movdir64b": {
+      "uops": 3,
+      "throughput": [
+        244.93
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movdiri": {
+      "uops": 1,
+      "throughput": [
+        322.72
+      ]
+    },
+    "pause": {
+      "uops": 8,
+      "throughput": [
+        65
+      ]
+    },
+    "pclmulqdq": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "rdpkru": {
+      "uops": 6,
+      "throughput": [
+        3
+      ]
+    },
+    "wrpkru": {
+      "uops": 7,
+      "throughput": [
+        40
+      ]
+    },
+    "rdpid": {
+      "uops": 1,
+      "throughput": [
+        2
+      ]
+    },
+    "rdpru": {
+      "uops": 17,
+      "throughput": [
+        19.5
+      ]
+    },
+    "rdrand": {
+      "uops": 56,
+      "throughput": [
+        67
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "rdseed": {
+      "uops": 19,
+      "throughput": [
+        46142.65
+      ]
+    },
+    "rdtscp": {
+      "uops": 39,
+      "throughput": [
+        69
+      ]
+    },
+    "rdfsbase": {
+      "uops": 5,
+      "throughput": [
+        4
+      ]
+    },
+    "rdgsbase": {
+      "uops": 5,
+      "throughput": [
+        3
+      ]
+    },
+    "wrfsbase": {
+      "uops": 13,
+      "throughput": [
+        43
+      ]
+    },
+    "wrgsbase": {
+      "uops": 13,
+      "throughput": [
+        43
+      ]
+    },
+    "sha1msg1": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "sha1msg2": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "sha1nexte": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "sha1rnds4": {
+      "uops": 1,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "sha256msg1": {
+      "uops": 2,
+      "throughput": [
+        0.58,
+        0.58
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "sha256msg2": {
+      "uops": 4,
+      "throughput": [
+        2,
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "sha256rnds2": {
+      "uops": 1,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "addps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "addss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "andnps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "andps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cmpps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cmpss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "comiss": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "cvtpi2ps": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cvtps2pi": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtsi2ss": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtss2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.54
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "cvttps2pi": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvttss2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.55
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "divps": {
+      "uops": 1,
+      "latency_cycles": [
+        9,
+        9
+      ],
+      "throughput": [
+        2.5,
+        2.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "divss": {
+      "uops": 1,
+      "latency_cycles": [
+        9
+      ],
+      "throughput": [
+        2.5,
+        2.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "fxsave": {
+      "uops": 111,
+      "throughput": [
+        77
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "fxsave64": {
+      "uops": 111,
+      "throughput": [
+        77
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "ldmxcsr": {
+      "uops": 1,
+      "throughput": [
+        1
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "maxps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "maxss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "minps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "minss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "movaps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movhlps": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movhps": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "movlhps": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movlps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movmskps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movntps": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movss": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movups": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "mulps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "mulss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "orps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmovmskb": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "pmulhuw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "prefetchnta": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "prefetcht0": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "prefetcht1": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "prefetcht2": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ]
+    },
+    "rcpps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "rcpss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "rsqrtps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "rsqrtss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "sfence": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "shufps": {
+      "uops": 1,
+      "throughput": [
+        0.28,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "sqrtps": {
+      "uops": 1,
+      "throughput": [
+        4.5,
+        4.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "sqrtss": {
+      "uops": 1,
+      "throughput": [
+        4.5,
+        4.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "stmxcsr": {
+      "uops": 2,
+      "throughput": [
+        14
+      ],
+      "ports": [
+        0,
+        1,
+        2
+      ]
+    },
+    "subps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "subss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "ucomiss": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "unpckhps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "unpcklps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "xorps": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "addpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "addsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "andnpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "andpd": {
+      "uops": 1,
+      "throughput": [
+        0.28,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cmppd": {
+      "uops": 1,
+      "throughput": [
+        0.46,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "comisd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.52
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "cvtdq2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtdq2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtpd2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtpd2pi": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtpd2ps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtpi2pd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cvtps2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtps2pd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtsd2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.55
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "cvtsd2ss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtsi2sd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvtss2sd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvttpd2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvttpd2pi": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvttps2dq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "cvttsd2si": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.55
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "divpd": {
+      "uops": 1,
+      "latency_cycles": [
+        12
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "divsd": {
+      "uops": 1,
+      "latency_cycles": [
+        12
+      ],
+      "throughput": [
+        4,
+        4
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "lfence": {
+      "uops": 1,
+      "throughput": [
+        11
+      ]
+    },
+    "maskmovdqu": {
+      "uops": 59,
+      "throughput": [
+        17
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "maxpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "maxsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "mfence": {
+      "uops": 6,
+      "throughput": [
+        82.22
+      ]
+    },
+    "minpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "minsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "movapd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movdq2q": {
+      "uops": 1,
+      "throughput": [
+        0.25
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movdqa": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movdqu": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movhpd": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "movlpd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movmskpd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movntdq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movnti": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "movntpd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movq2dq": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movupd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "mulpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "mulsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "orpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmuludq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pshufd": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pshufhw": {
+      "uops": 1,
+      "throughput": [
+        0.31,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pshuflw": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pslldq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "psrldq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "psubq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpckhqdq": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "punpcklqdq": {
+      "uops": 1,
+      "throughput": [
+        0.28,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "shufpd": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "sqrtpd": {
+      "uops": 1,
+      "latency_cycles": [
+        19
+      ],
+      "throughput": [
+        7.5,
+        7.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "sqrtsd": {
+      "uops": 1,
+      "throughput": [
+        7.5,
+        7.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "subpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "subsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "ucomisd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "unpckhpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "unpcklpd": {
+      "uops": 1,
+      "throughput": [
+        0.28,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "xorpd": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "addsubpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "addsubps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "haddpd": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "haddps": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "hsubpd": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "hsubps": {
+      "uops": 4,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        3
+      ]
+    },
+    "lddqu": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "movddup": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movshdup": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movsldup": {
+      "uops": 1,
+      "throughput": [
+        0.25,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "blendpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "blendps": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "blendvpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "blendvps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "crc32": {
+      "uops": 1,
+      "throughput": [
+        0.44,
+        0.5
+      ]
+    },
+    "dppd": {
+      "uops": 3,
+      "throughput": [
+        3,
+        6
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "dpps": {
+      "uops": 8,
+      "throughput": [
+        4,
+        7
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "extractps": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "insertps": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "movntdqa": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ]
+    },
+    "mpsadbw": {
+      "uops": 4,
+      "throughput": [
+        2,
+        3
+      ],
+      "ports": [
+        0,
+        1,
+        2
+      ]
+    },
+    "packusdw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pblendvb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pblendw": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pcmpeqq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pcmpestri": {
+      "uops": 8,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "pcmpestriq": {
+      "uops": 8,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "pcmpestrm": {
+      "uops": 7,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "pcmpestrmq": {
+      "uops": 7,
+      "throughput": [
+        3,
+        4
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "pcmpgtq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pcmpistri": {
+      "uops": 4,
+      "throughput": [
+        2,
+        3
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "pcmpistrm": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "pextrb": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "pextrd": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "pextrq": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "phminposuw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pinsrb": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pinsrd": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pinsrq": {
+      "uops": 2,
+      "throughput": [
+        1,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaxsb": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaxsd": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaxud": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaxuw": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pminsb": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pminsd": {
+      "uops": 1,
+      "throughput": [
+        0.3,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pminud": {
+      "uops": 1,
+      "throughput": [
+        0.23,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pminuw": {
+      "uops": 1,
+      "throughput": [
+        0.33,
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmovsxbd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxbq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxbw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxdq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxwd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovsxwq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxbd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxbq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxbw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxdq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxwd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmovzxwq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "pmuldq": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pmulld": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "popcnt": {
+      "uops": 1,
+      "throughput": [
+        0.38,
+        0.42
+      ]
+    },
+    "ptest": {
+      "uops": 2,
+      "throughput": [
+        0.5,
+        0.53
+      ],
+      "ports": [
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "roundpd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "roundps": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "roundsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "roundss": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        2,
+        3
+      ]
+    },
+    "extrq": {
+      "uops": 2,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "insertq": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "movntsd": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "movntss": {
+      "uops": 1,
+      "throughput": [
+        0.5
+      ],
+      "ports": [
+        4,
+        5
+      ]
+    },
+    "pabsb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pabsd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "pabsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "palignr": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "phaddd": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "phaddsw": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "phaddw": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "phsubd": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "phsubsw": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "phsubw": {
+      "uops": 3,
+      "throughput": [
+        2,
+        2
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "pmaddubsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pmulhrsw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        1
+      ]
+    },
+    "pshufb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        1,
+        2
+      ]
+    },
+    "psignb": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psignd": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "psignw": {
+      "uops": 1,
+      "throughput": [
+        0.5,
+        0.5
+      ],
+      "ports": [
+        0,
+        3
+      ]
+    },
+    "xgetbv": {
+      "uops": 52,
+      "throughput": [
+        48
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsave": {
+      "uops": 159,
+      "throughput": [
+        107
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsave64": {
+      "uops": 159,
+      "throughput": [
+        107.5
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsetbv": {
+      "uops": 59,
+      "throughput": [
+        167.2
+      ]
+    },
+    "xsavec": {
+      "uops": 165,
+      "throughput": [
+        117
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsavec64": {
+      "uops": 165,
+      "throughput": [
+        117
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsaveopt": {
+      "uops": 159,
+      "throughput": [
+        106
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsaveopt64": {
+      "uops": 159,
+      "throughput": [
+        105.75
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsaves": {
+      "uops": 165,
+      "throughput": [
+        108
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    },
+    "xsaves64": {
+      "uops": 165,
+      "throughput": [
+        111
+      ],
+      "ports": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ]
+    }
+  }
+}

@@ -87,7 +87,6 @@ def _file_df(seed=0):
     return df
 
 
-
 class TestCompareInputs(unittest.TestCase):
     def test_t_critical_validation(self):
         with self.assertRaises(ValueError):
@@ -129,7 +128,11 @@ class TestCompareInputs(unittest.TestCase):
         with self.assertRaises(ValueError):
             comp.compare(
                 pd.DataFrame(
-                    {"file": ["a", "b"], "name": ["x", "y"], "mode": ["latency", "latency"]}
+                    {
+                        "file": ["a", "b"],
+                        "name": ["x", "y"],
+                        "mode": ["latency", "latency"],
+                    }
                 )
             )
 

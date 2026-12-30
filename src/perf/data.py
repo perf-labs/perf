@@ -38,8 +38,8 @@ import pandas as pd
 import tabulate
 
 from . import cfg as _cfg
-from .core.elf import region
-from .core.pmc import (
+from .elf import region
+from .pmc import (
     _is_duration_event,
     _split_list,
     dumps_json_bytes,
@@ -111,7 +111,7 @@ __all__ = [
 
 _FIELDS = "comm,pid,time,period,event,ip,sym,dso"
 _CONFIG_PREFIX = "config."
-_DATA_BUCKETS = ("regs", "mem")
+_DATA_BUCKETS = ("reg", "mem")
 _DATA_PREFIX = "data."
 _IDENTITY_COLUMNS = ("file", "name", "mode")
 _NON_METRIC_COLUMNS = frozenset(

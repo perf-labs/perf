@@ -39,7 +39,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import perf.core.pmc as _core_mod
+import perf.pmc as _core_mod
 from perf import prof
 from perf.arch.x86_64 import (
     _JMP_OP,
@@ -54,7 +54,8 @@ from perf.arch.x86_64 import (
     profile_ring_layout as ring_layout,
 )
 from perf.cfg import perfconfig_value as _perfconfig_value
-from perf.core.pmc import (
+from perf.data import region
+from perf.pmc import (
     _PTRACE_CONT,
     _PTRACE_DETACH,
     _PTRACE_PEEKTEXT,
@@ -67,7 +68,6 @@ from perf.core.pmc import (
     remote_syscall,
     signed_rax,
 )
-from perf.data import region
 from perf.prof import (
     RingReader,
     _resolve_single_side,
@@ -98,7 +98,7 @@ LIB = Path(__file__).resolve().parent.parent / "lib" / "perf"
 
 
 def _needs_perf(event="cycles"):
-    from perf.core import pmc as core
+    from perf import pmc as core
 
     try:
         c = core.open_event(event)
@@ -1054,7 +1054,7 @@ class TestTrackOverheadCalib(unittest.TestCase):
         self.assertEqual(len(b_live), len(b_tiny) + 3)
 
     def _needs_rdpmc(self):
-        from perf.core import pmc as core
+        from perf import pmc as core
 
         try:
             c = core.open_event("cycles")
@@ -1784,7 +1784,7 @@ class TestProfileCleanup(unittest.TestCase):
 
 class TestProfileThreadSafety(unittest.TestCase):
     def test_profile_shares_the_process_fork_lock(self):
-        import perf.core.pmc as core_mod
+        import perf.pmc as core_mod
 
         prof_mod = importlib.import_module("perf.prof")
         self.assertIs(prof_mod._FORK_LOCK, core_mod._FORK_LOCK)
@@ -1998,7 +1998,7 @@ class TestProfileAddressValidation(unittest.TestCase):
             prof._validate_track_points(exe, [{"name": "mid", "addr": mid}])
 
     def test_elf_function_bounds_include_functions(self):
-        from perf.core.elf import _elf_function_bounds
+        from perf.elf import _elf_function_bounds
 
         bounds = _elf_function_bounds(self.exe)
         self.assertTrue(bounds)
@@ -2010,7 +2010,7 @@ class TestProfileAddressValidation(unittest.TestCase):
         self.assertTrue(any(start <= work_start < end for start, end in bounds))
 
     def test_elf_function_bounds_missing_file_returns_empty(self):
-        from perf.core.elf import _elf_function_bounds
+        from perf.elf import _elf_function_bounds
 
         self.assertEqual(_elf_function_bounds("/nonexistent-perf-test"), [])
 
@@ -2059,7 +2059,7 @@ class TestRemoteMmapShared(unittest.TestCase):
             patch.object(
                 _core_mod,
                 "setregs",
-                side_effect=lambda _pid, regs: seen.setdefault("regs", regs),
+                side_effect=lambda _pid, regs: seen.setdefault("reg", regs),
             ),
             patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
             patch.object(_core_mod, "write_mem"),
@@ -2070,7 +2070,7 @@ class TestRemoteMmapShared(unittest.TestCase):
                 remote_mmap(123, 1, fd=9, shared=True, hint=0x5000, anchor=0x400000),
                 0x7000000,
             )
-        regs = seen["regs"]
+        regs = seen["reg"]
         self.assertEqual(regs.r8, 9)
         self.assertEqual(regs.r10, _track_mod.mmap.MAP_SHARED)
         self.assertEqual(regs.rdi, 0x5000)
@@ -2084,7 +2084,7 @@ class TestRemoteMmapShared(unittest.TestCase):
             patch.object(
                 _core_mod,
                 "setregs",
-                side_effect=lambda _pid, regs: seen.setdefault("regs", regs),
+                side_effect=lambda _pid, regs: seen.setdefault("reg", regs),
             ),
             patch.object(_core_mod, "read_mem", return_value=b"\x90" * 8),
             patch.object(_core_mod, "write_mem"),
@@ -2092,7 +2092,7 @@ class TestRemoteMmapShared(unittest.TestCase):
             patch.object(_core_mod, "waitpid", return_value=0),
         ):
             remote_mmap(123, 1, shared=True, anchor=0x400000)
-        self.assertEqual(seen["regs"].r8, 0xFFFFFFFFFFFFFFFF)
+        self.assertEqual(seen["reg"].r8, 0xFFFFFFFFFFFFFFFF)
 
 
 class TestLoadBiasUnit(unittest.TestCase):
@@ -2974,7 +2974,7 @@ class TestElfImageEnd(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             path = fh.name
         self.addCleanup(os.unlink, path)
-        with patch("perf.core.elf.ELFFile", return_value=elf):
+        with patch("perf.elf.ELFFile", return_value=elf):
             self.assertEqual(_elf_image_end(path), 0x2080)
 
 
@@ -3367,6 +3367,7 @@ class TestProfileApiConsistency(unittest.TestCase):
         ):
             profile(Path("/tmp/a.out"), event=["duration_time"])
 
+
 class TestProfPureHelpers(unittest.TestCase):
     def test_subtract_overhead(self):
         self.assertEqual(prof._subtract_overhead(10, 3), 7)
@@ -3415,6 +3416,7 @@ class TestProfPureHelpers(unittest.TestCase):
             lay = prof._init_ring_file(path, ["cycles"], 8)
             self.assertIn("total", lay)
             self.assertGreater(Path(path).stat().st_size, 0)
+
 
 class TestProfCalibrationHelpers(unittest.TestCase):
     def test_warn_calibration_prints(self):

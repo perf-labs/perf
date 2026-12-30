@@ -82,7 +82,7 @@ def as_set(value):
 
 def synth_regs(stderr, name):
     data = parse_synth(stderr)
-    return as_set((data.get("regs") or {}).get(name))
+    return as_set((data.get("reg") or {}).get(name))
 
 
 def row_values(rows, asm, key="rdi"):
@@ -295,7 +295,7 @@ assert row_values(store_rows, "mov eax, 2") == set()
 assert row_data_values(store_rows, "0x41000000000") == {7}
 store_synth = parse_synth(store_err)
 assert as_set(store_synth["mem"]["0x41000000000"]) == {7}
-assert as_set(store_synth["regs"]["rsi"]) == {7}
+assert as_set(store_synth["reg"]["rsi"]) == {7}
 
 (_, libc_branch_rows, _), _, _ = run_pair(BINARY, "libc_branch", want=expected(1, 0, 5))
 assert any(
@@ -326,9 +326,9 @@ assert row_values(libc_false_rows, "mov eax, 2") == {0x41000000000}
     BINARY, "main", extra=["--data.rdi=1"], want=expected(1, 0, 4)
 )
 main_synth = parse_synth(main_err)
-assert as_set(main_synth["regs"]["rdi"]) == {1}
-assert as_set(main_synth["regs"]["rsi"]) == {0x4200000000}
-assert as_set(main_synth["regs"]["rdx"]) == {0x4200000010}
+assert as_set(main_synth["reg"]["rdi"]) == {1}
+assert as_set(main_synth["reg"]["rsi"]) == {0x4200000000}
+assert as_set(main_synth["reg"]["rdx"]) == {0x4200000010}
 assert main_synth["mem"]["0x4200000000"] == 0x4200000100
 assert row_data_values(main_rows, "rdi") == {1}
 assert row_data_values(main_rows, "0x4200000000") == {0x4200000100}
@@ -363,7 +363,7 @@ assert_rows_within(inline_rows, inline_ranges, ("inline_caller",))
 assert row_data_values(snippet_rows, "rdi") == {0x41000000000}
 assert row_data_values(snippet_rows, "0x41000000000") == {42}
 snippet_synth = parse_synth(snippet_err)
-assert as_set(snippet_synth["regs"]["rdi"]) == {0x41000000000}
+assert as_set(snippet_synth["reg"]["rdi"]) == {0x41000000000}
 assert as_set(snippet_synth["mem"]["0x41000000000"]) == {42}
 
 print("EXPLORE_PATHS_OK")

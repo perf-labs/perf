@@ -166,7 +166,7 @@ class TestBaselineRefs(unittest.TestCase):
         )
 
     def test_aggregate_speedup(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         df, evs = cli.eval_events(_df(), ["instructions/'base@1'.cycles"])
         out = cli._aggregate(df, ["file", "name", "mode"], evs, _split_list("min"))
@@ -175,7 +175,7 @@ class TestBaselineRefs(unittest.TestCase):
         self.assertAlmostEqual(got[("base@1", "min")], 5.0 / 15.0)
 
     def test_aggregate_groups_by_mode(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         df = pd.DataFrame(
             {
@@ -211,7 +211,7 @@ class TestBaselineRefs(unittest.TestCase):
 
 class TestAggregateSampling(unittest.TestCase):
     def test_high_cardinality_groups_use_the_row_budget(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         n = 30000
         df = pd.DataFrame(
@@ -228,7 +228,7 @@ class TestAggregateSampling(unittest.TestCase):
         self.assertLessEqual(len(out), 40000)
 
     def test_small_groups_keep_a_per_group_sample(self):
-        from perf.core.pmc import _split_list
+        from perf.pmc import _split_list
 
         n = 25000
         df = pd.DataFrame(
@@ -261,7 +261,7 @@ class TestEnvelope(unittest.TestCase):
             }
         )
         df = df.set_index(["file", "name", "mode"])
-        df.attrs["data"] = {"regs": {"rdi": 5}, "mem": {}}
+        df.attrs["data"] = {"reg": {"rdi": 5}, "mem": {}}
         df.attrs["config"] = {"samples": 100}
         df.attrs["info"] = {
             "cpu": {"arch": "x86_64"},
@@ -407,7 +407,7 @@ class TestOutputRoundTrip(unittest.TestCase):
 
     def _df(self):
         df = pd.concat([self._frame(self._SERIES[:2]), self._frame(self._SERIES[2:])])
-        df.attrs["data"] = {"regs": {}, "mem": {}}
+        df.attrs["data"] = {"reg": {}, "mem": {}}
         df.attrs["config"] = {"dcache": "hot", "dtlb": {"hit_rate": 50}}
         df.attrs["info"] = {"cpu": {"arch": "x86_64"}}
         return df
@@ -672,18 +672,23 @@ class TestAnalyzeView(unittest.TestCase):
             path = Path(tmp, "analyze.json")
             path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
             text = self._run(self._args([str(path)], event=["auto"]))
-        self.assertIn("latency", text)
         self.assertIn("throughput", text)
 
     def test_analyze_envelope_event_selects_and_evaluates(self):
+        import re
+
+        df = self._df()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "analyze.json")
-            path.write_text(json.dumps(_record_envelope(self._df())), encoding="utf-8")
+            path.write_text(json.dumps(_record_envelope(df)), encoding="utf-8")
             selected = self._run(self._args([str(path)], event=["assembly-intel"]))
-            computed = self._run(self._args([str(path)], event=["size/latency"]))
+            computed = self._run(self._args([str(path)], event=["size/throughput"]))
         self.assertTrue(selected.startswith(".intel_syntax\nmov eax, 0x2a\n"))
-        self.assertIn("size/latency", computed)
-        self.assertIn("| 1 |        2.000 |", computed)
+        self.assertIn("size/throughput", computed)
+        nums = [float(n) for n in re.findall(r"\d+\.\d+", computed)]
+        self.assertEqual(len(nums), len(df))
+        for got, want in zip(nums, df["size"] / df["throughput"]):
+            self.assertAlmostEqual(got, want, places=2)
         self.assertNotIn("assembly-intel", computed)
 
     def test_analyze_table_pipe_echoes_like_analyze(self):

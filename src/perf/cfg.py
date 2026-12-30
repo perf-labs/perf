@@ -86,7 +86,7 @@ __all__ = [
 _PERFCONFIG = ".perfconfig"
 _PERFCONFIG_COMMENTS = ("#", ";")
 _GLOBAL_ALIASES = "perfconfig.global-aliases"
-_INSTALLED_NAMES = ("perfconfig",)
+_INSTALLED_NAMES = ("cfg.ini", "perfconfig")
 _ALIAS_VALUE_KEYS = frozenset({"event", "sort-by", "sort_by", "group-by", "groupby"})
 _ALIAS_VALUE_OPTIONS = frozenset(
     {"-e", "--event", "--sort-by", "sort-by", "--group-by", "group-by"}
@@ -847,11 +847,6 @@ def _installed_perfconfig_path_dynamic():
     except OSError:
         return None
     candidates = [base / name for name in _INSTALLED_NAMES]
-    for idx in (2, 1):
-        try:
-            candidates.append(base.parents[idx] / "etc" / "perfconfig")
-        except IndexError:
-            pass
     try:
         data = Path(sysconfig.get_path("data"))
         candidates.extend(data / "perf" / name for name in _INSTALLED_NAMES)

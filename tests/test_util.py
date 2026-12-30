@@ -435,7 +435,7 @@ class TestProgress(unittest.TestCase):
         with (
             patch.object(bm, "_ProgressBar", FakeBar),
             patch.dict(bm.os.environ, {"_PERF_BENCH_ISOLATED": ""}),
-            patch("perf.core.elf.is_shared_library", return_value=True),
+            patch("perf.elf.is_shared_library", return_value=True),
             patch.object(bm.subprocess, "run", return_value=done),
         ):
             self.assertEqual(bm._isolated_library_run(args), 0)
@@ -526,6 +526,44 @@ class TestUtilHelpers(unittest.TestCase):
             p.set_total(5)
             self.assertEqual(p._done, 1)
 
+    def test_progress_lock_blocks_updates_but_step_forces(self):
+        p = util.Progress(2, "x", quiet=True)
+        self.assertIs(p.lock(), p)
+        p.update("y")
+        p.begin("stage")
+        p.set_total(9)
+        p.advance()
+        p.end()
+        self.assertEqual(p._done, 0)
+        self.assertEqual(p._total, 2)
+        self.assertNotEqual(p._description, "y")
+        p.step("stepped")
+        self.assertEqual(p._done, 1)
+        self.assertEqual(p._description, "stepped")
+        p.step()
+        self.assertEqual(p._done, 2)
+
+    def test_progress_step_with_bar_and_failing_refresh(self):
+        p = util.Progress(2, "x", quiet=True)
+        p._bar = Mock()
+        p._task = 1
+        p.step("label")
+        self.assertEqual(p._done, 1)
+        p._bar.refresh.side_effect = RuntimeError("boom")
+        p.advance()
+        self.assertEqual(p._done, 2)
+        p._bar = None
+        p._refresh()
+
+    def test_with_progress_inside_active_progress(self):
+
+        @util.with_progress(1, "inner")
+        def inner():
+            return 7
+
+        with util.Progress(1, "outer", quiet=True):
+            self.assertEqual(inner(), 7)
+
     def test_progress_methods_without_bar(self):
         p = util.Progress(2, "x", quiet=True)
         p.update("y")
@@ -536,6 +574,7 @@ class TestUtilHelpers(unittest.TestCase):
 
     def test_with_progress_quiet_bool(self):
         with patch.object(util, "Progress") as progress_cls:
+
             @util.with_progress(1, "x", quiet=True)
             def f():
                 return "ran"
@@ -596,7 +635,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--config.repeat=notanum", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--config.repeat=notanum", "ls:main"], allow_mode=False
+            )
 
     def test_parse_option_value_types(self):
         self.assertEqual(util.parse_option_value("'abc'"), "abc")
@@ -616,6 +657,7 @@ class TestUtilHelpers(unittest.TestCase):
 
     def test_with_progress_quiet_callable(self):
         with patch.object(util, "Progress") as progress_cls:
+
             @util.with_progress(1, "x", quiet=lambda bound: bound.get("q"))
             def f(q=False):
                 return q
@@ -668,7 +710,7 @@ class TestUtilHelpers(unittest.TestCase):
         )
         self.assertEqual(args.target, "ls:main")
         self.assertEqual(args.config["dcache"]["hit_rate"], 80)
-        self.assertEqual(args.data["regs"]["rax"], 1)
+        self.assertEqual(args.data["reg"]["rax"], 1)
 
     def test_parse_target_args_data_overrides(self):
         import argparse
@@ -682,7 +724,7 @@ class TestUtilHelpers(unittest.TestCase):
             ["--data.rax=7", "ls:main"],
             allow_mode=False,
         )
-        self.assertEqual(args.data["regs"]["rax"], 7)
+        self.assertEqual(args.data["reg"]["rax"], 7)
 
     def test_parse_target_args_unknown_config(self):
         import argparse
@@ -692,7 +734,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--config.nope=1", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--config.nope=1", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_config_file(self):
         import argparse
@@ -704,7 +748,9 @@ class TestUtilHelpers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "c.json"
             cfg.write_text('{"icache": 70}')
-            args = util.parse_target_args(parser, ["--config", str(cfg), "ls:main"], allow_mode=False)
+            args = util.parse_target_args(
+                parser, ["--config", str(cfg), "ls:main"], allow_mode=False
+            )
         self.assertEqual(args.config["icache"], 70)
 
     def test_parse_target_args_data_file(self):
@@ -718,9 +764,11 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--data", default=None)
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "d.json"
-            p.write_text('{"regs":{"rbx":9}}')
-            args = util.parse_target_args(parser, ["--data", str(p), "ls:main"], allow_mode=False)
-        self.assertEqual(args.data["regs"]["rbx"], 9)
+            p.write_text('{"reg":{"rbx":9}}')
+            args = util.parse_target_args(
+                parser, ["--data", str(p), "ls:main"], allow_mode=False
+            )
+        self.assertEqual(args.data["reg"]["rbx"], 9)
 
     def test_parse_target_args_invalid_data_json(self):
         import argparse
@@ -750,7 +798,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--config.not_a_key=1", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--config.not_a_key=1", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_data_bracket_and_mem(self):
         import argparse
@@ -764,7 +814,7 @@ class TestUtilHelpers(unittest.TestCase):
             ["--data[rbx]=11", "--data.0x1000=0x22", "ls:main"],
             allow_mode=False,
         )
-        self.assertEqual(args.data["regs"]["rbx"], 11)
+        self.assertEqual(args.data["reg"]["rbx"], 11)
         self.assertEqual(args.data["mem"]["0x1000"], 0x22)
 
     def test_parse_target_args_backend_and_branch(self):
@@ -832,7 +882,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data.x[0]=1", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data.x[0]=1", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_data_dotted_form_rejected(self):
         import argparse
@@ -842,7 +894,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data.rbx.x=1", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data.rbx.x=1", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_unknown_data_key(self):
         import argparse
@@ -852,7 +906,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data.foo.bar=1", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data.foo.bar=1", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_branch_bool_and_cache_rate(self):
         import argparse
@@ -906,7 +962,7 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--data", default=None)
         args = util.parse_target_args(
             parser,
-            ['--config.code.align=[16,32]', "ls:main"],
+            ["--config.code.align=[16,32]", "ls:main"],
             allow_mode=False,
         )
         self.assertIsInstance(args.config["code"], list)
@@ -929,7 +985,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data", "{bad}", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data", "{bad}", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_missing_config_key(self):
         import argparse
@@ -940,6 +998,179 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
             util.parse_target_args(parser, ["--config.=1", "ls:main"], allow_mode=False)
+
+    def _parse_lenient(self, argv):
+        import argparse
+
+        parser = argparse.ArgumentParser(prog="perf-benchmark")
+        parser.add_argument("target")
+        parser.add_argument("--config", default=None)
+        parser.add_argument("--data", default=None)
+        errs = []
+        parser.error = errs.append
+        args = util.parse_target_args(parser, argv, allow_mode=False)
+        return args, errs
+
+    def test_parse_target_args_value_errors_are_reported(self):
+
+        _args, errs = self._parse_lenient(["--data.rdi={baditem}", "ls:main"])
+        self.assertTrue(any("invalid dict item" in e for e in errs), errs)
+        _args, errs = self._parse_lenient(["--config.dcache={baditem}", "ls:main"])
+        self.assertTrue(any("invalid dict item" in e for e in errs), errs)
+        _args, errs = self._parse_lenient(["--data[0x1000:]=256", "ls:main"])
+        self.assertTrue(any("byte range value" in e for e in errs), errs)
+        _args, errs = self._parse_lenient(["--data[0x1000:]=[1,300]", "ls:main"])
+        self.assertTrue(any("byte range value" in e for e in errs), errs)
+        _args, errs = self._parse_lenient(["--data[0x1000:]=[]", "ls:main"])
+        self.assertTrue(any("unknown data key" in e for e in errs), errs)
+
+    def test_parse_target_args_rejected_forms_continue_leniently(self):
+
+        args, errs = self._parse_lenient(["--data.x[0]=1", "ls:main"])
+        self.assertTrue(any("unknown data key" in e for e in errs), errs)
+        self.assertIsNone(args.data)
+        args, errs = self._parse_lenient(["--data.rbx.x=1", "ls:main"])
+        self.assertTrue(any("unknown data key" in e for e in errs), errs)
+        args, errs = self._parse_lenient(["ls:main", "-z=1"])
+        self.assertTrue(any("unknown argument: -z=1" in e for e in errs), errs)
+        _args, errs = self._parse_lenient(["--config.backend.bogus=1", "ls:main"])
+        self.assertTrue(any("backend.bogus" in e for e in errs), errs)
+
+    def test_parse_target_args_empty_bracket_and_dotted_keys(self):
+        import argparse
+
+        for argv in (
+            ["--config.[0x1000]=1", "ls:main"],
+            ["--config..=1", "ls:main"],
+        ):
+            parser = argparse.ArgumentParser(prog="perf-benchmark")
+            parser.add_argument("target")
+            parser.add_argument("--config", default=None)
+            parser.add_argument("--data", default=None)
+            with self.assertRaises(SystemExit):
+                util.parse_target_args(parser, argv, allow_mode=False)
+
+    def test_parse_target_args_cache_shortcut_and_branch_value(self):
+        import argparse
+
+        parser = argparse.ArgumentParser(prog="perf-benchmark")
+        parser.add_argument("target")
+        parser.add_argument("--config", default=None)
+        parser.add_argument("--data", default=None)
+        with self.assertRaises(SystemExit):
+            util.parse_target_args(
+                parser,
+                ["--config.dcache=bogusshortcut", "--config.dcache.L1=80", "ls:main"],
+                allow_mode=False,
+            )
+        _args, errs = self._parse_lenient(
+            ["--config.branch=boguspred", "--config.branch[0x1000]=1", "ls:main"]
+        )
+        self.assertTrue(any("branch prediction" in e for e in errs), errs)
+        _args, errs = self._parse_lenient(["--config.dcache=bogusshortcut", "ls:main"])
+        self.assertTrue(errs)
+
+    def test_parse_target_args_nested_and_sweep_branches(self):
+
+        args, _errs = self._parse_lenient(["--config.thread.a.b=1", "ls:main"])
+        self.assertEqual(args.config["thread"][0][0]["a"], {"b": 1})
+        args, _errs = self._parse_lenient(["--config.code.a.b=[1,2]", "ls:main"])
+        self.assertEqual(
+            args.config["code"],
+            [{"align": 1, "a": {"b": 1}}, {"align": 1, "a": {"b": 2}}],
+        )
+        args, _errs = self._parse_lenient(
+            [
+                '--config.code=[{"align":16},{"align":16}]',
+                "--config.code.a.b=[1,2]",
+                "ls:main",
+            ]
+        )
+        self.assertEqual(len(args.config["code"]), 2)
+        args, _errs = self._parse_lenient(
+            ["--config.branch[0x1000]=predictable", "ls:main"]
+        )
+        self.assertEqual(args.config["branch"][0]["0x1000"], "predictable")
+
+    def test_parse_target_args_address_alternatives_from_file(self):
+        import json
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump({"branch": None, "dcache": {"L1": "hot"}}, handle)
+            cfg_path = handle.name
+        self.addCleanup(lambda: Path(cfg_path).unlink(missing_ok=True))
+        args, _errs = self._parse_lenient(
+            [f"--config={cfg_path}", "--config.branch[0x1000]=predictable", "ls:main"]
+        )
+        self.assertEqual(args.config["branch"], {"0x1000": "predictable"})
+        args, _errs = self._parse_lenient(
+            [f"--config={cfg_path}", "--config.dcache.L1[0x1000]=hot", "ls:main"]
+        )
+        self.assertEqual(args.config["dcache"]["L1"], {"0x1000": "hot"})
+
+    def test_parse_target_args_unreadable_data_file(self):
+        import os
+
+        if getattr(os, "geteuid", lambda: 1)() == 0:
+            self.skipTest("root can read regardless of mode bits")
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            handle.write("{}")
+            data_path = handle.name
+        os.chmod(data_path, 0)
+
+        def restore():
+            os.chmod(data_path, 0o600)
+            Path(data_path).unlink(missing_ok=True)
+
+        self.addCleanup(restore)
+        _args, errs = self._parse_lenient(["--data", data_path, "ls:main"])
+        self.assertTrue(any("cannot read --data" in e for e in errs), errs)
+
+    def test_parse_target_args_remaining_branches(self):
+        import argparse
+
+        args, _errs = self._parse_lenient(
+            [
+                "--config.dcache.L1.hit_rate=90",
+                "--config.dcache.L1[0x1000]=hot",
+                "ls:main",
+            ]
+        )
+        self.assertEqual(args.config["dcache"]["L1"], {"hit_rate": 90, "0x1000": "hot"})
+        args, _errs = self._parse_lenient(
+            ["--config.icache=hot", "--config.icache.L1i=80", "ls:main"]
+        )
+        self.assertEqual(args.config["icache"], {"hit_rate": 100, "L1i": 80})
+        args, _errs = self._parse_lenient(
+            [
+                '--config.code=[{"align":16,"a":{"z":1}}]',
+                "--config.code.a.b=[3,4]",
+                "ls:main",
+            ]
+        )
+        self.assertEqual(args.config["code"][0]["a"], {"z": 1, "b": 3})
+        args, _errs = self._parse_lenient(
+            ["--config.thread.a.b=1", "--config.thread.a.c=2", "ls:main"]
+        )
+        self.assertEqual(args.config["thread"][0][0]["a"], {"b": 1, "c": 2})
+        parser = argparse.ArgumentParser(prog="perf-benchmark")
+        parser.add_argument("target")
+        parser.add_argument("--config", default=None)
+        parser.add_argument("--data", default=None)
+        with self.assertRaises(SystemExit):
+            util.parse_target_args(
+                parser, ["--config.icache.L1[0x1000]=hot", "ls:main"], allow_mode=False
+            )
+
+    def test_with_progress_unbindable_arguments(self):
+
+        @util.with_progress(1, "x")
+        def needs_arg(value):
+            return value
+
+        with self.assertRaises(TypeError):
+            # pylint: disable-next=no-value-for-parameter
+            needs_arg()
 
     def test_progress_refresh_swallows_exception(self):
         p = util.Progress(1, "x", quiet=True)
@@ -1008,11 +1239,6 @@ class TestUtilHelpers(unittest.TestCase):
         self.assertEqual(sys.stdin, orig_stdin)
         shell.assert_called_once()
 
-
-
-
-
-
     def test_parse_target_args_invalid_data_value(self):
         import argparse
 
@@ -1021,7 +1247,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data.rdi={bad}", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data.rdi={bad}", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_invalid_config_override_value(self):
         import argparse
@@ -1031,7 +1259,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--config.foo={bad}", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--config.foo={bad}", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_data_bracket_register(self):
         import argparse
@@ -1040,8 +1270,10 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("target")
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
-        args = util.parse_target_args(parser, ["--data[rax]=5", "ls:main"], allow_mode=False)
-        self.assertEqual(args.data["regs"]["rax"], 5)
+        args = util.parse_target_args(
+            parser, ["--data[rax]=5", "ls:main"], allow_mode=False
+        )
+        self.assertEqual(args.data["reg"]["rax"], 5)
 
     def test_parse_target_args_rejects_non_object_data(self):
         import argparse
@@ -1051,7 +1283,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data", "[1,2]", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data", "[1,2]", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_rejects_unknown_backend_name(self):
         import argparse
@@ -1061,7 +1295,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--config.backend.nope=1", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--config.backend.nope=1", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_rejects_missing_config_path(self):
         import argparse
@@ -1071,7 +1307,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--config=not_a_file.json", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--config=not_a_file.json", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_rejects_data_file_read_error(self):
         import argparse
@@ -1081,7 +1319,9 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--config", default=None)
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
-            util.parse_target_args(parser, ["--data", "/no/such/data.json", "ls:main"], allow_mode=False)
+            util.parse_target_args(
+                parser, ["--data", "/no/such/data.json", "ls:main"], allow_mode=False
+            )
 
     def test_parse_target_args_code_sweep(self):
         import argparse
@@ -1110,7 +1350,11 @@ class TestUtilHelpers(unittest.TestCase):
             ["--config.branch.mem[0x1000]=predictable", "ls:main"],
             allow_mode=False,
         )
-        branch = args.config["branch"][0] if isinstance(args.config["branch"], list) else args.config["branch"]
+        branch = (
+            args.config["branch"][0]
+            if isinstance(args.config["branch"], list)
+            else args.config["branch"]
+        )
         self.assertIn("0x1000", branch["mem"])
 
     def test_parse_target_args_unknown_flag_without_equals(self):
@@ -1122,6 +1366,7 @@ class TestUtilHelpers(unittest.TestCase):
         parser.add_argument("--data", default=None)
         with self.assertRaises(SystemExit):
             util.parse_target_args(parser, ["--bogus", "ls:main"], allow_mode=False)
+
 
 class TestCliArgumentParsing(unittest.TestCase):
     def _parse(self, argv):
@@ -1238,7 +1483,7 @@ class TestCliArgumentParsing(unittest.TestCase):
                 ["mov eax, 42", "--config", str(cfg), "--data", str(data)]
             )
             self.assertEqual(args.config["backend"]["latency"], "unroll")
-            self.assertEqual(args.data["regs"]["rdi"], 7)
+            self.assertEqual(args.data["reg"]["rdi"], 7)
             invalid = Path(tmp) / "bad.json"
             invalid.write_text("[1]")
             with self.assertRaises(SystemExit):

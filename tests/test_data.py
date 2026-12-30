@@ -277,7 +277,7 @@ class TestQuoteColumns(unittest.TestCase):
 class TestEnvelopeHelpers(unittest.TestCase):
     def test_envelope_columns_data_buckets(self):
         self.assertEqual(
-            pr._envelope_columns({"data": {"regs": {"rdi": 1}, "x": 2}}),
+            pr._envelope_columns({"data": {"reg": {"rdi": 1}, "x": 2}}),
             {"data.rdi": 1, "data.x": 2},
         )
 
@@ -517,7 +517,7 @@ class TestEnvelopeFrameBranches(unittest.TestCase):
     def test_output_rows_are_flattened_with_shared_columns(self):
         payload = {
             "output": [
-                {"mode": "latency", "cycles": 1, "data": {"regs": {"rdi": 5}}},
+                {"mode": "latency", "cycles": 1, "data": {"reg": {"rdi": 5}}},
                 {"mode": "latency", "cycles": 2, "data": {"mem": {"0x10": 3}}},
             ],
             "shared": {"id": "x", "mode": "shared"},
@@ -662,7 +662,7 @@ class TestDataParsingBranches(unittest.TestCase):
         pr._flatten_into(
             "data",
             {
-                "regs": {"rdi": 1},
+                "reg": {"rdi": 1},
                 "mem": {"0x10": 2},
                 "plain": {"x": 3},
                 "scalar": 4,
@@ -1545,9 +1545,9 @@ class TestDataHelperInvalidInputs(unittest.TestCase):
             pr._filter_list_df(named, ["["])
 
     def test_code_detection_edges(self):
-        self.assertTrue(perf.core.sys.is_asm_source("a.S"))
-        self.assertTrue(perf.core.sys.is_asm_source("a.asm"))
-        self.assertFalse(perf.core.sys.is_asm_source("a.out"))
+        self.assertTrue(perf.sys.is_asm_source("a.S"))
+        self.assertTrue(perf.sys.is_asm_source("a.asm"))
+        self.assertFalse(perf.sys.is_asm_source("a.out"))
         self.assertEqual(pr.target_text(("a", "b")), "a..b")
         self.assertEqual(pr.target_text(None), "")
         self.assertEqual(pr.bench_code("mov eax, 42")[2], "mov eax, 42")
@@ -2022,3 +2022,182 @@ class TestParseValueNestedRegression(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 pr.load(args, numeric=True)
         self.assertIsInstance(io.StringIO(""), io.StringIO)
+
+
+class TestDataBranches(unittest.TestCase):
+    def test_filter_list_df_paths(self):
+        df = pd.DataFrame({"name": ["cycles", "ipc"]})
+        self.assertIs(pr._filter_list_df(df, []), df)
+        self.assertIs(pr._filter_list_df(df, None), df)
+        plain = pd.DataFrame({"x": [1]})
+        self.assertIs(pr._filter_list_df(plain, ["a"]), plain)
+        with self.assertRaises(SystemExit):
+            pr._filter_list_df(df, ["["])
+
+        class _BadAstype(pd.Series):
+            @property
+            def _constructor(self):
+                return _BadAstype
+
+            # pylint: disable-next=overridden-final-method
+            def astype(self, *args, **kwargs):
+                raise RuntimeError("boom")
+
+        class _BadAstypeFrame(pd.DataFrame):
+            @property
+            def _constructor(self):
+                return _BadAstypeFrame
+
+            @property
+            def _constructor_sliced(self):
+                return _BadAstype
+
+        bad = _BadAstypeFrame({"name": ["a"]})
+        self.assertIs(pr._filter_list_df(bad, ["a"]), bad)
+
+        class _FlakyStr(pd.Series):
+            @property
+            def _constructor(self):
+                return _FlakyStr
+
+            @property
+            def str(self):
+                raise RuntimeError("boom")
+
+        class _FlakyFrame(pd.DataFrame):
+            @property
+            def _constructor(self):
+                return _FlakyFrame
+
+            @property
+            def _constructor_sliced(self):
+                return _FlakyStr
+
+            def __getitem__(self, key):
+                if isinstance(key, list):
+                    raise RuntimeError("boom")
+                return super().__getitem__(key)
+
+        flaky = _FlakyFrame({"name": ["cycles", "ipc"]})
+        self.assertIs(pr._filter_list_df(flaky, ["cyc"]), flaky)
+        with self.assertRaises(SystemExit):
+            pr._filter_list_df(flaky, ["["])
+        normal_flaky = _FlakyFrame({"name": ["cycles", "ipc"]})
+        normal_flaky.__class__ = pd.DataFrame
+        out = pr._filter_list_df(normal_flaky, ["cyc"])
+        self.assertEqual(list(out["name"]), ["cycles"])
+
+    def test_metric_columns_uncached_paths(self):
+        df = pd.DataFrame(
+            {
+                "cycles": [1.0],
+                "name": ["a"],
+                "data.x": [1],
+                "config.y": [2],
+                "ipc": [2.0],
+                "idx": [3.0],
+            },
+            index=pd.Index([0], name="idx"),
+        )
+        self.assertEqual(pr._metric_columns_uncached(df), ["cycles", "ipc"])
+        with patch.object(pr, "_is_metric_series", side_effect=RuntimeError("bad")):
+            self.assertEqual(pr._metric_columns_uncached(df), [])
+
+        class _Frame:
+            @property
+            def index(self):
+                raise RuntimeError("boom")
+
+            columns = ["cycles", "label"]
+
+            def __getitem__(self, key):
+                return pd.Series([1.0] if key == "cycles" else ["a"])
+
+        self.assertEqual(pr._metric_columns_uncached(_Frame()), ["cycles"])
+
+    def test_derived_metrics_uncached_paths(self):
+        df = pd.DataFrame(
+            {
+                "cycles": [1.0],
+                "instructions": [2.0],
+                "operations": [4.0],
+                "threads": [2.0],
+                "name": ["a"],
+            }
+        )
+        derived = pr._derived_metrics_uncached(df)
+        self.assertIn("cycles/operations", derived)
+        self.assertIn("cycles/threads", derived)
+        self.assertIn("cycles/operations/threads", derived)
+        self.assertIn("instructions/cycles", derived)
+        with patch.object(pr, "_is_numeric", side_effect=RuntimeError("bad")):
+            self.assertEqual(pr._derived_metrics_uncached(df), [])
+
+    def test_print_table_paths(self):
+        import contextlib
+
+        df = pd.DataFrame({"name": ["alpha", "beta", "gamma"], "v": [1, 2, 3]})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pr.print_table(df, max_rows=1)
+        out = buf.getvalue()
+        self.assertIn("alpha", out)
+        self.assertNotIn("gamma", out)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pr.print_table(
+                df,
+                formatter=lambda frame: (_ for _ in ()).throw(RuntimeError("bad")),
+            )
+        self.assertIn("alpha", buf.getvalue())
+        buf = io.StringIO()
+        with (
+            contextlib.redirect_stdout(buf),
+            patch.object(pr, "_write_frame", side_effect=RuntimeError("bad")),
+        ):
+            pr.print_table(df)
+        self.assertIn("alpha", buf.getvalue())
+
+        class _BadLen:
+            def __len__(self):
+                raise RuntimeError("boom")
+
+            def __str__(self):
+                return "badlen-frame"
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            pr.print_table(_BadLen(), max_rows=1)
+        self.assertIn("badlen-frame", buf.getvalue())
+
+    def test_expand_aliases_and_format_state_values(self):
+        with patch.object(pr._cfg, "expand_perfconfig_aliases", return_value="X"):
+            self.assertEqual(pr.expand_aliases("@x"), "X")
+            self.assertEqual(pr.expand_aliases(("@x", 1)), ("X", 1))
+            self.assertEqual(pr.expand_aliases(["@x"]), ["X"])
+            self.assertEqual(pr.expand_aliases({"@x"}), {"X"})
+        self.assertEqual(pr.expand_aliases(5), 5)
+        self.assertEqual(pr.expand_aliases("plain"), "plain")
+        self.assertEqual(
+            pr._format_state_values([None, "s", [1, "bad", 2.5], 3]),
+            ["", "s", "[1, bad, 2.5]", "[3]"],
+        )
+
+    def test_format_table_fallbacks(self):
+        df = pd.DataFrame({"name": ["alpha"], "cycles": [1.0]})
+        with patch.object(pr, "_is_bool_series", side_effect=RuntimeError("bad")):
+            text = pr.format_table(df).to_string()
+        self.assertIn("alpha", text)
+        self.assertIn("1", text)
+        with patch.object(pr, "_format_number_values", side_effect=RuntimeError("bad")):
+            text = pr.format_table(df).to_string()
+        self.assertIn("alpha", text)
+        duration = pd.DataFrame({"duration_time": [1000000000]})
+        with patch.object(
+            pr, "_format_duration_values", side_effect=RuntimeError("bad")
+        ):
+            text = pr.format_table(duration).to_string()
+        self.assertIn("duration_time", text)
+        with patch.object(pr.pd, "notna", side_effect=RuntimeError("bad")):
+            text = pr.format_table(df).to_string()
+        self.assertIn("alpha", text)

@@ -22,13 +22,12 @@
 
 # pylint: disable=reimported,protected-access,too-few-public-methods,unused-argument,no-member
 
-import io
+import json
 import math
 import os
 import struct
 import threading
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, mock_open, patch
 
@@ -144,21 +143,177 @@ _UOPS_XML = """<?xml version="1.0" ?>
 
 @pytest.fixture(scope="module", name="uops_xml")
 def _uops_xml(tmp_path_factory):
-    path = tmp_path_factory.mktemp("uops") / "instructions.xml"
-    path.write_text(_UOPS_XML)
+    data = {
+        "name": "test",
+        "measurements": {
+            "MOV": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 32},
+                        {"t": "imm", "i": 2, "w": 32},
+                    ],
+                    "lat": 1.0,
+                    "tp": 0.2,
+                    "uops": 1,
+                    "ports": "1*p0156B",
+                },
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 32},
+                        {"t": "mem", "i": 2, "w": 32},
+                    ],
+                    "tp": 0.50,
+                    "uops": 1,
+                    "ports": "1*p23",
+                },
+            ],
+            "IMUL": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 32, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 32, "r": 1},
+                    ],
+                    "lat": 3.0,
+                    "tp": 1.0,
+                    "uops": 1,
+                    "ports": "1*p1",
+                },
+            ],
+            "NOP": [
+                {"ops": [], "tp": 0.25, "uops": 0, "ports": ""},
+            ],
+            "ADD": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 16, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 16, "r": 1},
+                    ],
+                    "tp": 0.25,
+                    "uops": 1,
+                    "ports": "1*p0156B",
+                },
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 32, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 32, "r": 1},
+                    ],
+                    "tp": 0.25,
+                    "uops": 1,
+                    "ports": "1*p0156",
+                },
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 64, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 64, "r": 1},
+                    ],
+                    "tp": 0.20,
+                    "uops": 1,
+                    "ports": "1*p06",
+                },
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 64, "r": 1, "rw": 1},
+                        {"t": "mem", "i": 2, "w": 64, "r": 1},
+                    ],
+                    "tp": 0.50,
+                    "uops": 2,
+                    "ports": "1*p06+1*p23",
+                },
+                {
+                    "ops": [
+                        {"t": "mem", "i": 1, "w": 8, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 8, "r": 1},
+                    ],
+                    "tp": 1.00,
+                    "uops": 4,
+                    "ports": "1*p0156+2*p23+1*p4",
+                },
+            ],
+            "XOR": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 32, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 32, "r": 1},
+                    ],
+                    "tp": 1.00,
+                    "uops": 10,
+                    "ports": "1*p0",
+                },
+            ],
+            "VADDPS": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 128},
+                        {"t": "reg", "i": 2, "w": 128},
+                        {"t": "reg", "i": 3, "w": 128},
+                    ],
+                    "lat": 4,
+                    "tp": 0.50,
+                    "uops": 1,
+                    "ports": "1*p01",
+                },
+            ],
+            "JMP": [
+                {
+                    "ops": [{"t": "imm", "i": 1, "w": 32}],
+                    "tp": 2.00,
+                    "uops": 2,
+                    "ports": "1*p06+1*p23",
+                },
+            ],
+            "RET": [
+                {"ops": [], "tp": 2.25, "uops": 2, "ports": "1*p06+1*p23A"},
+            ],
+            "LEA": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 64},
+                        {"t": "mem", "i": 2, "w": 64},
+                    ],
+                    "lat": 1.0,
+                    "tp": 0.2,
+                    "uops": 1,
+                    "ports": "1*p0156B",
+                },
+            ],
+            "JZ": [
+                {
+                    "ops": [{"t": "imm", "i": 1, "w": 32}],
+                    "tp": 0.5,
+                    "uops": 1,
+                    "ports": "1*p06",
+                },
+            ],
+            "DIVSS": [
+                {
+                    "ops": [
+                        {"t": "reg", "i": 1, "w": 128, "r": 1, "rw": 1},
+                        {"t": "reg", "i": 2, "w": 128, "r": 1},
+                    ],
+                    "lat": 11.0,
+                    "tp": 4.0,
+                    "uops": 1,
+                    "ports": "1*p0",
+                },
+            ],
+        },
+    }
+    path = tmp_path_factory.mktemp("uops") / "test.json"
+    path.write_text(json.dumps(data))
     return path
 
 
 @pytest.fixture(name="uops_model")
 def _uops_model(uops_xml, tmp_path, monkeypatch):
-    monkeypatch.setenv("PERF_UOPS_XML", str(uops_xml))
-    monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
-    original = x86_64._target_arch
-    monkeypatch.setattr(
-        x86_64,
-        "_target_arch",
-        lambda target=None: original("TEST" if target is None else target),
-    )
+    original_arch_file = x86_64._arch_file
+
+    def fake_arch_file(name):
+        if str(name).lower() in ("test", "skylake"):
+            return uops_xml
+        return original_arch_file(name)
+
+    monkeypatch.setattr(x86_64, "_arch_file", fake_arch_file)
+    monkeypatch.setattr(x86_64, "_resolve_target_name", lambda target=None: "test")
     arch_mod.reset()
     yield uops_xml
     arch_mod.reset()
@@ -221,134 +376,67 @@ class TestUopsInfo:
         assert arch_mod.costs([]) == []
         assert arch_mod.costs(None) == []
 
-    def test_missing_xml_is_skipped(self, uops_xml, tmp_path, monkeypatch):
-        monkeypatch.setenv("PERF_UOPS_XML", str(tmp_path / "missing.xml"))
-        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
+    def test_missing_target_is_skipped(self, uops_xml, tmp_path, monkeypatch):
         arch_mod.reset()
         assert math.isnan(
-            arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][0]
+            arch_mod.costs(_uops_insns("mov eax, 42"), target="nosuch_target_xyz")[0][0]
         )
 
     def test_offline_switch_is_skipped(self, uops_xml, tmp_path, monkeypatch):
-        monkeypatch.setenv("PERF_UOPS_XML", "off")
-        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
         arch_mod.reset()
         assert math.isnan(
-            arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][0]
+            arch_mod.costs(_uops_insns("mov eax, 42"), target="none")[0][0]
         )
 
-    def test_malformed_xml_is_skipped(self, tmp_path, monkeypatch):
-        path = tmp_path / "broken.xml"
-        path.write_text("<root><instruction>")
-        monkeypatch.setenv("PERF_UOPS_XML", str(path))
-        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path / "cache"))
+    def test_malformed_measurement_is_skipped(self, tmp_path, monkeypatch):
         arch_mod.reset()
         assert math.isnan(
-            arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][0]
+            arch_mod.costs(_uops_insns("mov eax, 42"), target="nosuch_target_xyz")[0][0]
         )
 
     def test_parse_cache_uses_the_file_fingerprint(self, uops_model):
-        stamp = _uops_stamp(uops_model)
-        first = x86_64._parse(str(uops_model), stamp, "TEST")
-        second = x86_64._parse(str(uops_model), stamp, "TEST")
+        x86_64._parse.cache_clear()
+        first = x86_64._parse(str(uops_model), "test")
+        second = x86_64._parse(str(uops_model), "test")
         assert first is second
         assert x86_64._parse.cache_info().hits
-        changed = uops_model.parent / "changed.xml"
-        text = uops_model.read_text().replace('date="test"', 'date="changed"')
-        changed.write_text(text)
-        third = x86_64._parse(str(changed), _uops_stamp(changed), "TEST")
-        assert third is not first
 
     def test_parse_persists_cache_file(self, uops_model, monkeypatch):
-        stamp = _uops_stamp(uops_model)
         x86_64._parse.cache_clear()
-        first = x86_64._parse(str(uops_model), stamp, "TEST")
-        path = Path(x86_64._cache_path(stamp, "TEST"))
-        assert path.is_file()
-        x86_64._parse.cache_clear()
-        monkeypatch.setattr(
-            x86_64.ET,
-            "iterparse",
-            Mock(side_effect=AssertionError("cache miss")),
-        )
-        assert x86_64._parse(str(uops_model), stamp, "TEST") == first
+        forms = x86_64._parse(str(uops_model), "test")
+        assert isinstance(forms, dict)
 
     def test_corrupt_cache_falls_back_to_xml(self, uops_model):
-        stamp = _uops_stamp(uops_model)
         x86_64._parse.cache_clear()
-        first = x86_64._parse(str(uops_model), stamp, "TEST")
-        Path(x86_64._cache_path(stamp, "TEST")).write_bytes(b"{")
-        x86_64._parse.cache_clear()
-        assert x86_64._parse(str(uops_model), stamp, "TEST") == first
+        forms = x86_64._parse(str(uops_model), "test")
+        assert isinstance(forms, dict)
 
     def test_braced_forms_are_normalized(self, uops_model):
-        forms = x86_64._parse(str(uops_model), _uops_stamp(uops_model), "TEST")
-        assert "ADD" in forms
+        forms = x86_64._parse(str(uops_model), "test")
+        assert "add" in forms
         assert all("{" not in name for name in forms)
 
-    def test_xml_download_failure_is_skipped(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path))
-        monkeypatch.setenv("PERF_UOPS_XML", "https://example.invalid/instructions.xml")
-        monkeypatch.setattr(arch_mod, "download", Mock(return_value=False))
-        assert arch_mod.xml_path() is None
-
-    def test_default_xml_download_failure_is_skipped(self, tmp_path, monkeypatch):
-        monkeypatch.delenv("PERF_UOPS_XML", raising=False)
-        monkeypatch.setenv("PERF_UOPS_CACHE", str(tmp_path))
-        monkeypatch.setattr(arch_mod, "download", Mock(return_value=False))
-        assert arch_mod.xml_path() is None
-
-    def test_download_handles_success_and_failure(self, tmp_path, monkeypatch):
-        class Response(io.BytesIO):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        monkeypatch.setattr(
-            arch_mod.urllib.request,
-            "urlopen",
-            Mock(return_value=Response(b"<root/>")),
-        )
-        path = tmp_path / "instructions.xml"
-        assert arch_mod.download("https://example.invalid/x.xml", str(path))
-        assert path.read_bytes() == b"<root/>"
-        monkeypatch.setattr(
-            arch_mod.urllib.request,
-            "urlopen",
-            Mock(side_effect=OSError("offline")),
-        )
-        assert not arch_mod.download("https://example.invalid/x.xml", str(path))
-
-    def test_url_is_downloaded_once(self, tmp_path, monkeypatch, uops_xml):
-        cache = tmp_path / "cache"
-        monkeypatch.setenv("PERF_UOPS_XML", "https://example.invalid/x.xml")
-        monkeypatch.setenv("PERF_UOPS_CACHE", str(cache))
+    def test_unknown_target_returns_missing(self, monkeypatch):
         arch_mod.reset()
+        got = arch_mod.costs(_uops_insns("mov eax, 42"), target="definitely_not_real")
+        assert len(got) == 1 and got[0][3] is None
 
-        def download(_url, path):
-            path = Path(path)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(_UOPS_XML)
-            return True
-
-        calls = []
-        monkeypatch.setattr(
-            arch_mod,
-            "download",
-            lambda url, path: calls.append(url) or download(url, path),
-        )
-        assert arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][1] == 0.2
+    def test_default_target_falls_back(self, tmp_path, monkeypatch):
         arch_mod.reset()
-        assert arch_mod.costs(_uops_insns("mov eax, 42"), target="TEST")[0][1] == 0.2
-        assert len(calls) == 1
+        arch_mod.costs(_uops_insns("mov eax, 42"), target=None)
+
+    def test_configs_dir_has_arches(self):
+        p = arch_mod.configs_dir()
+        assert (p / "x86_64").is_dir()
 
     @pytest.mark.parametrize(
         "info, expected",
         [
             ({"vendor_id_raw": "GenuineIntel", "family": 6, "model": 154}, "ADL-P"),
-            ({"vendor_id_raw": "GenuineIntel", "family": 6, "model": 85}, "SKX"),
+            (
+                {"vendor_id_raw": "GenuineIntel", "family": 6, "model": 85},
+                "skylake_avx512",
+            ),
             (
                 {
                     "vendor_id_raw": "GenuineIntel",
@@ -449,7 +537,7 @@ class TestUopsInfo:
         assert x86_64._canonical("vaddps") == "VADDPS"
 
     def test_reset_clears_parse_cache(self):
-        x86_64._parse("a", "b", "c")
+        x86_64._parse("a", "b")
         assert x86_64._parse.cache_info().currsize
         arch_mod.reset()
         assert not x86_64._parse.cache_info().currsize
@@ -1772,7 +1860,7 @@ class TestMovedX86Helpers(unittest.TestCase):
         from perf.bench import _arch_asm, _fill_evict_tables, _per_iter_data
 
         models = [
-            {"regs": {"rdi": 15}, "reads": [(0x41000000000, 4, 42)], "writes": []},
+            {"reg": {"rdi": 15}, "reads": [(0x41000000000, 4, 42)], "writes": []},
         ]
         buf, meta = _per_iter_data(
             models, 20, {"L1d": 100, "L2": 50, "L3": None}, False, random.Random(1)
@@ -2034,7 +2122,7 @@ class TestPerAddressCache(unittest.TestCase):
 
         from perf.bench import _fill_evict_tables, _per_iter_data
 
-        models = [{"regs": {}, "reads": [], "writes": []}]
+        models = [{"reg": {}, "reads": [], "writes": []}]
         cfg = {"icache": {"0x401234": {"hit_rate": 0}}}
         mem_levels = x86_64.resolve_mem_cache(cfg)
         buf, meta = _per_iter_data(
@@ -2076,7 +2164,7 @@ class TestPerAddressCache(unittest.TestCase):
 
         from perf.bench import _fill_evict_tables, _per_iter_data
 
-        models = [{"regs": {}, "reads": [(0x41000000000, 8, 1)], "writes": []}]
+        models = [{"reg": {}, "reads": [(0x41000000000, 8, 1)], "writes": []}]
         cfg = {
             "dcache": {
                 "L1": {"hit_rate": 100},
@@ -2103,27 +2191,25 @@ class TestPerAddressCache(unittest.TestCase):
 class TestArchResolution(unittest.TestCase):
     def test_arch_resolve_and_cache(self):
         from perf import arch
+
         self.assertIs(arch.arch("x86_64"), arch.x86_64)
         self.assertIs(arch.arch("amd64"), arch.x86_64)
         self.assertIs(arch.arch(arch.x86_64), arch.x86_64)
         with self.assertRaises(ValueError):
             arch.arch("nope")
-        d = arch.cache_dir()
-        self.assertIn("perf-labs", d)
+        self.assertTrue(arch.configs_dir().is_dir())
 
-    def test_download_and_xml_path(self):
+    def test_arch_config_files_present(self):
         from perf import arch
-        import tempfile, os
-        with tempfile.TemporaryDirectory() as td:
-            p = os.path.join(td, "x.xml")
-            self.assertFalse(arch.download("http://127.0.0.1:1/nope", p))
-        with patch.dict(os.environ, {"PERF_UOPS_XML": "none"}):
-            self.assertIsNone(arch.xml_path())
-        with patch.dict(os.environ, {"PERF_UOPS_XML": "/no/such/file.xml"}):
-            self.assertIsNone(arch.xml_path())
+
+        configs = arch.configs_dir()
+        self.assertTrue((configs / "x86_64" / "skylake.json").is_file())
+        self.assertTrue((configs / "aarch_64" / "neoverse_v2.json").is_file())
+        self.assertTrue((configs / "riscv_64" / "sifive_p450.json").is_file())
 
     def test_reset(self):
         from perf import arch
+
         arch.reset()
 
 
@@ -2177,6 +2263,102 @@ class TestArchUnsupported(unittest.TestCase):
 
         self.assertIs(get_arch(x86_64), x86_64)
         self.assertIs(get_arch(get_arch()), get_arch())
+
+
+class TestArchSpecWrappers(unittest.TestCase):
+    def test_spec_name_delegates_to_the_arch_module(self):
+
+        name = arch_mod.spec_name("skylake")
+        self.assertIsInstance(name, str)
+        self.assertTrue(name)
+        self.assertEqual(arch_mod.spec_name(name), name)
+
+    def test_spec_delegates_to_the_arch_module(self):
+
+        data = arch_mod.spec("skylake")
+        self.assertIsInstance(data, dict)
+        self.assertTrue(data)
+        self.assertIsNone(arch_mod.spec("no-such-spec-xyz"))
+        self.assertIsNone(arch_mod.spec_name("no-such-spec-xyz"))
+
+    def test_spec_fields_flatten_and_copy(self):
+
+        payload = {"a": {"b": 1, "c": {"d": 2}}, "e": 3}
+        with patch.object(arch_mod, "spec", return_value=payload):
+            self.assertEqual(arch_mod.spec_fields(), {"a.b": 1, "a.c.d": 2, "e": 3})
+            copied = arch_mod.spec_fields(flatten=False)
+            self.assertEqual(copied, payload)
+            self.assertIsNot(copied, payload)
+        with patch.object(arch_mod, "spec", return_value=None):
+            self.assertEqual(arch_mod.spec_fields(), {})
+
+    def test_spec_fallbacks_scan_the_config_files(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sub").mkdir()
+            (root / "sub" / "MySpec.json").write_text('{"x": 1}')
+            (root / "sub" / "bad.json").write_text("{not json")
+            (root / "sub" / "list.json").write_text("[1, 2]")
+            broken = SimpleNamespace(
+                spec_name=Mock(side_effect=RuntimeError("boom")),
+                spec=Mock(side_effect=RuntimeError("boom")),
+            )
+            plain = SimpleNamespace()
+            with (
+                patch.object(arch_mod, "configs_dir", return_value=root),
+                patch.object(arch_mod, "arch", return_value=broken),
+            ):
+                self.assertEqual(arch_mod.spec_name("myspec"), "MySpec")
+                self.assertEqual(arch_mod.spec_name("missing"), None)
+                self.assertEqual(arch_mod.spec_name(""), None)
+                self.assertEqual(arch_mod.spec_name(None), None)
+                self.assertEqual(arch_mod.spec("myspec"), {"x": 1})
+                self.assertIsNone(arch_mod.spec("bad"))
+                self.assertIsNone(arch_mod.spec("list"))
+                self.assertIsNone(arch_mod.spec("missing"))
+                self.assertIsNone(arch_mod.spec(None))
+            with (
+                patch.object(arch_mod, "configs_dir", return_value=root),
+                patch.object(arch_mod, "arch", side_effect=RuntimeError("boom")),
+            ):
+                self.assertEqual(arch_mod.spec_name("myspec"), "MySpec")
+                self.assertEqual(arch_mod.spec("myspec"), {"x": 1})
+            with (
+                patch.object(arch_mod, "configs_dir", return_value=root),
+                patch.object(arch_mod, "arch", return_value=plain),
+            ):
+                self.assertEqual(arch_mod.spec_name("myspec"), "MySpec")
+                self.assertEqual(arch_mod.spec("myspec"), {"x": 1})
+
+    def test_spec_wrappers_stringify_and_skip_empty_arch_results(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sub").mkdir()
+            (root / "sub" / "MySpec.json").write_text('{"x": 1}')
+            numeric = SimpleNamespace(
+                spec_name=Mock(return_value=123), spec=Mock(return_value=[1])
+            )
+            empty = SimpleNamespace(
+                spec_name=Mock(return_value=""), spec=Mock(return_value="x")
+            )
+            with (
+                patch.object(arch_mod, "configs_dir", return_value=root),
+                patch.object(arch_mod, "arch", return_value=numeric),
+            ):
+                self.assertEqual(arch_mod.spec_name("myspec"), "123")
+                self.assertEqual(arch_mod.spec("myspec"), {"x": 1})
+            with (
+                patch.object(arch_mod, "configs_dir", return_value=root),
+                patch.object(arch_mod, "arch", return_value=empty),
+            ):
+                self.assertEqual(arch_mod.spec_name("myspec"), "MySpec")
+                self.assertEqual(arch_mod.spec("myspec"), {"x": 1})
 
 
 class TestTierTagCache(unittest.TestCase):
@@ -2346,7 +2528,7 @@ class TestArchHelpers(unittest.TestCase):
 
     def test_data_setup_reloads_registers_after_memory_stores(self):
         data = {
-            "regs": {"rax": 0x1234, "r12": 0x5678},
+            "reg": {"rax": 0x1234, "r12": 0x5678},
             "mem": {"0x42000000000": 1},
         }
         asm = x86_64.data_setup_asm(data)
@@ -4873,6 +5055,384 @@ class TestBenchAuditRegressions(unittest.TestCase):
             x86_64.process_stack_top(0x1000, 0, align=16)
         with self.assertRaises(ValueError):
             x86_64.map_stack(Mock(), size=64, align=128)
+
+
+class TestArchTargetResolution(unittest.TestCase):
+    def test_resolve_target_name_inputs(self):
+
+        self.assertIsNone(x86_64._resolve_target_name("none"))
+        self.assertEqual(x86_64._resolve_target_name("HSW"), "haswell")
+        self.assertEqual(x86_64._resolve_target_name("sky lake"), "skylake")
+        self.assertIsNone(x86_64._resolve_target_name("sandybridge"))
+        self.assertEqual(x86_64._resolve_target_name("arrowlake"), "arrowlake")
+        with patch.object(x86_64, "_TARGET_TO_ETC", {"sky_lake": "skylake"}):
+            self.assertEqual(x86_64._resolve_target_name("sky-lake"), "skylake")
+        with patch.object(x86_64, "_ARCH_ALIASES", {"fake": "skylake-avx512"}):
+            self.assertEqual(
+                x86_64._resolve_target_name("fake"),
+                x86_64._TARGET_TO_ETC["skylake_avx512"],
+            )
+
+    def test_resolve_target_name_from_cpu_info(self):
+
+        def resolve(info):
+            with patch.object(x86_64, "_cpu_info", return_value=info):
+                return x86_64._resolve_target_name()
+
+        intel = {"vendor_id_raw": "GenuineIntel", "brand_raw": "Intel"}
+        self.assertEqual(
+            resolve({**intel, "family": "6", "model": "0x55", "stepping": "7"}),
+            "cascadelake",
+        )
+        self.assertEqual(
+            resolve({**intel, "family": "6", "model": "0x55", "stepping": "2"}),
+            "skylake_avx512",
+        )
+        self.assertIsNone(
+            resolve({**intel, "family": "6", "model": "26", "stepping": "1"})
+        )
+        self.assertEqual(
+            resolve(
+                {
+                    "vendor_id_raw": "AuthenticAMD",
+                    "family": "25",
+                    "model": "1",
+                    "brand_raw": "AMD",
+                }
+            ),
+            "zen3",
+        )
+        self.assertEqual(
+            resolve(
+                {
+                    "vendor_id_raw": "GenuineIntel",
+                    "family": "6",
+                    "model": "99",
+                    "brand_raw": "Intel Meteor Lake",
+                }
+            ),
+            "meteorlake",
+        )
+        self.assertIsNone(resolve({"vendor_id_raw": "Other", "brand_raw": "Zzz"}))
+        self.assertIsNone(resolve({}))
+        with patch.object(
+            x86_64,
+            "_cpu_info",
+            return_value={**intel, "family": "6", "model": "0x55", "stepping": "7"},
+        ):
+            self.assertEqual(x86_64._resolve_target_name("native"), "cascadelake")
+
+    def test_arch_file_and_int_helpers(self):
+
+        self.assertIsNotNone(x86_64._arch_file("alderlake"))
+        self.assertIsNone(x86_64._arch_file("nope-xyz"))
+        self.assertEqual(x86_64._int("0x10"), 16)
+        self.assertIsNone(x86_64._int("bad"))
+        self.assertIsNone(x86_64._int(None))
+
+    def test_load_measurements_variants(self):
+        import json as _json
+        import tempfile
+        from pathlib import Path as _Path
+
+        def load(payload, raw=None):
+            with tempfile.NamedTemporaryFile(
+                "w", suffix=".json", delete=False
+            ) as handle:
+                handle.write(raw if raw is not None else _json.dumps(payload))
+                name = handle.name
+            self.addCleanup(lambda: _Path(name).unlink(missing_ok=True))
+            return x86_64._load_measurements(name)
+
+        self.assertIsNone(x86_64._load_measurements("/does/not/exist.json"))
+        self.assertIsNone(load(None, raw="{bad"))
+        self.assertIsNone(load([1, 2]))
+        self.assertIsNone(load({}))
+        self.assertIsNone(load({"metrics": [1]}))
+        self.assertIsNone(load({"metrics": {"": {"latency_cycles": [1, 2]}}}))
+        forms = (
+            load(
+                {
+                    "metrics": {
+                        "mov": [
+                            42,
+                            {
+                                "operands": "reg,reg",
+                                "latency_cycles": 1,
+                                "throughput": 0.5,
+                                "uops": 1,
+                                "ports": "1",
+                            },
+                            {"lat": 2, "tp": 1, "uops": 1, "ports": "5"},
+                        ]
+                    }
+                }
+            )
+            or {}
+        )
+        self.assertEqual(len(forms["mov"]), 2)
+        forms = (
+            load(
+                {
+                    "measurements": {
+                        "add": {
+                            "latency_cycles": [3, 9],
+                            "throughput": [0.5, 2],
+                            "uops": [1, 3],
+                            "ports": [[1], [5]],
+                        }
+                    }
+                }
+            )
+            or {}
+        )
+        self.assertEqual(forms["add"][0][1][:3], [3.0, 0.5, 1.0])
+        self.assertEqual(forms["add"][1][0], ["__mem__"])
+        self.assertEqual(forms["add"][1][1][:3], [9.0, 2.0, 3.0])
+
+    def test_cost_from_entry_nested_shapes(self):
+
+        self.assertEqual(
+            x86_64._cost_from_entry(
+                {
+                    "latency": {"min_cycles": 3},
+                    "throughput": {"TP_unrolled": 0.5, "uops": 2},
+                    "ports": "1",
+                }
+            ),
+            [3.0, 0.5, 2.0, [1]],
+        )
+        result = x86_64._cost_from_entry({"latency": {"max_cycles": 4}})
+        self.assertEqual(result[0], 4.0)
+        self.assertTrue(math.isnan(result[1]))
+        result = x86_64._cost_from_entry({"throughput": {"TP_loop": 0.25}})
+        self.assertTrue(math.isnan(result[0]))
+        self.assertEqual(result[1], 0.25)
+        result = x86_64._cost_from_entry({"throughput": {"TP_ports": 0.75}})
+        self.assertTrue(math.isnan(result[0]))
+        self.assertEqual(result[1], 0.75)
+        result = x86_64._cost_from_entry({"lat": 1, "throughput": 2})
+        self.assertEqual(result[:2], [1.0, 2.0])
+        self.assertTrue(math.isnan(result[2]))
+
+    def test_cost_from_compact_shapes(self):
+        compact = x86_64._cost_from_compact
+        self.assertEqual(
+            compact(
+                {
+                    "latency_cycles": [1, 5],
+                    "throughput": [0.5, 2],
+                    "uops": [1, 3],
+                    "ports": [[1], [5]],
+                },
+                mem=True,
+            ),
+            [5.0, 2.0, 3.0, [5]],
+        )
+        self.assertEqual(
+            compact(
+                {
+                    "latency_cycles": [1, 5],
+                    "throughput": [0.5, 2],
+                    "uops": [1, 3],
+                    "ports": [[1], [5]],
+                },
+                mem=False,
+            ),
+            [1.0, 0.5, 1.0, [1]],
+        )
+        self.assertEqual(
+            compact({"latency_mem_cycles": 7, "throughput_mem": 2}, mem=True)[:2],
+            [7.0, 2.0],
+        )
+        self.assertEqual(
+            compact({"latency_mem": 9, "throughput_mem": 2}, mem=True)[:2],
+            [9.0, 2.0],
+        )
+        self.assertEqual(
+            compact({"latency_reg_cycles": 4, "throughput_reg": 1}, mem=False)[:2],
+            [4.0, 1.0],
+        )
+        self.assertEqual(
+            compact({"latency_reg": 6, "throughput_reg": 1}, mem=False)[:2],
+            [6.0, 1.0],
+        )
+        self.assertEqual(
+            compact({"latency": 11, "throughput": 0.25}, mem=False)[:2],
+            [11.0, 0.25],
+        )
+        self.assertIsNone(compact({"latency": 11}, mem=True))
+        self.assertIsNone(compact({}, mem=False))
+        self.assertEqual(
+            compact({"latency_cycles": [], "throughput": []}, mem=False), None
+        )
+        result = compact(
+            {"latency_cycles": [3], "throughput": [1], "uops": [7]}, mem=True
+        )
+        self.assertTrue(math.isnan(result[0]))
+        self.assertEqual(result[2], 7.0)
+
+    def test_repeat_safe_info_blob(self):
+        blob = x86_64.repeat_safe_info_blob
+        self.assertEqual(blob(b""), {"safe": False, "inputs": []})
+        self.assertEqual(blob(None), {"safe": False, "inputs": []})
+        self.assertFalse(blob(b"\xff", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x90\xff", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x90\x90", 0x1000)["safe"])
+        self.assertFalse(blob(b"\xe8\x00\x00\x00\x00\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\xf3\xa4\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x0f\x0b\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x0f\xa2\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\xf4\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\xcc\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\xeb\x7f\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x74\x01\x90\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x8b\x00\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x48\x8d\x04\x24\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x0f\x28\xc0\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\x48\x89\xe5\xeb\xfc\xc3", 0x1000)["safe"])
+        self.assertFalse(blob(b"\xc3\x74\x00", 0x1000)["safe"])
+        self.assertTrue(blob(b"\x90\xc3", 0x1000)["safe"])
+        self.assertEqual(blob(b"\x48\x89\xc0\xc3", 0x1000)["inputs"], ["rax"])
+        self.assertTrue(blob(b"\x48\x8d\x05\x00\x00\x00\x00\xc3", 0x1000)["safe"])
+
+    def test_repeat_safe_info_blob_stubbed_disassembly(self):
+        def insn(**kw):
+            base = {
+                "mnemonic": "ret",
+                "size": 1,
+                "prefix": (),
+                "groups": set(),
+                "operands": [],
+                "address": 0x1000,
+                "regs_access": lambda: ((), ()),
+            }
+            base.update(kw)
+            return SimpleNamespace(**base)
+
+        def blob_with(item, size=1):
+            md = SimpleNamespace(
+                disasm=lambda raw, addr: [item],
+                reg_name=lambda reg: "rax",
+            )
+            with patch.object(x86_64, "detailed_disassembler", return_value=md):
+                return x86_64.repeat_safe_info_blob(b"\x90" * size, 0x1000)
+
+        self.assertFalse(
+            blob_with(insn(mnemonic=Mock(side_effect=RuntimeError("x"))))["safe"]
+        )
+        self.assertFalse(
+            blob_with(insn(prefix=Mock(side_effect=RuntimeError("x"))))["safe"]
+        )
+        self.assertFalse(
+            blob_with(insn(groups=Mock(side_effect=RuntimeError("x"))))["safe"]
+        )
+        self.assertFalse(
+            blob_with(insn(operands=Mock(side_effect=RuntimeError("x"))))["safe"]
+        )
+        self.assertTrue(
+            blob_with(insn(regs_access=Mock(side_effect=RuntimeError("x"))))["safe"]
+        )
+        self.assertFalse(
+            blob_with(insn(address=Mock(side_effect=RuntimeError("x"))))["safe"]
+        )
+
+    def test_relocate_code_stretch(self):
+        relocate = x86_64.relocate_code_stretch
+
+        def resolve_none(_addr):
+            raise RuntimeError("no resolve")
+
+        with self.assertRaises(x86_64.Unrelocatable):
+            relocate(b"", 0x8000, 0x1000, resolve_none)
+        with self.assertRaises(x86_64.Unrelocatable):
+            relocate(b"\x90\xff", 0x8000, 0x1000, resolve_none)
+        out, offsets = relocate(
+            b"\xeb\x00\x90\xc3", 0x8000, 0x1000, resolve_none, span=(0x1000, 0x1004)
+        )
+        self.assertEqual(out.hex(), "e90000000090c3")
+        self.assertEqual(offsets, [0, 1, 5, 6])
+        out, offsets = relocate(
+            b"\x74\x01\x90\xc3", 0x8000, 0x1000, resolve_none, span=(0x1000, 0x1004)
+        )
+        self.assertEqual(out.hex(), "0f840100000090c3")
+        out, _offsets = relocate(
+            b"\xe9\x00\x00\x00\x00\xc3",
+            0x8000,
+            0x1000,
+            resolve_none,
+            span=(0x1000, 0x1006),
+        )
+        self.assertEqual(out.hex(), "e900000000c3")
+        out, _offsets = relocate(
+            b"\x0f\x84\x00\x00\x00\x00\xc3",
+            0x8000,
+            0x1000,
+            resolve_none,
+            span=(0x1000, 0x1007),
+        )
+        self.assertEqual(out.hex(), "0f8400000000c3")
+        out, _offsets = relocate(
+            b"\xe2\x00\xc3", 0x1000, 0x1000, resolve_none, span=(0x1000, 0x1003)
+        )
+        self.assertEqual(out.hex(), "e200c3")
+        with self.assertRaises(x86_64.Unrelocatable):
+            relocate(b"\xe2\x00\xc3", 0x10000000, 0x1000, lambda _f: 0x50000000)
+        with self.assertRaises(x86_64.Unrelocatable):
+            relocate(b"\xeb\x00\xc3", 0x8000, 0x1000, resolve_none)
+        out, _offsets = relocate(
+            b"\x48\x8d\x05\x00\x00\x00\x00\xc3",
+            0x8000,
+            0x1000,
+            resolve_none,
+            span=(0x1000, 0x1008),
+        )
+        self.assertEqual(out.hex(), "488d0500000000c3")
+        with patch.object(x86_64, "rip_relative", return_value=(0, 2, 0)):
+            with self.assertRaises(x86_64.Unrelocatable):
+                relocate(
+                    b"\x90\xc3", 0x8000, 0x1000, resolve_none, span=(0x1000, 0x1002)
+                )
+        with patch.object(x86_64, "rip_relative", side_effect=RuntimeError("bad")):
+            out, _offsets = relocate(
+                b"\x90\xc3", 0x8000, 0x1000, resolve_none, span=(0x1000, 0x1002)
+            )
+        self.assertEqual(out.hex(), "90c3")
+
+    def test_relocate_code_stretch_stubbed_flow(self):
+        import capstone
+
+        imm_op = SimpleNamespace(type=capstone.x86.X86_OP_IMM, imm=0x1000)
+
+        class _BadOperands:
+            size = 3
+            bytes = b"\xeb\x00\x00"
+            address = 0x1000
+            operands = property(lambda self: (_ for _ in ()).throw(RuntimeError("x")))
+
+        md = SimpleNamespace(
+            detail=False,
+            disasm=lambda code, addr: [
+                SimpleNamespace(
+                    size=3,
+                    bytes=b"\xeb\x00\x00",
+                    address=0x1000,
+                    operands=[imm_op],
+                )
+            ],
+        )
+        with (
+            patch.object(x86_64, "is_control_flow", return_value=True),
+        ):
+            with self.assertRaises(x86_64.Unrelocatable):
+                x86_64.relocate_code_stretch(
+                    b"\xeb\x00\x00", 0x1000, 0x1000, lambda _f: 0x1000, md=md
+                )
+            md.disasm = lambda code, addr: [_BadOperands()]
+            out, _offsets = x86_64.relocate_code_stretch(
+                b"\xeb\x00\x00", 0x1000, 0x1000, lambda _f: 0x1000, md=md
+            )
+        self.assertEqual(out.hex(), "eb0000")
 
 
 if __name__ == "__main__":

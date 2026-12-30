@@ -41,7 +41,7 @@ from perf.cfg import (
     perfconfig_list,
     perfconfig_scalar,
 )
-from perf.core.pmc import _DURATION_TIME, _split_groups
+from perf.pmc import _DURATION_TIME, _split_groups
 
 # pylint: disable-next=unused-import
 from perf.data import (

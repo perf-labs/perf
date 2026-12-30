@@ -134,7 +134,7 @@ For controlled target-level top-down use `perf benchmark -e 'topdown-*'`
   enough repetitions and [`compare`](../perf-compare/SKILL.md) semantics before accepting
   a change.
 
-See [`bin/README.md`](../../../bin/README.md), [`etc/README.md`](../../../etc/README.md),
+See [`bin/README.md`](../../../bin/README.md), [`src/README.md`](../../../src/README.md),
 and [`TUTORIAL.md`](../../../TUTORIAL.md).
 
 ## Python API
