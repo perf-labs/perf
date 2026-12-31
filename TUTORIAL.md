@@ -737,7 +737,7 @@ See [perf benchmark](bin/README.md#perf-benchmark) and
 | binary region with offset      | `perf benchmark a.out:func..func+0x20`         |
 | address range                  | `perf benchmark a.out:0x401000..0x401020`      |
 | shared library symbol          | `perf benchmark ./libhash_rust.so:hash_lookup` |
-| program entry point            | `perf benchmark /usr/bin/tree:main -- DIR`     |
+| program entry point            | `perf benchmark /usr/bin/tree:main --argv DIR` |
 
 Always list first:
 
@@ -1267,13 +1267,13 @@ hash_rust = perf.benchmark(
 
 ### Native Linux programs: `main` with arguments
 
-`perf benchmark FILE:main -m latency -- args…` lays out `argc`, `argv`, `envp`,
-and the auxiliary vector exactly as `__libc_start_main` does. Program arguments
-go after `--`; options before it.
+`perf benchmark FILE:main -m latency --argv args…` lays out `argc`, `argv`, `envp`,
+and the auxiliary vector exactly as `__libc_start_main` does. Use `--argv`
+(repeatable) for program arguments and `--env KEY=VALUE` for environment.
 
 ```sh
 mkdir -p tree-data
-perf benchmark /usr/bin/tree:main -m latency -- tree-data |
+perf benchmark /usr/bin/tree:main -m latency --argv tree-data |
   perf view -e 'duration_time/operations' -g 'file,name,mode,data.rdi' \
     --stat min,median,p90,p99
 ```
@@ -1289,7 +1289,7 @@ Environment:
 
 ```sh
 perf benchmark /usr/bin/tree:main -m latency \
-  --env LANG=C.UTF-8 -- tree-data --help
+  --env LANG=C.UTF-8 --argv tree-data --argv --help
 ```
 
 ```py
@@ -1304,9 +1304,9 @@ print(df["duration_time"].median())
 ```
 
 > [!NOTE]
-> With `--`, `--data.rdi`, `--data.rsi`, `--data.rdx` (and `arg0`–`arg2`) are
+> With `--argv`, `--data.rdi`, `--data.rsi`, `--data.rdx` (and `arg0`–`arg2`) are
 > refused because the process ABI owns them. Other `--data` keys still apply.
-> Entry points receive synthesized `argv`/`envp` from the arguments after `--`.
+> Entry points receive synthesized `argv`/`envp` from `--argv`/`--env`.
 > [`hot_path.cpp`](examples/x86_64/hot_path.cpp) is a runnable `main` with a marked hot
 > region.
 

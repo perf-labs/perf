@@ -28,7 +28,7 @@ A target is one `CODE` argument:
 | binary region with offsets           | `a.out:func..func+0x20`                   |
 | address range                        | `a.out:0x401000..0x401020`                |
 | shared-library symbol                | `./libwork.so:func`                       |
-| program entry point (with `-- ARGS`) | `/usr/bin/tree:main -- /path/to/dir`      |
+| program entry point (with `--argv`)  | `/usr/bin/tree:main --argv /path/to/dir`  |
 
 List targets before naming one:
 
@@ -50,8 +50,9 @@ code that calls the real function.
 A benchmark target must be callable on its own; a program target must be
 position-independent. A non-PIE executable is refused when its mapped range
 cannot be placed safely; benchmark the function/region instead. Program
-arguments go after `--`; `--data.rdi`, `--data.rsi`, and `--data.rdx` are
-refused there because the process ABI sets them.
+arguments use `--argv ARG` (repeatable) and environment uses `--env KEY=VALUE`
+(repeatable); `--data.rdi`, `--data.rsi`, and `--data.rdx` are refused when
+`--argv` is used because the process ABI sets them.
 
 ## Modes: latency vs throughput
 

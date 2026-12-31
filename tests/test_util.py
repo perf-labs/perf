@@ -1540,6 +1540,35 @@ class TestIsFile(unittest.TestCase):
         self.assertTrue(_is_file("~/foo"))
 
 
+class TestNormalizeArgv(unittest.TestCase):
+    def test_normalize_argv_converts_space_form(self):
+        from perf.util import normalize_argv
+
+        self.assertEqual(
+            normalize_argv(["a.out:main", "--argv", "-a", "--argv", "/tmp"]),
+            ["a.out:main", "--argv=-a", "--argv=/tmp"],
+        )
+
+    def test_normalize_argv_keeps_equals_form(self):
+        from perf.util import normalize_argv
+
+        self.assertEqual(
+            normalize_argv(["--argv=-a", "--argv=--flag"]),
+            ["--argv=-a", "--argv=--flag"],
+        )
+
+    def test_normalize_argv_leaves_missing_value_for_parser(self):
+        from perf.util import normalize_argv
+
+        self.assertEqual(normalize_argv(["--argv"]), ["--argv"])
+
+    def test_normalize_argv_does_not_touch_other_args(self):
+        from perf.util import normalize_argv
+
+        argv = ["--env", "A=1", "--", "file.dat"]
+        self.assertEqual(normalize_argv(argv), argv)
+
+
 class TestFormatTable(unittest.TestCase):
     def test_format_table_renders_markdown(self):
         from perf.util import format_table

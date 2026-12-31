@@ -257,6 +257,20 @@ def split_after_dashes(argv):
     return list(argv), []
 
 
+def normalize_argv(argv):
+    out = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--argv" and i + 1 < len(argv):
+            out.append(f"--argv={argv[i + 1]}")
+            i += 2
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
 def parse_option_value(value):
     text = str(value).strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):

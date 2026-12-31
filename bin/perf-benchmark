@@ -67,8 +67,8 @@ from perf.util import (
     bench_code,
     bench_snippet,
     embed as _embed,
+    normalize_argv,
     parse_target_args as _parse_target_args,
-    split_after_dashes,
     target_text,
 )
 
@@ -102,12 +102,12 @@ _USAGE = (
     "`perf benchmark a.s:label` or `perf benchmark 'mov eax, 42'`"
 )
 _ARGV_HELP = (
-    "arguments after `--` are the benchmarked program's own (argv[0] defaults to "
-    "the file, so `perf benchmark /usr/bin/tree:main -- /path/to/folder` runs "
+    "use --argv to pass the benchmarked program's own arguments (repeat per "
+    "argument; argv[0] defaults to the target file when omitted, so "
+    "`perf benchmark /usr/bin/tree:main --argv /path/to/folder` runs "
     '`main(2, ["/usr/bin/tree", "/path/to/folder"])`); argc/argv/envp go in '
     "rdi/rsi/rdx and the strings, the vectors and the auxiliary vector are "
-    "written into the harness's own stack, so options for perf benchmark come "
-    "before the `--` and need no escaping"
+    "written into the harness's own stack"
 )
 
 
@@ -438,14 +438,11 @@ def _bench_file(args):
     raw_argv = getattr(args, "argv", None)
     if raw_argv:
         argv = list(raw_argv)
-    elif getattr(args, "dashes", False):
-        argv = []
-    else:
-        argv = None
-    if argv:
         prog = str(getattr(args, "file", None) or "")
         if prog and argv[0] != prog:
             argv = [prog, *argv]
+    else:
+        argv = None
     return _measure(
         args,
         lambda: perf.benchmark(
@@ -472,7 +469,7 @@ def _build_parser():
         prog="perf benchmark",
         description=(
             "benchmark an asm snippet, a symbol, or a region of a binary; "
-            "everything after -- is the benchmarked program's own arguments"
+            "use --argv for the benchmarked program's own arguments"
         ),
         epilog=_ARGV_HELP,
     )
@@ -592,6 +589,17 @@ def _build_parser():
         help="write the JSON envelope to stdout instead of the table",
     )
     parser.add_argument(
+        "--argv",
+        dest="argv",
+        action="append",
+        default=None,
+        metavar="ARG",
+        help="argument for the benchmarked program, repeated per argument "
+        "(argv[0] defaults to the target file when omitted, e.g. "
+        "--argv /path/to/folder); goes into argc/argv next to envp "
+        "(default: argv[0] only)",
+    )
+    parser.add_argument(
         "--env",
         dest="env",
         action="append",
@@ -693,10 +701,8 @@ def _isolated_library_run(args):
 if __name__ == "__main__":
     try:
         _parser = _build_parser()
-        _options, _paths = split_after_dashes(sys.argv[1:])
-        _args = parse_target_args(_parser, apply_perfconfig(_parser, _options))
-        _args.argv = _paths
-        _args.dashes = "--" in sys.argv[1:]
+        _argv = normalize_argv(sys.argv[1:])
+        _args = parse_target_args(_parser, apply_perfconfig(_parser, _argv))
         _isolated = _isolated_library_run(_args)
         if _isolated is not None:
             raise SystemExit(_isolated)

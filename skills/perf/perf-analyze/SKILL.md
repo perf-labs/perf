@@ -98,7 +98,9 @@ perf analyze a.out:func --json | perf view --filter '15 in `data.rdi`'
 - `--output FILE` writes the table or `--json` envelope to FILE instead of
   stdout (`-` means stdout).
 - Explicit scalar data (`--data.rdi=1`) concretizes the exploration to the
-  matching path; implicit inputs are symbolic. Exploration budgets are
+  matching path; implicit inputs are symbolic. For entry-point targets, pass
+  `--argv` / `--env` (repeatable; same as benchmark) or `--data.rdi/rsi/rdx`.
+  Exploration budgets are
   `backend.explore.steps|states|branches|time_budget` (0 = unlimited) and
   `backend.explore.time_budget` is in seconds when nonzero; if exhausted, increase the relevant
   budget or constrain inputs. Symbolic exploration can be inconclusive on

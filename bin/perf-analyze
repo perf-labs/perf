@@ -71,6 +71,7 @@ from perf.util import (
     embed as _embed,
     parse_target_args as _parse_target_args,
     parse_value as parse_value,
+    normalize_argv,
     split_after_dashes,
     target_text,
 )
@@ -211,6 +212,16 @@ def main(args, paths):
             "`perf analyze a.out:hot_begin..hot_end`"
         )
     try:
+        raw_argv = getattr(args, "argv", None)
+        if raw_argv:
+            argv = list(raw_argv)
+            prog = str(file or "")
+            if prog and argv[0] != prog:
+                argv = [prog, *argv]
+        else:
+            argv = None
+        raw_env = getattr(args, "env", None)
+        env = list(raw_env) if raw_env else None
         df = perf.analyze(
             target=getattr(args, "code", None),
             name=getattr(args, "name", None),
@@ -220,6 +231,8 @@ def main(args, paths):
             inputs=load_paths(paths) if paths else None,
             setup=getattr(args, "setup", None),
             teardown=getattr(args, "teardown", None),
+            argv=argv,
+            env=env,
             debug=bool(getattr(args, "debug", False)),
             quiet=bool(getattr(args, "quiet", False)),
         )
@@ -373,6 +386,25 @@ def _build_parser():
         "--data[0x1000]=1)",
     )
     parser.add_argument(
+        "--argv",
+        dest="argv",
+        action="append",
+        default=None,
+        metavar="ARG",
+        help="argument for the analyzed program entry point, repeated per argument "
+        "(argv[0] defaults to the target file when omitted; goes into argc/argv "
+        "next to envp)",
+    )
+    parser.add_argument(
+        "--env",
+        dest="env",
+        action="append",
+        default=None,
+        metavar="KEY=VALUE",
+        help="environment variable for the analyzed program entry point, repeated "
+        "per variable; goes into envp next to argv (default: an empty environment)",
+    )
+    parser.add_argument(
         "-e",
         "--event",
         dest="event",
@@ -432,8 +464,9 @@ def _build_parser():
     return parser
 
 
+
 if __name__ == "__main__":
     _parser = _build_parser()
-    _options, _paths = split_after_dashes(sys.argv[1:])
+    _options, _paths = split_after_dashes(normalize_argv(sys.argv[1:]))
     _parsed = parse_target_args(_parser, apply_perfconfig(_parser, _options))
     main(_parsed, _paths)

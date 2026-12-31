@@ -180,7 +180,7 @@ perf benchmark a.out:hot_begin..hot_end
 perf benchmark a.out:func..func+0x20
 perf benchmark a.out:0x401000..0x401020
 perf benchmark foo.s:label -m latency
-perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder
+perf benchmark /usr/bin/tree:main -m latency --argv /path/to/folder
 perf benchmark /usr/lib/x86_64-linux-gnu/libstdc++.so.6:'std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::size() const'
 ```
 
@@ -242,16 +242,19 @@ perf benchmark /usr/lib/x86_64-linux-gnu/libc.so.6:strlen --data.rdi=0x420000000
 
 ### Program arguments
 
-Everything after `--` is passed to the target. `FILE` becomes `argv[0]` unless supplied;
-`argc`, `argv`, and `envp` follow the System V ABI.
+Use `--argv` (repeatable) to pass target arguments. `FILE` becomes `argv[0]` unless
+supplied; `argc`, `argv`, and `envp` follow the System V ABI. Use `--env KEY=VALUE`
+(repeatable) for environment variables. This applies to benchmark and analyze entry
+points.
 
 ```sh
-perf benchmark /usr/bin/tree:main -m latency -- /path/to/folder
-perf benchmark a.out:main -m latency --env LANG=C.UTF-8 -- /path/to/folder --help
+perf benchmark /usr/bin/tree:main -m latency --argv /path/to/folder
+perf benchmark a.out:main -m latency --env LANG=C.UTF-8 --argv /path/to/folder --argv --help
+perf analyze /usr/bin/uname:main --argv -a
 ```
 
-With `--`, `--data.rdi`, `--data.rsi`, and `--data.rdx` are refused because the ABI sets
-them.
+With `--argv`, `--data.rdi`, `--data.rsi`, and `--data.rdx` are refused because the ABI
+sets them.
 
 ## perf analyze
 
@@ -272,7 +275,8 @@ perf analyze a.out:func -- perf.data profile.json
 
 - One row per instruction in flow order; `latency`/`throughput`/`uops`/`ports`
   are architecture models, not counters.
-- `data.*` columns come from the same exploration as `perf benchmark`.
+- `data.*` columns come from the same exploration as `perf benchmark`; for entry
+  points, `--argv`/`--env` (or `--data.rdi/rsi/rdx`) concretize arguments.
 - `field-name`, `field-offset` and `field-size` map a memory operand to the DWARF
   struct field it touches, e.g. `record.value`, `item->pair.second` or
   `catalog.items[1].pos.y`, with the field offset and declared size in bytes.

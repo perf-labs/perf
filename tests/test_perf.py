@@ -5537,23 +5537,11 @@ class TestCliBenchMapping(unittest.TestCase):
         self.assertIsNone(kwargs["argv"])
 
     @patch.object(cli.perf, "benchmark")
-    def test_bare_dashes_asks_for_the_program_as_argv0(self, mock_bench):
+    def test_empty_argv_list_stays_none(self, mock_bench):
         mock_bench.return_value = (pd.DataFrame(), [["duration_time"]])
         args = self._func_args()
         cli.bm._resolve_targets(args)
         args.argv = []
-        args.dashes = True
-        cli.bm._bench_file(args)
-        _, kwargs = mock_bench.call_args
-        self.assertEqual(kwargs["argv"], [])
-
-    @patch.object(cli.perf, "benchmark")
-    def test_an_empty_argv_without_dashes_stays_none(self, mock_bench):
-        mock_bench.return_value = (pd.DataFrame(), [["duration_time"]])
-        args = self._func_args()
-        cli.bm._resolve_targets(args)
-        args.argv = []
-        args.dashes = False
         cli.bm._bench_file(args)
         _, kwargs = mock_bench.call_args
         self.assertIsNone(kwargs["argv"])
@@ -5564,31 +5552,23 @@ class TestBenchArgvFlag(unittest.TestCase):
     def _bench_parser():
         return cli.bm._build_parser()
 
-    def test_split_after_dashes_keeps_the_arguments(self):
-        self.assertEqual(
-            cli.bm.split_after_dashes(["a.out:main", "-m", "latency", "--", "-x", "y"]),
-            (["a.out:main", "-m", "latency"], ["-x", "y"]),
+    def test_argv_is_collected_in_order(self):
+        parser = self._bench_parser()
+        args, _unknown = parser.parse_known_args(
+            ["a.out:main", "-m", "latency", "--argv=-a", "--argv", "/tmp"]
         )
+        self.assertEqual(args.argv, ["-a", "/tmp"])
 
-    def test_split_after_dashes_without_a_separator(self):
-        self.assertEqual(
-            cli.bm.split_after_dashes(["a.out:main"]), (["a.out:main"], [])
+    def test_argv_accepts_dash_prefixed_values_via_normalizer(self):
+        argv = perf.util.normalize_argv(
+            ["a.out:main", "--argv", "-a", "--argv", "--flag"]
         )
+        args, _unknown = self._bench_parser().parse_known_args(argv)
+        self.assertEqual(args.argv, ["-a", "--flag"])
 
-    def test_split_after_dashes_only_splits_once(self):
-        self.assertEqual(
-            cli.bm.split_after_dashes(["a", "--", "b", "--", "c"]),
-            (["a"], ["b", "--", "c"]),
-        )
-
-    def test_dashes_are_not_parsed_as_options(self):
-        args = cli.bm.parse_target_args(
-            self._bench_parser(),
-            cli.bm.split_after_dashes(["a.out:main", "-m", "latency", "--", "--mode"])[
-                0
-            ],
-        )
-        self.assertEqual(args.mode, ["latency"])
+    def test_argv_defaults_to_nothing(self):
+        args, _unknown = self._bench_parser().parse_known_args(["a.out:main"])
+        self.assertIsNone(args.argv)
 
     def test_env_is_collected_in_order(self):
         parser = self._bench_parser()
@@ -5601,14 +5581,54 @@ class TestBenchArgvFlag(unittest.TestCase):
         args, _unknown = self._bench_parser().parse_known_args(["a.out:main"])
         self.assertIsNone(args.env)
 
-    def test_the_help_text_explains_the_separator(self):
+    def test_the_help_text_explains_argv(self):
         text = cli.bm._build_parser().format_help()
-        self.assertIn("perf benchmark /usr/bin/tree:main -- /path/to/folder", text)
+        self.assertIn("--argv /path/to/folder", text)
         self.assertIn("argc", text)
         self.assertIn("rdi", text)
         self.assertIn("--env", text)
-        self.assertIn("everything after", text)
+        self.assertIn("--argv", text)
 
+
+class TestAnalyzeArgvFlag(unittest.TestCase):
+    @staticmethod
+    def _parser():
+        return cli.analyze._build_parser()
+
+    def test_argv_is_collected_in_order(self):
+        args, _unknown = self._parser().parse_known_args(
+            ["a.out:main", "--argv=-a", "--argv", "/tmp"]
+        )
+        self.assertEqual(args.argv, ["-a", "/tmp"])
+        self.assertIsNone(args.env)
+
+    def test_env_is_collected_in_order(self):
+        args, _unknown = self._parser().parse_known_args(
+            ["a.out:main", "--env", "A=1", "--env", "B=2"]
+        )
+        self.assertEqual(args.env, ["A=1", "B=2"])
+
+    def test_defaults_to_nothing(self):
+        args, _unknown = self._parser().parse_known_args(["a.out:main"])
+        self.assertIsNone(args.argv)
+        self.assertIsNone(args.env)
+
+    @patch.object(cli.perf, "analyze")
+    @patch.object(cli.analyze, "bench_code")
+    def test_main_passes_argv_and_env(self, mock_bench_code, mock_analyze):
+        mock_bench_code.return_value = ("a.out", "main", None)
+        mock_analyze.return_value = pd.DataFrame(
+            {"address": [0], "assembly-intel": ["nop"]}
+        )
+        parser = self._parser()
+        argv = cli.analyze.normalize_argv(
+            ["a.out:main", "--argv", "-a", "--argv", "/tmp", "--env", "A=1"]
+        )
+        args = cli.analyze.parse_target_args(parser, cli.analyze.apply_perfconfig(parser, argv))
+        cli.analyze.main(args, [])
+        _, kwargs = mock_analyze.call_args
+        self.assertEqual(kwargs["argv"], ["a.out", "-a", "/tmp"])
+        self.assertEqual(kwargs["env"], ["A=1"])
 
 class TestEnvelopeKeepsFileMode(unittest.TestCase):
     def test_keeps_file_and_mode_when_multiple(self):

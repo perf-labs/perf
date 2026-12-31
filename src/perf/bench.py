@@ -688,7 +688,7 @@ def benchmark(
     ):
         raise ValueError(
             f"entry point {resolved_target!r} needs concretized arguments: "
-            "pass them after '--' (CLI) or argv=[...] (Python), "
+            "pass them with --argv (CLI) or argv=[...] (Python), "
             "or explicit --data.rdi/rsi/rdx"
         )
     combos = _mca._prune_for_target(

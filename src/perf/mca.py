@@ -236,6 +236,8 @@ def analyze(
     data=None,
     setup=None,
     teardown=None,
+    argv=None,
+    env=None,
     debug=False,
     quiet=False,  # pylint: disable=unused-argument
 ):
@@ -247,19 +249,25 @@ def analyze(
     if debug:
         _debug_json("effective config", config)
     file, resolved_target, snippet, name, raw = _bench._resolve_target(target, name)
-    if data is not None:
-        data = _bench._merge_data(None, data)
-        _bench.check_data(data)
+    data = _bench._merge_data(None, data)
+    _bench.check_data(data)
+    argv = _bench._argv_words(file, argv)
+    env = _bench._env_words(env)
+    _bench._check_argv_regs(data, argv)
     if (
         file
         and resolved_target
         and _bench._is_entry_label(str(resolved_target))
+        and not argv
         and not _bench._has_argv_data(data)
     ):
         raise ValueError(
             f"entry point {resolved_target!r} needs concretized arguments: "
-            "pass --data.rdi/rsi/rdx (CLI) or data={'reg': {...}} (Python)"
+            "pass them with --argv (CLI) or argv=[...] (Python), "
+            "or explicit --data.rdi/rsi/rdx"
         )
+    if file and resolved_target and _bench._is_entry_label(str(resolved_target)):
+        data = _bench._entry_data(str(resolved_target), file, data, argv, env)
     columns = _split_columns(event)
     fields_requested = _fields_requested(columns)
     specified = bool(columns)
