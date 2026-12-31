@@ -1285,10 +1285,10 @@ class TestTuner(unittest.TestCase):
         with (
             patch(
                 "perf.sys.shutil.which",
-                side_effect=lambda n: {
+                side_effect={
                     "systemctl": "/bin/systemctl",
                     "service": "/usr/sbin/service",
-                }.get(n),
+                }.get,
             ),
             patch("perf.sys.subprocess.run", side_effect=[bad, ok]) as run,
         ):
@@ -2020,10 +2020,10 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         with (
             patch(
                 "perf.sys.shutil.which",
-                side_effect=lambda n: {
+                side_effect={
                     "systemctl": "/bin/systemctl",
                     "service": "/usr/sbin/service",
-                }.get(n),
+                }.get,
             ),
             patch(
                 "perf.sys.subprocess.run",
@@ -2046,10 +2046,10 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         with (
             patch(
                 "perf.sys.shutil.which",
-                side_effect=lambda n: {
+                side_effect={
                     "systemctl": "/bin/systemctl",
                     "service": "/usr/sbin/service",
-                }.get(n),
+                }.get,
             ),
             patch("perf.sys.subprocess.run", side_effect=[load, svc]),
         ):
@@ -2063,10 +2063,10 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         with (
             patch(
                 "perf.sys.shutil.which",
-                side_effect=lambda n: {
+                side_effect={
                     "systemctl": "/bin/systemctl",
                     "service": "/usr/sbin/service",
-                }.get(n),
+                }.get,
             ),
             patch("perf.sys.subprocess.run", side_effect=[OSError("boom"), ok]) as run,
         ):
@@ -2409,10 +2409,10 @@ class TestTunerMsrTurboRows(unittest.TestCase):
         with (
             patch(
                 "perf.sys.shutil.which",
-                side_effect=lambda n: {
+                side_effect={
                     "systemctl": "/bin/systemctl",
                     "service": "/usr/sbin/service",
-                }.get(n),
+                }.get,
             ),
             patch("perf.sys.subprocess.run", side_effect=[bad1, bad2]),
         ):

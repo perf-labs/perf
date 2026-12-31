@@ -3408,9 +3408,6 @@ class TestProfPureHelpers(unittest.TestCase):
         self.assertEqual(rows[0]["cycles"], 10)
 
     def test_init_ring_file(self):
-        import tempfile
-        from pathlib import Path
-
         with tempfile.TemporaryDirectory() as td:
             path = str(Path(td) / "ring")
             lay = prof._init_ring_file(path, ["cycles"], 8)

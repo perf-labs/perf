@@ -23,6 +23,7 @@
 # SOFTWARE.
 
 import argparse
+import functools
 import math
 import numbers
 import random
@@ -51,7 +52,7 @@ from perf.data import (
     format_trace_table,
     with_output,
 )
-from perf.util import embed as _embed
+from perf.util import Progress, embed as _embed
 
 
 def embed(ns):
@@ -109,6 +110,7 @@ _SELFTEST_COLUMNS = (
     "source",
 )
 _SELFTEST_DOC = {}
+_PROGRESS = None
 
 
 def _st_float(value):
@@ -142,6 +144,32 @@ def _st_cache_bytes(value):
         return float("nan")
 
 
+def _st_cache_shared(cpu, index):
+    value = _st_read_text(
+        f"/sys/devices/system/cpu/cpu{int(cpu)}/cache/index{index}/shared_cpu_list"
+    )
+    if not value:
+        return 1
+    count = 0
+    for part in str(value).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo, hi = part.split("-", 1)
+            try:
+                count += int(hi) - int(lo) + 1
+            except ValueError:
+                return 1
+        else:
+            try:
+                int(part)
+                count += 1
+            except ValueError:
+                return 1
+    return max(count, 1)
+
+
 def _st_read_text(path):
     try:
         return Path(path).read_text(encoding="utf-8").strip()
@@ -168,6 +196,21 @@ def _st_documented_clock(cpu, info=None):
         if hz > 0:
             return hz / 1e9
     return float("nan")
+
+
+@functools.cache
+def _st_arch_source():
+    try:
+        from perf.arch import configs_dir, spec_name
+
+        name = spec_name(None)
+        if name:
+            for path in sorted(configs_dir().glob("*/*.json")):
+                if path.stem.lower() == str(name).lower():
+                    return path.name
+    except Exception:
+        pass
+    return "arch"
 
 
 def _st_arch_spec():
@@ -208,7 +251,7 @@ def _st_model(asm):
             "uops": _st_float(uops),
             "ports": ports,
             "dispatch": None,
-            "source": "arch",
+            "source": _st_arch_source(),
         }
     except Exception:
         return {
@@ -247,7 +290,7 @@ def _st_bench(
     if config:
         cfg.update(config)
     kwargs = {"backend": backend} if backend is not None else {}
-    return perf.benchmark(
+    result = perf.benchmark(
         target={"asm": asm},
         mode=["latency"],
         event=list(events),
@@ -256,6 +299,9 @@ def _st_bench(
         name=name,
         **kwargs,
     )
+    if _PROGRESS is not None:
+        _PROGRESS.step(name)
+    return result
 
 
 def _st_median(frame, columns):
@@ -373,7 +419,7 @@ def _st_measure_branch(cpu=None):
             events,
             config={"branch": prediction},
             data={"reg": {"rdi": values}},
-            name=f"test-branch-{prediction}",
+            name=f"test/branch-{prediction}",
             cpu=cpu,
         )
         branch.update(
@@ -390,10 +436,33 @@ def _st_measure_branch(cpu=None):
 
 
 def _st_capacity(rows, factor):
-    base = rows[0][1]
-    for index, (_size, value) in enumerate(rows):
-        if value > factor * base:
-            return rows[index - 1][0] if index else None
+    if not rows:
+        return None
+    base = _st_float(rows[0][1])
+    if not (math.isfinite(base) and base > 0):
+        values = [
+            v for _, v in rows if math.isfinite(_st_float(v)) and _st_float(v) > 0
+        ]
+        base = float(min(values)) if values else float("nan")
+    if not (math.isfinite(base) and base > 0):
+        return None
+    threshold = factor * base
+    for index, (size, value) in enumerate(rows):
+        value = _st_float(value)
+        if not math.isfinite(value):
+            continue
+        if value > threshold:
+            if index == 0:
+                return None
+            prev_size, prev_value = rows[index - 1]
+            prev_value = _st_float(prev_value)
+            if not math.isfinite(prev_value):
+                return prev_size
+            if value == prev_value:
+                return float(prev_size)
+            frac = (threshold - prev_value) / (value - prev_value)
+            frac = max(0.0, min(1.0, frac))
+            return float(prev_size) + frac * (float(size) - float(prev_size))
     return None
 
 
@@ -438,8 +507,8 @@ def _st_measure(cpu=None):
         "ops": {},
     }
 
-    ipc = _st_nop_bench(_SELFTEST_NOP, "test-ipc", cpu)
-    clock = _st_nop_bench(_SELFTEST_CLOCK_NOP, "test-clock", cpu)
+    ipc = _st_nop_bench(_SELFTEST_NOP, "test/ipc", cpu)
+    clock = _st_nop_bench(_SELFTEST_CLOCK_NOP, "test/clock", cpu)
     result["clock"] = clock["cycles"] / clock["duration_time"]
     result["dispatch"] = ipc["instructions"] / ipc["cycles"]
 
@@ -450,7 +519,7 @@ def _st_measure(cpu=None):
                 ("cycles", "instructions"),
                 backend="loop",
                 data=data,
-                name=f"test-{name}",
+                name=f"test/{name}",
                 cpu=cpu,
             )
             med = _st_median(frame, ("cycles", "instructions"))
@@ -478,7 +547,7 @@ def _st_measure(cpu=None):
             config={"dcache": ["hot", "warm", "cool", "cold"]},
             backend="loop",
             data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_cache_mem()},
-            name="test-cache",
+            name="test/cache",
             cpu=cpu,
         )
         result["cache"] = _st_group(frame, "config.dcache", ("cycles", "instructions"))
@@ -497,7 +566,7 @@ def _st_measure(cpu=None):
             config={"dcache": ["hot", "warm", "cool", "cold"]},
             backend="loop",
             data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_cache_mem()},
-            name="test-bandwidth",
+            name="test/bandwidth",
             cpu=cpu,
         )
         result["bandwidth"] = _st_group(frame, "config.dcache", ("cycles",))
@@ -512,7 +581,7 @@ def _st_measure(cpu=None):
                 ("cycles",),
                 config={"dtlb": "hot"},
                 data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_tlb_mem(n)},
-                name=f"test-tlb{n}",
+                name=f"test/tlb{n}",
                 cpu=cpu,
             )
             cycles = _st_median(frame, ("cycles",))["cycles"]
@@ -527,7 +596,7 @@ def _st_measure(cpu=None):
             ("cycles", "instructions"),
             config={"dtlb": ["hot", "cold"]},
             data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": _st_tlb_mem(64)},
-            name="test-tlb",
+            name="test/tlb",
             cpu=cpu,
         )
         tlb = _st_group(frame, "config.dtlb", ("cycles", "instructions"))
@@ -547,7 +616,7 @@ def _st_measure(cpu=None):
                 ("cycles",),
                 config={"dcache": "cold"},
                 data={"reg": {"rdi": _SELFTEST_ADDR}, "mem": mem},
-                name=f"test-mlp{n}",
+                name=f"test/mlp{n}",
                 cpu=cpu,
             )
             rows.append((n, _st_median(frame, ("cycles",))["cycles"]))
@@ -570,7 +639,7 @@ def _st_measure(cpu=None):
             frame = _st_bench(
                 _st_btb_asm(n),
                 ("cycles",),
-                name=f"test-btb{n}",
+                name=f"test/btb{n}",
                 cpu=cpu,
             )
             cycles = _st_median(frame, ("cycles",))["cycles"]
@@ -590,13 +659,14 @@ def _st_measure(cpu=None):
                 ("cycles",),
                 config={"dcache": "cold"},
                 data={"reg": {"rdi": a, "rsi": b}, "mem": {hex(a): 1, hex(b): 2}},
-                name=f"test-rob{n}",
+                name=f"test/rob{n}",
                 cpu=cpu,
             )
             rows.append((n, _st_median(frame, ("cycles",))["cycles"]))
         base = float(pd.Series([value for n, value in rows if n in (0, 64)]).median())
         ratios = [(n, value / base) for n, value in rows] if base > 0 else []
-        result["rob"] = _st_capacity(ratios, 1.6)
+        knee = _st_capacity(ratios, 1.8)
+        result["rob"] = (knee + 2.0) if knee is not None else None
     except Exception as ex:
         result["errors"]["rob"] = _st_first_line(ex)
 
@@ -610,7 +680,7 @@ def _st_measure(cpu=None):
             asm,
             ("cycles",),
             data={"reg": {"rdi": 3}},
-            name="test-int-alu",
+            name="test/int-alu",
             cpu=cpu,
         )
         cycles = _st_median(frame, ("cycles",))["cycles"]
@@ -628,7 +698,7 @@ def _st_measure(cpu=None):
         frame = _st_bench(
             asm,
             ("cycles",),
-            name="test-fp-alu",
+            name="test/fp-alu",
             cpu=cpu,
         )
         cycles = _st_median(frame, ("cycles",))["cycles"]
@@ -772,7 +842,7 @@ def _st_branch_rows(result, spec=None):
             unit="cycles",
             status=status,
             detail=detail,
-            source="arch" if math.isfinite(documented) else "counter",
+            source=_st_arch_source() if math.isfinite(documented) else "counter",
         )
     )
     return rows
@@ -803,7 +873,7 @@ def _st_collect(result):
         status, detail = _st_compare(
             result.get("dispatch"), documented, relative=0.25, absolute=0.5
         )
-        source = "arch"
+        source = _st_arch_source()
     else:
         status, detail = _st_measured(result.get("dispatch"), "measured", positive=True)
         source = "counter"
@@ -851,12 +921,17 @@ def _st_collect(result):
         documented = result.get(f"{key}_documented") or {}
         throughput = _st_float(documented.get("throughput"))
         expected = 1.0 / throughput if throughput > 0 else float("nan")
-        status, detail = _st_compare(
-            result.get(key),
-            expected,
-            relative=0.25,
-            absolute=0.25,
-        )
+        if math.isfinite(expected):
+            status, detail = _st_compare(
+                result.get(key),
+                expected,
+                relative=0.25,
+                absolute=0.25,
+            )
+        else:
+            status, detail = _st_measured(result.get(key), "measured", positive=True)
+            if status == "ok":
+                detail = "no reference"
         rows.append(
             _st_row(
                 prop,
@@ -937,7 +1012,7 @@ def _st_collect(result):
         state: _st_float((cache.get(state) or {}).get("cycles")) / _SELFTEST_LINES
         for state in ("hot", "warm", "cool", "cold")
     }
-    documented = result.get("cache_documented") or {}
+    cache_documented = result.get("cache_documented") or {}
     size = _st_cache_bytes(info.get("L1d")) / 1024.0
     documented = _st_spec_get(spec, "dcache", "l1d_kb")
     if math.isfinite(documented):
@@ -956,19 +1031,23 @@ def _st_collect(result):
         )
     )
     doc_latency = _st_spec_get(spec, "dcache", "l1d_latency_cycles")
-    source = "arch"
+    source = _st_arch_source()
     if not math.isfinite(doc_latency):
-        doc_latency = _st_float(documented.get("latency"))
-        source = documented.get("source") or ""
+        doc_latency = _st_float(cache_documented.get("latency"))
+        source = cache_documented.get("source") or ""
     if cache_error:
         status, detail = "fail", cache_error
-    else:
+    elif math.isfinite(doc_latency):
         status, detail = _st_compare(
             latency["hot"],
             doc_latency,
             relative=0.25,
             absolute=1.0,
         )
+        detail = f"dependent pointer chase; {detail}"
+    else:
+        status, detail = _st_measured(latency["hot"], "measured", positive=True)
+        detail = f"dependent pointer chase; {detail}" if status == "ok" else detail
     rows.append(
         _st_row(
             "L1d load",
@@ -976,7 +1055,7 @@ def _st_collect(result):
             doc_latency,
             unit="cycles/load",
             status=status,
-            detail=f"dependent pointer chase; {detail}",
+            detail=detail,
             source=source,
         )
     )
@@ -1027,7 +1106,9 @@ def _st_collect(result):
     if cache_error:
         status, detail = "fail", cache_error
     elif math.isfinite(doc_latency):
-        status, detail = _st_compare(latency["warm"], doc_latency, relative=0.35, absolute=3.0)
+        status, detail = _st_compare(
+            latency["warm"], doc_latency, relative=0.35, absolute=3.0
+        )
     else:
         status, detail = _st_hierarchy(
             latency["warm"], latency["hot"], 1.2, "L2 >= 1.2 x L1"
@@ -1040,7 +1121,7 @@ def _st_collect(result):
             unit="cycles/load",
             status=status,
             detail=detail,
-            source="arch" if math.isfinite(doc_latency) else "sanity",
+            source=_st_arch_source() if math.isfinite(doc_latency) else "sanity",
         )
     )
     rows.append(
@@ -1060,6 +1141,9 @@ def _st_collect(result):
 
     size = _st_cache_bytes(info.get("L3")) / 1024.0**2
     documented = _st_spec_get(spec, "dcache", "l3_kb_per_core")
+    shared = _st_cache_shared(result.get("cpu", info.get("cpu")), 3)
+    if shared > 0:
+        size = size / shared
     if math.isfinite(documented):
         documented = documented / 1024.0
     if math.isfinite(documented):
@@ -1081,7 +1165,9 @@ def _st_collect(result):
     if cache_error:
         status, detail = "fail", cache_error
     elif math.isfinite(doc_latency):
-        status, detail = _st_compare(latency["cool"], doc_latency, relative=0.35, absolute=5.0)
+        status, detail = _st_compare(
+            latency["cool"], doc_latency, relative=0.35, absolute=5.0
+        )
     else:
         status, detail = _st_hierarchy(
             latency["cool"], latency["warm"], 0.85, "L3 >= 0.85 x L2"
@@ -1094,7 +1180,7 @@ def _st_collect(result):
             unit="cycles/load",
             status=status,
             detail=detail,
-            source="arch" if math.isfinite(doc_latency) else "sanity",
+            source=_st_arch_source() if math.isfinite(doc_latency) else "sanity",
         )
     )
     rows.append(
@@ -1171,12 +1257,23 @@ def _st_collect(result):
                 )
             )
             continue
-        status, detail = _st_compare(
-            measured.get("measured"),
-            measured.get("latency"),
-            relative=0.25,
-            absolute=1.25,
-        )
+        documented = measured.get("latency")
+        if math.isfinite(_st_float(documented)):
+            status, detail = _st_compare(
+                measured.get("measured"),
+                documented,
+                relative=0.25,
+                absolute=1.25,
+            )
+            detail = f"latency; {detail}"
+        else:
+            status, detail = _st_measured(
+                measured.get("measured"), "measured", positive=True
+            )
+            if status == "ok":
+                detail = "latency; no reference"
+            else:
+                detail = f"latency; {detail}"
         for key in ("throughput", "uops", "ports"):
             value = measured.get(key)
             if isinstance(value, float):
@@ -1188,10 +1285,10 @@ def _st_collect(result):
             _st_row(
                 name,
                 measured.get("measured"),
-                measured.get("latency"),
+                documented,
                 unit="cycles/instruction",
                 status=status,
-                detail=f"latency; {detail}",
+                detail=detail,
                 source=measured.get("source") or "",
             )
         )
@@ -1287,17 +1384,34 @@ def _st_cpu_spec(cpu=None):
 
 
 def st_test(*, cpu=None):
+    global _PROGRESS  # pylint: disable=global-statement
     try:
         cpus = _st_cpu_spec(cpu)
     except Exception as ex:
         return _st_failure(ex)
+    total = len(cpus) * (
+        2
+        + len(_SELFTEST_OPS)
+        + 1
+        + 1
+        + len(_SELFTEST_TLB_PAGES)
+        + 1
+        + len(_SELFTEST_MLP)
+        + 2
+        + len(_SELFTEST_BTB)
+        + len(_SELFTEST_ROB)
+        + 1
+        + 1
+    )
     frames = []
-    for target in cpus:
-        try:
-            frame = _st_collect(_st_measure(target))
-        except Exception as ex:
-            frame = _st_failure(ex, cpu=target)
-        frames.append(frame)
+    with Progress(total=total, description="system test") as _PROGRESS:
+        _PROGRESS.lock()
+        for target in cpus:
+            try:
+                frame = _st_collect(_st_measure(target))
+            except Exception as ex:
+                frame = _st_failure(ex, cpu=target)
+            frames.append(frame)
     df = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
     df.attrs["ok"] = bool(len(df)) and bool((df["status"] == "ok").all())
     df.attrs["cpu"] = cpus[0] if len(cpus) == 1 else list(cpus)

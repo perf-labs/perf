@@ -5624,11 +5624,14 @@ class TestAnalyzeArgvFlag(unittest.TestCase):
         argv = cli.analyze.normalize_argv(
             ["a.out:main", "--argv", "-a", "--argv", "/tmp", "--env", "A=1"]
         )
-        args = cli.analyze.parse_target_args(parser, cli.analyze.apply_perfconfig(parser, argv))
+        args = cli.analyze.parse_target_args(
+            parser, cli.analyze.apply_perfconfig(parser, argv)
+        )
         cli.analyze.main(args, [])
         _, kwargs = mock_analyze.call_args
         self.assertEqual(kwargs["argv"], ["a.out", "-a", "/tmp"])
         self.assertEqual(kwargs["env"], ["A=1"])
+
 
 class TestEnvelopeKeepsFileMode(unittest.TestCase):
     def test_keeps_file_and_mode_when_multiple(self):

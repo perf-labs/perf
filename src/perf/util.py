@@ -98,6 +98,7 @@ class Progress:
         self._bar = None
         self._task = None
         self._token = None
+        self._locked = False
 
     def __enter__(self):
         try:
@@ -143,6 +144,8 @@ class Progress:
                 pass
 
     def update(self, description):
+        if self._locked:
+            return
         self._description = str(description)
         self._label = self._description
         if self._bar is not None and self._task is not None:
@@ -153,6 +156,8 @@ class Progress:
         self.update(_progress_label(label, file))
 
     def set_total(self, total):
+        if self._locked:
+            return
         self._dynamic = False
         self._total = total
         self._push_total()
@@ -163,6 +168,8 @@ class Progress:
             self._refresh()
 
     def begin(self, stage):
+        if self._locked:
+            return
         if stage:
             stage = str(stage)
             self._description = f"{self._label}@{stage}" if self._label else stage
@@ -173,11 +180,25 @@ class Progress:
             self._total = self._done + 1
             self._push_total()
 
-    def advance(self):
+    def advance(self, *, force=False):
+        if self._locked and not force:
+            return
         self._done += 1
         if self._bar is not None and self._task is not None:
             self._bar.advance(self._task)
             self._refresh()
+
+    def step(self, label=None):
+        if label is not None:
+            self._description = str(label)
+            self._label = self._description
+            if self._bar is not None and self._task is not None:
+                self._bar.update(self._task, description=escape(self._description))
+        self.advance(force=True)
+
+    def lock(self):
+        self._locked = True
+        return self
 
     def end(self):
         self.advance()
@@ -225,6 +246,8 @@ def with_progress(total=None, description="", *, quiet=None):
     def decorator(fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            if _active_progress.get() is not None:
+                return fn(*args, **kwargs)
             if quiet is None:
                 bound = _bound_arguments(fn, args, kwargs)
                 enabled_quiet = bool(bound.get("quiet", False)) or bool(

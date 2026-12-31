@@ -1378,9 +1378,10 @@ Legend: ✓ always supported · ◐ supported if host (host arch = target arch) 
 
 ## Resources
 
-- [angr](https://angr.io/) - Binary analysis platform
-- [linux-perf](https://perfwiki.github.io/main) - `perf script` for `perf.data` and `perf <command>` dispatch
+- [angr](https://angr.io/) - Binary analysis
+- [linux-perf](https://perfwiki.github.io/main) - Linux profiling
 - [uops](https://uops.info/xml.html) - Instruction latency and throughput information
+- [pmu](https://perfmon-events.intel.com) - Performance Monitoring Events
 - [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html) - LLVM Machine Code Analyzer
 - [capstone](https://www.capstone-engine.org) - Disassembly framework
 - [keystone](https://www.keystone-engine.org) - Assembler framework

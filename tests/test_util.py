@@ -156,9 +156,9 @@ class TestProgress(unittest.TestCase):
                 seen["begins"].append(stage)
                 super().begin(stage)
 
-            def advance(self):
+            def advance(self, *, force=False):
                 seen["advances"] += 1
-                super().advance()
+                super().advance(force=force)
 
             def set_label(self, label="", file=None):
                 seen["labels"].append(label)
@@ -483,8 +483,6 @@ class TestUtilHelpers(unittest.TestCase):
         self.assertEqual(util.parse_option_value("1"), 1)
 
     def test_format_table(self):
-        import pandas as pd
-
         t = util.format_table(pd.DataFrame([{"h1": "a", "h2": "b"}]))
         self.assertIn("h1", t)
 
@@ -755,8 +753,6 @@ class TestUtilHelpers(unittest.TestCase):
 
     def test_parse_target_args_data_file(self):
         import argparse
-        import tempfile
-        from pathlib import Path
 
         parser = argparse.ArgumentParser(prog="perf-benchmark")
         parser.add_argument("target")

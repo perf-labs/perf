@@ -1569,7 +1569,8 @@ class TestElfMetadataHelpers(unittest.TestCase):
             out = os.path.join(td, "perf.map")
             info.write_perf_map([(1, 2, "a")], path=out, append=False)
             info.write_perf_map([(3, 4, "b")], path=out, append=True)
-            data = open(out, encoding="utf-8").read()
+            with open(out, encoding="utf-8") as fh:
+                data = fh.read()
         self.assertIn("1 2 a", data)
         self.assertIn("3 4 b", data)
 

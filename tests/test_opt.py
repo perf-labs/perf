@@ -3494,8 +3494,6 @@ class TestCollectHotness(unittest.TestCase):
         self.assertEqual(opt_mod.collect_hotness(None), ({}, {}))
 
     def test_dataframe_input(self):
-        import pandas as pd
-
         from perf import opt as opt_mod
 
         df = pd.DataFrame({"name": ["foo"], "cycles": [10]})
@@ -3504,8 +3502,6 @@ class TestCollectHotness(unittest.TestCase):
         self.assertIsInstance(details, dict)
 
     def test_json_file_input(self):
-        import json
-
         from perf import opt as opt_mod
 
         with tempfile.TemporaryDirectory() as td:
@@ -3527,8 +3523,6 @@ class TestCollectHotness(unittest.TestCase):
             opt_mod.collect_hotness("/no/such/path/xyz")
 
     def test_directory_scan(self):
-        import json
-
         from perf import opt as opt_mod
 
         with tempfile.TemporaryDirectory() as td:
