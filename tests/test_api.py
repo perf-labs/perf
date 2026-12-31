@@ -145,8 +145,6 @@ class TestModuleExports(unittest.TestCase):
 
 class TestPublicPackage(unittest.TestCase):
     def test_top_level_exports_are_minimal_and_sorted(self):
-        import perf
-
         expected = [
             "__version__",
             "analyze",
@@ -165,26 +163,22 @@ class TestPublicPackage(unittest.TestCase):
         self.assertEqual(submodules & set(perf.__all__), set())
 
     def test_dir_includes_lazy_public_names(self):
-        import perf
-
         names = set(dir(perf))
         self.assertTrue(set(perf.__all__) <= names)
 
     def test_plot_attribute_uses_backend_class(self):
-        import perf
         import perf.plt as plt  # pylint: disable=consider-using-from-import
 
         self.assertIs(perf.plot.__class__, plt.PlotConfig)
 
     def test_plot_module_alias_exposes_public_api(self):
-        import perf.plot as plot_mod  # pylint: disable=import-error,no-name-in-module
+        plot_mod = importlib.import_module("perf.plot")
 
         self.assertTrue(hasattr(plot_mod, "plot"))
         self.assertTrue(hasattr(plot_mod, "PlotConfig"))
 
     def test_plot_facade_exposes_plot_metadata(self):
-        import perf
-        import perf.plot as plot_module  # pylint: disable=import-error,no-name-in-module
+        plot_module = importlib.import_module("perf.plot")
 
         facade = getattr(perf, "plot")
         self.assertEqual(getattr(facade, "__name__"), "plot")
@@ -193,23 +187,17 @@ class TestPublicPackage(unittest.TestCase):
         self.assertEqual(inspect.signature(facade), inspect.signature(plot_module.plot))
 
     def test_dir_includes_lazy_submodules(self):
-        import perf
-
         names = set(dir(perf))
         self.assertTrue({"cfg", "data", "util", "plot", "system"} <= names)
         self.assertNotIn("misc", names)
 
     def test_unknown_attribute_is_rejected(self):
-        import perf
-
         with self.assertRaises(AttributeError):
             getattr(perf, "_definitely_not_a_public_api_name")
 
     def test_core_lazy_modules(self):
-        import perf as core  # pylint: disable=consider-using-from-import
-
         for name in ("dwarf", "elf", "libc", "pmc", "sys"):
-            mod = getattr(core, name)
+            mod = getattr(perf, name)
             self.assertTrue(hasattr(mod, "__name__"))
 
 

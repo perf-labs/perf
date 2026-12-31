@@ -5382,7 +5382,7 @@ class TestInfoCommands(unittest.TestCase):
 
     def test_event_expands_a_bare_wildcard(self):
         df = perf.system.info(event=["*"])
-        self.assertTrue(set(df.columns).issubset(set(cli.s.perf.sys._CPUINFO_FIELDS)))
+        self.assertTrue(set(cli.s.perf.sys._CPUINFO_FIELDS).issubset(set(df.columns)))
         self.assertGreater(len(df.columns), 0)
 
     def test_event_defaults_to_every_column(self):

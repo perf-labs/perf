@@ -1893,6 +1893,21 @@ def asm_labels(file):
     return get_arch().asm_labels(_asm_read(file))
 
 
+def _arch_spec_fields():
+    try:
+        from perf.arch import spec_fields
+
+        fields = spec_fields(None)
+    except Exception:
+        return {}
+    out = {}
+    for key, value in (fields or {}).items():
+        if isinstance(value, (dict, list)):
+            continue
+        out[str(key)] = value
+    return out
+
+
 def cpuinfo(event=None):
     cols = list(_CPUINFO_FIELDS)
     frame = _CpuInfoFrame(_cpuinfo_rows()).reindex(columns=cols)
@@ -1901,14 +1916,20 @@ def cpuinfo(event=None):
     from perf.data import expand_names
     from perf.util import split_spec
 
-    spec = expand_names(frame, split_spec(event))
-    unknown = [c for c in spec if c not in frame.columns]
+    extra = _arch_spec_fields()
+    pool = list(frame.columns) + [k for k in extra if k not in frame.columns]
+    requested = expand_names(frame, split_spec(event), pool=pool)
+    missing = [name for name in requested if name not in frame.columns]
+    for name in missing:
+        if name in extra:
+            frame[name] = extra[name]
+    unknown = [name for name in requested if name not in frame.columns]
     if unknown:
         raise ValueError(
             f"unknown columns: {', '.join(unknown)}; "
-            f"available: {', '.join(str(c) for c in frame.columns)}"
+            f"available: {', '.join(str(c) for c in pool)}"
         )
-    return frame[spec] if spec else frame
+    return frame[requested] if requested else frame
 
 
 @functools.cache

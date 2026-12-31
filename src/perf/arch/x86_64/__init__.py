@@ -183,6 +183,8 @@ __all__ = [
     "settle_asm",
     "setup_jump_asm",
     "signed_rax",
+    "spec",
+    "spec_name",
     "stack_pointer",
     "stack_refresh_asm",
     "steer_asm",
@@ -1364,6 +1366,25 @@ def _resolve_target_name(target=None):
     return _TARGET_TO_ETC.get(key) or _TARGET_TO_ETC.get(
         key.replace("-", "_").replace(" ", "")
     )
+
+
+def spec_name(target=None):
+    return _resolve_target_name(target)
+
+
+def spec(target=None):
+    name = _resolve_target_name(target)
+    if not name:
+        return None
+    path = _arch_file(name)
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as source:
+            data = json.loads(source.read())
+    except (OSError, TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _model(target=None):
@@ -2792,28 +2813,28 @@ def cache_levels(config, kind):
     return _tier_levels(config, kind, tiers)
 
 
-def normalize_cache_spec(spec, tiers=_DATA_TIERS):
+def normalize_cache_spec(value, tiers=_DATA_TIERS):
     tiers = tuple(tiers) or _DATA_TIERS
     primary = tiers[0]
-    if spec is None:
+    if value is None:
         return None
-    if isinstance(spec, str):
-        shortcut = _shortcut_levels(tiers, spec)
+    if isinstance(value, str):
+        shortcut = _shortcut_levels(tiers, value)
         if shortcut:
             return shortcut
-        rate = _rate(spec)
+        rate = _rate(value)
         return _plain_rate(primary, tiers, rate) if rate is not None else None
-    if isinstance(spec, (int, float)) and not isinstance(spec, bool):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
         try:
-            rate = max(0, min(100, int(spec)))
+            rate = max(0, min(100, int(value)))
         except (TypeError, ValueError):
             return None
         return _plain_rate(primary, tiers, rate)
-    if not isinstance(spec, dict):
+    if not isinstance(value, dict):
         return None
-    src = spec.get("hit_rate", None)
+    src = value.get("hit_rate", None)
     if src is None:
-        src = {k: v for k, v in spec.items() if k != "hit_rate"}
+        src = {k: v for k, v in value.items() if k != "hit_rate"}
     if isinstance(src, (int, float)) and not isinstance(src, bool):
         try:
             rate = max(0, min(100, int(src)))
@@ -2824,7 +2845,7 @@ def normalize_cache_spec(spec, tiers=_DATA_TIERS):
         return None
     cache_key = _cache_key_for_tiers(tiers)
     out = {}
-    for name, value in src.items():
+    for name, raw in src.items():
         error = _tier_key_error(cache_key, name, tiers) if cache_key else None
         if error is not None:
             raise error
@@ -2835,7 +2856,7 @@ def normalize_cache_spec(spec, tiers=_DATA_TIERS):
         )
         if tier is None:
             continue
-        rate = _rate(value)
+        rate = _rate(raw)
         if rate is not None:
             out[tier] = rate
     return out or None
@@ -2859,12 +2880,12 @@ def resolve_mem_cache(config):
                 tag = _config_tier(key, name)
                 if tag is not None:
                     _, addrs = _split_default_addrs(entry)
-                    for addr, spec in addrs.items():
-                        rate = _entry_rate(tag, spec)
+                    for addr, level_spec in addrs.items():
+                        rate = _entry_rate(tag, level_spec)
                         if rate is not None:
                             _merge_mem_cache(out, addr, {tag: rate})
-                    for reg, spec in _split_default_regs(entry).items():
-                        rate = _entry_rate(tag, spec)
+                    for reg, level_spec in _split_default_regs(entry).items():
+                        rate = _entry_rate(tag, level_spec)
                         if rate is not None:
                             _merge_mem_cache(out, reg, {tag: rate})
                     continue
@@ -2953,13 +2974,13 @@ def tlb_restore_asm(meta, tlb=None):
     data_addrs = [a for a in meta.get("mem_addrs") or [] if a not in l1i_set]
     l1i_levels = {}
     for a in l1i_set:
-        spec = (meta.get("mem_levels") or {}).get(a)
-        spec = (
-            {k: v for k, v in spec.items() if k == "L1i" or k in _TLB_TIERS}
-            if isinstance(spec, dict)
+        level_spec = (meta.get("mem_levels") or {}).get(a)
+        level_spec = (
+            {k: v for k, v in level_spec.items() if k == "L1i" or k in _TLB_TIERS}
+            if isinstance(level_spec, dict)
             else {}
         )
-        l1i_levels[a] = {"L1i": 100, **spec}
+        l1i_levels[a] = {"L1i": 100, **level_spec}
     blocked = list(meta.get("tlb_avoid") or ())
     parts = []
     for addresses, levels, extra, avoid in (
@@ -3077,13 +3098,13 @@ def steer_asm(
     if l1i_addrs:
         l1i_levels = {}
         for a in l1i_addrs:
-            spec = (mem_levels or {}).get(a)
-            spec = (
-                {k: v for k, v in spec.items() if k == "L1i" or k in _TLB_TIERS}
-                if isinstance(spec, dict)
+            level_spec = (mem_levels or {}).get(a)
+            level_spec = (
+                {k: v for k, v in level_spec.items() if k == "L1i" or k in _TLB_TIERS}
+                if isinstance(level_spec, dict)
                 else {}
             )
-            l1i_levels[a] = {"L1i": 100, **spec}
+            l1i_levels[a] = {"L1i": 100, **level_spec}
         p = evict(
             l1i_addrs,
             None,
@@ -5619,22 +5640,22 @@ def _evict_groups(addresses, rate, mem_levels=None, tlb_levels=None):
     }
     rest = []
     for a in addresses:
-        spec = mem_levels.get(a)
-        spec = spec if isinstance(spec, dict) else {}
+        level_spec = mem_levels.get(a)
+        level_spec = level_spec if isinstance(level_spec, dict) else {}
         for tier in _TLB_TIERS:
-            value = spec.get(tier, tlb_levels.get(tier, None))
+            value = level_spec.get(tier, tlb_levels.get(tier, None))
             try:
                 value = int(value)
             except (TypeError, ValueError):
                 continue
             if value < 100:
                 groups[tier].append(a)
-        data_spec = {k: v for k, v in spec.items() if k in _DATA_TIERS}
+        data_spec = {k: v for k, v in level_spec.items() if k in _DATA_TIERS}
         if data_spec:
             groups[_cache_tier(data_spec)].append(a)
-        elif spec.get("L1i") is not None:
+        elif level_spec.get("L1i") is not None:
             try:
-                l1i = int(_tier_rate(spec, "L1i"))
+                l1i = int(_tier_rate(level_spec, "L1i"))
             except (TypeError, ValueError):
                 l1i = 0
             if l1i < 100:
@@ -5854,33 +5875,33 @@ def _tier_key_error(key, name, tiers):
 
 
 def _tier_levels(config, key, tiers):
-    spec = (config or {}).get(key)
-    if spec is None:
+    level_spec = (config or {}).get(key)
+    if level_spec is None:
         return None
     tier = tiers[0]
-    if isinstance(spec, str):
-        shortcut = _shortcut_levels(tiers, spec)
+    if isinstance(level_spec, str):
+        shortcut = _shortcut_levels(tiers, level_spec)
         if shortcut is None:
             raise ValueError(
-                f"unknown cache shortcut {spec!r} for {key}; "
+                f"unknown cache shortcut {level_spec!r} for {key}; "
                 "expected one of 'hot', 'warm', 'cool', 'cold'"
             )
         return shortcut
-    if not isinstance(spec, dict):
-        rate = _rate(spec)
+    if not isinstance(level_spec, dict):
+        rate = _rate(level_spec)
         if rate is None:
             return None
         if len(tiers) == 1:
             return {tier: rate}
         return {t: rate if t == tier else 0 for t in tiers}
-    if any(k in ("mem", "memory") for k in spec):
-        bad = "memory" if "memory" in spec else "mem"
+    if any(k in ("mem", "memory") for k in level_spec):
+        bad = "memory" if "memory" in level_spec else "mem"
         raise ValueError(
             f"unknown cache key {bad!r}; use {key!r} directly "
             f"(e.g. {{{key!r}: {{'L1': {{'hit_rate': 100}}}}}})"
         )
     out = {t: None for t in tiers}
-    for name, value in spec.items():
+    for name, value in level_spec.items():
         error = _tier_key_error(key, name, tiers)
         if error is not None:
             raise error
@@ -5963,10 +5984,10 @@ def _split_default_addrs(entry):
     if not isinstance(entry, dict):
         return entry, {}
     addrs = {}
-    for key, spec in entry.items():
+    for key, level_spec in entry.items():
         if key == "default" or not _is_addr_key(key):
             continue
-        addrs[int(str(key).strip(), 0)] = spec
+        addrs[int(str(key).strip(), 0)] = level_spec
     if not addrs:
         has_regs = any(
             k != "default" and not _is_addr_key(k) and _is_reg_key(k) for k in entry
@@ -6003,12 +6024,12 @@ def _split_default_regs(entry):
     }
 
 
-def _entry_rate(tier, spec):
-    spec, _addrs = _split_default_addrs(spec)
-    if spec is None:
+def _entry_rate(tier, level_spec):
+    level_spec, _addrs = _split_default_addrs(level_spec)
+    if level_spec is None:
         return None
-    if isinstance(spec, str):
-        s = spec.strip()
+    if isinstance(level_spec, str):
+        s = level_spec.strip()
         if not s:
             return None
         rate = _rate(s)
@@ -6016,15 +6037,15 @@ def _entry_rate(tier, spec):
             return rate
         levels = _shortcut_levels(_tier_family(tier), s)
         return levels.get(tier) if levels is not None else None
-    if isinstance(spec, (int, float)) and not isinstance(spec, bool):
-        return max(0, min(100, int(spec)))
-    if not isinstance(spec, dict):
+    if isinstance(level_spec, (int, float)) and not isinstance(level_spec, bool):
+        return max(0, min(100, int(level_spec)))
+    if not isinstance(level_spec, dict):
         return None
-    src = spec.get("hit_rate")
+    src = level_spec.get("hit_rate")
     rate = _rate(src)
     if rate is not None:
         return rate
-    flat = src if isinstance(src, dict) else spec
+    flat = src if isinstance(src, dict) else level_spec
     if not isinstance(flat, dict):
         return None
     parsed = normalize_cache_spec(flat, _tier_family(tier))

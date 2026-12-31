@@ -1498,7 +1498,8 @@ class TestElfMappingAndNameHelpers(unittest.TestCase):
             info.write_perf_map(
                 [(0x10, 4, "foo"), ("bad", 1, "skip")], path=out, append=False
             )
-            data = open(out, encoding="utf-8").read()
+            with open(out, encoding="utf-8") as f:
+                data = f.read()
         self.assertIn("10 4 foo", data)
 
     def test_is_relocatable_and_archive(self):

@@ -413,8 +413,9 @@ class TestUopsInfo:
 
     def test_braced_forms_are_normalized(self, uops_model):
         forms = x86_64._parse(str(uops_model), "test")
+        assert isinstance(forms, dict)
         assert "add" in forms
-        assert all("{" not in name for name in forms)
+        assert all("{" not in name for name in forms.keys())
 
     def test_unknown_target_returns_missing(self, monkeypatch):
         arch_mod.reset()

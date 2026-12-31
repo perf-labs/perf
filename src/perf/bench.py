@@ -3119,7 +3119,7 @@ def _branch_config(config):
         value = _branch_value(spec)
         if value is None:
             raise ValueError(
-                f"branch.regs value for {reg_key!r} must be "
+                f"branch.reg value for {reg_key!r} must be "
                 f"one of {', '.join(_BRANCH_CHOICES)}, got {spec!r}"
             )
         regs[_canonical_data_reg_key(reg_key)] = value

@@ -340,7 +340,7 @@ and syntax. The `config` dict accepts these keys (or a subset as overrides):
 | Key                      | Meaning                                                                                                                                                                                                                                                                             |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `thread`                 | placement alternatives; each alternative is a list of concurrent threads with `numa`, `affinity`, and `priority`                                                                                                                                                                    |
-| `branch`                 | `predictable`, `unpredictable`, bool, or dict with `prediction` and per-`mem`/`regs` overrides                                                                                                                                                                                      |
+| `branch`                 | `predictable`, `unpredictable`, bool, or dict with `prediction` and per-`mem`/`reg` overrides                                                                                                                                                                                      |
 | `dcache`                 | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate`, `L1`/`L2`/`L3`, and address/register overrides                                                                                                                                                                       |
 | `icache`, `dtlb`, `itlb` | `hot`/`warm`/`cool`/`cold`, `0..100`, or dict with `hit_rate` and address/register overrides                                                                                                                                                                                        |
 | `code`                   | measured-code alignment: `native` (arch preferred) or an explicit power of two >= 1 (`1` emits no padding); applies to snippets, labels, binary functions, and binary regions                                                                                                       |
@@ -1122,7 +1122,7 @@ flowchart TD
     S --> E["simgr explores paths<br/>records branches + reads/writes"]
     E --> R["found / active / deadended states"]
     R --> V["solve per state<br/>split symbolic return If-values"]
-    V --> M["models: {regs, reads, writes}"]
+    V --> M["models: {reg, reads, writes}"]
 ```
 
 - Snippets are loaded with `load_shellcode`; regions and functions are lifted from the ELF.
@@ -1149,8 +1149,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["models from exploration"] -->|"binary: replay once in forked child<br/>with regs + reads/writes"| B["returning models kept"]
-    B -->|"none return"| C["retry regs-only models<br/>first returning model kept"]
+    A["models from exploration"] -->|"binary: replay once in forked child<br/>with reg + reads/writes"| B["returning models kept"]
+    B -->|"none return"| C["retry reg-only models<br/>first returning model kept"]
     C -->|"still none return"| D["keep original models<br/>harness probe still guards"]
 ```
 
@@ -1334,11 +1334,6 @@ point or an explicit pair.
 
 ## Requirements
 
-Tested on x86-64 Linux 6.x with glibc. Other OSes, non-x86-64 hosts, and
-non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
-
-### Platform and tools
-
 | Requirement                                              | Needed for                                                                                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Linux x86-64; `/proc` and `/sys` mounted                 | all commands                                                                                       | Accepts `x86-64`, `x86_64`, or `amd64`; other architectures raise `unsupported architecture`. Fixed mappings use `MAP_FIXED_NOREPLACE` (Linux 4.17+).                                                                                                                                                                                                                                                                                                              |
@@ -1356,7 +1351,7 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 | `sudo` or root                                           | `perf system tune` writes                                                                          | CLI re-execs through `sudo` unless already root or using `--dry-run`/`--user`; Python API never escalates. Missing drivers/services (`msr`, `systemd`/`service`, cpufreq, IRQ affinity) make settings unavailable/unsupported.                                                                                                                                                                                                                                     |
 | Writable temp directory                                  | `profile` ring; `.o`/`.a` linking                                                                  | `profile` creates a temporary shared ring file and linking uses a temporary directory.                                                                                                                                                                                                                                                                                                                                                                             |
 
-### Runtime limits
+### Limits
 
 | Area                     | Limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1367,6 +1362,19 @@ non-glibc userlands are unsupported; `/proc` and `/sys` must be mounted.
 | Cache/TLB steering       | `dcache` has L1/L2/L3/DRAM quotas or rates; `icache`, `dtlb`, and `itlb` only distinguish resident (`hot`) from evicted (any other level or rate below 100). Placement is best-effort: replacement policy, other load, SMT, and virtualization can move lines; ring 3 cannot `invlpg`. Without `cldemote`, the `clflushopt` + `prefetcht2` fallback can leave L2 and L3 latencies similar.                                                                                                                                                                                                                                                                                                                                                                      |
 | CPU placement and tuning | `thread` sets affinity, NUMA memory policy, and nice priority; affinity disjoint from a PMU's CPUs is an error, while NUMA/nice failures warn. Counters are pinned to the PMU's CPUs (`cpu_core`/`cpu_atom` on hybrid). Frequency/SMT/turbo/MSR/IRQ controls only work through `perf system tune` when the host exposes them; kernel boot arguments and power source are read-only.                                                                                                                                                                                                                                                                                                                                                                             |
 | `system test`            | Requires working hardware counters (including `cycles`) and a uops.info model for the host architecture. Missing counters/models or failed checks return `attrs["ok"] == False` and a non-zero exit status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+### Architectures
+
+| Command     | [`x86_64`](perf/arch/x86_64/) | [`aarch_64`](perf/arch/aarch_64/) | [`riscv_64`](perf/arch/riscv_64/) |
+| ----------- | ----------------------------- | --------------------------------- | --------------------------------- |
+| `system`    | ◐                             | ◐                                 | ◐                                 |
+| `profile`   | ◐                             | ✗                                 | ✗                                 |
+| `benchmark` | ◐                             | ✗                                 | ✗                                 |
+| `analyze`   | ✓                             | ✓                                 | ✓                                 |
+| `compare`   | ✓                             | ✓                                 | ✓                                 |
+| `optimize`  | ✓                             | ✗                                 | ✗                                 |
+
+Legend: ✓ always supported · ◐ supported if host (host arch = target arch) · ✗ not supported.
 
 ## Resources
 

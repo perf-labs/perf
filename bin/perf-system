@@ -45,6 +45,7 @@ from perf.cfg import (
     apply_perfconfig as _cfg_apply_perfconfig,
     perfconfig_entries,
     perfconfig_scalar,
+    perfconfig_value,
 )
 from perf.data import (
     _json_records,
@@ -238,7 +239,10 @@ def _subparser(parser, command):
 
 def _info(args):
     try:
-        df = perf.system.info(event=getattr(args, "event", None))
+        event = getattr(args, "event", None)
+        if event is None:
+            event = perfconfig_value("system", "event")
+        df = perf.system.info(event=event)
     except Exception as ex:
         raise SystemExit(str(ex).splitlines()[0] or "cannot inspect cpu") from ex
     sort_by = getattr(args, "sort_by", None)

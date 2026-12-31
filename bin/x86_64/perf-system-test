@@ -170,6 +170,31 @@ def _st_documented_clock(cpu, info=None):
     return float("nan")
 
 
+def _st_arch_spec():
+    try:
+        from perf.arch import spec
+
+        data = spec(None)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _st_spec_get(spec, *path, default=float("nan")):
+    value = spec
+    for key in path:
+        if not isinstance(value, dict) or key not in value:
+            return default
+        value = value[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        try:
+            value = float(value)
+        except Exception:
+            return default
+    value = float(value)
+    return value if math.isfinite(value) else default
+
+
 def _st_model(asm):
     try:
         from perf.arch import costs, x86_64
@@ -408,6 +433,7 @@ def _st_measure(cpu=None):
         "cpu": cpu,
         "info": row.to_dict(),
         "documented_clock": _st_documented_clock(cpu, row.to_dict()),
+        "spec": _st_arch_spec(),
         "errors": {},
         "ops": {},
     }
@@ -692,7 +718,8 @@ def _st_measured(value, detail="", *, positive=False):
     return "ok", detail
 
 
-def _st_branch_rows(result):
+def _st_branch_rows(result, spec=None):
+    spec = spec or {}
     error = (result.get("errors") or {}).get("branch")
     if error:
         return [
@@ -728,8 +755,11 @@ def _st_branch_rows(result):
         )
     ]
     penalty = _st_float(branch.get("penalty"))
+    documented = _st_spec_get(spec, "branch", "branch_mispredict_penalty_cycles")
     if not math.isfinite(penalty):
         status, detail = "fail", "measured value is missing"
+    elif math.isfinite(documented):
+        status, detail = _st_compare(penalty, documented, relative=0.35, absolute=3.0)
     elif 5.0 <= penalty <= 100.0:
         status, detail = "ok", "within the expected misprediction range"
     else:
@@ -738,10 +768,11 @@ def _st_branch_rows(result):
         _st_row(
             "Branch misprediction penalty",
             penalty,
+            documented,
             unit="cycles",
             status=status,
             detail=detail,
-            source="counter",
+            source="arch" if math.isfinite(documented) else "counter",
         )
     )
     return rows
@@ -751,6 +782,7 @@ def _st_collect(result):
     rows = []
     info = result.get("info") or {}
     errors = result.get("errors") or {}
+    spec = result.get("spec") or {}
 
     status, detail = _st_clock_status(
         result.get("clock"), result.get("documented_clock")
@@ -766,29 +798,41 @@ def _st_collect(result):
             source="cpufreq",
         )
     )
-    status, detail = _st_measured(result.get("dispatch"), "measured", positive=True)
+    documented = _st_spec_get(spec, "pipeline", "decode_width")
+    if math.isfinite(documented):
+        status, detail = _st_compare(
+            result.get("dispatch"), documented, relative=0.25, absolute=0.5
+        )
+        source = "arch"
+    else:
+        status, detail = _st_measured(result.get("dispatch"), "measured", positive=True)
+        source = "counter"
     rows.append(
         _st_row(
             "Decode width",
             result.get("dispatch"),
+            documented,
             unit="µops/cycle",
             status=status,
             detail=detail,
-            source="counter",
+            source=source,
         )
     )
 
     rob_error = errors.get("rob")
     rob = result.get("rob")
-    status, detail = (
-        ("fail", rob_error)
-        if rob_error
-        else _st_measured(rob, "not detected", positive=True)
-    )
+    documented = _st_spec_get(spec, "pipeline", "rob_size")
+    if rob_error:
+        status, detail = "fail", rob_error
+    elif math.isfinite(documented):
+        status, detail = _st_compare(rob, documented, relative=0.25, absolute=16.0)
+    else:
+        status, detail = _st_measured(rob, "not detected", positive=True)
     rows.append(
         _st_row(
             "Reorder buffer",
             rob,
+            documented,
             unit="entries",
             status=status,
             detail=detail,
@@ -825,7 +869,7 @@ def _st_collect(result):
             )
         )
 
-    rows.extend(_st_branch_rows(result))
+    rows.extend(_st_branch_rows(result, spec=spec))
 
     btb_error = errors.get("btb")
     btb = result.get("btb")
@@ -895,24 +939,33 @@ def _st_collect(result):
     }
     documented = result.get("cache_documented") or {}
     size = _st_cache_bytes(info.get("L1d")) / 1024.0
-    status, detail = _st_measured(size, "sysfs", positive=True)
+    documented = _st_spec_get(spec, "dcache", "l1d_kb")
+    if math.isfinite(documented):
+        status, detail = _st_compare(size, documented, relative=0.1, absolute=1.0)
+    else:
+        status, detail = _st_measured(size, "sysfs", positive=True)
     rows.append(
         _st_row(
             "L1d size",
             size,
-            size,
+            documented,
             unit="KB",
             status=status,
             detail=detail,
             source="sysfs",
         )
     )
+    doc_latency = _st_spec_get(spec, "dcache", "l1d_latency_cycles")
+    source = "arch"
+    if not math.isfinite(doc_latency):
+        doc_latency = _st_float(documented.get("latency"))
+        source = documented.get("source") or ""
     if cache_error:
         status, detail = "fail", cache_error
     else:
         status, detail = _st_compare(
             latency["hot"],
-            documented.get("latency"),
+            doc_latency,
             relative=0.25,
             absolute=1.0,
         )
@@ -920,11 +973,11 @@ def _st_collect(result):
         _st_row(
             "L1d load",
             latency["hot"],
-            documented.get("latency"),
+            doc_latency,
             unit="cycles/load",
             status=status,
             detail=f"dependent pointer chase; {detail}",
-            source=documented.get("source") or "",
+            source=source,
         )
     )
 
@@ -954,20 +1007,27 @@ def _st_collect(result):
     )
 
     size = _st_cache_bytes(info.get("L2")) / 1024.0
-    status, detail = _st_measured(size, "sysfs", positive=True)
+    documented = _st_spec_get(spec, "dcache", "l2_kb")
+    if math.isfinite(documented):
+        status, detail = _st_compare(size, documented, relative=0.1, absolute=1.0)
+    else:
+        status, detail = _st_measured(size, "sysfs", positive=True)
     rows.append(
         _st_row(
             "L2d size",
             size,
-            size,
+            documented,
             unit="KB",
             status=status,
             detail=detail,
             source="sysfs",
         )
     )
+    doc_latency = _st_spec_get(spec, "dcache", "l2_latency_cycles")
     if cache_error:
         status, detail = "fail", cache_error
+    elif math.isfinite(doc_latency):
+        status, detail = _st_compare(latency["warm"], doc_latency, relative=0.35, absolute=3.0)
     else:
         status, detail = _st_hierarchy(
             latency["warm"], latency["hot"], 1.2, "L2 >= 1.2 x L1"
@@ -976,10 +1036,11 @@ def _st_collect(result):
         _st_row(
             "L2d load",
             latency["warm"],
+            doc_latency,
             unit="cycles/load",
             status=status,
             detail=detail,
-            source="sanity",
+            source="arch" if math.isfinite(doc_latency) else "sanity",
         )
     )
     rows.append(
@@ -998,20 +1059,29 @@ def _st_collect(result):
     )
 
     size = _st_cache_bytes(info.get("L3")) / 1024.0**2
-    status, detail = _st_measured(size, "sysfs", positive=True)
+    documented = _st_spec_get(spec, "dcache", "l3_kb_per_core")
+    if math.isfinite(documented):
+        documented = documented / 1024.0
+    if math.isfinite(documented):
+        status, detail = _st_compare(size, documented, relative=0.5, absolute=1.0)
+    else:
+        status, detail = _st_measured(size, "sysfs", positive=True)
     rows.append(
         _st_row(
             "L3d size",
             size,
-            size,
+            documented,
             unit="MB",
             status=status,
             detail=detail,
             source="sysfs",
         )
     )
+    doc_latency = _st_spec_get(spec, "dcache", "l3_latency_cycles")
     if cache_error:
         status, detail = "fail", cache_error
+    elif math.isfinite(doc_latency):
+        status, detail = _st_compare(latency["cool"], doc_latency, relative=0.35, absolute=5.0)
     else:
         status, detail = _st_hierarchy(
             latency["cool"], latency["warm"], 0.85, "L3 >= 0.85 x L2"
@@ -1020,10 +1090,11 @@ def _st_collect(result):
         _st_row(
             "L3d load",
             latency["cool"],
+            doc_latency,
             unit="cycles/load",
             status=status,
             detail=detail,
-            source="sanity",
+            source="arch" if math.isfinite(doc_latency) else "sanity",
         )
     )
     rows.append(
