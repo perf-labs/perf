@@ -192,12 +192,10 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "depth",
                 "assembly-intel",
                 "source",
             ],
         )
-        self.assertEqual(df["depth"].tolist(), [0, 0])
         self.assertEqual(df.index.tolist(), [0, 1])
         self.assertEqual(len(df), 2)
         self.assertNotIn("mode", df.columns)
@@ -221,7 +219,6 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "depth",
                 "assembly-intel",
                 "data.*",
                 "field.*",
@@ -277,7 +274,7 @@ class TestAsm(unittest.TestCase):
 
     def test_branch_is_labelled(self):
         df = perf.analyze(target={"asm": "mov eax, 1; jl 0x1000007; mov ebx, 2"})
-        self.assertIn("jl .L1000007", df["assembly-intel"].tolist())
+        self.assertIn("jl .L1000007 # ↓", df["assembly-intel"].tolist())
 
     def test_state_columns_hold_the_explored_data(self):
         code = "mov rax, rdi; add rax, 1; ret"
@@ -348,7 +345,6 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "depth",
                 "assembly-intel",
                 "assembly-att",
                 "file",
@@ -367,7 +363,6 @@ class TestAsm(unittest.TestCase):
                 "throughput",
                 "uops",
                 "ports",
-                "depth",
                 "assembly-intel",
                 "source",
             ],
@@ -493,41 +488,28 @@ class TestCli(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parser.parse_args(["mov eax, 42", "--filter", "size > 1"])
 
-    def test_analyze_adds_assembly_and_depth(self):
+    def test_analyze_adds_assembly(self):
         df = perf.analyze(
             target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["depth", "assembly-intel"],
+            event=["assembly-intel"],
         )
-        self.assertEqual(df.columns.tolist(), ["depth", "assembly-intel"])
+        self.assertEqual(df.columns.tolist(), ["assembly-intel"])
         self.assertEqual(
             df["assembly-intel"].tolist(),
-            ["test edi, 1", "je .L100000b", "add eax, 1", "nop"],
+            ["test edi, 1", "je .L100000b # ↓", "add eax, 1", "nop"],
         )
-        self.assertEqual(df["depth"].tolist(), [0, 0, 1, 0])
-
-    def test_depth_marks_a_loop_body(self):
-        df = perf.analyze(
-            target={"asm": "xor eax, eax; add eax, 1; cmp eax, 5; jne 0x1000000; ret"},
-            event=["depth"],
-        )
-        self.assertEqual(df["depth"].tolist(), [0, 1, 1, 1, 0])
 
     def test_branch_to_a_lower_address_keeps_the_listing_order(self):
         df = perf.analyze(
             target={"asm": "nop; jmp 0x1000000; ret"},
-            event=["index", "depth"],
+            event=["index", "assembly-intel"],
             config={"mode": "disassemble"},
         )
         self.assertEqual(df["index"].tolist(), [0, 1, 2])
-        self.assertEqual(df["depth"].tolist(), [0, 1, 0])
-
-    def test_analyze_display_keeps_depth(self):
-        df = perf.analyze(
-            target={"asm": "test edi, 1; jz 0x100000b; add eax, 1; nop"},
-            event=["index", "depth"],
+        self.assertEqual(
+            df["assembly-intel"].tolist(),
+            ["nop", "jmp .L1000000 # ↑", "ret"],
         )
-        parsed = cli.table_to_df(cli.format_analyze_table(df))
-        self.assertEqual(parsed["depth"].tolist(), [0, 0, 1, 0])
 
     def test_removed_flow_columns_are_rejected(self):
         with self.assertRaises(ValueError):
@@ -5367,47 +5349,19 @@ class TestAssemblyEvents(unittest.TestCase):
             target={"asm": "mov eax, 1; jl 0x1000007; mov ebx, 2"},
             event=["assembly-att"],
         )
-        self.assertIn("jl .L1000007", df["assembly-att"].tolist())
+        self.assertIn("jl .L1000007 # ↓", df["assembly-att"].tolist())
 
-    def test_depth_event(self):
+    def test_jump_direction_marks_forward_and_backward(self):
         df = perf.analyze(
             target={"asm": "nop; jmp 0x1000000; ret"},
-            event=["depth"],
+            event=["assembly-intel", "assembly-att"],
         )
-        self.assertEqual(df["depth"].tolist(), [0, 1, 0])
-
-    def test_depth_matches_assembly_syntaxes(self):
-        df = perf.analyze(
-            target={"asm": "nop; jmp 0x1000000; ret"},
-            event=["depth", "assembly-intel", "assembly-att"],
+        self.assertEqual(
+            df["assembly-intel"].tolist(), ["nop", "jmp .L1000000 # ↑", "ret"]
         )
-        self.assertEqual(df["depth"].tolist(), [0, 1, 0])
-        self.assertEqual(df["assembly-intel"].tolist(), ["nop", "jmp .L1000000", "ret"])
-        self.assertEqual(df["assembly-att"].tolist(), ["nop", "jmp .L1000000", "retq"])
-
-    def test_assembly_indents_edges(self):
-        from perf.mca import _assembly_indents
-
-        self.assertEqual(_assembly_indents([]), [])
-        self.assertEqual(_assembly_indents(None), [])
-
-    def test_add_depth_edge_cases(self):
-        from perf.mca import _add_depth
-
-        self.assertIsNone(_add_depth(None, []))
-        df = pd.DataFrame(
-            {
-                "address": [0x1000, "bad"],
-                "assembly-intel": ["nop", "ret"],
-            }
+        self.assertEqual(
+            df["assembly-att"].tolist(), ["nop", "jmp .L1000000 # ↑", "retq"]
         )
-        out = _add_depth(df, [])
-        self.assertEqual(out["depth"].tolist(), [0, 0])
-        self.assertEqual(out.columns.tolist(), ["address", "depth", "assembly-intel"])
-        df = pd.DataFrame({"address": [0x1000], "depth": [9]})
-        self.assertEqual(_add_depth(df, [])["depth"].tolist(), [0])
-        df = pd.DataFrame({"assembly-intel": ["nop", "ret"]})
-        self.assertEqual(_add_depth(df, [])["depth"].tolist(), [0, 0])
 
     def test_instruction_frame_renders_both_syntaxes(self):
         from perf.mca import _instruction_frame
@@ -5421,7 +5375,7 @@ class TestAssemblyEvents(unittest.TestCase):
 
     def test_cli_accepts_assembly_events(self):
         parser = cli._build_parser()
-        for name in ("depth", "assembly-intel", "assembly-att"):
+        for name in ("assembly-intel", "assembly-att"):
             with self.subTest(name=name):
                 args = parser.parse_args(["a.out:main", "-e", name])
                 self.assertEqual(args.event, [name])
@@ -6117,12 +6071,6 @@ class TestMcaHelperFallbacks(unittest.TestCase):
         self.assertEqual(out["field-offset"].tolist(), [2])
         empty = mca_mod._add_field_columns(pd.DataFrame({"x": []}), [], [])
         self.assertIn("field-name", empty.columns)
-
-    def test_add_depth_bad_addresses(self):
-        frame = pd.DataFrame({"address": ["bogus", 0x1000000]})
-        out = mca_mod._add_depth(frame, [])
-        self.assertEqual(out["depth"].tolist(), [0, 0])
-        self.assertEqual(mca_mod._add_depth("not-a-frame", []), "not-a-frame")
 
     def test_timeout_and_deadline_forms(self):
         self.assertEqual(mca_mod._resolve_timeout(timeout=2.5), 2.5)
@@ -6943,53 +6891,6 @@ class TestMcaStateHelpers(unittest.TestCase):
 
 
 class TestMcaRenderAndLoopHelpers(unittest.TestCase):
-    def test_assembly_indents_with_broken_insns(self):
-        class BadIter:
-            def __bool__(self):
-                return True
-
-            def __iter__(self):
-                raise RuntimeError("x")
-
-        self.assertEqual(mca_mod._assembly_indents(BadIter()), [])
-
-        class BadAddress:
-            mnemonic = "nop"
-
-            @property
-            def address(self):
-                raise RuntimeError("x")
-
-        self.assertEqual(mca_mod._assembly_indents([BadAddress()]), [0])
-        with patch.object(mca_mod, "get_arch", side_effect=RuntimeError("x")):
-            insn = SimpleNamespace(address=0x1000, mnemonic="nop")
-            self.assertEqual(mca_mod._assembly_indents([insn]), [0])
-
-        class BadMnemonic:
-            address = 0x1000
-
-            @property
-            def mnemonic(self):
-                raise RuntimeError("x")
-
-        self.assertEqual(mca_mod._assembly_indents([BadMnemonic()]), [0])
-        insn = SimpleNamespace(address=0x1000, mnemonic="jmp")
-        raising_branch = SimpleNamespace(
-            is_branch=lambda mnemonic: (_ for _ in ()).throw(RuntimeError("x")),
-            branch_imm_targets=lambda item: (),
-        )
-        self.assertEqual(mca_mod._assembly_indents([insn], arch=raising_branch), [0])
-        raising_targets = SimpleNamespace(
-            is_branch=lambda mnemonic: True,
-            branch_imm_targets=lambda item: (_ for _ in ()).throw(RuntimeError("x")),
-        )
-        self.assertEqual(mca_mod._assembly_indents([insn], arch=raising_targets), [0])
-        bad_targets = SimpleNamespace(
-            is_branch=lambda mnemonic: True,
-            branch_imm_targets=lambda item: [object(), "bogus", 0x1000],
-        )
-        self.assertEqual(mca_mod._assembly_indents([insn], arch=bad_targets), [0])
-
     def test_fast_can_head_loop_rejects_multi_entry_scc(self):
         import networkx as nx
 

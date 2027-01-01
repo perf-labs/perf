@@ -127,7 +127,6 @@ _NON_METRIC_COLUMNS = frozenset(
         "address",
         "size",
         "index",
-        "depth",
         "pid",
         "ip",
     }

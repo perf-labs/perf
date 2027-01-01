@@ -57,7 +57,7 @@ perf benchmark /usr/bin/uname:main --argv -a | perf plot -t ecdf+hist
 ```
 
 ```sh
-perf analyze a.out:func -e assembly-intel | llvm-mca
+perf analyze a.out:func | less -S
 perf profile -e cache-misses,cache-references -- ./a.out
 perf compare -- gcc_v1.json rust_v1.json
 perf optimize a.out -- profile.json bench.json perf.data

@@ -121,12 +121,12 @@ _IDENTITY = tuple(c for c in _IDENTITY_COLUMNS if c != "mode")
 _RECORD_COLUMNS = ("event", "period")
 _ADDRESS_COLUMNS = ("ip", "address", "addr")
 _INSN_COLUMNS = ("address", "encoding", "size")
-_DEPTH_COLUMN = "depth"
 _TEXT_COLUMNS = (_DEFAULT_ARCH._ASM_INTEL_COLUMN, _DEFAULT_ARCH._ASM_ATT_COLUMN)
 _SKIP_COLUMNS = (_DATA_PREFIX, _CONFIG_PREFIX)
 _PAGE_MASK = 0xFFF
 _DECOMPILES_KEY = "__perf_decompiles__"
 _FIELDS_KEY = "__perf_fields__"
+_SYMBOLS_KEY = "__perf_symbols__"
 _DECOMPILE_LOCK = threading.RLock()
 _DETERMINISTIC_MEMORY_LOCK = threading.RLock()
 _SAT_LOCK = threading.RLock()
@@ -169,7 +169,6 @@ _ALWAYS_DISPLAY_COLUMNS = frozenset(
         "throughput",
         "uops",
         "ports",
-        "depth",
         _DEFAULT_ARCH._ASM_INTEL_COLUMN,
         _DEFAULT_ARCH._ASM_ATT_COLUMN,
     }
@@ -183,7 +182,6 @@ _ANALYZE_MARKER_COLUMNS = frozenset(
         "encoding",
         "uops",
         "ports",
-        "depth",
         "field-name",
         "field-offset",
         "field-size",
@@ -329,14 +327,15 @@ def analyze(
     }
     decompiles = {}
     field_values = None
+    symbols = None
     if isinstance(debug_map, dict):
         decompiles = debug_map.pop(_DECOMPILES_KEY, None) or {}
         field_values = debug_map.pop(_FIELDS_KEY, None)
-    df = _instruction_frame(insns, records, target=target)
+        symbols = debug_map.pop(_SYMBOLS_KEY, None)
+    df = _instruction_frame(insns, records, target=target, symbols=symbols)
     if fields_requested:
         _add_field_columns(df, insns, field_values)
     df = _merge_args(df, inputs, file_label, label)
-    df = _add_depth(df, insns)
     addresses = df["address"].tolist()
     debug_rows = _debug_rows(addresses, debug_map) if debug_map else None
     single_source = len(source_events) == 1
@@ -1539,42 +1538,6 @@ def _merge_analyze_config(config):
     return _bench._merge_config(merged)
 
 
-def _add_depth(df, insns):
-    if not isinstance(df, pd.DataFrame):
-        return df
-    levels_by_addr = {}
-    try:
-        levels = _assembly_indents(insns)
-        levels_by_addr = {
-            int(insn.address): int(level) for insn, level in zip(insns, levels)
-        }
-    except Exception:  # pragma: no cover - defensive
-        pass
-    depths = []
-    try:
-        addresses = df["address"].tolist() if "address" in df.columns else []
-        for address in addresses:
-            try:
-                depths.append(levels_by_addr.get(int(address), 0))
-            except (TypeError, ValueError):
-                depths.append(0)
-    except Exception:  # pragma: no cover - defensive
-        depths = []
-    if len(depths) != len(df):
-        depths = [0] * len(df)
-    depth = pd.Series(depths, index=df.index, dtype="int64")
-    if _DEPTH_COLUMN in df.columns:
-        df[_DEPTH_COLUMN] = depth
-    else:
-        position = (
-            list(df.columns).index(_DEFAULT_ARCH._ASM_INTEL_COLUMN)
-            if _DEFAULT_ARCH._ASM_INTEL_COLUMN in df.columns
-            else len(df.columns)
-        )
-        df.insert(position, _DEPTH_COLUMN, depth)
-    return df
-
-
 def _prove_code(value):
     if isinstance(value, dict):
         for key in ("asm", "code", "bytes", "blob"):
@@ -2199,12 +2162,44 @@ def _file_label(file):
     return f"{base}@{sha}" if sha else base
 
 
-def _branch_labels(arch, insns):
+def _func_symbols(funcs):
+    symbols = {}
+    for name, bounds in (funcs or {}).items():
+        try:
+            start = int(bounds[0] if isinstance(bounds, (tuple, list)) else bounds)
+        except Exception:
+            continue
+        symbols.setdefault(start, str(name))
+    return symbols
+
+
+def _symbol_name(symbols, target):
+    if not symbols:
+        return None
+    target = int(target)
+    name = symbols.get(target)
+    if name:
+        return str(name)
+    return None
+
+
+def _branch_labels(arch, insns, symbols=None):
     labels = {}
+    comments = {}
+    local = {int(insn.address) for insn in insns}
     for insn in insns:
         for target in arch.branch_imm_targets(insn):
-            labels.setdefault(int(target), arch.branch_label(target))
-    return labels
+            target = int(target)
+            if target in labels or target in comments:
+                continue
+            name = _symbol_name(symbols, target) if symbols else None
+            if name:
+                comments[target] = name
+                if target in local:
+                    labels[target] = arch.branch_label(target)
+            elif target in local:
+                labels[target] = arch.branch_label(target)
+    return labels, comments
 
 
 def _instructions(arch, blob, base):
@@ -2744,6 +2739,7 @@ def _binary_instructions(
         if decompiles:
             debug_map[_DECOMPILES_KEY] = decompiles
         end_stage()
+    debug_map[_SYMBOLS_KEY] = _func_symbols(funcs)
     return (
         label,
         _file_label(file),
@@ -2963,11 +2959,11 @@ def _range_instructions(project, arch, ranges):
     return insns
 
 
-def _instruction_frame(insns, records=None, target=None):
-    labels = _branch_labels(get_arch(), insns)
+def _instruction_frame(insns, records=None, target=None, symbols=None):
+    labels, comments = _branch_labels(get_arch(), insns, symbols=symbols)
     costs = _arch_costs(insns, target=target)
-    intel_texts = [_render_insn(insn, labels) for insn in insns]
-    att_texts = _render_att_lines(insns, labels)
+    intel_texts = [_render_insn(insn, labels, comments) for insn in insns]
+    att_texts = _render_att_lines(insns, labels, comments)
     df = pd.DataFrame(
         [
             {
@@ -5854,69 +5850,6 @@ def _is_branch_mnemonic(mnemonic):
     return get_arch().is_branch_mnemonic(mnemonic)
 
 
-def _assembly_indents(insns, arch=None):
-    try:
-        items = list(insns or ())
-    except Exception:
-        return []
-    if not items:
-        return []
-    try:
-        arch = arch if arch is not None else get_arch()
-    except Exception:
-        return [0] * len(items)
-    positions = {}
-    for position, insn in enumerate(items):
-        try:
-            positions.setdefault(int(insn.address), position)
-        except Exception:
-            continue
-    intervals = []
-    for position, insn in enumerate(items):
-        try:
-            mnemonic = insn.mnemonic
-        except Exception:
-            continue
-        try:
-            is_branch = (
-                arch.is_branch(mnemonic)
-                if hasattr(arch, "is_branch")
-                else arch.is_branch_mnemonic(mnemonic)
-            )
-        except Exception:
-            continue
-        if not is_branch:
-            continue
-        try:
-            targets = arch.branch_imm_targets(insn)
-        except Exception:
-            continue
-        for target in targets or ():
-            try:
-                target_position = positions.get(int(target))
-            except (TypeError, ValueError):
-                continue
-            if target_position is None or target_position == position:
-                continue
-            if target_position > position:
-                lo, hi = position + 1, target_position
-            else:
-                lo, hi = target_position + 1, position + 1
-            if hi > lo:
-                intervals.append((lo, hi))
-    if not intervals:
-        return [0] * len(items)
-    starts = sorted(lo for lo, _hi in intervals)
-    ends = sorted(hi for _lo, hi in intervals)
-    out = []
-    for position in range(len(items)):
-        level = bisect.bisect_right(starts, position) - bisect.bisect_right(
-            ends, position
-        )
-        out.append(max(0, int(level)))
-    return out
-
-
 def _executed_bbl_addrs(solutions):
     addrs = []
     seen = set()
@@ -5944,19 +5877,65 @@ def _executed_bbl_addrs(solutions):
     return addrs
 
 
-def _render_insn(insn, labels):
+def _jump_direction(arch, insn, target):
+    is_jump = None
+    try:
+        is_jump = bool(arch.is_jump(insn))
+    except Exception:
+        mnemonic = str(getattr(insn, "mnemonic", "") or "").lower()
+        try:
+            is_branch = bool(arch.is_branch_mnemonic(mnemonic))
+            is_ret = bool(arch.is_return_mnemonic(mnemonic))
+        except Exception:
+            is_branch = False
+            is_ret = False
+        is_jump = is_branch and not is_ret and mnemonic != "call"
+    if not is_jump:
+        return ""
+    try:
+        return "↑" if int(target) <= int(insn.address) else "↓"
+    except Exception:
+        return ""
+
+
+def _branch_comment(arch, insn, comments):
+    try:
+        targets = list(arch.branch_imm_targets(insn))
+    except Exception:
+        return ""
+    for target in targets:
+        target = int(target)
+        name = (comments or {}).get(target)
+        direction = _jump_direction(arch, insn, target)
+        parts = []
+        if name is not None:
+            name = str(name).strip()
+            if name:
+                parts.append(f"<{name}>")
+        if direction:
+            direction = str(direction).strip()
+            if direction:
+                parts.append(direction)
+        if parts:
+            return " # " + " ".join(parts)
+        return ""
+    return ""
+
+
+def _render_insn(insn, labels, comments=None):
     op_str = insn.op_str or ""
     if _is_branch_mnemonic(insn.mnemonic) and op_str:
         op_str = _sub_intel_labels(op_str, labels)
-    return f"{insn.mnemonic} {op_str}".strip()
+    text = f"{insn.mnemonic} {op_str}".strip()
+    return text + _branch_comment(get_arch(), insn, comments)
 
 
-def _render_att_lines(insns, labels):
+def _render_att_lines(insns, labels, comments=None):
     arch = get_arch()
     try:
         decoder = arch.att_disassembler()
     except Exception:
-        return [_render_insn(insn, labels) for insn in insns]
+        return [_render_insn(insn, labels, comments) for insn in insns]
     out = []
     for insn in insns:
         try:
@@ -5966,11 +5945,12 @@ def _render_att_lines(insns, labels):
                 if arch.is_branch_mnemonic(att.mnemonic) and op_str:
                     op_str = _sub_intel_labels(op_str, labels)
                 rendered = f"{att.mnemonic} {op_str}".strip()
+                rendered += _branch_comment(arch, insn, comments)
                 break
         except Exception:
             rendered = None
         if rendered is None:
-            rendered = _render_insn(insn, labels)
+            rendered = _render_insn(insn, labels, comments)
         out.append(rendered)
     return out
 

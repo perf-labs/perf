@@ -1589,10 +1589,10 @@ class TestAnalyzeCompare(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cli._code_from_analyze_payload(payload)
 
-    def test_code_extraction_uses_plain_assembly_with_depth(self):
+    def test_code_extraction_uses_plain_assembly(self):
         payload = self._analyze_envelope(
             "nop; jmp 0x1000000; ret",
-            event=["index", "depth", "assembly-intel", "address", "size"],
+            event=["index", "assembly-intel", "address", "size"],
         )
         self.assertTrue(cli._is_analyze_payload(payload))
         code, asm = cli._code_from_analyze_payload(payload)

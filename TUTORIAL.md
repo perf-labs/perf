@@ -1627,14 +1627,13 @@ Columns stay blank without DWARF or when the operand cannot be tied to a field;
 columns that are empty for every row are hidden from the table (but stay in the
 DataFrame and `--json`).
 
-Use `-e assembly-intel` or `-e assembly-att` for the disassembly; `-e depth`
-adds the branch nesting level (`0`, `1`, `2`, ...). A lone assembly column is
-displayed with an `.intel_syntax` or `.att_syntax` header, so it is a valid
-assembler script:
+Use `-e assembly-intel` or `-e assembly-att` for the disassembly. A lone
+assembly column is displayed with an `.intel_syntax` or `.att_syntax` header,
+so it is a valid assembler script:
 
 ```sh
 perf analyze fizz_cpp.o:fizz_buzz -e assembly-intel --data.arg0=15
-perf analyze fizz_cpp.o:fizz_buzz -e index,depth,assembly-intel --data.arg0=15
+perf analyze fizz_cpp.o:fizz_buzz -e index,assembly-intel --data.arg0=15
 ```
 
 Filter the instruction list with `perf view`:
